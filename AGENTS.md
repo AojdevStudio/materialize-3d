@@ -40,8 +40,9 @@ Follow the shared verification skill for `m3d.sh record start`, `m3d.sh record s
 
 - Never run a host-wide `pkill -f "<pattern>"` or `killall` on a shared machine. A bracket-glob such as `[r]eview` or `[t]auri` only spares your own shell. It still kills matching processes from other worktrees and repos, and `ScopedKillGuard` blocks it (AojdevStudio/agents-config#193).
   - To cancel this worktree's review gate, run `bun ~/.agents/skills/review-gate/scripts/review-receipt.ts stop`.
-  - To stop any other process you started, kill its exact PID (`kill <pid>`). Kill a whole process group (`kill -- -<pgid>` or `pkill -g <pgid>`) or a parent's children (`pkill -P <ppid>`) only when you started that group or parent yourself.
-  - Before any kill, list every target (`pgrep -g <pgid>` or `pgrep -P <ppid>` for a group or children). Confirm that each target's `/proc/<pid>/cwd` (Linux) or `lsof -a -p <pid> -d cwd` (macOS) points into your worktree. If one target is outside it, kill by exact PID instead.
+  - To stop any other process you started, kill its exact PID (`kill <pid>`). First confirm that its `/proc/<pid>/cwd` (Linux) or `lsof -a -p <pid> -d cwd` (macOS) points into your worktree.
+  - Kill a whole process group (`kill -- -<pgid>` or `pkill -g <pgid>`) only for a group you created yourself, for example with `setsid`, so that every member is a descendant of your own command. Kill a parent's children (`pkill -P <ppid>`) only when you started that parent and it runs only your work.
+  - Never kill the group or children of a shared parent, such as a terminal server, an agent runtime, or a CI runner. A process from another worktree can join it after you check and before the kill runs. When you are not sure, kill each checked PID on its own.
 
 <!-- pr-kit:start -->
 ## Pull requests
