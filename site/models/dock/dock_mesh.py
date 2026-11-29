@@ -15,8 +15,8 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'src'))
-import model      # noqa: E402  five cradle parts, fit checks
-import adapter    # noqa: E402  revision C arm adapter, stack checks
+import adapter  # noqa: E402  revision C arm adapter, stack checks
+import model  # noqa: E402  five cradle parts, fit checks
 
 p = model.p
 PRINT_PART = 'Right shelf'

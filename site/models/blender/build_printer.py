@@ -233,7 +233,7 @@ def tube(points, r, material, seg=10):
         side.normalize()
         nrm = side.cross(t).normalized()
         rings.append([bm.verts.new(p + r * (math.cos(2 * math.pi * k / seg) * side + math.sin(2 * math.pi * k / seg) * nrm)) for k in range(seg)])
-    for a, b in zip(rings, rings[1:]):
+    for a, b in zip(rings, rings[1:], strict=False):
         for k in range(seg):
             bm.faces.new((a[k], a[(k + 1) % seg], b[(k + 1) % seg], b[k]))
     bm.faces.new(list(reversed(rings[0])))

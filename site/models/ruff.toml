@@ -1,0 +1,24 @@
+# Lint settings for the scripts that build the landing site's 3D models. `bun run lint:py` runs ruff with them.
+# A ruff.toml, not a pyproject.toml, so `uv run` here stays a plain script run and writes no uv.lock.
+# The rule set is the one Finance-Guru uses.
+target-version = "py312"
+line-length = 88
+# The dock mount's reference scripts, copied in as they are (see dock/dock_mesh.py).
+extend-exclude = ["dock/src"]
+
+[lint]
+select = ["E", "F", "I", "UP", "W", "B", "SIM", "C90", "N", "D"]
+fixable = ["I", "F401", "UP", "W", "D", "SIM", "F541", "F841", "E"]
+unfixable = ["B"]
+ignore = ["E501", "E402", "D107", "D205", "D100", "B028"]
+
+[lint.per-file-ignores]
+# Build scripts, run from the command line. Finance-Guru skips docstring rules for scripts too.
+"blender/*.py" = ["D"]
+"dock/*.py" = ["D"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.mccabe]
+max-complexity = 15
