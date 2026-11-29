@@ -85,7 +85,7 @@ describe('ChatScreen', () => {
     await screen.findByRole('button', { name: 'Send' })
     expect(screen.queryByTestId('working')).toBeNull()
     // Send still waits for the turn the sender last heard of.
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true)
   })
 
   it('brings a reply that came on the Model tab into view on the way back, and keeps the place when nothing came', async () => {

@@ -36,8 +36,8 @@ function show({ text = 'A cable clip', attachments = [], busy = false, running =
   return calls
 }
 
-const prompt = () => screen.getByTestId('prompt') as HTMLTextAreaElement
-const send = () => screen.getByTestId('send') as HTMLButtonElement
+const prompt = () => screen.getByTestId<HTMLTextAreaElement>('prompt')
+const send = () => screen.getByTestId<HTMLButtonElement>('send')
 
 describe('Composer', () => {
   it('sends on Enter, and not on Shift+Enter or while an input method composes', () => {

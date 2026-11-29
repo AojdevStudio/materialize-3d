@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 
 /** The file on disk as `studio_file_version` reads it: its version, or gone. */
-const { disk, project } = vi.hoisted(() => ({ disk: { version: 5 as number | 'gone' }, project: '2026-11-06-dock' }))
+const { disk, project } = vi.hoisted(() => {
+  const disk: { version: number | 'gone' } = { version: 5 }
+  return { disk, project: '2026-11-06-dock' }
+})
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (command: string, args: { project: string; rel: string }) =>
     command !== 'studio_file_version' ? Promise.reject(command)
@@ -51,7 +54,7 @@ describe('PopOut', () => {
 
   it('follows a theme chosen in the main window, and tells its page without reloading it', () => {
     render(<PopOut project={project} rel="guide.html" version={5} />)
-    const post = vi.spyOn((screen.getByTestId('html-preview') as HTMLIFrameElement).contentWindow!, 'postMessage')
+    const post = vi.spyOn(screen.getByTestId<HTMLIFrameElement>('html-preview').contentWindow!, 'postMessage')
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'materialize-3d.theme', newValue: 'dark' })))
     expect(useTheme.getState().theme).toBe('dark')
     expect(post).toHaveBeenCalledWith({ type: 'm3d:theme', theme: 'dark' }, '*')

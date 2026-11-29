@@ -132,9 +132,9 @@ function mockApp(setup: Setup, machine: Machine, overrides: Calls = {}) {
 const calls = (method: string) => invokeMock.mock.calls.filter(([command, args]) => command === 'sidecar' && args.method === method).map(([, args]) => args.params)
 const saved = () => calls('setup.set')
 const row = (name: string) => within(screen.getByTestId(`check-${name}`))
-const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
-const astra = () => screen.getByRole('switch', { name: 'New chats start with Astra as the helper' }) as HTMLInputElement
-const radio = (name: string) => screen.getByRole('radio', { name: new RegExp(`^${name}`) }) as HTMLInputElement
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
+const astra = () => screen.getByRole<HTMLInputElement>('switch', { name: 'New chats start with Astra as the helper' })
+const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(`^${name}`) })
 const radios = () => screen.getAllByRole('radio').map((input) => input.closest('label')?.querySelector('.setup-name')?.textContent)
 const summary = (name: string) => screen.getByTestId(`ready-${name}`).querySelector('dd')?.textContent
 const emit = (event: object) => act(async () => listeners.forEach((listener) => listener({ payload: event })))
@@ -262,7 +262,7 @@ describe('setup', () => {
     render(<StudioApp />)
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'A clip' } })
     await act(async () => {})
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(true)
     fireEvent.click(screen.getByTestId('send'))
     await act(async () => release())
     expect(await screen.findByRole('button', { name: 'Start setup' })).toBeTruthy()
@@ -359,7 +359,7 @@ describe('setup: pick a model', () => {
   it('picks a ChatGPT model for a person signed in only to ChatGPT', async () => {
     mockApp({ step: 'model', done: false }, { ...ready, logins: signIn(signedOut, 'openai-codex') })
     render(<StudioApp />)
-    expect((await screen.findByRole('radio', { name: /^GPT 6.1 Sol/ }) as HTMLInputElement).checked).toBe(true)
+    expect((await screen.findByRole<HTMLInputElement>('radio', { name: /^GPT 6.1 Sol/ })).checked).toBe(true)
     expect(radios()).toEqual(['GPT 6.1 Sol', 'Astra'])
     fireEvent.click(button('Continue'))
     fireEvent.click(await screen.findByRole('button', { name: 'Looks right' }))
@@ -451,7 +451,7 @@ describe('setup: ready', () => {
 })
 
 describe('setup: your printer', () => {
-  const field = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement
+  const field = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name })
   const shown = (name: string) => within(field(name)).getByRole('option', { selected: true }).textContent
   const found = () => Object.fromEntries([...screen.getByTestId('printer-found').querySelectorAll('div')].map((row) => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]))
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 vi.mock('@tauri-apps/api/core', async () => (await import('./sidecarMock')).tauriCore())
 vi.mock('@tauri-apps/api/event', async () => (await import('./sidecarMock')).tauriEvent())
@@ -56,7 +56,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
 const steps = fc.array(fc.tuple(action, fc.nat({ max: 3 })), { minLength: 1, maxLength: 10 })
 
 const shown = () => ({ lead: screen.getByTestId('model-picker').textContent, helper: screen.getByTestId('helper-picker').textContent })
-const prompt = () => screen.getByTestId('prompt') as HTMLTextAreaElement
+const prompt = () => screen.getByTestId<HTMLTextAreaElement>('prompt')
 const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
 
 /** Clicks a picker and the item for `name`, or answers false when the picker offers no menu now. */
@@ -193,7 +193,7 @@ it('keeps the newest roles and runs each send on the roles shown at its click, w
           case 'send': {
             fireEvent.change(prompt(), { target: { value: `message ${index}` } })
             await act(async () => {})
-            const send = screen.getByTestId('send') as HTMLButtonElement
+            const send = screen.getByTestId<HTMLButtonElement>('send')
             if (send.disabled) {
               typedUnsaved = true
               return

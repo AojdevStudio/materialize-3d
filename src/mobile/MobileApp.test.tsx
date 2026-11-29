@@ -462,7 +462,7 @@ describe('MobileApp', () => {
     qrText.value = link
     choosePicture()
     await screen.findByText('Pairing')
-    expect((screen.getByRole('button', { name: 'Choose a picture of the code' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Choose a picture of the code' }).disabled).toBe(true)
   })
 
   describe('role picks', () => {
@@ -553,7 +553,7 @@ describe('MobileApp', () => {
       const { answerNext, desktopSets } = computerWithRoles(['/chats/bracket/roles'], () => false, failLists)
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
       await waitFor(() => expect(send().disabled).toBe(false))
 
       pickLead('GPT 6 Astra')
@@ -576,7 +576,7 @@ describe('MobileApp', () => {
       computerWithRoles([], () => false, failLists)
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
 
       // The phone saves Astra, and the list read after it confirms Astra.
       pickLead('GPT 6 Astra')
@@ -602,7 +602,7 @@ describe('MobileApp', () => {
       computerWithRoles()
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
       await waitFor(() => expect(send().disabled).toBe(false))
       await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
       expect(send().disabled).toBe(true)
@@ -630,7 +630,7 @@ describe('MobileApp', () => {
       const { log } = computerWithRoles()
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
       await waitFor(() => expect(send().disabled).toBe(false))
 
       const sent = () => log.filter((write) => write.startsWith('PUT /chats/bracket/draft') || write.startsWith('POST /chats/bracket/send'))
@@ -654,7 +654,7 @@ describe('MobileApp', () => {
       const { log } = computerWithRoles()
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
       await waitFor(() => expect(send().disabled).toBe(false))
 
       stream.heard?.({ kind: 'offline', detail: 'The computer did not answer.' })
@@ -703,7 +703,7 @@ describe('MobileApp', () => {
       const { answerNext } = computerWithRoles(held, () => false, failLists)
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
       await waitFor(() => expect(send().disabled).toBe(false))
 
       // The link drops and comes back with the chat open, and its list read waits. The person goes back to the list,
@@ -748,7 +748,7 @@ describe('MobileApp', () => {
       computerWithRoles()
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
       await waitFor(() => expect(send().disabled).toBe(false))
 
       // Delivered outside act, as the native channel does, with nothing rendered in between.
@@ -762,7 +762,7 @@ describe('MobileApp', () => {
       computerWithRoles([], (change) => 'lead' in change)
       await openBracket()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
       await waitFor(() => expect(send().disabled).toBe(false))
 
       pickLead('GPT 6 Astra')
@@ -799,7 +799,7 @@ describe('MobileApp', () => {
       fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false))
       expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol')
-      expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe('Make it thicker')
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('Make it thicker')
     })
 
     it('sends a pick made after Send with the next message, not the one already sent', async () => {

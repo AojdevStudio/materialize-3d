@@ -142,7 +142,7 @@ describe('RightPanel', () => {
   it('opens a page in the app theme and tells it each toggle, without reloading it', () => {
     act(() => useTheme.setState({ theme: 'dark' }))
     show(project, 'guide')
-    const frame = screen.getByTestId('html-preview') as HTMLIFrameElement
+    const frame = screen.getByTestId<HTMLIFrameElement>('html-preview')
     const opened = frame.getAttribute('src')
     expect(opened).toMatch(/\/guide-adapter\.html\?v=4&theme=dark$/)
     const post = vi.spyOn(frame.contentWindow!, 'postMessage')

@@ -31,7 +31,7 @@ afterEach(() => {
 const projectList = () => within(screen.getByRole('navigation', { name: 'Projects' }))
 const openRow = () => projectList().findByRole('button', { current: true })
 const openTitle = () => projectList().getByRole('button', { current: true }).getAttribute('title')
-const prompt = () => screen.getByTestId('prompt') as HTMLTextAreaElement
+const prompt = () => screen.getByTestId<HTMLTextAreaElement>('prompt')
 const type = (text: string) => fireEvent.change(prompt(), { target: { value: text } })
 const drop = (paths: string[]) => act(async () => listeners.drop.forEach((listener) => listener({ payload: { type: 'drop', paths } })))
 const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
@@ -618,7 +618,7 @@ describe('StudioApp', () => {
     fireEvent.click(await screen.findByText('Try again'))
     await waitFor(() => expect(reads).toBe(2))
     type('A clip')
-    await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(openTitle()).toBe('A clip'))
     await act(async () => answerRetry())
@@ -635,7 +635,7 @@ describe('StudioApp', () => {
     const banner = await screen.findByTestId('setup-needed')
     expect(banner.textContent).toContain('Claude needs a new login. Your chats are saved, and the message picks up where it stopped.')
     expect(prompt().placeholder).toBe('Log in to an agent to send')
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(true)
     expect(screen.queryByLabelText('API key or token')).toBeNull()
 
     fireEvent.click(within(banner).getByRole('button', { name: 'Fix in setup' }))
@@ -654,7 +654,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect(openTitle()).toBe('Project B'))
     expect(screen.queryByTestId('setup-needed')).toBeNull()
     expect(prompt().value).toBe('make it red')
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false)
   })
 
   it('saves the text still waiting to be saved when the app quits, then says it is done', async () => {
@@ -676,14 +676,14 @@ describe('StudioApp', () => {
     expect((await screen.findByTestId('setup-needed')).textContent).toContain('uv is missing. Your chats are saved. Install it to keep working.')
     type('A clip')
     expect(prompt().placeholder).toBe('Install uv to send')
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(true)
     needs = []
     fireEvent.click(screen.getByRole('button', { name: 'Fix in setup' }))
     await screen.findByRole('heading', { name: 'Your Mac is ready' })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(screen.queryByTestId('setup-needed')).toBeNull())
     expect(prompt().value).toBe('A clip')
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false)
   })
 
   it('says which sign-in the model needs, with no key form in the chat, and lets the person back out of setup', async () => {
@@ -697,13 +697,13 @@ describe('StudioApp', () => {
     fireEvent.click(await projectList().findByText('Project B'))
     expect((await screen.findByTestId('setup-needed')).textContent).toContain('Claude is logged out. Your chats are saved. Log in to keep working.')
     expect(prompt().placeholder).toBe('Log in to an agent to send')
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(true)
     expect(screen.queryByLabelText('API key or token')).toBeNull()
     expect(screen.queryByTestId('model-picker')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix in setup' }))
     await screen.findByRole('heading', { name: 'Sign in to an agent' })
-    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Continue' }).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(openTitle()).toBe('Project B'))
     expect(screen.getByTestId('setup-needed')).toBeTruthy()
@@ -727,7 +727,7 @@ describe('StudioApp', () => {
     expect((await screen.findByTestId('setup-needed')).textContent).toContain('No slicer found. You can still design parts, but you won’t get print-ready 3MF files.')
     type('A clip')
     expect(prompt().placeholder).toBe('Reply, paste a link, or attach a file')
-    await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix in setup' }))
     await screen.findByRole('heading', { name: 'No slicer found' })
@@ -806,10 +806,10 @@ describe('StudioApp', () => {
     fireEvent.click(await projectList().findByText('Project B'))
     await openRow()
     type('A clip')
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(true)
     restarting = false
     await emit({ type: 'ready', version: '1.2.3' })
-    await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
   })
 
   it('drops a check for a model the person already left, even when it answers after the check for the new one', async () => {
@@ -822,11 +822,11 @@ describe('StudioApp', () => {
     type('A clip')
     fireEvent.click(screen.getByTestId('model-picker'))
     fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByText('GPT 6.1 Sol'))
-    await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
     await first.release()
     await pause(50)
     expect(screen.queryByTestId('setup-needed')).toBeNull()
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false)
   })
 
   it('keeps Send off until the first saved state arrives, then sends the start picture it brings back with the text typed before it', async () => {
@@ -844,7 +844,7 @@ describe('StudioApp', () => {
     render(<StudioApp />)
     await screen.findByText('Engine 1.2.3')
     type('A clip')
-    expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(true)
     await act(async () => answerState())
     expect(screen.getByTestId('attachments').textContent).toContain('a.jpg')
     fireEvent.click(screen.getByTestId('send'))
@@ -869,7 +869,7 @@ describe('StudioApp', () => {
     pick('No helper')
     expect(helper().textContent).toBe('None')
     type('A clip')
-    await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
     expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: { helper: null } }])
@@ -890,14 +890,14 @@ describe('StudioApp', () => {
       'models.list': () => new Promise(() => {}),
     })
     render(<StudioApp />)
-    const helper = () => screen.getByTestId('helper-picker') as HTMLButtonElement
+    const helper = () => screen.getByTestId<HTMLButtonElement>('helper-picker')
     await waitFor(() => expect(helper().textContent).toBe('Default'))
     expect(helper().disabled).toBe(false)
     fireEvent.click(helper())
     fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText('No helper'))
     expect(helper().textContent).toBe('None')
     type('A clip')
-    await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
     expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: { helper: null } }])
@@ -916,7 +916,7 @@ describe('StudioApp', () => {
     render(<StudioApp />)
     await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe(shown))
     type('A clip')
-    await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
     expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: {} }])
@@ -937,7 +937,7 @@ describe('StudioApp', () => {
     }
     const sendShown = async (text: string) => {
       type(text)
-      await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+      await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
       fireEvent.click(screen.getByTestId('send'))
     }
 
@@ -1045,7 +1045,7 @@ describe('StudioApp', () => {
       await waitFor(() => expect(helper().textContent).toBe('None'))
       pickHelper('No helper')
       type('A clip')
-      await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+      await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
       fireEvent.click(screen.getByTestId('send'))
       await waitFor(() => expect(sends()).toHaveLength(1))
       pickHelper('Sonnet 5.5')
@@ -1404,7 +1404,7 @@ describe('StudioApp', () => {
       fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText('No helper'))
       await waitFor(() => expect(sidecarCalls('projects.setHelper')).toEqual([{ project: projectA.id, model: null }]))
       type('A clip')
-      await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
+      await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('send').disabled).toBe(false))
     })
 
     it('leaves a message already on its way alone when a role is picked after Send', async () => {

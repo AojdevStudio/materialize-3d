@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
 // jsdom has no WebGL, and this chat lists no model files.
@@ -13,7 +13,6 @@ Element.prototype.scrollIntoView = () => {}
 import type { ModelChoice } from '../../sidecar/src/protocol'
 import { answerWithDrafts, ASTRA, computer, computerWithRoles, invoke, kept, linkIs, SOL, stream } from './computerMock'
 import MobileApp from './MobileApp'
-import type { LinkMessage } from './remote'
 
 afterEach(() => {
   cleanup()
@@ -120,7 +119,7 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
         void s.schedule(Promise.resolve(), label).then(() => {
           if (!up || epochs.link !== sentOn) return
           then()
-          stream.heard?.({ kind: 'event', event } as LinkMessage)
+          stream.heard?.({ kind: 'event', event })
         })
       }
 

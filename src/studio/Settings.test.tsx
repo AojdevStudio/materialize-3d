@@ -169,11 +169,11 @@ describe('settings', () => {
     mockApp()
     render(<StudioApp />)
     await openSettings()
-    const opus = (await screen.findByRole('radio', { name: /Opus 5.5/ })) as HTMLInputElement
+    const opus = await screen.findByRole<HTMLInputElement>('radio', { name: /Opus 5.5/ })
     await waitFor(() => expect(opus.checked).toBe(true))
     fireEvent.click(screen.getByRole('radio', { name: /Sonnet 5.5/ }))
     await waitFor(() => expect(saves()).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' } satisfies ModelChoice }]))
-    await waitFor(() => expect((screen.getByRole('radio', { name: /Sonnet 5.5/ }) as HTMLInputElement).checked).toBe(true))
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('radio', { name: /Sonnet 5.5/ }).checked).toBe(true))
     fireEvent.click(button('Close'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Sonnet 5.5/ })).toBeTruthy()
@@ -183,7 +183,7 @@ describe('settings', () => {
     mockApp(ready, bothIn)
     render(<StudioApp />)
     await openSettings()
-    const astra = (await screen.findByRole('switch', { name: /Astra/ })) as HTMLInputElement
+    const astra = await screen.findByRole<HTMLInputElement>('switch', { name: /Astra/ })
     await waitFor(() => expect(astra.disabled).toBe(false))
     expect(astra.checked).toBe(true)
     fireEvent.click(astra)
@@ -196,7 +196,7 @@ describe('settings', () => {
     render(<StudioApp />)
     await openSettings()
     expect(await screen.findByText('Needs a ChatGPT sign-in.')).toBeTruthy()
-    const astra = screen.getByRole('switch', { name: /Astra/ }) as HTMLInputElement
+    const astra = screen.getByRole<HTMLInputElement>('switch', { name: /Astra/ })
     expect(astra.checked).toBe(false)
     expect(astra.disabled).toBe(true)
   })
@@ -210,7 +210,7 @@ describe('settings', () => {
     store.logins = bothIn
     await emit({ type: 'login', provider: 'openai-codex', step: 'done' })
     expect(await chatgpt.findByText('Ready')).toBeTruthy()
-    await waitFor(() => expect((screen.getByRole('switch', { name: /Astra/ }) as HTMLInputElement).disabled).toBe(false))
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('switch', { name: /Astra/ }).disabled).toBe(false))
   })
 
   it('shows a running sign-in\'s question over Settings', async () => {
@@ -347,7 +347,7 @@ describe('settings', () => {
     render(<StudioApp />)
     await openSettings()
     const phone = within(await show('Phone and tablet'))
-    const qr = (await phone.findByRole('img', { name: 'Pairing code' })) as HTMLImageElement
+    const qr = await phone.findByRole<HTMLImageElement>('img', { name: 'Pairing code' })
     expect(qr.getAttribute('src')).toBe(`data:image/svg+xml,${encodeURIComponent(pairing.svg)}`)
     const row = within(await screen.findByTestId('settings-device'))
     expect(row.getByText('Test iPad')).toBeTruthy()
