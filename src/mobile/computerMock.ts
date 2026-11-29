@@ -79,7 +79,7 @@ const status = { running: false, printed: false, printFiles: 0, lastMs: 0 }
  * it reaches the computer, `saves` the role saves it took, and `roles` the pair it holds now.
  */
 export function computerWithRoles(hold: string[] = [], refuse: (change: object) => boolean = () => false, failLists = { next: 0 }) {
-  const roles = { lead: SOL as ModelChoice, helper: ASTRA as ModelChoice | null }
+  const roles = { lead: SOL, helper: ASTRA as ModelChoice | null }
   const saves: unknown[] = []
   const log: string[] = []
   const waiting: (() => void)[] = []

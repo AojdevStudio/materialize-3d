@@ -41,7 +41,7 @@ beforeEach(() => {
     if (method === 'projects.status') return Promise.resolve(structuredClone(read))
     if (method === 'projects.markPrinted') {
       const id = String(params.project)
-      read = { ...read, [id]: { ...read[id]!, printed: true } }
+      read = { ...read, [id]: { ...read[id], printed: true } }
       return Promise.resolve(null)
     }
     return Promise.reject(new Error(`no ${method} here`))

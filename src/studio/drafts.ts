@@ -283,7 +283,7 @@ export function createDrafts(clock: Clock) {
      */
     quit: async () => {
       clearPause()
-      await Promise.allSettled([...pastes])
+      await Promise.allSettled(pastes)
       for (let failures = 0; ; ) {
         await Promise.allSettled(Object.values(screens).map((screen) => screen.sending))
         const saves = await Promise.allSettled(Object.keys(screens).map((key) => flush(key)))

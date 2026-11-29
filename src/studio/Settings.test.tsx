@@ -371,7 +371,7 @@ describe('settings', () => {
     expect(screen.getAllByTestId('settings-device').map((row) => within(row).getByText(/Test/).textContent)).toEqual(['Test iPad', 'Test iPhone'])
 
     // Forgetting that device takes the message away too.
-    fireEvent.click(within(screen.getAllByTestId('settings-device')[1] as HTMLElement).getByRole('button', { name: 'Forget' }))
+    fireEvent.click(within(screen.getAllByTestId('settings-device')[1]).getByRole('button', { name: 'Forget' }))
     await waitFor(() => expect(phone.queryByText('Test iPhone is paired. Show a new code to pair another device.')).toBeNull())
   })
 

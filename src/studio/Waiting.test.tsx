@@ -29,12 +29,12 @@ describe('what keeps Send off', () => {
 
 describe('SetupBanner', () => {
   const causes: [SetupCause, string, boolean][] = [
-    [blockers[0]!, 'Claude is logged out. Your chats are saved. Log in to keep working.', true],
+    [blockers[0], 'Claude is logged out. Your chats are saved. Log in to keep working.', true],
     [{ kind: 'login', provider: 'opencode-go', name: 'OpenCode Go', fix: '' }, 'OpenCode Go is logged out. Your chats are saved. Log in to keep working.', true],
-    [blockers[1]!, 'ChatGPT needs a new login. Your chats are saved, and the message picks up where it stopped.', true],
-    [blockers[2]!, 'uv is missing. Your chats are saved. Install it to keep working.', true],
-    [blockers[3]!, 'Python is missing. Your chats are saved. Install it to keep working.', true],
-    [blockers[4]!, 'Choose a model from Anthropic, OpenAI Codex. The app does not offer faux.', false],
+    [blockers[1], 'ChatGPT needs a new login. Your chats are saved, and the message picks up where it stopped.', true],
+    [blockers[2], 'uv is missing. Your chats are saved. Install it to keep working.', true],
+    [blockers[3], 'Python is missing. Your chats are saved. Install it to keep working.', true],
+    [blockers[4], 'Choose a model from Anthropic, OpenAI Codex. The app does not offer faux.', false],
     [{ kind: 'slicer' }, 'No slicer found. You can still design parts, but you won’t get print-ready 3MF files.', true],
   ]
 

@@ -155,7 +155,7 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
   try {
     for (let i = 0; i < 30 && !(await reached()); i += 1) {
       const { x, y, delta, reach } = await target.evaluate((el, shownBox) => {
-        const shown = shownBox!.getBoundingClientRect()
+        const shown = shownBox.getBoundingClientRect()
         const top = Math.max(shown.top, 0)
         const bottom = Math.min(shown.bottom, innerHeight)
         return { x: shown.left + shown.width / 2, y: (top + bottom) / 2, delta: el.getBoundingClientRect().top - top, reach: (bottom - top) / 2 - 4 }
@@ -171,7 +171,7 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [end] })
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       // The scroll lands after the touch ends. Wait until it holds still for three frames.
-      await box!.evaluate(
+      await box.evaluate(
         (el) =>
           new Promise<void>((done) => {
             let last = el.scrollTop

@@ -87,7 +87,7 @@ function savedLogin(secret: string): Credential | undefined {
     if (error instanceof SyntaxError) return undefined
     throw error
   }
-  return credential.check(parsed) ? (parsed as Credential) : undefined
+  return credential.check(parsed) ? parsed : undefined
 }
 
 /**

@@ -180,7 +180,7 @@ export default function Sidebar({ projects, current, engine, printer, onOpen, on
                       </span>
                       <span className="row-time">{ago(lastActivity(p, status[p.id]), now)}</span>
                     </button>
-                    {status[p.id]?.printed !== true && (
+                    {!status[p.id]?.printed && (
                       <button
                         type="button"
                         className="row-menu-button"

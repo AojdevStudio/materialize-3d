@@ -36,11 +36,11 @@ export type Served = { kind: 'served'; origin: string } | Exclude<MobilePairing,
 export function readServe(out: string, port: number, tailscale: string): Served {
   const status: unknown = out.trim() === '' ? {} : JSON.parse(out)
   if (!serveStatus.check(status)) throw new Error(`tailscale serve status --json printed what this app cannot read: ${out.slice(0, 200)}`)
-  const forwards = [`http://127.0.0.1:${port}`, `http://localhost:${port}`]
+  const forwards = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`])
   const portOf = (served: string) => served.slice(served.lastIndexOf(':') + 1)
   // An address the QR can name takes HTTPS, and sends every path to this service, so no other mount Tailscale prefers
   // takes the pairing code or a device's token. A plain HTTP listener, or one shared with other paths, is passed over.
-  const https = Object.entries(status.Web ?? {}).filter(([at, web]) => status.TCP?.[portOf(at)]?.HTTPS === true && forwards.includes(web.Handlers?.['/']?.Proxy ?? ''))
+  const https = Object.entries(status.Web ?? {}).filter(([at, web]) => status.TCP?.[portOf(at)]?.HTTPS === true && forwards.has(web.Handlers?.['/']?.Proxy ?? ''))
   const ours = https.flatMap(([at, web]) => (Object.keys(web.Handlers ?? {}).length === 1 ? [at] : []))
   // A private address wins over a public one, in whatever order Serve lists them.
   const served = ours.find((at) => status.AllowFunnel?.[at] !== true)
