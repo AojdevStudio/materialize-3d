@@ -10,6 +10,10 @@
     "build:mobile": "tsc && vite build --config vite.mobile.config.ts",
     "test:mobile-layout": "playwright test --config playwright.mobile.config.ts",
     "test": "vitest run",
+    "lint": "bun run lint:ts && bun run lint:py && bun run lint:rust",
+    "lint:ts": "oxlint --type-aware --report-unused-disable-directives",
+    "lint:py": "uvx ruff@0.17.6 check site/models",
+    "lint:rust": "cd src-tauri && cargo clippy --all-targets --all-features --locked -- -D warnings && cd ../src-mobile && cargo clippy --all-targets --all-features --locked -- -D warnings",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -38,6 +42,8 @@
     "@vitejs/plugin-react": "^4.6.0",
     "fast-check": "^4.11.0",
     "jsdom": "^28.1.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
     "vitest": "^4.1.11"
