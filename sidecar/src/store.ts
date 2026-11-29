@@ -425,7 +425,7 @@ export class Store {
       saved.roles += 1
     }
     // A role the chat found retired holds the send only while the send would run that same version again.
-    const [gone] = this.#retiredRoles(saved).filter((r) => (r.role === 'lead' ? sameVersion(r.model, model) : helper !== null && sameVersion(r.model, helper)))
+    const gone = this.#retiredRoles(saved).find((r) => (r.role === 'lead' ? sameVersion(r.model, model) : helper !== null && sameVersion(r.model, helper)))
     if (gone !== undefined) throw new RoleRetired(this.retiredFix(gone))
     const { drafts } = await tx.doc(DraftsDoc, this.root.id)
     if (holds(drafts[key], rev)) delete drafts[key]

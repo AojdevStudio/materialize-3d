@@ -285,7 +285,7 @@ export function createDrafts(clock: Clock) {
       clearPause()
       await Promise.allSettled(pastes)
       for (let failures = 0; ; ) {
-        await Promise.allSettled(Object.values(screens).map((screen) => screen.sending))
+        await Promise.allSettled(Object.values(screens).flatMap((screen) => screen.sending ?? []))
         const saves = await Promise.allSettled(Object.keys(screens).map((key) => flush(key)))
         const failed = saves.some((save) => save.status === 'rejected')
         const settled = Object.values(screens).every((screen) => screen.sending === undefined && !changed(screen))

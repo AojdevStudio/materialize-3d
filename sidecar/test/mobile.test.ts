@@ -141,7 +141,7 @@ describe('pairing', () => {
     const { app, base } = await start(forwarding)
     const once = await code(app)
     const [first, second] = await Promise.all([redeem(base, once, 'iPhone'), redeem(base, once, 'iPad')])
-    expect([first.status, second.status].sort()).toEqual([200, 403])
+    expect([first.status, second.status].sort((a, b) => a - b)).toEqual([200, 403])
     const again = await redeem(base, once)
     const wrong = await redeem(base, 'not-the-code')
     // A pairing request comes before any token, so a large one is refused before it is read whole.
@@ -423,7 +423,7 @@ describe('a paired device', () => {
 
   test('refuses a send that stalled past an edit, so only the edited message starts a job', async () => {
     const { stall, hold, stalled } = stalling()
-    const { app, base, projects } = await start(forwarding, {}, { hold })
+    const { app, base } = await start(forwarding, {}, { hold })
     const project = await chat(app)
     const { token } = await pair(app, base)
     const device = phone(base, token, project)

@@ -9,7 +9,7 @@ import { spawnSidecar } from './sidecar'
  * A proxy that speaks Anthropic's Messages API, as Ossie's Mac reaches Anthropic, and remembers who called. A request
  * with a token in `refuse` waits for `release`, then is refused as a bad login.
  */
-function anthropicProxy(reply: string, refuse: { token: string; release: Promise<void> } | undefined = undefined) {
+function anthropicProxy(reply: string, refuse?: { token: string; release: Promise<void> }) {
   const seen: { authorization: string | null; path: string }[] = []
   const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
   const server = Bun.serve({
@@ -84,7 +84,7 @@ describe('a turn whose provider is not signed in', () => {
     const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map())
     await app.next()
     await app.call('auth.setKey', { provider: 'anthropic', key: 'old-token', baseUrl: proxy.url })
-    const { project } = await app.sendDraft('new', 'A 20 mm cube')
+    await app.sendDraft('new', 'A 20 mm cube')
     while (proxy.seen.length === 0) await Bun.sleep(10)
     await app.call('auth.setKey', { provider: 'anthropic', key: 'new-token', baseUrl: proxy.url })
     await Bun.sleep(200)
@@ -106,7 +106,7 @@ describe('a turn whose provider is not signed in', () => {
     const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map())
     await app.next()
     await app.call('auth.setKey', { provider: 'anthropic', key: 'old-token', baseUrl: proxy.url })
-    const { project } = await app.sendDraft('new', 'A 20 mm cube')
+    await app.sendDraft('new', 'A 20 mm cube')
     while (proxy.seen.length === 0) await Bun.sleep(10)
     await app.call('auth.setKey', { provider: 'anthropic', key: 'new-token', baseUrl: proxy.url })
     // An update starts installing while the old request is still out.
@@ -179,7 +179,7 @@ describe('a turn whose provider is not signed in', () => {
       while (held.length < count) await Bun.sleep(10)
     }
     // The turn's request finds no login and fails. Its failure is read, and that read asks the Keychain again.
-    const { project } = await app.sendDraft('new', 'A 20 mm cube')
+    await app.sendDraft('new', 'A 20 mm cube')
     await nextRead(1)
     held[0]?.()
     await nextRead(2)
@@ -244,7 +244,7 @@ describe('a turn whose provider is not signed in', () => {
     const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map())
     await app.next()
     await app.call('auth.setKey', { provider: 'anthropic', key: 'old-token', baseUrl: proxy.url })
-    const { project } = await app.sendDraft('new', 'A 20 mm cube')
+    await app.sendDraft('new', 'A 20 mm cube')
     const waiting = await app.until((event) => event.type === 'chat' && event.waiting !== null)
     expect(waiting.waiting).toMatchObject({ kind: 'login', provider: 'anthropic' })
     await Bun.sleep(500)

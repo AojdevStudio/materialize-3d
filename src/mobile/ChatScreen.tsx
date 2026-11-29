@@ -22,8 +22,9 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('This device could not read the picture.'))
+    // oxlint-disable-next-line typescript/no-base-to-string -- readAsDataURL always yields a string.
+    reader.addEventListener('load', () => resolve(String(reader.result)))
+    reader.addEventListener('error', () => reject(reader.error ?? new Error('This device could not read the picture.')))
     reader.readAsDataURL(file)
   })
   const ext = /\.[A-Za-z0-9]{1,5}$/.exec(file.name)?.[0] ?? '.jpg'

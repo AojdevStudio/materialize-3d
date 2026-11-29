@@ -49,6 +49,7 @@ type DriftedOf<O extends readonly ToolName[]> = {
 }[number]
 type ToolDrifted = DriftedOf<typeof ORDER>
 
+/* oxlint-disable eslint/no-unused-vars -- these consts exist so tsc checks their types. */
 // Each params schema takes exactly what its type names.
 const methodsMatch: [Drifted] extends [never] ? true : Drifted = true
 const toolsMatch: [ToolDrifted] extends [never] ? true : ToolDrifted = true
@@ -56,7 +57,9 @@ const toolsMatch: [ToolDrifted] extends [never] ? true : ToolDrifted = true
 // The drift check tells a schema from a type that takes one more value.
 const narrower: Same<{ plate: 'Cool Plate' }, { plate: 'Cool Plate' | 'Supertack Plate' }> = false
 const extraKey: Same<{ model: { provider: string } }, { model: { provider: string; modelId?: string } }> = false
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- the check is about this exact empty type.
 const noParams: Same<Record<never, never>, Record<string, never>> = true
+/* oxlint-enable eslint/no-unused-vars */
 
 test('the agent offers its tools by the names and in the order the protocol lists them', () => {
   const unused = () => Promise.reject(new Error('not used here'))

@@ -30,6 +30,7 @@ if (typeof window !== 'undefined' && window.localStorage === undefined) {
     getItem: (key) => items.get(key) ?? null,
     key: (index) => [...items.keys()][index] ?? null,
     removeItem: (key) => void items.delete(key),
+    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- real localStorage turns any value into a string.
     setItem: (key, value) => void items.set(key, String(value)),
   }
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })

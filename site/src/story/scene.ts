@@ -193,6 +193,7 @@ export class StoryScene {
     // The mount's station sits below the plate, where the camera goes for the rewind.
     const station = new Vector3(this.plate.x, this.plate.y - 0.62, this.plate.z);
     const targets = { printer: new Vector3(), plate: this.plate, station };
+    // oxlint-disable-next-line oxc/no-map-spread -- CAMERA is a shared constant, so each key is a copy.
     const keys: Key[] = CAMERA.map((camera) => ({
       ...camera,
       at: at(camera.stage, camera.t),

@@ -33,6 +33,10 @@
     "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
     "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }],
 
+    // House rule: a single-use helper stays next to its one caller, not hoisted to module scope.
+    "unicorn/consistent-function-scoping": "off",
+    // The e2e harness hands the window its scripted dialogs on this global.
+    "eslint/no-underscore-dangle": ["error", { "allow": ["__M3D_E2E_DIALOGS__"] }],
     // Each loop awaits in order on purpose: page cursors, retries, polling, and steps that check state between awaits.
     "eslint/no-await-in-loop": "off",
     // tsc checks return paths. These rules misread React effects that return a cleanup on one path, and exhaustive switches.
@@ -193,6 +197,18 @@
   },
   "overrides": [
     {
+      // No tsconfig covers these Bun scripts, so the type-aware rules see Bun's globals as unresolved types.
+      "files": [".agents/skills/**", "scripts/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-argument": "off"
+      }
+    },
+    {
       // Tests, test helpers, and the mocks the tests share.
       "files": [
         "**/*.test.ts",
@@ -223,8 +239,6 @@
         "typescript/only-throw-error": "off",
         "eslint/no-throw-literal": "off",
         "typescript/no-deprecated": "off",
-        // Helpers inside a test read best next to the steps that use them.
-        "unicorn/consistent-function-scoping": "off",
         "oxc/no-map-spread": "off",
         // A mock of a class must be a class.
         "typescript/no-extraneous-class": "off",

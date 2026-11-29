@@ -291,6 +291,7 @@ export class Chats {
     this.#helperReads.set(project, seq)
     const newest = () => this.#helperReads.get(project) === seq
     const live = new Set(handoffs.map(({ handoff }) => handoff.conversation))
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the awaits below can add watches to the map.
     for (const [id, followed] of [...this.#helperWatches]) {
       if (!newest()) return
       if (followed.project !== project || live.has(id)) continue

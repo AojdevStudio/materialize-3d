@@ -59,7 +59,7 @@ describe('the guide template', () => {
     }
     const hex = (value: string) => {
       const color = value.trim().toLowerCase()
-      return color.length === 4 ? `#${[...color.slice(1)].map((c) => c + c).join('')}` : color
+      return color.length === 4 ? `#${color.slice(1).split('').map((c) => c + c).join('')}` : color
     }
     const tokens = (css: string, selector: string) => {
       const from = css.indexOf(selector)

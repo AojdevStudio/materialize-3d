@@ -81,6 +81,7 @@ async function call<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: o
   const res = await fetch(base + path, {
     method,
     headers: { 'content-type': 'application/json' },
+    // oxlint-disable-next-line unicorn/no-invalid-fetch-options -- GET calls pass no body.
     body: body ? JSON.stringify(body) : undefined,
   })
   const reply = (await res.json()) as WebDriverReply<T>

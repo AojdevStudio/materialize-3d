@@ -80,6 +80,7 @@ export function AstraSwitch({ id, signedIn, on, busy, onChange }: { id: string; 
       <input
         id={id}
         type="checkbox"
+        // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- the native checkbox gives the switch its checked state.
         role="switch"
         checked={signedIn && on}
         disabled={!signedIn || busy}

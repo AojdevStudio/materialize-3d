@@ -88,6 +88,7 @@ export function computerWithRoles(hold: string[] = [], refuse: (change: object) 
     if (init?.method !== undefined) log.push(`${init.method} ${path}`)
     if (hold.includes(path)) await new Promise<void>((resolve) => waiting.push(resolve))
     if (init?.method === 'PUT' && path === '/chats/bracket/roles') {
+      // oxlint-disable-next-line typescript/no-base-to-string -- the window sends this route a JSON string.
       const change = JSON.parse(String(init.body)) as Partial<typeof roles>
       if (refuse(change)) return Response.json({ error: 'GPT 6 Astra was retired by its provider.' }, { status: 400 })
       saves.push(change)

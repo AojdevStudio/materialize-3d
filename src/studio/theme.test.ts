@@ -40,6 +40,7 @@ describe('theme', () => {
 describe('the theme contract', () => {
   it('index.html reads the saved choice before the first paint with the key and rule theme.ts saves it by', async () => {
     const { useTheme } = await import('./theme')
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs index.html's inline boot script, as the page does.
     const boot = new Function(/<script>([\s\S]*?)<\/script>/.exec(page)![1])
     for (const theme of ['dark', 'light']) {
       useTheme.getState().toggle()

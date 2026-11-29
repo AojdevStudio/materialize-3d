@@ -26,6 +26,7 @@ const SEED = 20261127
 type Role = 'lead' | 'helper'
 type Name = (typeof models)[number]['name']
 /** What a picker shows: a model's short name, or None for no helper. */
+// oxlint-disable-next-line typescript/no-redundant-type-constituents -- None stays visible as a choice.
 type Shown = Name | 'None'
 type Action =
   | { kind: 'pick'; role: Role; name: Shown }

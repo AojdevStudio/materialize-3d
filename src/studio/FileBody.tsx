@@ -36,6 +36,7 @@ function HtmlFrame({ url, title }: { url: string; title: string }) {
       title={title}
       src={`${url}${url.includes('?') ? '&' : '?'}${FRAME_THEME.query}=${opened}`}
       onLoad={(event) => postTheme(event.currentTarget, useTheme.getState().theme)}
+      // oxlint-disable-next-line react/iframe-missing-sandbox -- each project is its own m3dfile:// host, so same-origin reaches only that project.
       sandbox="allow-scripts allow-same-origin allow-modals"
       data-testid="html-preview"
     />

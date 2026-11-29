@@ -144,6 +144,7 @@ export default function Sidebar({ projects, current, engine, printer, onOpen, on
           aria-label="Search projects"
           placeholder="Search projects"
           value={search}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the search box opens on request, to be typed in.
           autoFocus
           onChange={(event) => setSearch(event.target.value)}
           onKeyDown={(event) => {
