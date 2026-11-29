@@ -60,6 +60,12 @@ jobs:
       # tauri-build refuses to build the app crate, tests included, until the bundled sidecar exists.
       - name: Build the sidecar
         run: scripts/build-sidecar.sh
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Lint TypeScript (oxlint) and the site's model scripts (ruff)
+        run: bun run lint:ts && bun run lint:py
+      - name: Rust lint (clippy)
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test --lib --locked
@@ -88,6 +94,8 @@ jobs:
           node-version: "24"
       - uses: ./.github/actions/setup-bun
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-mobile
@@ -103,6 +111,9 @@ jobs:
         run: /opt/google/chrome/chrome --version
       - name: Phone and tablet layouts at real screen sizes
         run: bun run test:mobile-layout
+      - name: Mobile Rust lint (clippy)
+        working-directory: src-mobile
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Mobile Rust tests
         working-directory: src-mobile
         run: cargo test --lib --locked
@@ -129,6 +140,10 @@ jobs:
       # Cargo.lock. Its beforeBuildCommand builds the sidecar again, which takes under a second.
       - name: Build the sidecar
         run: scripts/build-sidecar.sh
+      # The Linux job lints the shared code. This run also sees the macOS-only code: the Keychain and the e2e harness.
+      - name: Rust lint (clippy)
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test --lib --locked

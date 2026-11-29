@@ -13,9 +13,12 @@ bun test scripts/ci
 bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts
 bun run build
 bun scripts/release/check-no-e2e-harness.ts
+bun run lint:ts
+bun run lint:py
 
 # Both desktop gates run these on their own platform.
 scripts/build-sidecar.sh
+cd src-tauri && cargo clippy --all-targets --all-features --locked -- -D warnings
 cd src-tauri && cargo test --lib --locked
 test -x "${BAMBU_STUDIO_CLI:?Export BAMBU_STUDIO_CLI for the validated Bambu Studio build.}"
 cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture
@@ -23,6 +26,7 @@ cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture
 # Mobile app checks. The crate embeds the mobile window build.
 bun run build:mobile
 bun run test:mobile-layout
+cd src-mobile && cargo clippy --all-targets --all-features --locked -- -D warnings
 cd src-mobile && cargo test --lib --locked
 
 # macOS desktop build gate. CI covers these commands for a Linux receipt.

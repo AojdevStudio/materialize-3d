@@ -53,7 +53,10 @@ bunx tsc --noEmit
 bun run test
 (cd sidecar && bunx tsc --noEmit && bun test)
 (cd src-tauri && cargo test --lib --locked)
+bun run lint
 ```
+
+`bun run lint` runs oxlint on the TypeScript, ruff on the site's model scripts (through `uvx`), and clippy on both Rust crates. Clippy builds the crates, so run `scripts/build-sidecar.sh` and `bun run build:mobile` first.
 
 The test that slices with a real Bambu Studio is ignored by default. Point `BAMBU_STUDIO_CLI` at the Bambu Studio build that `VALIDATED_VERSIONS` names in `src-tauri/src/bambu/locate.rs`, and run `cargo test --lib --locked studio::slice -- --ignored`.
 
