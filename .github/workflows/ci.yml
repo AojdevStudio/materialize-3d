@@ -61,8 +61,9 @@ jobs:
       - name: Build the sidecar
         run: scripts/build-sidecar.sh
       - uses: astral-sh/setup-uv@v10.3.3
+      # The type-aware rules read the site's types, so its dependencies install first.
       - name: Lint TypeScript (oxlint) and the site's model scripts (ruff)
-        run: bun run lint:ts && bun run lint:py
+        run: (cd site && bun install --frozen-lockfile) && bun run lint:ts && bun run lint:py
       - name: Rust lint (clippy)
         working-directory: src-tauri
         run: cargo clippy --all-targets --all-features --locked -- -D warnings

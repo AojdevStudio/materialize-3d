@@ -39,7 +39,7 @@
     "eslint/no-underscore-dangle": ["error", { "allow": ["__M3D_E2E_DIALOGS__"] }],
     // Each loop awaits in order on purpose: page cursors, retries, polling, and steps that check state between awaits.
     "eslint/no-await-in-loop": "off",
-    // tsc checks return paths. These rules misread React effects that return a cleanup on one path, and exhaustive switches.
+    // These rules misread React effects that return a cleanup on one path, exhaustive switches, and .then callbacks run for their effect.
     "typescript/consistent-return": "off",
     "promise/always-return": "off",
     // Every sort or reverse runs on an array the function just built. The window's ES2020 lib has no toSorted.

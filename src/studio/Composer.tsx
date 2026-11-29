@@ -88,7 +88,7 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
         value={text}
         rows={2}
         placeholder={locked ?? placeholder}
-        // oxlint-disable-next-line jsx-a11y/no-autofocus -- the caller opts in.
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- only the start screen focuses its prompt, where typing is the next step.
         autoFocus={autoFocus}
         data-testid="prompt"
         onChange={(e) => onText(e.target.value)}

@@ -13,6 +13,8 @@ bun test scripts/ci
 bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts
 bun run build
 bun scripts/release/check-no-e2e-harness.ts
+# The type-aware rules read the site's types, so its dependencies install first.
+cd site && bun install --frozen-lockfile
 bun run lint:ts
 bun run lint:py
 

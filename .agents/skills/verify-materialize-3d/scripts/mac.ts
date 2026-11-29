@@ -40,7 +40,7 @@ async function launch(run: Run): Promise<number> {
     `BAMBU_STUDIO_CLI=${process.env.BAMBU_STUDIO_CLI ?? bambu}`,
   ]
   const opened = spawnSync('open', ['-n', '-g', ...envs.flatMap((e) => ['--env', e]), appPath])
-  if (opened.status !== 0) throw new Error(`open failed: ${opened.stderr.toString()}`)
+  if (opened.status !== 0) throw new Error(`open failed: ${String(opened.stderr)}`)
   // Health answers once the harness binds; the webview can take longer to accept scripts.
   let ready = false
   for (let i = 0; i < 120 && !ready; i++) {
@@ -57,7 +57,7 @@ interface CargoMetadata {
 
 function binaryName(): string {
   const meta = spawnSync('cargo', ['metadata', '--no-deps', '--format-version', '1', '--manifest-path', join(root, 'src-tauri/Cargo.toml')])
-  if (meta.status !== 0) throw new Error(`cargo metadata failed: ${meta.stderr.toString()}`)
+  if (meta.status !== 0) throw new Error(`cargo metadata failed: ${String(meta.stderr)}`)
   const { packages } = JSON.parse(meta.stdout.toString()) as CargoMetadata
   const bin = packages.flatMap((p) => p.targets).find((t) => t.kind.length === 1 && t.kind[0] === 'bin')
   if (bin === undefined) throw new Error('cargo metadata names no binary in src-tauri/Cargo.toml')
