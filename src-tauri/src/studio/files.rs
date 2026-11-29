@@ -64,7 +64,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) -> std::io::Result<
 fn list(dir: &Path) -> Result<Vec<ProjectFile>, String> {
     let mut out = Vec::new();
     walk(dir, dir, &mut out).map_err(|e| format!("listing {}: {e}", dir.display()))?;
-    out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    out.sort_by_key(|f| std::cmp::Reverse(f.modified_ms));
     Ok(out)
 }
 

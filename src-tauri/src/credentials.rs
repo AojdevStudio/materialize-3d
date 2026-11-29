@@ -70,8 +70,11 @@ pub(crate) mod tests {
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
 
-    /// Each item's secret in the test store, by service and item name, for the whole test run.
-    static SECRETS: LazyLock<Mutex<HashMap<(String, String), Vec<u8>>>> = LazyLock::new(Mutex::default);
+    /// Each item's secret, by service and item name.
+    type Secrets = HashMap<(String, String), Vec<u8>>;
+
+    /// The test store's secrets, for the whole test run.
+    static SECRETS: LazyLock<Mutex<Secrets>> = LazyLock::new(Mutex::default);
 
     /// An item in the test store. Every entry for the same service and item name reads the same secret, as in the real
     /// store.
@@ -81,7 +84,7 @@ pub(crate) mod tests {
 
     impl TestItem {
         /// An item whose name ends in `fails.call` fails every call, the way a locked Keychain does.
-        fn reach(&self) -> keyring::Result<std::sync::MutexGuard<'static, HashMap<(String, String), Vec<u8>>>> {
+        fn reach(&self) -> keyring::Result<std::sync::MutexGuard<'static, Secrets>> {
             if self.key.1.ends_with("fails.call") {
                 return Err(keyring::Error::PlatformFailure("locked".into()));
             }
