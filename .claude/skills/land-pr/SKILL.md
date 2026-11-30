@@ -1,9 +1,9 @@
 ---
 name: land-pr
-description: Drive an open pull request to merge-ready (reviewed, CI green, comments resolved, spec fidelity checked, project verify skills passed, review bot passed on the head), then merge under the merge policy (on its own at medium merge danger or lower, otherwise on the owner's word). Owns the review-bot pass signal, the convergence rule for fix rounds, spec fidelity, and merge proof. Use after open-pr, for "babysit", "get it green", "address the review comments", "fix the failing checks", or any `gh pr merge`.
+description: "Drive an open PR to merge-ready (CI green, comments resolved, review bot passed) and merge under the merge policy. Use after open-pr, for babysit, get it green, fix the checks, or any gh pr merge."
 metadata:
   category: git/pr
-  lanes: [claude, codex, pi]
+  lanes: [claude, codex, pi, gemini]
   machines: [universal]
   requires: [bun, git, gh]
 ---
@@ -55,7 +55,7 @@ A stale PR costs more than one more round. Keep fixing while each round makes pr
    - For a flake, run `gh run rerun <id> --failed`, and keep the merge pinned to that same head.
    - When it matches nothing, treat it as a real break and fix it in a new commit. A failure in code the diff does not touch can still come from the diff. If you think the fault is outside the PR, reproduce it on the base branch first, then file an issue for it. Filing an issue alone proves nothing.
 
-   A check that runs on `pull_request_target`, such as the PR body contract, reads the event saved when it started, so `gh run rerun` replays the old PR body and fails the same way. Only a new event checks the current body: an edit, a push, a close and reopen, or marking a draft ready for review. A red mark from an earlier body is stale only when a run that a later event started checked the current body on the same head and passed.
+   The PR body contract check reads the PR's current title, body, and draft state from the API when it runs (kit version 106 and later), so `gh run rerun` on the current head checks the current body. A rerun of a run whose head is no longer the PR's head fails by design. An older install reads the event saved when the run started, so there a rerun replays the old body, and only a new event (an edit, a push, a close and reopen, or marking a draft ready) checks the current body. Either way, a red mark from an earlier body is stale only when a later run on the same head checked the current body and passed.
 3. **Handle review comments.** Fetch them with `gh api repos/{owner}/{repo}/pulls/<n>/comments` and `.../reviews`. Fix, decline with a reason, or defer to an issue. Add each to the PR body's Review table.
    - Mark each Pullfrog finding that the local review missed with `missed locally` in its Reason cell, so the local review instructions can learn from it.
    - List unresolved threads with variables. Set `owner`, `repo`, and `pr` from the PR, then copy the returned thread ID into `thread_id`. Pagination includes threads after the first 50.

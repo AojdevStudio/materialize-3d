@@ -20,7 +20,8 @@
  * because a repo guessed from the cwd or the environment can differ from the one gh merges.
  *
  * PULLFROG_OFF holds the repos where the owner turned the pass signal off on purpose: the kit's
- * source repo and a private repo (2026-11-14). They merge without it, but only on the rest of the
+ * source repo and a private repo (2026-11-14), and a private repo that merges on proof since
+ * 2026-11-28. They merge without it, but only on the rest of the
  * evidence on the exact head: the merge names the repo, GitHub reports the merge state `clean`,
  * the kit's own PR_CHECK ran, every latest check-run and commit status is green, and the PR's
  * blast radius is low or medium. A clean state also means no check a ruleset requires is missing.
@@ -74,10 +75,11 @@ const BOT_EXEMPT = new Set([
   "sha256:1d:94:6d:e3:13:45:05:7e:9e:52:3d:ad:12:96:ef:f1:08:23:ae:2a:10:42:fe:92:de:d2:bb:c1:78:cb:ee:3d",
 ]);
 
-/** Exactly the repos the owner named on 2026-11-14 (homelab#1833). No wildcard, token, or env override adds one. */
+/** Exactly the repos the owner named on 2026-11-14 and 2026-11-28. No wildcard, token, or env override adds one. */
 const PULLFROG_OFF = new Set([
   "sha256:61:59:f3:8c:55:de:a3:14:c9:6c:15:a2:b5:dd:f2:ed:d3:2a:5b:51:01:9c:9d:0b:45:21:e2:ff:07:7c:08:15",
   "sha256:4a:c0:47:14:8a:92:08:ac:39:97:92:99:cf:6c:d0:c8:7c:99:98:3c:9f:c9:9f:c9:ff:5e:c5:b9:af:e1:3b:a2",
+  "sha256:0c:d8:a0:10:ce:aa:d8:8f:fe:18:8f:c3:f6:f7:b7:71:00:9f:79:0e:11:a2:7d:f6:83:74:d7:0b:9f:3e:61:78",
 ]);
 
 /** The check-run of the kit's own pr-kit workflow. Every repo with the kit runs it, so its absence means CI did not run. */

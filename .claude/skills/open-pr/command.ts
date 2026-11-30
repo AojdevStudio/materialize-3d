@@ -34,9 +34,11 @@
  *
  * Limit: this is a static read of the command text. `eval "gh ..."`, `gh api "$P"`, aliases, shell
  * functions, globs, and profile settings are not followed. A script a shell runs as an operand
- * (`bash script.sh`), a program a shell reads through a pipe from any other command (`curl ... | bash`), or
- * one the outer shell splices an expansion into as an argument, is not read, and the gate allows it, as it
- * allows `eval`. Arithmetic also evaluates the value of each variable it names, so `x='a[$(cmd)]'; : $((x))` runs cmd and
+ * (`bash script.sh`), or one the outer shell splices an expansion into as an argument, is not read, and the
+ * gate allows it, as it allows `eval`. A shell at the command head with no script and no -c script is refused
+ * unless it reads a heredoc, here-string, or echo the gate reads, since a caller or another command such as
+ * `curl ... | bash` can feed it anything. With -n a shell runs nothing, but a computed word after it can be
+ * `+n`, so only `bash -n -- "$f"`, with a literal `--`, is read as a syntax check. Arithmetic also evaluates the value of each variable it names, so `x='a[$(cmd)]'; : $((x))` runs cmd and
  * `x=HOME=0; : $((x))` sets HOME. The gate reads only the names and substitutions written in the expansion. A program a shell reads from a `<` or `<>` file is opaque, since a path can reach a heredoc,
  * a pipe, or a descriptor, so `bash < script.sh` is refused even when the script holds no PR command. fish, csh,
  * tcsh, yash, posh, and Korn shells other than plain ksh (mksh, ksh93, pdksh) take options the gate does not model,
@@ -1981,11 +1983,24 @@ function command(seg: Segment, found: Head, ctx: Ctx): PrCommand[] {
     const fed = ctx.fds || stdinOf(seg, ctx) !== undefined || descriptors(ctx.scope);
     const plain = words.slice(first + 1, operand - 1).every((w) => /^-[euxv]+$/.test(w));
     const operandOnly = ended && plain && !fed && !splits(option, ctx.scope);
+    // With -n the shell reads and runs nothing, startup files included, until a later word turns it off (`+n`, `+nl`, `+o noexec`).
+    // Only a literal `--` makes every later word an operand, so `bash -n -- "$f"` is a syntax check and `bash -n "$f"` is not.
+    const options = words.slice(first + 1, operand);
+    const noexec = ended && options.every((w) => w === "--" || /^-[euxvn]+$/.test(w)) && options.some((w) => /^-\w*n/.test(w));
     // A literal /dev/stdin, /dev/fd/0, or /proc/self/fd/0 makes stdin the program, which stdinShell reads.
     const descriptor = fed && !stdin && words[operand] !== undefined && !STDIN.test(option) && !fileOperand(option, ctx);
     const cluster = words.slice(first + 1, operand).some((w) => computed(w, ctx.scope));
-    if (foreign || cluster || (!script && (descriptor || (!operandOnly && computed(option, ctx.scope) && (option.startsWith("\0") || splits(option, ctx.scope)))))) {
+    if (foreign || cluster || (!script && (descriptor || (!operandOnly && !noexec && computed(option, ctx.scope) && (option.startsWith("\0") || splits(option, ctx.scope)))))) {
       return [{ ...at(seg, ctx), kind: "opaque", part: "shell" }];
+    }
+    // A shell at the command head with no script file and no -c script runs the commands on its stdin. With no stdin of its
+    // own here, that is whatever a caller feeds, such as a function's, which the gate does not follow, so it is refused, and so
+    // is a program the gate does not read, such as curl output. A heredoc, here-string, or echo it reads is scanned below.
+    // `bash --version` and `command -v bash` print and exit, and `cat x.sh | bash -n` runs nothing.
+    const prints = options.some((w) => w === "--version" || w === "--help") || words.slice(0, first).some((w) => /^-[pvV]*[vV][pvV]*$/.test(w)) || (options.length > 0 && options.every((w) => /^-[euxvn]+$/.test(w)) && options.some((w) => /^-\w*n/.test(w)));
+    const input = stdinOf(seg, ctx);
+    if (first === found.at && !prints && stdinShell(words, first, first + 1) === first && (input === undefined || input === "unseen")) {
+      return [{ ...at(seg, ctx), kind: "opaque", part: "program" }];
     }
   }
   const shell = shellScript(words, from, to);

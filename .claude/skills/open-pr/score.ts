@@ -15,11 +15,12 @@
  * Jev four questions in one call (door, reach, likelihood, control) and combines the answers in
  * code (combine). A diff too large for one call is rated in parts (statesFor). Each axis keeps the
  * worst answer any part gave, and code combines those once. A line too long for any part reaches
- * Jev as its byte length and SHA-256 (unreadableLine), and such a PR is rated at least medium
- * (HIDDEN_LINE_FLOOR). When it cannot rate the PR (no key, Jev or
- * GitHub failed, or the diff is empty or cannot be split without losing a line) it posts `error`
- * with the reason, never a rating.
- * The run then exits 1.
+ * Jev as its byte length and SHA-256 (unreadableLine), and such a PR is rated at least high
+ * (HIDDEN_LINE_FLOOR), so the owner decides its merge. A diff that cannot be split within the
+ * request bound is never sent to Jev. It is rated high with the reason "Too large to score"
+ * (TooLarge), so the owner decides its merge and the run exits 0. When it cannot rate the PR for
+ * any other reason (no key, Jev or GitHub failed, or the diff is empty) it posts `error` with the
+ * reason, never a rating. The run then exits 1.
  * The status's run link identifies the comparison and metadata with a SHA-256 fingerprint.
  * The job log records that fingerprint and the actual radius. land-pr verifies both through
  * GitHub's attempt-scoped log API instead of trusting the caller-supplied status text.
@@ -56,7 +57,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
  */
 const REQUEST_BYTE_BUDGET = 30_000;
 /** The lowest radius a PR gets when any line reached Jev only as an unreadableLine marker (Ossie, 2026-11-13). */
-const HIDDEN_LINE_FLOOR: Radius = "medium";
+const HIDDEN_LINE_FLOOR: Radius = "high";
 /** Bound model work and keep scoring inside the workflow's five-minute job limit. */
 const MAX_PARTS = 24;
 const SCORING_REQUEST_WINDOWS = 6;
@@ -185,13 +186,21 @@ const worst = (a: Rating, b: Rating): Rating => ({
   control: worse(CONTROL_DANGER, a.control, b.control),
 });
 
-export type Outcome = { state: "success"; radius: Radius; axes: Rating } | { state: "error"; why: string };
+/** Jev rated every part. */
+export type Rated = { state: "success"; radius: Radius; axes: Rating };
+/** The diff cannot be split within REQUEST_BYTE_BUDGET, so Jev never read it. It is high, so the owner decides (Engineering Lead, 2026-11-26). */
+export type TooLarge = { state: "success"; radius: "high"; tooLarge: string };
+type Failed = { state: "error"; why: string };
+export type Outcome = Rated | TooLarge | Failed;
 
 const shown = (value: string) => value.replace("_", "-");
 /** The `success` description. danger.ts reads the radius back from its first words. */
-export const describeRating = (r: Extract<Outcome, { state: "success" }>) =>
+export const describeRating = (r: Rated) =>
   `Blast radius ${r.radius}. ${(Object.keys(r.axes) as (keyof Axes)[]).map((k) => `${k} ${shown(r.axes[k].value)} ${r.axes[k].p.toFixed(2)}`).join(", ")}.${r.radius === radiusOf(r.axes) ? "" : " Floor: a hidden line."}`;
 export const RATING = /^Blast radius (none|low|medium|high)\b/;
+export const TOO_LARGE = "Too large to score";
+/** The description of any rating, rated or too large. */
+export const describeOutcome = (r: Rated | TooLarge) => ("tooLarge" in r ? `Blast radius ${r.radius}. ${TOO_LARGE}: ${r.tooLarge}. The owner decides.` : describeRating(r));
 /** Credential shapes, replaced before anything leaves the runner (from the jev-ask skill's client). */
 const SECRET_SHAPES: readonly (readonly [RegExp, string])[] = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED]"],
@@ -260,15 +269,16 @@ const unreadableLine = (line: string) => {
 /** The parts Jev reads, and whether any line reached Jev only as an unreadableLine marker. */
 type Parts = { states: JevState[]; hidden: boolean };
 
-function statesFor(pr: { title: string; body: string }, diff: string): Parts | string {
+/** The parts, or why the diff cannot be split within the bound. The reason fits the status description. */
+function statesFor(pr: { title: string; body: string }, diff: string): Parts | { tooLarge: string } {
   const whole = jevState(pr, diff);
   if (requestBytes(whole) <= REQUEST_BYTE_BUDGET) return { states: [whole], hidden: false };
   const lines = whole.diff.split("\n");
   const inventory = lines.filter((line) => line.startsWith("diff --git ")).map((line) => line.replace(/^diff --git a\/(.+) b\/\1$/, "$1")).join("\n");
   const label = `[Scorer note: this is one part of a complete diff, not a patch to apply. Every text line appears in some part, as its text or, when it is too long for any part, as a marker with its byte length and SHA-256 that hides its text. File and hunk headers repeat at boundaries. Other parts contain the remaining source. The worst answer on each axis across all parts counts. Full file inventory follows.]\n${inventory}\n[Part source follows.]\n`;
   const part = (source: string[]): JevState => ({ ...whole, diff: label + source.join("\n") });
-  const tooLarge = `cannot split the diff within the ${REQUEST_BYTE_BUDGET}-byte request bound`;
-  if (requestBytes(part([])) > REQUEST_BYTE_BUDGET) return `${tooLarge}: its title, body, questions, and file inventory do not fit. The owner decides.`;
+  const bound = `${REQUEST_BYTE_BUDGET} bytes`;
+  if (requestBytes(part([])) > REQUEST_BYTE_BUDGET) return { tooLarge: `the title, body, and file inventory do not fit in ${bound}` };
   const parts: JevState[] = [];
   let source: string[] = [];
   let fileHeaders: string[] = [];
@@ -286,11 +296,11 @@ function statesFor(pr: { title: string; body: string }, diff: string): Parts | s
       }
     }
     if (requestBytes(part([...source, line])) > REQUEST_BYTE_BUDGET) {
-      if (!source.length) return `${tooLarge}: a source line does not fit. The owner decides.`;
+      if (!source.length) return { tooLarge: `a source line does not fit in ${bound}` };
       parts.push(part(source));
-      if (parts.length >= MAX_PARTS) return `${tooLarge}: it needs more than ${MAX_PARTS} parts. The owner decides.`;
+      if (parts.length >= MAX_PARTS) return { tooLarge: `it needs more than ${MAX_PARTS} parts of ${bound}` };
       source = startsFile ? [] : [...fileHeaders, ...(startsHunk || hunkHeader === undefined ? [] : [hunkHeader])];
-      if (requestBytes(part([...source, line])) > REQUEST_BYTE_BUDGET) return `${tooLarge}: a source line and its file context do not fit. The owner decides.`;
+      if (requestBytes(part([...source, line])) > REQUEST_BYTE_BUDGET) return { tooLarge: `a source line and its file context do not fit in ${bound}` };
     }
     source.push(line);
     if (startsFile) {
@@ -348,9 +358,9 @@ function levelOf<T extends string>(answer: unknown, levels: readonly T[]): Answe
 }
 
 /** Jev's four answers as a rating, combined in code. */
-export function rate(response: unknown): Outcome {
+export function rate(response: unknown): Rated | Failed {
   const answers = isObj(response) && isObj(response.answers) ? response.answers : {};
-  const fail = (axis: string, why: string): Outcome => ({ state: "error", why: `Jev answered ${axis} with ${why}.` });
+  const fail = (axis: string, why: string): Failed => ({ state: "error", why: `Jev answered ${axis} with ${why}.` });
   const door = choiceOf(answers.door, DOORS);
   if (typeof door === "string") return fail("door", door);
   const reach = levelOf(answers.reach, REACHES);
@@ -411,7 +421,7 @@ async function judge(run: ScoreRun): Promise<Outcome> {
     return { state: "error", why: "the inputs contain private-key markers. Remove the key or markers before scoring." };
   }
   const split = statesFor(event, diff);
-  if (typeof split === "string") return { state: "error", why: split };
+  if ("tooLarge" in split) return { state: "success", radius: "high", tooLarge: split.tooLarge };
   const requestTimeout = run.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const expiresAt = performance.now() + SCORING_REQUEST_WINDOWS * requestTimeout;
   let axes: Rating | undefined;
@@ -424,12 +434,13 @@ async function judge(run: ScoreRun): Promise<Outcome> {
   }
   if (axes === undefined) return { state: "error", why: "the diff gave no part to rate." };
   const radius = radiusOf(axes);
-  // Jev never read a hidden line, so it cannot vouch for it. The rating never goes below medium (HIDDEN_LINE_FLOOR).
+  // Jev never read a hidden line, so it cannot vouch for it. The rating never goes below high (HIDDEN_LINE_FLOOR),
+  // because medium still lets an agent merge on its own.
   return { state: "success", radius: split.hidden ? RADII[Math.max(RADII.indexOf(radius), RADII.indexOf(HIDDEN_LINE_FLOOR))] : radius, axes };
 }
 
 /** One Jev call on one state, as a rating. */
-async function ask(run: ScoreRun, key: string, state: JevState): Promise<Outcome> {
+async function ask(run: ScoreRun, key: string, state: JevState): Promise<Rated | Failed> {
   const jevRes = await run.fetch(JEV_ENDPOINT, {
     method: "POST",
     headers: { "content-type": "application/json", Authorization: `Bearer ${key}` },
@@ -451,7 +462,7 @@ async function ask(run: ScoreRun, key: string, state: JevState): Promise<Outcome
 /** Scores the PR and posts the status. Throws only when GitHub refuses the status itself. */
 export async function score(run: ScoreRun): Promise<Outcome> {
   const outcome = await judge(run).catch((err: unknown): Outcome => ({ state: "error", why: `the scorer failed: ${err instanceof Error ? err.message : String(err)}` }));
-  const description = outcome.state === "success" ? describeRating(outcome) : `Not rated: ${outcome.why}`;
+  const description = outcome.state === "success" ? describeOutcome(outcome) : `Not rated: ${outcome.why}`;
   const res = await run.fetch(`${run.api}/repos/${run.repo}/statuses/${run.event.headSha}`, {
     method: "POST",
     headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${run.token}`, "X-GitHub-Api-Version": "2022-11-28" },
@@ -485,7 +496,7 @@ if (import.meta.main) {
   });
   if (outcome.state === "success") {
     console.log(evidenceLine(event, outcome.radius));
-    console.log(`${STATUS_CONTEXT}: ${describeRating(outcome)}`);
+    console.log(`${STATUS_CONTEXT}: ${describeOutcome(outcome)}`);
   }
   else {
     console.error(`${STATUS_CONTEXT}: ${outcome.state}. ${outcome.why}`);
