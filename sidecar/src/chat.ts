@@ -24,6 +24,7 @@ import {
   type WatchHandle,
 } from '@earendil-works/pi-durable'
 import type { ConversationView } from '@earendil-works/pi-durable'
+import { nullable, obj, opt, str } from '@earendil-works/pi-schema'
 import { leaves, WORKFLOW, WORKFLOW_VERSION } from './agent'
 import type { Busy } from './busy'
 import { type SentMessage, UserMessage } from './entries'
@@ -53,6 +54,11 @@ import { deviceDraft, DraftChanged, RoleRetired, sendName, type Store } from './
 import { chatEntry } from './transcript'
 
 const context: Context = BACKGROUND_CONTEXT
+
+/** A model as the window or a paired device names it, before `Chats` checks that pi-ai can run it. */
+export const model = obj({ provider: str(), modelId: str() })
+/** The roles a send carries or a role change saves. `helper: null` lets the lead work alone. */
+export const roles = obj({ lead: opt(model), helper: opt(nullable(model)) })
 
 /** What a project's current turn runs with, frozen in the commit that sent it. */
 const TurnDoc = defineDoc<{ turn: Turn | null }>({
@@ -451,8 +457,27 @@ export class Chats {
   /**
    * Sends the draft saved as revision `rev` under `key`, a project id or `START`, and answers the project it went to.
    */
-  send(key: string, rev: number, pair?: SentRoles): Promise<Project> {
+  async send(key: string, rev: number, pair?: SentRoles): Promise<Project> {
+    if (pair !== undefined) this.#refuseUnrunnable(pair)
     return this.#send(key, rev, key, pair)
+  }
+
+  /**
+   * Saves a project's roles, from the window or a paired device, and tells both. A model pi-ai cannot run is refused here,
+   * and a retired one by the store. Either refusal saves neither role.
+   */
+  async setRoles(id: string, change: SentRoles): Promise<Project> {
+    this.#refuseUnrunnable(change)
+    const project = await this.#o.store.setRoles(id, change)
+    this.#o.emit({ type: 'project', project })
+    return project
+  }
+
+  /** Refuses roles naming a model pi-ai cannot run, before anything is saved. */
+  #refuseUnrunnable({ lead, helper }: SentRoles): void {
+    for (const role of [lead, helper]) {
+      if (role !== undefined && role !== null && this.#o.models.getModel(role.provider, role.modelId) === undefined) throw new Error(`${role.provider} has no model ${role.modelId}`)
+    }
   }
 
   /**

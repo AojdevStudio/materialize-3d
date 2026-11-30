@@ -1,19 +1,17 @@
-import type { Models } from '@earendil-works/pi-ai'
 import { arr, bool, compile, int, lit, nullable, obj, opt, str, union } from '@earendil-works/pi-schema'
 import { toolchain, toolchainNeeds } from './agent'
-import type { Chats } from './chat'
+import { type Chats, model, roles } from './chat'
 import type { Handlers, Host } from './host'
 import type { Logins } from './inference'
 import type { Mobile } from './mobile'
 import { offered } from './offered'
 import { savePicture } from './pictures'
-import { type AppState, type ModelChoice, type Need, PLATES, type Project, PROVIDERS, SETUP_STEPS, type SidecarEvent, THINKING } from './protocol'
+import { type AppState, type Need, PLATES, PROVIDERS, SETUP_STEPS, type SidecarEvent, THINKING } from './protocol'
 import type { Store } from './store'
 
 export interface Services {
   host: Host
   store: Store
-  models: Models
   logins: Logins
   chats: Chats
   version: string
@@ -28,30 +26,9 @@ export interface Services {
 
 const step = union(SETUP_STEPS.map((value) => lit(value)))
 const thinking = union(THINKING.map((value) => lit(value)))
-export const model = obj({ provider: str(), modelId: str() })
 const plate = union(PLATES.map((value) => lit(value)))
 const printer = obj({ machine: str({ minLength: 1 }), process: str({ minLength: 1 }), filament: str({ minLength: 1 }), plate: opt(plate) })
 const provider = union(PROVIDERS.map((value) => lit(value)))
-
-/**
- * Saves a project's roles, from the window or a paired device, and tells both. A model pi-ai cannot run is refused here,
- * and a retired one by the store. Either refusal saves neither role.
- */
-export async function saveRoles(
-  { store, models, emit }: Pick<Services, 'store' | 'models' | 'emit'>,
-  id: string,
-  change: { lead?: ModelChoice; helper?: ModelChoice | null },
-): Promise<Project> {
-  for (const model of [change.lead, change.helper]) {
-    if (model !== undefined && model !== null && models.getModel(model.provider, model.modelId) === undefined) throw new Error(`${model.provider} has no model ${model.modelId}`)
-  }
-  const project = await store.setRoles(id, change)
-  emit({ type: 'project', project })
-  return project
-}
-
-/** The models both roles offer: the newest version of each family, for the providers the person signed in to. */
-export const offeredModels = async (store: Store, logins: Logins) => logins.runnable(offered(store.catalog))
 
 /**
  * Every method the window can call, each parsed at the pipe before it runs. `sidecar/test/protocol.test.ts` checks that
@@ -134,13 +111,8 @@ export function handlers(services: Services) {
     },
     'chat.open': { params: compile(obj({ project: str() })), run: ({ project }) => chats.open(project) },
     'chat.send': {
-      params: compile(obj({ key: str({ minLength: 1 }), rev: int(), pair: opt(obj({ lead: opt(model), helper: opt(nullable(model)) })) })),
-      run: async ({ key, rev, pair }) => {
-        for (const role of pair === undefined ? [] : [pair.lead, pair.helper]) {
-          if (role !== undefined && role !== null && services.models.getModel(role.provider, role.modelId) === undefined) throw new Error(`${role.provider} has no model ${role.modelId}`)
-        }
-        return { project: await chats.send(key, rev, pair) }
-      },
+      params: compile(obj({ key: str({ minLength: 1 }), rev: int(), pair: opt(roles) })),
+      run: async ({ key, rev, pair }) => ({ project: await chats.send(key, rev, pair) }),
     },
     'chat.stop': {
       params: compile(obj({ project: str() })),
@@ -156,18 +128,14 @@ export function handlers(services: Services) {
         return null
       },
     },
-    'models.list': { params: compile(obj({})), run: () => offeredModels(store, logins) },
+    'models.list': { params: compile(obj({})), run: () => logins.runnable(offered(store.catalog)) },
     'projects.setLead': {
       params: compile(obj({ project: str(), model })),
-      run: async ({ project, model }) => {
-        return saveRoles(services, project, { lead: model })
-      },
+      run: ({ project, model }) => chats.setRoles(project, { lead: model }),
     },
     'projects.setHelper': {
       params: compile(obj({ project: str(), model: nullable(model) })),
-      run: async ({ project, model }) => {
-        return saveRoles(services, project, { helper: model })
-      },
+      run: ({ project, model }) => chats.setRoles(project, { helper: model }),
     },
     'projects.status': { params: compile(obj({})), run: () => chats.status() },
     'projects.markPrinted': {
