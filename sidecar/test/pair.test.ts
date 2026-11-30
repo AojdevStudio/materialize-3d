@@ -269,6 +269,19 @@ describe('a chat send runs its pending picks and the saved roles', () => {
 })
 
 describe('a pair', () => {
+  test('naming a model pi-ai cannot run is refused by the pickers and by a chat send, and leaves the saved roles and their count', async () => {
+    const where = scratch()
+    const app = await start(where, 'models')
+    const id = await project(app, FAUX_A, FAUX_B)
+    const before = await projectIn(app, id)
+    const missing = { provider: 'faux', modelId: 'faux-z' }
+    await expect(app.call('projects.setHelper', { project: id, model: missing })).rejects.toThrow('faux has no model faux-z')
+    const { rev } = (await app.call('drafts.set', { key: id, text: 'which model?', attachments: [] })) as { rev: number }
+    await expect(app.call('chat.send', { key: id, rev, pair: { helper: missing } })).rejects.toThrow('faux has no model faux-z')
+    expect(await projectIn(app, id)).toEqual(before)
+    await app.quit()
+  }, 60_000)
+
   test('with no helper, the lead works alone and is not offered the helper tool', async () => {
     const where = scratch()
     const app = await start(where, 'models')

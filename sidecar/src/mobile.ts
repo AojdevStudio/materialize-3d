@@ -7,14 +7,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
-import type { Models } from '@earendil-works/pi-ai'
-import { arr, compile, int, nullable, obj, opt, str, type Validator } from '@earendil-works/pi-schema'
+import { arr, compile, int, obj, str, type Validator } from '@earendil-works/pi-schema'
 import type { Server } from 'bun'
 import { renderSVG } from 'uqr'
-import type { Chats } from './chat'
+import { type Chats, roles as roleChange } from './chat'
 import { chatFolder, modelFiles, openModelFile } from './folder'
 import type { Logins } from './inference'
-import { model, offeredModels, saveRoles } from './methods'
+import { offered } from './offered'
 import { savePicture } from './pictures'
 import type { Computer, MobileChat, MobilePairing, PairedDevice, SidecarEvent } from './protocol'
 import { readServe } from './serve'
@@ -120,7 +119,6 @@ export class PhoneEvents {
 export interface MobileOptions {
   store: Store
   chats: Chats
-  models: Models
   logins: Logins
   version: string
   /** The folder a phone draft's pictures are kept in, as the window's pasted pictures are. */
@@ -199,7 +197,7 @@ const json = (value: unknown) => Response.json(value)
 
 const drafted = compile(obj({ text: str(), pictures: arr(obj({ name: str({ pattern: '^[^./][^/]*$' }), data: str() })) }))
 const sent = compile(obj({ rev: int() }))
-const roles = compile(obj({ lead: opt(model), helper: opt(nullable(model)) }))
+const roles = compile(roleChange)
 const pairs = compile(obj({ code: str(), name: str({ minLength: 1, maxLength: 100 }) }))
 
 /** The phone service. A port it cannot listen on leaves it off, with the reason, and the rest of the sidecar runs. */
@@ -269,7 +267,7 @@ export class Mobile {
     }
     return [
       { method: 'GET', path: '/api/v1/computer', run: async (_, __, device) => json({ ...(await this.#computer()), device }) },
-      { method: 'GET', path: '/api/v1/models', run: async () => json(await offeredModels(store, logins)) },
+      { method: 'GET', path: '/api/v1/models', run: async () => json(await logins.runnable(offered(store.catalog))) },
       {
         method: 'GET',
         path: '/api/v1/chats',
@@ -323,7 +321,7 @@ export class Mobile {
         path: '/api/v1/chats/:project/roles',
         run: async (request, params) => {
           const { id } = await project(params)
-          const { model: lead, helper } = await saveRoles(this.#o, id, await body(request, roles))
+          const { model: lead, helper } = await chats.setRoles(id, await body(request, roles))
           return json({ lead, helper })
         },
       },
