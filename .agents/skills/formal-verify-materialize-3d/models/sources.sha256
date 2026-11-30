@@ -2,5 +2,5 @@
 55f78b0e85e0526ac1d5b14b9fe6ed0066592dbb77bb34bb35a22b2e237a56e8  src-tauri/src/updater.rs
 b153acda66a3e3732dabb90351785efdfcbfeeb9fa1f06685aa2f57c04c21e47  src-tauri/src/sidecar.rs
 8457fa660347432c3b20185682abc8e6a42f541e836714d0031d987174a6ebc1  sidecar/src/busy.ts
-4beb24d0660d939fc2a7e6d05aa7e0f9c45525f88217b354f0ed25241854a9a5  sidecar/src/chat.ts
+99cbd136e06bd79d29cacaef4ebe0ed2ee979ef1dca624bc3ef7ecfd7e52eb4e  sidecar/src/chat.ts
 4bb884de2c13d24e76ef9b0ed1da272d3b0e7c5b408bc0e5e38d4978fa7f4ccd  sidecar/src/app.ts

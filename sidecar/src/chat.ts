@@ -463,8 +463,8 @@ export class Chats {
   }
 
   /**
-   * Saves a project's roles, from the window or a paired device, and tells both. A model pi-ai cannot run is refused here,
-   * and a retired one by the store. Either refusal saves neither role.
+   * Saves a project's roles, from the window or a paired device, and tells both. A model pi-ai cannot run is refused,
+   * and the refusal saves neither role. A saved role lets go of the retirement its chat recorded for that role.
    */
   async setRoles(id: string, change: SentRoles): Promise<Project> {
     this.#refuseUnrunnable(change)
