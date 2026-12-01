@@ -44,6 +44,8 @@ Exit 0 means every verdict matches the recorded one. Exit 1 means at least one d
 
 `--mutants` runs each broken variant of the code, named by `Mutant` in `UpdateRestart.tla`. Each one must fail its check. This shows that the passing checks can fail.
 
+The `pr-kit` check also runs this model on every PR, from `.github/flow-models.txt`, with everystate instead of TLC. everystate reads each config as it is, so `models/Flow*.cfg` hold what check.sh adds at run time: the `Mutant`, the invariant, and `CHECK_DEADLOCK FALSE` in place of `-deadlock`. `FlowHolds.cfg` checks the three invariants and must hold. Each other `Flow*.cfg` sets one mutant and the invariant check.sh pairs it with, and must fail. The liveness checks stay in check.sh only. When you add a mutant or an invariant, add its config and its line in the list in the same PR, and name that entry in the PR's Flow section.
+
 | Mutant | The code change it stands for | Check it fails |
 |---|---|---|
 | `split-close` | `close_when_idle` reads `running`, then closes the gate in a second send. | `gate-held-until-restart` |
