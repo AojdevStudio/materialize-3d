@@ -1,6 +1,6 @@
 ---
 name: formal-verify-materialize-3d
-description: Model-check, with TLC, what the in-app update's restart can cut off: the sidecar's turns and the slices Rust runs for them. Prove, with Kani, that no 3MF can crash or fool the reading of its print info. Use when a change touches the build gate, update_install or install_when_idle, how a turn or a slice takes its pass, `src-tauri/src/studio/print_info.rs`, or when asked to recheck these models or proofs.
+description: Model-check, with TLC, what the in-app update's restart can cut off: the sidecar's turns and the slices Rust runs for them. Prove, with Kani, bounded properties of the helpers that read a 3MF's print info: the metadata size cap, the plate time and gram sums, and the filament slot lookup. Use when a change touches the build gate, update_install or install_when_idle, how a turn or a slice takes its pass, `src-tauri/src/studio/print_info.rs`, or when asked to recheck these models or proofs.
 ---
 
 # Formal verification for Materialize 3D
@@ -96,9 +96,9 @@ Keep each model action one indivisible step in the code. When the code changes o
 - Bounds: two tasks (a slice and a Studio turn), each holding at most one pass. Two update runs. `update-wakes` limits each task to two starts, so that work stops. It also assumes that each running task ends, and that the updater's wait loop keeps getting scheduled (the `Fairness` conjuncts in `UpdateRestart.tla`). The other checks have no limit on starts.
 - Not covered: the download and its signature check, writes to the sidecar's store after the install (the store survives an exit), and the UI in `src/update/store.ts`. The check of a printer setting (the `printer.check` request, `slice_requests::check`) holds no pass. A restart may cut it off, because the setting is saved only after it answers and its preset cache is written whole or not at all.
 
-## Kani proofs of the 3MF reading
+## Kani proofs of the 3MF print info helpers
 
-Kani is a bounded model checker for Rust. It tries every input within the stated bounds, and it fails a proof on any panic, overflow, or out-of-bounds index it can reach. The proofs live in the `proofs` module at the end of `src-tauri/src/studio/print_info.rs`, under `#[cfg(kani)]`. Each one calls the helper that production calls. Kani cannot usefully explore the zip reader, the XML parser, or `str::parse`, so those helpers take what the parsers return.
+Kani is a bounded model checker for Rust. It tries every input within the stated bounds, and it fails a proof on any panic, overflow, or out-of-bounds index it can reach. The proofs live in the `proofs` module at the end of `src-tauri/src/studio/print_info.rs`, under `#[cfg(kani)]`. Each one calls the helper that production calls. Kani cannot usefully explore the zip reader, the XML parser, or `str::parse`, so those helpers take what the parsers return. The proofs cover these helpers within their bounds, not the whole reading. The values they check are what the file reports, so a finite, plausible value can still differ from the real print.
 
 Run them from `src-tauri` with Kani 0.68.0, after `scripts/build-sidecar.sh` and `bun run build` (tauri-build needs both). Nothing here installs Kani. Without it, say plainly that the proofs were not checked.
 
@@ -131,4 +131,4 @@ Each rule fails its proof when the code breaks it. Plant the change by hand, run
 | `finite` drops its `is_finite` filter | `only_finite_numbers_are_measures`, `grams_are_finite_or_absent` |
 | `slot_preset` indexes `presets.get(slot - 1)` | `any_slot_finds_its_preset_or_none` |
 
-Not covered: the zip reader, the XML and JSON parsers, the preset name shortening, and `entry`'s three lines that hand `within_limit` the zip's real read. The unit tests in the same file cover those.
+Not covered: the zip reader, the XML and JSON parsers, the preset name shortening, and `read_entry`, which hands `within_limit` the zip's real read. The unit tests in the same file cover those. `a_zip_header_that_names_too_little_still_stops_the_read_one_byte_past_the_limit` runs `read_entry` on in-memory readers at the limit.

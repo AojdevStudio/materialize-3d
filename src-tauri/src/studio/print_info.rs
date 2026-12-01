@@ -135,9 +135,14 @@ const ENTRY_LIMIT: u64 = 4 * 1024 * 1024;
 
 fn entry(archive: &mut zip::ZipArchive<File>, name: &str) -> Option<String> {
     let file = archive.by_name(name).ok()?;
-    within_limit(file.size(), |cap| {
+    read_entry(file.size(), file)
+}
+
+/// The text `reader` holds, for an entry whose zip header names `named` bytes, when it is whole and within the limit.
+fn read_entry(named: u64, reader: impl Read) -> Option<String> {
+    within_limit(named, |cap| {
         let mut text = String::new();
-        file.take(cap).read_to_string(&mut text).ok()?;
+        reader.take(cap).read_to_string(&mut text).ok()?;
         let bytes = text.len() as u64;
         Some((text, bytes))
     })
@@ -272,6 +277,30 @@ mod tests {
     }
 
     #[test]
+    fn a_zip_header_that_names_too_little_still_stops_the_read_one_byte_past_the_limit() {
+        /// A reader that counts the bytes it hands out.
+        struct Counted<R> {
+            inner: R,
+            bytes: u64,
+        }
+        impl<R: Read> Read for Counted<R> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let read = self.inner.read(buf)?;
+                self.bytes += read as u64;
+                Ok(read)
+            }
+        }
+        let spaces = |bytes: u64| Counted { inner: std::io::repeat(b' ').take(bytes), bytes: 0 };
+
+        let mut at_limit = spaces(ENTRY_LIMIT);
+        assert_eq!(read_entry(0, &mut at_limit).map(|text| text.len() as u64), Some(ENTRY_LIMIT), "a whole entry at the limit was refused");
+
+        let mut past_limit = spaces(2 * ENTRY_LIMIT);
+        assert_eq!(read_entry(0, &mut past_limit), None, "an entry past the limit was kept");
+        assert_eq!(past_limit.bytes, ENTRY_LIMIT + 1, "the read did not stop one byte past the limit");
+    }
+
+    #[test]
     fn slice_info_counts_the_parts_bambu_kept_and_sums_every_plate() {
         let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
 <config>
@@ -296,9 +325,10 @@ mod tests {
     }
 }
 
-/// Kani proofs that no 3MF can crash these rules or get a wrong value past them. Kani also fails a proof on any
-/// panic, overflow, or out-of-bounds index it can reach. `.agents/skills/formal-verify-materialize-3d/SKILL.md`
-/// ("Kani proofs of the 3MF reading") says how to run them and what each bound covers.
+/// Kani proofs of the helpers above, each within the bounds it states. They check what the file reports, not the real
+/// print. Kani also fails a proof on any panic, overflow, or out-of-bounds index it can reach.
+/// `.agents/skills/formal-verify-materialize-3d/SKILL.md` ("Kani proofs of the 3MF print info helpers") says how to
+/// run them and what each bound covers.
 #[cfg(kani)]
 mod proofs {
     use super::*;
