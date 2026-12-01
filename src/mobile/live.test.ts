@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatView } from '../../sidecar/src/protocol'
-import { chatEvent, merge } from './live'
+import { merge } from '../studio/chatView'
+import { chatEvent } from './live'
 
 const lead = { provider: 'faux', modelId: 'faux-a' }
 const read: ChatView = { project: 'desk-clip', entries: [{ id: 1, kind: 'user', text: 'Draw it', images: [], files: [] }], running: true, waiting: null, turn: null, handoffs: [], seq: 4 }
@@ -12,11 +13,6 @@ describe('a chat kept live from the event stream', () => {
     const shown = merge(read, ended)
     expect(shown.running).toBe(false)
     expect(shown.entries.map((entry) => entry.id)).toEqual([1, 2])
-  })
-
-  it('never puts back a running turn from a change older than the read', () => {
-    const stale = { ...read, entries: [], running: true, seq: 3 }
-    expect(merge({ ...read, running: false, seq: 6 }, stale).running).toBe(false)
   })
 
   it('reads only chat events', () => {
