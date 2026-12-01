@@ -1,0 +1,15 @@
+# Every TLA+ model the pr-kit check runs on every PR, read at the PR head (open-pr SKILL.md, Flow).
+# The update-restart model: what an in-app update's restart can cut off (formal-verify-materialize-3d).
+Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/FlowHolds.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSplitClose.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowUngatedSlice.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowUngatedTurn.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowEarlyRelease.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardDropped.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardLeaked.cfg
+
+# Liveness: a pending update always goes ahead once builds stop (check.sh update-wakes).
+Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/FlowWakes.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowLateSubscribe.cfg
