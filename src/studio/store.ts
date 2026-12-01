@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile } from './api'
+import { merge, newer } from './chatView'
 import { firstView, panelFiles, viewOf, type PanelView } from './files'
 
 const STATE_RETRY_MS = 3000
@@ -78,24 +79,6 @@ export const useStudio = create<StudioState>()(() => EMPTY)
 const { getState: get, setState: set } = useStudio
 
 type ChatState = Pick<ChatView, 'running' | 'seq'>
-
-/**
- * Whether a chat state read at `seq` is newer than the one kept. `seq` grows with each read of a chat, across sidecar
- * runs too. The one ordering rule for chat events and chat loads.
- */
-const newer = (kept: ChatState | undefined, seq: number) => kept === undefined || seq > kept.seq
-
-/**
- * A chat with a change applied. Entries only grow, so each one is kept. The rest comes from whichever was read last, so
- * a change read before the open chat, which can arrive after it, never puts back a turn that already ended.
- */
-function merge(view: ChatView, change: ChatView): ChatView {
-  const byId = new Map(view.entries.map((entry) => [entry.id, entry]))
-  for (const entry of change.entries) byId.set(entry.id, entry)
-  const entries = [...byId.values()].sort((a, b) => a.id - b.id)
-  if (!newer(view, change.seq)) return { ...view, entries }
-  return { ...view, entries, running: change.running, waiting: change.waiting, turn: change.turn, handoffs: change.handoffs, seq: change.seq }
-}
 
 /**
  * The startup read of the saved state. Only its first answer is taken: every startup read began before a send could go,
@@ -479,7 +462,7 @@ function heardReady(version: string) {
 
 function heardChat(event: ChatView) {
   const before = kept.runs[event.project]
-  if (newer(before, event.seq)) {
+  if (newer(before?.seq, event.seq)) {
     kept.runs = { ...kept.runs, [event.project]: { running: event.running, seq: event.seq } }
     // A turn that starts or ends moves its row at once, and reads the status again for the files it wrote and its last
     // activity. A transcript line that changes nothing reads nothing.

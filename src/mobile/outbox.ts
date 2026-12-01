@@ -206,7 +206,9 @@ export class Sender {
 
   /**
    * Takes whether the chat's turn runs, from an event or a whole read of the chat, unless a newer one already said. The
-   * computer's `seq` grows across its restarts (`ChatView` in `sidecar/src/protocol.ts`), so the newest always wins.
+   * computer's `seq` grows across its restarts (`ChatView` in `sidecar/src/protocol.ts`), so the newest always wins. An
+   * equal `seq` is taken too, unlike the chat view's `merge`: a computer whose clock went back across a restart can
+   * number a fresh read like the last news, and a turn that ended must not keep Send off.
    */
   setRunning(running: boolean, seq: number) {
     if (seq < this.#runningSeq) return

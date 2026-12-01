@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { ChatView } from '../../sidecar/src/protocol'
 import type { Link, Sender } from './outbox'
 
-/** Whether `entry` has what `merge` and the chat screen read of every chat entry: a numeric `id` and a string `kind`. */
+/** Whether `entry` has what `merge` (in `src/studio/chatView.ts`) and the chat screen read of every chat entry: a numeric `id` and a string `kind`. */
 const isEntry = (entry: unknown) =>
   typeof entry === 'object' && entry !== null && 'id' in entry && typeof entry.id === 'number' && 'kind' in entry && typeof entry.kind === 'string'
 
@@ -12,19 +12,6 @@ export function chatEvent(event: unknown): ChatView | null {
   if (!('project' in event && typeof event.project === 'string' && 'seq' in event && typeof event.seq === 'number' && 'entries' in event && Array.isArray(event.entries))) return null
   if (!event.entries.every(isEntry)) return null
   return event as unknown as ChatView
-}
-
-/**
- * A chat with a change applied, as the desktop window applies it: entries only grow, and the rest comes from whichever
- * was read last by `seq`, so a change read before a full read never puts back a turn that already ended.
- */
-export function merge(view: ChatView | null, change: ChatView): ChatView {
-  if (view === null) return change
-  const byId = new Map(view.entries.map((entry) => [entry.id, entry]))
-  for (const entry of change.entries) byId.set(entry.id, entry)
-  const entries = [...byId.values()].sort((a, b) => a.id - b.id)
-  if (change.seq <= view.seq) return { ...view, entries }
-  return { ...change, entries }
 }
 
 /** The name the computer lists this device by. An iPad's web view reports a Mac, which has no touch screen. */
