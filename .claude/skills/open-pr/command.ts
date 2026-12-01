@@ -34,9 +34,11 @@
  *
  * Limit: this is a static read of the command text. `eval "gh ..."`, `gh api "$P"`, aliases, shell
  * functions, globs, and profile settings are not followed. A script a shell runs as an operand
- * (`bash script.sh`), a program a shell reads through a pipe from any other command (`curl ... | bash`), or
- * one the outer shell splices an expansion into as an argument, is not read, and the gate allows it, as it
- * allows `eval`. Arithmetic also evaluates the value of each variable it names, so `x='a[$(cmd)]'; : $((x))` runs cmd and
+ * (`bash script.sh`), or one the outer shell splices an expansion into as an argument, is not read, and the
+ * gate allows it, as it allows `eval`. A shell at the command head with no script and no -c script is refused
+ * unless it reads a heredoc, here-string, or echo the gate reads, since a caller or another command such as
+ * `curl ... | bash` can feed it anything. With -n a shell runs nothing, but a computed word after it can be
+ * `+n`, so only `bash -n -- "$f"`, with a literal `--`, is read as a syntax check. Arithmetic also evaluates the value of each variable it names, so `x='a[$(cmd)]'; : $((x))` runs cmd and
  * `x=HOME=0; : $((x))` sets HOME. The gate reads only the names and substitutions written in the expansion. A program a shell reads from a `<` or `<>` file is opaque, since a path can reach a heredoc,
  * a pipe, or a descriptor, so `bash < script.sh` is refused even when the script holds no PR command. fish, csh,
  * tcsh, yash, posh, and Korn shells other than plain ksh (mksh, ksh93, pdksh) take options the gate does not model,
@@ -118,8 +120,9 @@ export type PrCommand =
    * `pinned`: the command itself names the repo with `-R`, a PR URL, or a literal REST path. `hosts`: every GitHub host it names.
    * `match`: the head commit the merge requires, which gh or GitHub checks when it merges.
    * `drift`: the gate cannot know the `repo` or PR gh picks from the current directory, or the `host` and config gh uses.
+   * `disablesAuto`: `--disable-auto` is on, so gh only turns auto-merge off and never merges.
    */
-  | (Base & { kind: "merge"; target?: string; pinned: boolean; blockedMode?: "admin" | "auto"; drift?: "repo" | "host"; hosts: string[]; match?: HeadMatch })
+  | (Base & { kind: "merge"; target?: string; pinned: boolean; blockedMode?: "admin" | "auto"; disablesAuto?: true; drift?: "repo" | "host" | "repo-flag"; hosts: string[]; match?: HeadMatch })
   /** `query` is the GraphQL text, or with `json` the `--input` request whose `query` field holds it. */
   | (Base & { kind: "graphql"; query: FieldValue; json: boolean; operationName: boolean })
   /** A REST PR write whose PR number the command builds at run time, so no check can name the PR. */
@@ -1259,20 +1262,27 @@ function ghPr(found: Found, seg: Segment, ctx: Ctx): PrCommand | null {
   }
   if (verb !== "create" && verb !== "edit" && verb !== "merge") return found.unknown ? { ...at(seg, ctx), kind: "opaque", part: "control" } : null;
   const args = readArgs(found.words, PR_FLAGS[verb], ctx.scope);
-  const base = { ...at(seg, ctx), repo: last(args, "repo") };
+  const rawRepo = last(args, "repo") || undefined;
+  const base = { ...at(seg, ctx), repo: rawRepo };
   if (args.unknown || found.unknown) return { ...base, kind: "opaque", part: "control" };
   if (verb === "merge") {
     const target = args.positionals[0];
     const url = /^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(target ?? "");
-    const pinned = base.repo !== undefined || url;
-    // -R takes [HOST/]OWNER/REPO.
-    const repoHost = base.repo?.split("/").length === 3 ? display(base.repo.split("/")[0]) : undefined;
-    const hosts = [urlHost(target), repoHost].filter((h) => h !== undefined);
+    const parsedRepo = parseRepoFlag(rawRepo);
+    const pinned = rawRepo !== undefined || url;
+    const hosts = [urlHost(target), parsedRepo.host].filter((h) => h !== undefined);
     const head = last(args, "match-head-commit");
     const match = head === undefined ? undefined : { value: { source: wordSource(head, ctx), typed: false }, json: false };
-    const repo = repoHost === undefined ? base.repo : base.repo?.split("/").slice(1).join("/");
+    const repo = parsedRepo.repo;
     const blockedMode = isOn(args, "admin") ? "admin" : isOn(args, "auto") ? "auto" : undefined;
-    return { ...base, repo, kind: "merge", target, pinned, hosts, match, blockedMode, drift: drift(ctx.scope.env.names, !url && (base.repo === undefined || target === undefined), url, ctx) };
+    // gh's flag parser (Go strconv.ParseBool) stops at the first value it cannot read, so every spelling must be one it reads,
+    // and the last must be true. Every word must be plain text, since the gate does not follow globs, and `*` can match a
+    // file named --disable-auto=false and turn this into a real merge. `#5` is a PR number to gh.
+    const spellings = args.flags.filter((f) => f.name === "disable-auto").map((f) => f.value ?? "true");
+    const on = ["1", "t", "T", "TRUE", "true", "True"];
+    const disablesAuto = (on.includes(spellings.at(-1) ?? "") && spellings.every((v) => on.includes(v) || ["0", "f", "F", "FALSE", "false", "False"].includes(v)) &&
+      found.words.every((w) => /^(?:[\w@%+:,./-][\w@%+=:,./-]*|#\d+)$/.test(w))) || undefined;
+    return { ...base, repo, kind: "merge", target, pinned, hosts, match, blockedMode, disablesAuto, drift: parsedRepo.unread ? "repo-flag" : drift(ctx.scope.env.names, !url && (rawRepo === undefined || target === undefined), url, ctx) };
   }
   // gh reads --body-file over --body.
   const file = last(args, "body-file");
@@ -1358,6 +1368,40 @@ const isField = (flag: { name: string }): boolean => flag.name === "raw-field" |
 function urlHost(word: string | undefined): string | undefined {
   const host = word?.match(/^https?:\/\/([^/]+)/i)?.[1];
   return host === undefined ? undefined : display(host);
+}
+
+/** The URL schemes gh reads in `-R`, case and all (go-gh v2.17.0 internal/git/url.go isSupportedProtocol). */
+const GH_SCHEMES = ["ssh:", "git+ssh:", "git:", "http:", "git+https:", "https:"];
+
+/**
+ * gh's normalizeHostname (go-gh and cli ghrepo): cut a leading `www.`, then lowercase. A URL host goes through it twice,
+ * once in go-gh's RepoInfoFromURL and once in ghrepo.NewWithHost. A `HOST/OWNER/REPO` host goes through it once.
+ */
+const ghHost = (host: string): string => host.replace(/^www\./, "").toLowerCase();
+
+/**
+ * Parses `-R` / `--repo` as gh 2.103 does through go-gh v2.17.0 repository.ParseWithHost. A word that starts with
+ * `git@` or one of GH_SCHEMES is a URL. SCP-style `git@HOST:PATH` becomes `ssh://git@HOST/PATH`. The host drops its
+ * user and port, and the path, with its edge slashes trimmed, is exactly OWNER/REPO, with one `.git` cut from REPO.
+ * Any other word is `[HOST/]OWNER/REPO` with no empty part. Where gh would refuse the word, or this reading cannot
+ * be sure it matches gh's (a `%` escape, a backslash, a bracketed host), the result is `unread`, and the merge is refused.
+ */
+export function parseRepoFlag(raw: string | undefined): { repo: string | undefined; host: string | undefined; unread?: true } {
+  if (!raw) return { repo: undefined, host: undefined };
+  const unread = { repo: undefined, host: undefined, unread: true } as const;
+  if (raw.startsWith("git@") || GH_SCHEMES.some((s) => raw.startsWith(s))) {
+    const word = raw.startsWith("git@") && raw.includes(":") && !raw.includes("\\") ? `ssh://${raw.replace(":", "/")}` : raw;
+    const url = word.match(/^[a-z+]+:\/\/([^/?#]*)([^?#]*)/);
+    if (!url || /[%\\[\]\s]/.test(url[1] + url[2])) return unread;
+    const hostPort = url[1].slice(url[1].lastIndexOf("@") + 1).match(/^([^:]+)(?::\d*)?$/);
+    const parts = url[2].replace(/^\/+|\/+$/g, "").split("/");
+    const [owner, name] = [parts[0], parts[1]?.replace(/\.git$/, "")];
+    if (!hostPort || parts.length !== 2 || !owner || !name) return unread;
+    return { host: display(ghHost(ghHost(hostPort[1]))), repo: `${owner}/${name}` };
+  }
+  const parts = raw.split("/");
+  if (parts.some((p) => !p) || (parts.length !== 2 && parts.length !== 3)) return unread;
+  return parts.length === 3 ? { host: display(ghHost(parts[0])), repo: `${parts[1]}/${parts[2]}` } : { host: undefined, repo: raw };
 }
 
 /** The endpoint gh resolves: no scheme, host, Enterprise `api/v3` prefix, query string, or edge slashes. */
@@ -1981,11 +2025,24 @@ function command(seg: Segment, found: Head, ctx: Ctx): PrCommand[] {
     const fed = ctx.fds || stdinOf(seg, ctx) !== undefined || descriptors(ctx.scope);
     const plain = words.slice(first + 1, operand - 1).every((w) => /^-[euxv]+$/.test(w));
     const operandOnly = ended && plain && !fed && !splits(option, ctx.scope);
+    // With -n the shell reads and runs nothing, startup files included, until a later word turns it off (`+n`, `+nl`, `+o noexec`).
+    // Only a literal `--` makes every later word an operand, so `bash -n -- "$f"` is a syntax check and `bash -n "$f"` is not.
+    const options = words.slice(first + 1, operand);
+    const noexec = ended && options.every((w) => w === "--" || /^-[euxvn]+$/.test(w)) && options.some((w) => /^-\w*n/.test(w));
     // A literal /dev/stdin, /dev/fd/0, or /proc/self/fd/0 makes stdin the program, which stdinShell reads.
     const descriptor = fed && !stdin && words[operand] !== undefined && !STDIN.test(option) && !fileOperand(option, ctx);
     const cluster = words.slice(first + 1, operand).some((w) => computed(w, ctx.scope));
-    if (foreign || cluster || (!script && (descriptor || (!operandOnly && computed(option, ctx.scope) && (option.startsWith("\0") || splits(option, ctx.scope)))))) {
+    if (foreign || cluster || (!script && (descriptor || (!operandOnly && !noexec && computed(option, ctx.scope) && (option.startsWith("\0") || splits(option, ctx.scope)))))) {
       return [{ ...at(seg, ctx), kind: "opaque", part: "shell" }];
+    }
+    // A shell at the command head with no script file and no -c script runs the commands on its stdin. With no stdin of its
+    // own here, that is whatever a caller feeds, such as a function's, which the gate does not follow, so it is refused, and so
+    // is a program the gate does not read, such as curl output. A heredoc, here-string, or echo it reads is scanned below.
+    // `bash --version` and `command -v bash` print and exit, and `cat x.sh | bash -n` runs nothing.
+    const prints = options.some((w) => w === "--version" || w === "--help") || words.slice(0, first).some((w) => /^-[pvV]*[vV][pvV]*$/.test(w)) || (options.length > 0 && options.every((w) => /^-[euxvn]+$/.test(w)) && options.some((w) => /^-\w*n/.test(w)));
+    const input = stdinOf(seg, ctx);
+    if (first === found.at && !prints && stdinShell(words, first, first + 1) === first && (input === undefined || input === "unseen")) {
+      return [{ ...at(seg, ctx), kind: "opaque", part: "program" }];
     }
   }
   const shell = shellScript(words, from, to);

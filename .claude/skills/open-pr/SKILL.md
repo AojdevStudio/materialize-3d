@@ -1,9 +1,9 @@
 ---
 name: open-pr
-description: Open every pull request through this skill. It self-reviews the diff, proves the change, runs the project's verify skills, measures the merge danger, and writes the fixed PR body (Problem, Change, Proof, Review, Merge danger) that the PR gate and the pr-kit CI check require. Use before any `gh pr create`, `gh api .../pulls`, or PR body edit.
+description: "Open every pull request through this skill: self-review, proof, verify skills, merge danger, and the PR body the gate requires. Use before any gh pr create or PR body edit."
 metadata:
   category: git/pr
-  lanes: [claude, codex, pi]
+  lanes: [claude, codex, pi, gemini]
   machines: [universal]
   requires: [bun, git, gh]
 ---
@@ -13,6 +13,10 @@ metadata:
 Use Claude Code 2.1.295 or newer. Earlier versions do not enforce `onFailure: "block"`, so a hook crash or timeout can allow a command to run.
 
 The PR body is a briefing for a reviewer who has one minute. A gate checks the body on create, edit, and merge, and the `pr-kit` CI check checks it again. A body that breaks the contract does not open.
+
+The gate is a check against habit and mistakes, not a wall. It does not stop a deliberately disguised PR command, such as a merge run through `eval`, `trap`, or a value bash expands as code. Branch protection with no bypass and a required review stop those.
+
+For a shell syntax check of a computed path, write `bash -n -- "$f"`. The gate refuses `bash -n "$f"`, since `"$f"` can be `+n`, which turns `-n` off. It also refuses a shell with no script file and no `-c` script, such as `curl ... | bash`, unless the shell reads a heredoc, here-string, or echo the gate reads.
 
 ## Steps
 
@@ -31,6 +35,10 @@ The PR body is a briefing for a reviewer who has one minute. A gate checks the b
    - For a performance change, a chart or table of the before and after numbers.
    - The test that fails on the base and passes on the branch. Quote the failure.
    - Command output in a code block.
+   - **Flow.** The repo keeps every TLA+ model CI runs in one committed file, `.github/flow-models.txt`. Each entry is a `Model: <path>.tla` line, one `Passes: <path>.cfg` line (a config that must hold), and one or more `Fails: <path>.cfg` lines (mutation configs that must break, such as the bug the change fixes). Blank lines and `#` comment lines are skipped. When the change touches a flow whose steps can run in another order (async work, retries, restarts, two devices, two processes), add or update its entry in the same PR. Check both configs locally with everystate (`everystate -config <cfg> <spec>.tla`: exit 0 holds, 11, 12, or 13 is a real violation).
+   - In the `pr-kit` check, CI reads the list and every listed model at the PR head through the API, never a checkout, and runs every listed model with the pinned everystate on every PR. The models come from the commit, so a body edit cannot change which models ran, and the merge's pinned head fixes them. A repo with no list file has no models, and the check says so.
+   - A spec may extend only standard modules and the repo's own modules. IOUtils, CSV, and Json are refused. CI reads and vets every `.tla` file in the spec's folder, used or not, since everystate can load any of them, so keep a file that names a refused module out of that folder. One file may hold 1 MB, one model's files 4 MB, and everything one check reads 64 MB. A check fetches each file once and reuses it across models.
+   - The merge gate needs a green `pr-kit` run on the head when that head has the list file. When the head or the base branch has the list, the head must also hold the base branch's tip, so the models ran on the files that merge. Rebase first. For merges in GitHub, turn on "Require branches to be up to date" for the required `PR body contract` check.
 4. **Run the project's verify skills.** Run `bun <this skill's dir>/verify.ts --base origin/<base>` in the repo. It lists the `verify-*` skills this diff needs, in order: the skill of each app the diff touches, then the repo-level skills.
    - Read each listed `SKILL.md` in full and run it against this branch, in the listed order. The listed paths are relative to the repo root. Its evidence goes in Proof.
    - When one fails, stop. Do not open the PR. Report the skill, the failing step, and its output. A skill that cannot start counts as a failure, and so does a non-zero exit from `verify.ts`. Never read a `verify.ts` error as nothing to run.
@@ -39,7 +47,7 @@ The PR body is a briefing for a reviewer who has one minute. A gate checks the b
 5. **Measure the merge danger.**
    - **Door.** Two-way when a revert undoes it. One-way when it deletes something you didn't make (dead entries that point at nothing stay two-way), deletes data or work that cannot be put back, migrates a schema, publishes, sends, deploys to users, spends money, changes prod user data, or changes a contract that others consume. The door rates the change, not the merge.
    - **Blast radius.** Find what the change can break outside the diff: callers, consumers, config, jobs, other repos. Prove the one fact that makes it safe by running code, not by reading it. Name the radius in one word: `none`, `low`, `medium`, `high`. Rate it honestly, and include the rating in the local review. A radius of `medium` or lower lets the agent merge without asking, and `high` waits for the owner's word and gets an explainer video before he decides (see `land-pr`).
-   - **The scorer.** In a repo with the kit's `merge-danger.yml` workflow, a check on the homelab Linux runners also rates every PR, whoever wrote it. In a public repo installed with `--scorer hosted`, it runs on a GitHub-hosted runner instead. It asks Jev (TypeSafe AI) four questions about what the diff does (door, reach, likelihood, and whether it weakens a control), from the diff, the title, and the body without its Merge danger section. Code combines the answers into a blast radius and posts it as the `merge-danger` commit status on the head. land-pr counts the higher of your rating and the scorer's, so rate honestly and never lower yours to match it.
+   - **The scorer.** In a repo with the kit's `merge-danger.yml` workflow, a check on the homelab Linux runners also rates every PR, whoever wrote it. In a public repo installed with `--scorer hosted`, it runs on a GitHub-hosted runner instead. It asks Jev (TypeSafe AI) four questions about what the diff does (door, reach, likelihood, and whether it weakens a control), from the diff, the title, and the body without its Merge danger section. Code combines the answers into a blast radius and posts it as the `merge-danger` commit status on the head. land-pr counts the higher of your rating and the scorer's, so rate honestly and never lower yours to match it. A diff too large to split within the scorer's request bound never reaches Jev. The scorer rates it `high` with the reason "Too large to score", so the owner decides its merge.
 6. **Write the body** to a file with the template below. Write in ASD-STE100:
    - Start with the problem. No preamble, no "This PR".
    - One topic per sentence, at most 25 words. Active voice, present tense.
@@ -56,7 +64,7 @@ The PR body is a briefing for a reviewer who has one minute. A gate checks the b
    - For a remote checkout, prefer an agent session on that machine, in that checkout, so the gate and `gh` share one filesystem.
    - When `gh` runs through `ssh`, put the remote command in single quotes and pass the body inline with a quoted heredoc. Inside single quotes, quote the delimiter with double quotes: `<<"EOF"`.
    - The gate refuses text a shell changes after the gate reads it. That is an unquoted heredoc with `$` or backquotes, and any `$` or backquote in a double-quoted ssh command. The local shell expands the second kind before ssh runs, even under a quoted heredoc. The gate also refuses remote `--body-file` paths, even when the file exists there. It refuses a `gh pr` or `gh api` PR write whose method, a flag, or a field name comes from the shell, such as `-X "$M"` or `"$DRAFT_FLAG"`, since any request could hide in it. Write those as text. It also refuses an unquoted `$...` anywhere in that command, even after `--jq`, because the shell can split it into more flags. Double-quote it: `--jq "$Q"`. It refuses any command that holds a `gh` word when a quote, `$(`, `${`, `$((`, backquote, or heredoc in it never closes, or a `)` closes nothing, because bash then runs text the gate cannot read.
-   - After `--attach`, move any appended image links into Proof and keep `Changes made by ...` last. Check the body again before submitting the edit.
+   - After `--attach`, the check skips the attachment lines gh appends at the end. Move an image into Proof when it belongs beside its evidence, and keep `Changes made by ...` as the last line of your text. Check the body again before submitting the edit.
 9. **Read it back.** `gh api repos/{owner}/{repo}/pulls/<n>` and confirm base, body, and draft state. Then hand over to the `land-pr` skill.
 
 ## Install the kit
@@ -104,6 +112,14 @@ One to four sentences. What is wrong, for whom, and where.
 ## Change
 The smallest visual of the change: a shape-matched diff, a call tree, a file tree, or pseudocode. One sentence above it when the visual needs a caption.
 
+## Flow
+Model: specs/Store.tla
+Passes: specs/Store.cfg
+Fails: specs/StoreLostUpdate.cfg
+
+Or, when no step of the change can run out of order:
+None: <why, in at least four words>
+
 ## Proof
 | Check | Before | After |
 |---|---|---|
@@ -126,9 +142,11 @@ Changes made by <model> via <harness>
 
 Rules the check enforces:
 
-- `## Problem` is the first line. The five sections appear in this order, and none is empty. Extra sections such as `## Deviations` may sit between them.
+- `## Problem` is the first line. The six sections appear in this order, and none is empty. Extra sections such as `## Deviations` may sit between them.
+- Flow states intent. It is `None: <reason>` alone, with a reason of at least four words, or the list entries this PR adds or changes, each as a group of `Model: <path>.tla`, one `Passes: <path>.cfg`, and one or more `Fails: <path>.cfg`. Paths are repo-relative. Nothing else sits in the section outside a code block, and the body has one `## Flow` heading.
+- In CI, each entry the body names must be in `.github/flow-models.txt` at the head, with the same Passes and the same Fails in any order. A PR whose diff touches the list names at least one entry, not None. CI runs every listed model, whatever the body says: Passes must exit 0, and each Fails must exit 11, 12, or 13. The None lines are audited later against review-bot ordering findings.
 - Proof holds a table, a code block, or a link.
 - Code blocks use backtick or tilde fences. A heading inside one is not a section.
 - Review holds a table with a `Disposition` column, and each row starts its disposition with `Fix`, `Decline`, or `Defer #<issue>`. Write `No findings.` only when it is the whole section, after a real review.
 - Merge danger holds a `Door:` line and a `Blast radius:` line.
-- The last line is exactly `Changes made by <model> via <harness>`, for example `Changes made by Claude Opus 5.5 via Claude Code`.
+- The last line is exactly `Changes made by <model> via <harness>`, for example `Changes made by Claude Opus 5.5 via Claude Code`. The check skips the attachment lines `gh --attach` appends at the end of the body: a bare `user-attachments` URL or `![name](url)`.

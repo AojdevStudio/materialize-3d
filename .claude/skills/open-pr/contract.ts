@@ -2,15 +2,32 @@
  * The PR body contract: the shape every pull request must have before it opens or merges.
  * Pure functions only, so the hook, the CLI, and CI all run the same rules.
  *
- * The body is five fixed sections in order, with nothing above the first one:
- *   Problem, Change, Proof, Review, Merge danger
+ * The body is six fixed sections in order, with nothing above the first one:
+ *   Problem, Change, Flow, Proof, Review, Merge danger
  * and its last line names the model and harness: `Changes made by <model> via <harness>`.
+ *
+ * The repo's TLA+ models live in a committed list, FLOW_LIST. CI runs every model in it at the PR head
+ * (flow.ts), so the commit that a merge pins also fixes which models ran. The Flow section states intent:
+ * the list entries the PR adds or changes, or `None: <reason>`. The contract reads only its shape.
+ * CI checks it against the list (flowListViolations).
  */
 
-export const SECTIONS = ["Problem", "Change", "Proof", "Review", "Merge danger"] as const;
+export const SECTIONS = ["Problem", "Change", "Flow", "Proof", "Review", "Merge danger"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export type Door = "one-way" | "two-way";
+
+/** Repo-relative paths: a TLA+ spec, the config it must pass, and the mutation configs it must fail. */
+export type FlowModel = { spec: string; passes: string; fails: string[] };
+export type Flow = { kind: "none"; reason: string } | { kind: "models"; models: FlowModel[] };
+
+/** The committed list of every model CI runs, in the same Model, Passes, and Fails lines a Flow section uses. */
+export const FLOW_LIST = ".github/flow-models.txt";
+/**
+ * The pr-kit.yml step that runs check.ts. Only kit v118 and later name it, and only their checker runs the
+ * committed list, so the gate trusts a green run only from a job that has it.
+ */
+export const FLOW_STEP = "Check the PR body and run the listed Flow models";
 
 export interface PullRequest {
   title?: string;
@@ -27,6 +44,7 @@ export type Rule =
   | "review"
   | "door"
   | "blast-radius"
+  | "flow"
   | "style"
   | "blurb";
 
@@ -36,11 +54,17 @@ export interface Violation {
 }
 
 export type Verdict =
-  | { ok: true; door: Door; blastRadius: string }
+  | { ok: true; door: Door; blastRadius: string; flow: Flow }
   | { ok: false; violations: Violation[] };
 
 const TITLE = /^(?:\p{Extended_Pictographic}️?\s+)?(feat|fix|docs|test|chore|refactor|perf|ci|build|style|revert)(\([A-Za-z0-9][A-Za-z0-9/._-]*\))?!?: \S.*$/u;
 const BLURB = /^Changes made by [^<\s].* via [^<\s].*$/;
+/**
+ * A line `gh pr create|edit --attach` appends: a video as its bare URL, or an image as `![alt](url)`.
+ * gh escapes `\`, `[`, and `]` in the alt text, so only those escapes or other characters appear in it.
+ */
+const ASSET = String.raw`https:\/\/github\.com\/user-attachments\/assets\/[\w-]+`;
+const ATTACHMENT = new RegExp(String.raw`^(?:${ASSET}|!\[(?:\\[\\\[\]]|[^\\\[\]])*\]\(${ASSET}\))$`);
 const DOOR = /^Door:\s*(one-way|two-way)\b/i;
 const BLAST = /^Blast radius:\s*([^\s.,]+)/i;
 const DISPOSITION = /^(?:Fix|Decline)\b|^Defer #\d+\b/;
@@ -92,7 +116,8 @@ function parse(body: string): Parsed {
   const lines = body.split(/\r?\n/);
   const mask = fenced(lines);
   for (const [i, line] of lines.entries()) {
-    const heading = !mask[i] && line.match(/^##\s+(.+?)\s*#*\s*$/);
+    // CommonMark lets an ATX heading start after up to three spaces, and GitHub renders it as one.
+    const heading = !mask[i] && line.match(/^ {0,3}##\s+(.+?)\s*#*\s*$/);
     if (heading) {
       out.sections.push({ heading: heading[1], line, text: "" });
       continue;
@@ -147,6 +172,94 @@ function checkReview(text: string): Violation | null {
     return { rule: "review", message: `each Review row starts its disposition with Fix, Decline, or Defer #<issue>. Bad row: ${bad[0].trim()}` };
   }
   return null;
+}
+
+const NONE_LINE = /^\*{0,2}None:\*{0,2}(?:\s+(.*))?$/;
+const MODEL_LINE = /^\*{0,2}(Model|Passes|Fails):\*{0,2}(?:\s+(.*))?$/;
+const MIN_NONE_WORDS = 4;
+/** A repo-relative path: plain segments, none of them `.` or `..`. */
+const REPO_PATH = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[\w.@+-]+(?:\/[\w.@+-]+)*$/;
+const ENTRY_FORM = '"Model: <path>.tla", "Passes: <path>.cfg", then one or more "Fails: <path>.cfg" lines';
+const FLOW_FORM = `Write either "None: <why no step of this change can run out of order>" alone, or the ${FLOW_LIST} entries this PR adds or changes, each as ${ENTRY_FORM}.`;
+
+/** Reads Model, Passes, and Fails lines into model groups, or the reason they do not form them. */
+function parseModels(lines: string[]): FlowModel[] | string {
+  const models: FlowModel[] = [];
+  for (const line of lines) {
+    const m = line.match(MODEL_LINE);
+    if (!m) return `a line is not Model, Passes, or Fails: ${JSON.stringify(line.slice(0, 80))}.`;
+    const [, label, raw = ""] = m;
+    const value = raw.trim().replace(/^`(.*)`$/, "$1").trim();
+    const ext = label === "Model" ? ".tla" : ".cfg";
+    if (!REPO_PATH.test(value) || !value.endsWith(ext)) return `${label} needs a repo-relative path ending in ${ext}, not ${JSON.stringify(value)}.`;
+    const last = models.at(-1);
+    if (label === "Model") {
+      if (last && last.fails.length === 0) return `Model ${last.spec} has no Fails line before the next Model.`;
+      models.push({ spec: value, passes: "", fails: [] });
+    } else if (!last) {
+      return `${label} comes before any Model line.`;
+    } else if (label === "Passes") {
+      if (last.passes || last.fails.length > 0) return `Model ${last.spec} needs exactly one Passes line, before its Fails lines.`;
+      last.passes = value;
+    } else {
+      if (!last.passes) return `Model ${last.spec} needs its Passes line before its Fails lines.`;
+      last.fails.push(value);
+    }
+  }
+  const open = models.at(-1);
+  if (open && (!open.passes || open.fails.length === 0)) return `Model ${open.spec} needs one Passes line and at least one Fails line.`;
+  return models;
+}
+
+/**
+ * Reads the Flow section into one value, or the first violation. Fenced lines are examples and are skipped.
+ * Every other non-blank line is a `None:`, `Model:`, `Passes:`, or `Fails:` line, so stray prose is refused.
+ */
+function parseFlow(text: string): Flow | Violation {
+  const refuse = (why: string): Violation => ({ rule: "flow", message: `${why} ${FLOW_FORM}` });
+  const lines = stripFences(text).split("\n").map((l) => l.trim()).filter(Boolean);
+  const none = lines.map((l) => l.match(NONE_LINE)).find((m) => m !== null);
+  if (none) {
+    if (lines.length > 1) return refuse("Flow mixes None with other lines.");
+    const value = (none[1] ?? "").trim().replace(/^`(.*)`$/, "$1").trim();
+    const words = value.split(/\s+/).filter(Boolean).length;
+    if (words < MIN_NONE_WORDS) return refuse(`the None reason has ${words} word(s). Give at least ${MIN_NONE_WORDS}.`);
+    return { kind: "none", reason: value };
+  }
+  const models = parseModels(lines);
+  if (typeof models === "string") return refuse(`Flow: ${models}`);
+  if (models.length === 0) return refuse("Flow names no model and no None reason.");
+  return { kind: "models", models };
+}
+
+/**
+ * Reads the committed model list: Model, Passes, and Fails groups, blank lines, and `#` comment lines.
+ * Returns the models, none when it lists none, or the reason it cannot be read.
+ */
+export function parseFlowList(text: string): FlowModel[] | string {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  const models = parseModels(lines);
+  return typeof models === "string" ? `${FLOW_LIST}: ${models} Each entry is ${ENTRY_FORM}.` : models;
+}
+
+/** One entry's identity: its spec, its Passes config, and its Fails configs in any order. */
+export const modelKey = ({ spec, passes, fails }: FlowModel): string => JSON.stringify([spec, passes, [...fails].sort()]);
+
+/**
+ * What CI checks between a passing body's Flow and the list at the head: each entry the body names is in
+ * the list, and a PR whose diff touches the list names at least one entry.
+ */
+export function flowListViolations(flow: Flow, listed: FlowModel[], touchesList: boolean): Violation[] {
+  const keys = new Set(listed.map(modelKey));
+  const v: Violation[] = [];
+  if (flow.kind === "models") {
+    for (const m of flow.models.filter((m) => !keys.has(modelKey(m)))) {
+      v.push({ rule: "flow", message: `Flow names Model ${m.spec} with Passes ${m.passes} and Fails ${m.fails.join(", ")}, but ${FLOW_LIST} at the PR head has no such entry. Add it to the list, or copy the entry from the list as it stands.` });
+    }
+  } else if (touchesList) {
+    v.push({ rule: "flow", message: `the PR changes ${FLOW_LIST}, so Flow names at least one entry from it instead of None. Copy each entry this PR adds or changes from the list.` });
+  }
+  return v;
 }
 
 /** The title rule alone, for an edit that changes only the title. */
@@ -217,8 +330,41 @@ function stripPullfrog(body: string): string {
   return lines.slice(0, divider).join("\n");
 }
 
-/** The author's own body: the CodeRabbit, PR Lens, cloud-agent, and Pullfrog blocks removed. The contract reads only this. */
-const authorBody = (body: string) => stripPullfrog(stripCursorAgent(stripPrLens(body.replace(CODERABBIT_SUMMARY, "\n"))));
+/** Stands in for one line of the body as received, by its index, while the footer strips run. */
+const MARK = "\u0000gh-attachment:";
+const MARKED = /\u0000gh-attachment:(\d+)/g;
+
+/**
+ * Drops the attachments gh appends at the end of the body: the trailing marked lines, with the blank lines between
+ * them. The first other line stops it, so author text after one stays checked.
+ */
+function stripAttachments(body: string): string {
+  const lines = body.split(/\r?\n/);
+  const mask = fenced(lines);
+  let end = lines.length;
+  for (;;) {
+    let at = end - 1;
+    while (at >= 0 && !lines[at].trim()) at--;
+    if (at < 0 || mask[at] || !lines[at].startsWith(MARK)) break;
+    end = at;
+  }
+  return lines.slice(0, end).join("\n");
+}
+
+/**
+ * The author's own body: the CodeRabbit, PR Lens, cloud-agent, and Pullfrog blocks and gh's appended attachments removed.
+ * gh writes each attachment as its own paragraph: one unfenced, unindented line after a blank line. Those lines are
+ * marked by position in the body as received, because a strip can join or split lines, and a copy of the same URL
+ * elsewhere is a different line. gh appends after whatever the body ends with, so attachments go before and after
+ * the Pullfrog footer. Marks that are not stripped get their text back. The contract reads only this.
+ */
+function authorBody(body: string): string {
+  const lines = body.split(/\r?\n/);
+  const mask = fenced(lines);
+  const marked = lines.map((line, i) => (i > 0 && !mask[i] && !lines[i - 1].trim() && ATTACHMENT.test(line.trimEnd()) ? `${MARK}${i}` : line)).join("\n");
+  const stripped = stripAttachments(stripPullfrog(stripAttachments(stripCursorAgent(stripPrLens(marked.replace(CODERABBIT_SUMMARY, "\n"))))));
+  return stripped.replace(MARKED, (_, i: string) => lines[Number(i)]);
+}
 
 /** Checks one pull request against the contract. Every violation carries the fix in its message. */
 export function checkPullRequest(input: PullRequest): Verdict {
@@ -253,6 +399,17 @@ export function checkPullRequest(input: PullRequest): Verdict {
     v.push({ rule: "proof", message: "Proof needs evidence that could fail: a before and after table, command output in a code block, or a screenshot or video link." });
   }
 
+  let flow: Flow | undefined;
+  const flowText = found.get("Flow");
+  // Only the first Flow section is read, so a second one would state intent no check reads.
+  if (sections.filter((s) => s.heading.toLowerCase() === "flow").length > 1) {
+    v.push({ rule: "flow", message: 'the body has more than one "## Flow" heading. Put every entry under one Flow section.' });
+  } else if (flowText?.trim()) {
+    const f = parseFlow(flowText);
+    if ("rule" in f) v.push(f);
+    else flow = f;
+  }
+
   const review = found.get("Review");
   if (review?.trim()) {
     const r = checkReview(review);
@@ -285,10 +442,14 @@ export function checkPullRequest(input: PullRequest): Verdict {
   }
 
   const last = pr.body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
-  if (!BLURB.test(last)) v.push({ rule: "blurb", message: 'the last line is exactly "Changes made by <model> via <harness>", for example "Changes made by Claude Opus 5.5 via Claude Code".' });
+  if (last.startsWith("🤖 Generated with")) {
+    v.push({ rule: "blurb", message: 'the last line is the "🤖 Generated with" line. End the body with "Changes made by <model> via <harness>" after it, so the blurb is last.' });
+  } else if (!BLURB.test(last)) {
+    v.push({ rule: "blurb", message: 'the last line is exactly "Changes made by <model> via <harness>", for example "Changes made by Claude Opus 5.5 via Claude Code".' });
+  }
 
-  if (v.length > 0 || !door || !blastRadius) return { ok: false, violations: v };
-  return { ok: true, door, blastRadius };
+  if (v.length > 0 || !door || !blastRadius || !flow) return { ok: false, violations: v };
+  return { ok: true, door, blastRadius, flow };
 }
 
 /** One message block for a refused PR, used by the hook and the CLI alike. */
