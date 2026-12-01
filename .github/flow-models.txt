@@ -13,3 +13,8 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardLeaked.cfg
 Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/FlowWakes.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowLateSubscribe.cfg
+
+# Probe entry, never merged.
+Model: .github/pr-kit-flow-probe/Probe.tla
+Passes: .github/pr-kit-flow-probe/Holds.cfg
+Fails: .github/pr-kit-flow-probe/Breaks.cfg
