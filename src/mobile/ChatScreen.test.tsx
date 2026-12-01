@@ -88,6 +88,20 @@ describe('ChatScreen', () => {
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('lets Send go once a read of the chat says the turn ended, even when it has the seq of the running news', async () => {
+    // A computer whose clock went back across a restart can number a fresh read like the last news it sent.
+    const sender = new Sender('bracket', 'connected', () => {})
+    sender.setRunning(true, saved.seq)
+    render(
+      <SessionContext.Provider value={{ ...session(), sender: () => sender }}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    await screen.findAllByTestId('handoff')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false))
+  })
+
   it('brings a reply that came on the Model tab into view on the way back, and keeps the place when nothing came', async () => {
     const scrolled: Element[] = []
     const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {

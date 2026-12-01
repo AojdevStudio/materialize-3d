@@ -1,4 +1,3 @@
-import { newer } from '../studio/chatView'
 import { deviceDrafts, Refused, saveDraft, sendDraft, settleSend, type Picture } from './remote'
 
 /** The link to the paired computer, as the event stream shows it. */
@@ -74,8 +73,8 @@ export class Sender {
    * screen, so a chat opened again keeps Send off until a newer view says the turn ended.
    */
   #running = false
-  /** The `seq` of the view `#running` came from. Undefined until a view says. */
-  #runningSeq: number | undefined
+  /** The `seq` of the view `#running` came from. */
+  #runningSeq = -1
   /** Set when the link comes up again while a settle is under way. */
   #relinked = false
   readonly #heard = new Set<() => void>()
@@ -206,11 +205,13 @@ export class Sender {
   running = () => this.#running
 
   /**
-   * Takes whether the chat's turn runs, from an event or a whole read of the chat, unless a newer one already said, by
-   * the same `seq` rule the chat view merges with.
+   * Takes whether the chat's turn runs, from an event or a whole read of the chat, unless a newer one already said. The
+   * computer's `seq` grows across its restarts (`ChatView` in `sidecar/src/protocol.ts`), so the newest always wins. An
+   * equal `seq` is taken too, unlike the chat view's `merge`: a computer whose clock went back across a restart can
+   * number a fresh read like the last news, and a turn that ended must not keep Send off.
    */
   setRunning(running: boolean, seq: number) {
-    if (!newer(this.#runningSeq, seq)) return
+    if (seq < this.#runningSeq) return
     this.#runningSeq = seq
     if (this.#running === running) return
     this.#running = running
