@@ -30,7 +30,33 @@ pub struct PrintInfo {
 
 /// A number the file holds. `NaN` and `inf` parse as floats but are no measure, and JSON would carry them as `null`.
 fn measure(text: &str) -> Option<f64> {
-    text.parse::<f64>().ok().filter(|value| value.is_finite())
+    text.parse::<f64>().ok().and_then(finite)
+}
+
+fn finite(value: f64) -> Option<f64> {
+    Some(value).filter(|value| value.is_finite())
+}
+
+/// The print time of every plate together. The plates add up in u128, so no file can overflow the sum. A total no
+/// u64 holds is no measure, and neither is a file that names no plate time.
+fn total_seconds(plates: &[u64]) -> Option<u64> {
+    if plates.is_empty() {
+        return None;
+    }
+    u64::try_from(plates.iter().map(|&plate| u128::from(plate)).sum::<u128>()).ok()
+}
+
+/// The grams every filament used together, or nothing when no filament names its grams or the sum is not finite.
+fn total_grams(grams: &[f64]) -> Option<f64> {
+    if grams.is_empty() {
+        return None;
+    }
+    finite(grams.iter().fold(0.0, |total, used| total + used))
+}
+
+/// The preset of a 1-based filament slot. Slot 0 and a slot past the list have none.
+fn slot_preset<T>(presets: &[T], slot: usize) -> Option<&T> {
+    presets.get(slot.checked_sub(1)?)
 }
 
 /// What `Metadata/slice_info.config` reports across every plate.
@@ -57,8 +83,8 @@ pub(super) fn parse_slice_info(xml: &str) -> Result<SliceInfo, String> {
 
     let mut info = SliceInfo { parts: 0, print_seconds: None, filament_grams: None, filament_slots: Vec::new() };
     let mut seen_slots = std::collections::HashSet::new();
-    // Plate times add up in u128, so no file can overflow the sum. A total no u64 holds is no measure.
-    let mut seconds: Option<u128> = None;
+    let mut plate_seconds = Vec::new();
+    let mut grams_used = Vec::new();
     let mut reader = quick_xml::Reader::from_str(xml);
     loop {
         match reader.read_event().map_err(|e| format!("slice_info.config: {e}"))? {
@@ -69,13 +95,13 @@ pub(super) fn parse_slice_info(xml: &str) -> Result<SliceInfo, String> {
                 match tag.name().as_ref() {
                     b"metadata" if attr(b"key").as_deref() == Some("prediction") => {
                         if let Some(plate) = attr(b"value").and_then(|v| v.parse::<u64>().ok()) {
-                            *seconds.get_or_insert(0) += u128::from(plate);
+                            plate_seconds.push(plate);
                         }
                     }
                     b"object" if attr(b"skipped").as_deref() != Some("true") => info.parts += 1,
                     b"filament" => {
                         let Some(grams) = attr(b"used_g").as_deref().and_then(measure) else { continue };
-                        *info.filament_grams.get_or_insert(0.0) += grams;
+                        grams_used.push(grams);
                         let slot = attr(b"id").and_then(|v| v.parse::<usize>().ok());
                         if let Some(slot) = slot.filter(|slot| grams > 0.0 && seen_slots.insert(*slot)) {
                             info.filament_slots.push(slot);
@@ -85,8 +111,8 @@ pub(super) fn parse_slice_info(xml: &str) -> Result<SliceInfo, String> {
                 }
             }
             Event::Eof => {
-                info.print_seconds = seconds.and_then(|total| u64::try_from(total).ok());
-                info.filament_grams = info.filament_grams.filter(|grams| grams.is_finite());
+                info.print_seconds = total_seconds(&plate_seconds);
+                info.filament_grams = total_grams(&grams_used);
                 return Ok(info);
             }
             _ => {}
@@ -109,13 +135,17 @@ const ENTRY_LIMIT: u64 = 4 * 1024 * 1024;
 
 fn entry(archive: &mut zip::ZipArchive<File>, name: &str) -> Option<String> {
     let file = archive.by_name(name).ok()?;
-    if file.size() > ENTRY_LIMIT {
-        return None;
-    }
-    // The size a zip names can lie, so the read stops one byte past the limit too.
     let mut text = String::new();
-    file.take(ENTRY_LIMIT + 1).read_to_string(&mut text).ok()?;
-    (text.len() as u64 <= ENTRY_LIMIT).then_some(text)
+    let named = file.size();
+    let read = |cap| file.take(cap).read_to_string(&mut text).ok().map(|_| text.len() as u64);
+    within_limit(named, read).then_some(text)
+}
+
+/// Whether an entry whose zip header names `named` bytes is whole and within `ENTRY_LIMIT`. `read` reads at most the
+/// bytes it is given and returns how many it read. The size a zip names can lie, so the read stops one byte past the
+/// limit too.
+fn within_limit(named: u64, read: impl FnOnce(u64) -> Option<u64>) -> bool {
+    named <= ENTRY_LIMIT && read(ENTRY_LIMIT + 1).is_some_and(|read| read <= ENTRY_LIMIT)
 }
 
 /// What the 3MF at `path` says about its print. A file that is not a readable 3MF holds nothing the bar can show.
@@ -133,7 +163,7 @@ fn parse(slice_info: Option<&str>, project_settings: Option<&str>) -> PrintInfo 
     let settings = project_settings.and_then(|json| serde_json::from_str::<ProjectSettings>(json).ok());
     let mut filaments: Vec<String> = Vec::new();
     if let (Some(slice), Some(settings)) = (&slice, &settings) {
-        for preset in slice.filament_slots.iter().filter_map(|slot| settings.filament_settings_id.get(slot.checked_sub(1)?)) {
+        for preset in slice.filament_slots.iter().filter_map(|&slot| slot_preset(&settings.filament_settings_id, slot)) {
             let name = preset_name::filament(preset);
             if !filaments.iter().any(|known| known == name) {
                 filaments.push(name.to_owned());
@@ -257,5 +287,103 @@ mod tests {
         let info = parse_slice_info(xml).expect("parses");
         assert_eq!((info.parts, info.print_seconds, info.filament_slots), (2, Some(731), vec![1, 3]));
         assert!((info.filament_grams.expect("grams") - 5.3).abs() < 0.001, "{:?}", info.filament_grams);
+    }
+}
+
+/// Kani proofs that no 3MF can crash these rules or get a wrong value past them. Kani also fails a proof on any
+/// panic, overflow, or out-of-bounds index it can reach. `.agents/skills/formal-verify-materialize-3d/SKILL.md`
+/// ("Kani proofs of the 3MF reading") says how to run them and why each bound hides no case.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// A zip header that names any size, honest or not, and an entry that really holds any number of bytes.
+    #[kani::proof]
+    fn no_entry_past_the_limit_is_read() {
+        let named: u64 = kani::any();
+        let held: u64 = kani::any();
+        let fails: bool = kani::any();
+        let mut asked = None;
+        // `Read::take(cap)` gives back at most `cap` bytes. A read can also fail.
+        let kept = within_limit(named, |cap| {
+            asked = Some(cap);
+            (!fails).then_some(held.min(cap))
+        });
+        if kept {
+            assert!(held <= ENTRY_LIMIT, "an entry past the limit was kept");
+        }
+        if named > ENTRY_LIMIT {
+            assert!(asked.is_none(), "an entry whose header names too much was read");
+        }
+        if named == held && held <= ENTRY_LIMIT && !fails {
+            assert!(kept, "an honest entry within the limit was refused");
+        }
+    }
+
+    /// The bound on plates is the most a loop unwinds. Two plates already reach a sum past u64. Each further plate is
+    /// the same widening add, and u128 cannot overflow below 2^64 plates, far more than a 4 MiB entry holds.
+    const PLATES: usize = 4;
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn plate_seconds_sum_exactly_or_not_at_all() {
+        let plates: [u64; PLATES] = kani::any();
+        let count = kani::any_where(|&count: &usize| count <= PLATES);
+        let plates = &plates[..count];
+        // The exact sum: a running total of non-negative plates only grows, so the first u64 overflow means the sum
+        // is past u64::MAX.
+        let exact = plates.iter().try_fold(0u64, |total, &plate| total.checked_add(plate));
+        assert_eq!(total_seconds(plates), if count == 0 { None } else { exact });
+    }
+
+    /// Fewer filaments than plates keep the float proof fast. Two finite grams already overflow to infinity, and
+    /// any further add of a non-finite total stays non-finite.
+    const FILAMENTS: usize = 3;
+
+    /// Each filament's text may parse to any f64, `NaN` and both infinities too. `parse_slice_info` sums only the
+    /// grams `measure` keeps, so they pass through `finite` here as there.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn grams_are_finite_or_absent() {
+        let parsed: [f64; FILAMENTS] = kani::any();
+        let count = kani::any_where(|&count: &usize| count <= FILAMENTS);
+        let grams: Vec<f64> = parsed[..count].iter().filter_map(|&used| finite(used)).collect();
+        let total = total_grams(&grams);
+        if let Some(total) = total {
+            assert!(total.is_finite(), "a non-finite gram total was kept");
+        }
+        if grams.is_empty() {
+            assert!(total.is_none());
+        }
+        if !grams.is_empty() && grams.iter().all(|used| used.abs() <= 1e300) {
+            assert!(total.is_some(), "a finite gram total was dropped");
+        }
+    }
+
+    /// Every number `measure` keeps, layer height and each filament's grams, passes through `finite`. This covers
+    /// every f64 that `str::parse` can return.
+    #[kani::proof]
+    fn only_finite_numbers_are_measures() {
+        let value: f64 = kani::any();
+        match finite(value) {
+            Some(kept) => assert!(kept.is_finite() && kept.to_bits() == value.to_bits()),
+            None => assert!(!value.is_finite()),
+        }
+    }
+
+    /// The bound on presets is the most a list holds here. The lookup does one subtraction and one bounds check,
+    /// whatever the list's length, so a longer list adds no new case.
+    const PRESETS: usize = 4;
+
+    #[kani::proof]
+    fn any_slot_finds_its_preset_or_none() {
+        let presets: [u8; PRESETS] = kani::any();
+        let count = kani::any_where(|&count: &usize| count <= PRESETS);
+        let presets = &presets[..count];
+        let slot: usize = kani::any();
+        match slot_preset(presets, slot) {
+            Some(preset) => assert!((1..=count).contains(&slot) && std::ptr::eq(preset, &presets[slot - 1])),
+            None => assert!(slot == 0 || slot > count),
+        }
     }
 }

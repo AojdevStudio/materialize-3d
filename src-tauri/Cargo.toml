@@ -79,3 +79,7 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+
+# Kani sets cfg(kani) when it builds the proofs in src/studio/print_info.rs.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

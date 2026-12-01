@@ -1,6 +1,6 @@
 ---
 name: formal-verify-materialize-3d
-description: Model-check, with TLC, what the in-app update's restart can cut off: the sidecar's turns and the slices Rust runs for them. Use when a change touches the build gate, update_install or install_when_idle, how a turn or a slice takes its pass, or when asked to recheck this model.
+description: Model-check, with TLC, what the in-app update's restart can cut off: the sidecar's turns and the slices Rust runs for them. Prove, with Kani, that no 3MF can crash or fool the reading of its print info. Use when a change touches the build gate, update_install or install_when_idle, how a turn or a slice takes its pass, `src-tauri/src/studio/print_info.rs`, or when asked to recheck these models or proofs.
 ---
 
 # Formal verification for Materialize 3D
@@ -95,3 +95,37 @@ Keep each model action one indivisible step in the code. When the code changes o
 
 - Bounds: two tasks (a slice and a Studio turn), each holding at most one pass. Two update runs. `update-wakes` limits each task to two starts, so that work stops. It also assumes that each running task ends, and that the updater's wait loop keeps getting scheduled (the `Fairness` conjuncts in `UpdateRestart.tla`). The other checks have no limit on starts.
 - Not covered: the download and its signature check, writes to the sidecar's store after the install (the store survives an exit), and the UI in `src/update/store.ts`. The check of a printer setting (the `printer.check` request, `slice_requests::check`) holds no pass. A restart may cut it off, because the setting is saved only after it answers and its preset cache is written whole or not at all.
+
+## Kani proofs of the 3MF reading
+
+Kani is a bounded model checker for Rust. It tries every input within the stated bounds, and it fails a proof on any panic, overflow, or out-of-bounds index it can reach. The proofs live in the `proofs` module at the end of `src-tauri/src/studio/print_info.rs`, under `#[cfg(kani)]`. Each one calls the helper that production calls. Kani cannot usefully explore the zip reader, the XML parser, or `str::parse`, so those helpers take what the parsers return.
+
+Run them from `src-tauri` with Kani 0.68.0, after `scripts/build-sidecar.sh` and `bun run build` (tauri-build needs both). Nothing here installs Kani. Without it, say plainly that the proofs were not checked.
+
+```sh
+cargo kani --lib
+cargo kani --lib --harness no_entry_past_the_limit_is_read
+```
+
+The first run compiles the whole crate and takes a few minutes. The proofs then take about 10 seconds. CI does not run them yet, since the Linux runner host has no Kani.
+
+| Proof | Helper | Rule | Bound, and why it hides no case |
+|---|---|---|---|
+| `no_entry_past_the_limit_is_read` | `within_limit` | No entry past `ENTRY_LIMIT` is kept, whatever size its zip header names, and an honest entry within the limit is. A header past the limit stops the read. | None. The header size, the real size, and a failed read are all free. |
+| `plate_seconds_sum_exactly_or_not_at_all` | `total_seconds` | The plate total is the exact sum, or none when it passes `u64::MAX` or no plate names a time. | 0 to 4 plates. Two plates already pass `u64::MAX`, and u128 cannot overflow below 2^64 plates. |
+| `grams_are_finite_or_absent` | `finite`, `total_grams` | `NaN`, both infinities, and sums that overflow never reach `PrintInfo`. A finite sum is kept. | 0 to 3 filaments. Two finite grams already overflow, and a non-finite total stays non-finite. |
+| `only_finite_numbers_are_measures` | `finite` | Every f64 `str::parse` can return, layer height too, is kept only when finite. | None. |
+| `any_slot_finds_its_preset_or_none` | `slot_preset` | Any `usize` slot finds its 1-based preset or none, and never panics. | 0 to 4 presets of `u8`. The lookup is one subtraction and one bounds check, whatever the length or type. |
+
+Each rule fails its proof when the code breaks it. Plant the change by hand, run the proof, and undo it. Never commit one.
+
+| Mutant | Proof that fails |
+|---|---|
+| `within_limit` reads `ENTRY_LIMIT` bytes, not `ENTRY_LIMIT + 1` | `no_entry_past_the_limit_is_read` |
+| `within_limit` keeps the read without its second check | `no_entry_past_the_limit_is_read` |
+| `total_seconds` adds in u64 with `wrapping_add` | `plate_seconds_sum_exactly_or_not_at_all` |
+| `total_grams` returns the sum without `finite` | `grams_are_finite_or_absent` |
+| `finite` drops its `is_finite` filter | `only_finite_numbers_are_measures`, `grams_are_finite_or_absent` |
+| `slot_preset` indexes `presets.get(slot - 1)` | `any_slot_finds_its_preset_or_none` |
+
+Not covered: the zip reader, the XML and JSON parsers, the preset name shortening, and `entry`'s three lines that hand `within_limit` the zip's real read. The unit tests in the same file cover those.
