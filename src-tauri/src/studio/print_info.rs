@@ -298,7 +298,7 @@ mod tests {
 
 /// Kani proofs that no 3MF can crash these rules or get a wrong value past them. Kani also fails a proof on any
 /// panic, overflow, or out-of-bounds index it can reach. `.agents/skills/formal-verify-materialize-3d/SKILL.md`
-/// ("Kani proofs of the 3MF reading") says how to run them and why each bound hides no case.
+/// ("Kani proofs of the 3MF reading") says how to run them and what each bound covers.
 #[cfg(kani)]
 mod proofs {
     use super::*;

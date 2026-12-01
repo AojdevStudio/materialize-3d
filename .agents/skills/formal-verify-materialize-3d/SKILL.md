@@ -109,7 +109,7 @@ cargo kani --lib --harness no_entry_past_the_limit_is_read
 
 The first run compiles the whole crate and takes a few minutes. The proofs then take about two minutes, most of it `two_gram_total_is_the_finite_sum`. CI does not run them yet, since the Linux runner host has no Kani.
 
-| Proof | Helper | Rule | Bound, and why it hides no case |
+| Proof | Helper | Rule | Bound, and what it covers |
 |---|---|---|---|
 | `no_entry_past_the_limit_is_read` | `within_limit` | No entry past `ENTRY_LIMIT` is kept, whatever size its zip header names, and an honest entry within the limit is. A header past the limit stops the read, and any other read stops at `ENTRY_LIMIT + 1` bytes. | None. The header size, the real size, and a failed read are all free. |
 | `plate_seconds_sum_exactly_or_not_at_all` | `total_seconds` | The plate total is the exact sum, or none when it passes `u64::MAX` or no plate names a time. | 0 to 4 plates. Two plates already pass `u64::MAX`, and u128 cannot overflow below 2^64 plates. |
