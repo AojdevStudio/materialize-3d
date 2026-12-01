@@ -135,17 +135,23 @@ const ENTRY_LIMIT: u64 = 4 * 1024 * 1024;
 
 fn entry(archive: &mut zip::ZipArchive<File>, name: &str) -> Option<String> {
     let file = archive.by_name(name).ok()?;
-    let mut text = String::new();
-    let named = file.size();
-    let read = |cap| file.take(cap).read_to_string(&mut text).ok().map(|_| text.len() as u64);
-    within_limit(named, read).then_some(text)
+    within_limit(file.size(), |cap| {
+        let mut text = String::new();
+        file.take(cap).read_to_string(&mut text).ok()?;
+        let bytes = text.len() as u64;
+        Some((text, bytes))
+    })
 }
 
-/// Whether an entry whose zip header names `named` bytes is whole and within `ENTRY_LIMIT`. `read` reads at most the
-/// bytes it is given and returns how many it read. The size a zip names can lie, so the read stops one byte past the
-/// limit too.
-fn within_limit(named: u64, read: impl FnOnce(u64) -> Option<u64>) -> bool {
-    named <= ENTRY_LIMIT && read(ENTRY_LIMIT + 1).is_some_and(|read| read <= ENTRY_LIMIT)
+/// An entry whose zip header names `named` bytes, when it is whole and within `ENTRY_LIMIT`. `read` reads at most the
+/// bytes it is given and returns what it read with its length. The size a zip names can lie, so the read stops one
+/// byte past the limit too.
+fn within_limit<T>(named: u64, read: impl FnOnce(u64) -> Option<(T, u64)>) -> Option<T> {
+    if named > ENTRY_LIMIT {
+        return None;
+    }
+    let (entry, bytes) = read(ENTRY_LIMIT + 1)?;
+    (bytes <= ENTRY_LIMIT).then_some(entry)
 }
 
 /// What the 3MF at `path` says about its print. A file that is not a readable 3MF holds nothing the bar can show.
@@ -307,13 +313,16 @@ mod proofs {
         // `Read::take(cap)` gives back at most `cap` bytes. A read can also fail.
         let kept = within_limit(named, |cap| {
             asked = Some(cap);
-            (!fails).then_some(held.min(cap))
-        });
+            (!fails).then_some(((), held.min(cap)))
+        })
+        .is_some();
         if kept {
             assert!(held <= ENTRY_LIMIT, "an entry past the limit was kept");
         }
         if named > ENTRY_LIMIT {
             assert!(asked.is_none(), "an entry whose header names too much was read");
+        } else {
+            assert_eq!(asked, Some(ENTRY_LIMIT + 1), "the read did not stop one byte past the limit");
         }
         if named == held && held <= ENTRY_LIMIT && !fails {
             assert!(kept, "an honest entry within the limit was refused");
@@ -336,14 +345,15 @@ mod proofs {
         assert_eq!(total_seconds(plates), if count == 0 { None } else { exact });
     }
 
-    /// Fewer filaments than plates keep the float proof fast. Two finite grams already overflow to infinity, and
-    /// any further add of a non-finite total stays non-finite.
-    const FILAMENTS: usize = 3;
+    /// The bound on filaments is the most a loop unwinds. Two finite grams already overflow to infinity. A longer
+    /// list can overflow first on a later add, but `total_grams` has no step per filament that could catch it, only
+    /// the one `finite` check on the whole sum, which this proof reaches with every non-finite total.
+    const FILAMENTS: usize = 4;
 
     /// Each filament's text may parse to any f64, `NaN` and both infinities too. `parse_slice_info` sums only the
     /// grams `measure` keeps, so they pass through `finite` here as there.
     #[kani::proof]
-    #[kani::unwind(5)]
+    #[kani::unwind(6)]
     fn grams_are_finite_or_absent() {
         let parsed: [f64; FILAMENTS] = kani::any();
         let count = kani::any_where(|&count: &usize| count <= FILAMENTS);
@@ -355,9 +365,33 @@ mod proofs {
         if grams.is_empty() {
             assert!(total.is_none());
         }
-        if !grams.is_empty() && grams.iter().all(|used| used.abs() <= 1e300) {
-            assert!(total.is_some(), "a finite gram total was dropped");
+    }
+
+    /// `total_grams` is the sum in file order from +0.0, kept only when finite. `parse_slice_info` sums only grams
+    /// that `finite` kept, so a list of N summed grams is N free finite values, and an input that `finite` drops
+    /// belongs to the proof one length shorter. Each length is its own proof, and the solver must show two float sums
+    /// equal bit for bit, which grows fast with each add: one gram takes about a second, two about a minute, three
+    /// five to eight minutes. Two grams reach both outcomes, a finite sum and one that overflows. The order of adds
+    /// shows only from three grams, so that order rests on reading the fold, not on this proof.
+    fn is_the_finite_sum<const N: usize>(sum: impl FnOnce([f64; N]) -> f64) {
+        let parsed: [f64; N] = kani::any();
+        let mut grams = [0.0; N];
+        for (kept, used) in grams.iter_mut().zip(parsed) {
+            let Some(used) = finite(used) else { return };
+            *kept = used;
         }
+        let expected = Some(sum(grams)).filter(|sum| sum.is_finite());
+        assert_eq!(total_grams(&grams).map(f64::to_bits), expected.map(f64::to_bits), "the gram total is not the finite sum");
+    }
+
+    #[kani::proof]
+    fn one_gram_total_is_the_finite_sum() {
+        is_the_finite_sum(|[a]| 0.0 + a);
+    }
+
+    #[kani::proof]
+    fn two_gram_total_is_the_finite_sum() {
+        is_the_finite_sum(|[a, b]| 0.0 + a + b);
     }
 
     /// Every number `measure` keeps, layer height and each filament's grams, passes through `finite`. This covers

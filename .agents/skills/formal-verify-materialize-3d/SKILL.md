@@ -107,13 +107,14 @@ cargo kani --lib
 cargo kani --lib --harness no_entry_past_the_limit_is_read
 ```
 
-The first run compiles the whole crate and takes a few minutes. The proofs then take about 10 seconds. CI does not run them yet, since the Linux runner host has no Kani.
+The first run compiles the whole crate and takes a few minutes. The proofs then take about two minutes, most of it `two_gram_total_is_the_finite_sum`. CI does not run them yet, since the Linux runner host has no Kani.
 
 | Proof | Helper | Rule | Bound, and why it hides no case |
 |---|---|---|---|
-| `no_entry_past_the_limit_is_read` | `within_limit` | No entry past `ENTRY_LIMIT` is kept, whatever size its zip header names, and an honest entry within the limit is. A header past the limit stops the read. | None. The header size, the real size, and a failed read are all free. |
+| `no_entry_past_the_limit_is_read` | `within_limit` | No entry past `ENTRY_LIMIT` is kept, whatever size its zip header names, and an honest entry within the limit is. A header past the limit stops the read, and any other read stops at `ENTRY_LIMIT + 1` bytes. | None. The header size, the real size, and a failed read are all free. |
 | `plate_seconds_sum_exactly_or_not_at_all` | `total_seconds` | The plate total is the exact sum, or none when it passes `u64::MAX` or no plate names a time. | 0 to 4 plates. Two plates already pass `u64::MAX`, and u128 cannot overflow below 2^64 plates. |
-| `grams_are_finite_or_absent` | `finite`, `total_grams` | `NaN`, both infinities, and sums that overflow never reach `PrintInfo`. A finite sum is kept. | 0 to 3 filaments. Two finite grams already overflow, and a non-finite total stays non-finite. |
+| `grams_are_finite_or_absent` | `finite`, `total_grams` | `NaN`, both infinities, and sums that overflow never reach `PrintInfo`. | 0 to 4 filaments. Two finite grams already overflow. A longer list can overflow first on a later add, but the sum has one `finite` check at its end and no check per filament, so no new case. |
+| `one_gram_total_is_the_finite_sum`, `two_gram_total_is_the_finite_sum` | `finite`, `total_grams` | The total is the sum from +0.0, bit for bit, or none when that sum is not finite. | 1 and 2 grams, each its own proof. Two reach a finite sum and an overflow. Three grams also pass but take 5 to 8 minutes of solver time (480 s with the default solver, 319 s with kissat), so they are left out. The order of adds shows only from three, so it rests on reading the fold. |
 | `only_finite_numbers_are_measures` | `finite` | Every f64 `str::parse` can return, layer height too, is kept only when finite. | None. |
 | `any_slot_finds_its_preset_or_none` | `slot_preset` | Any `usize` slot finds its 1-based preset or none, and never panics. | 0 to 4 presets of `u8`. The lookup is one subtraction and one bounds check, whatever the length or type. |
 
@@ -122,9 +123,11 @@ Each rule fails its proof when the code breaks it. Plant the change by hand, run
 | Mutant | Proof that fails |
 |---|---|
 | `within_limit` reads `ENTRY_LIMIT` bytes, not `ENTRY_LIMIT + 1` | `no_entry_past_the_limit_is_read` |
+| `within_limit` reads `ENTRY_LIMIT + 2` bytes | `no_entry_past_the_limit_is_read` |
 | `within_limit` keeps the read without its second check | `no_entry_past_the_limit_is_read` |
 | `total_seconds` adds in u64 with `wrapping_add` | `plate_seconds_sum_exactly_or_not_at_all` |
 | `total_grams` returns the sum without `finite` | `grams_are_finite_or_absent` |
+| `total_grams` returns `Some(0.0)` for a non-finite sum | `two_gram_total_is_the_finite_sum` |
 | `finite` drops its `is_finite` filter | `only_finite_numbers_are_measures`, `grams_are_finite_or_absent` |
 | `slot_preset` indexes `presets.get(slot - 1)` | `any_slot_finds_its_preset_or_none` |
 
