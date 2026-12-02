@@ -29,7 +29,7 @@ The [install guide's requirements](docs/install-macos.md#requirements) list what
 - [Release notes](docs/releases): what each version changes.
 - [Release procedure](docs/releasing.md): how a Mac release is built, signed, and published.
 - [Installed GUI checklist](docs/verify-on-mac.md): the acceptance test for an installed release.
-- [CI runners](docs/ci-runners.md): the self-hosted runners that CI uses.
+- [CI runners](docs/ci-runners.md): which CI jobs run on GitHub-hosted runners and which run on our own Mac.
 
 ## Architecture
 
@@ -68,7 +68,7 @@ These are directions, not commitments or dates:
 
 ## Contributing
 
-[Issues](https://github.com/AojdevStudio/materialize-3d/issues) and pull requests are welcome. Open an issue before large changes. CI uses the configured [self-hosted runners](docs/ci-runners.md). Jobs that require trusted execution skip fork and Dependabot pull requests.
+[Issues](https://github.com/AojdevStudio/materialize-3d/issues) and pull requests are welcome. Open an issue before large changes. CI uses GitHub-hosted runners and a [self-hosted Mac runner](docs/ci-runners.md). Jobs that require trusted execution skip fork and Dependabot pull requests.
 
 ## License
 

@@ -47,10 +47,10 @@ Read it again before trusting these notes; nothing in CI changes it. Same-reposi
 
 ### Linux: `dev-substrate`
 
-No workflow targets the `m3d-linux-kvm` label since 2026-12-02, so this runner takes no jobs. It and its guard stay registered until someone removes them.
+No workflow on `main` targets the `m3d-linux-kvm` label since 2026-12-02, so this runner takes no new jobs. It and its guard stay registered until someone removes them.
 
 - Runner 2.337.0 in `/home/ossie/actions-runner-materialize-3d`, as the user `ossie`, installed with the runner's own `svc.sh` as the systemd service `actions.runner.AojdevStudio-materialize-3d.dev-substrate-materialize-3d.service`. The tarball's sha256 matched the one in the release notes.
-- Bambu Studio for the slice test installs into the runner's tool cache with `scripts/ci/install-bambu-linux.sh`.
+- Bambu Studio for the slice test was installed into this runner's tool cache with `scripts/ci/install-bambu-linux.sh`. The hosted Linux job runs the same script and downloads it on each run.
 - Runner guard: the script is installed root-owned at `/usr/local/libexec/m3d-runner-guard` and runs as `ossie` from the systemd timer `m3d-runner-guard.timer` (30 seconds after boot, then every 5 minutes), which starts `m3d-runner-guard.service`:
 
   ```ini
