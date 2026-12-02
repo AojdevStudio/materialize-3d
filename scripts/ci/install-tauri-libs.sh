@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs every system package the Linux and mobile CI jobs need. Both jobs run on the same self-hosted host, often
-# at once, so a plain apt-get fails when the other job holds an apt lock (#372). Keep every CI apt call in this file.
-# The runner keeps its packages between runs, so the usual run finds every package and never touches apt.
+# Installs every system package the Linux and mobile CI jobs need. Keep every CI apt call in this file.
+# The jobs once shared one self-hosted host, where a plain apt-get failed when the other job held an apt lock (#372).
+# On a runner that keeps its packages between runs, the usual run finds every package and never touches apt.
 # Otherwise apt retries for about 10 minutes when another apt holds a lock, instead of failing at once.
 set -euo pipefail
 

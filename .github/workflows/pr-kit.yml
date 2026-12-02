@@ -31,7 +31,7 @@ jobs:
       github.actor != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: [self-hosted, Linux, X64, m3d-linux-kvm]
+    runs-on: ubuntu-latest
     # The Flow models run here with a per-run time and memory bound (flow.ts). This caps the whole job.
     timeout-minutes: 30
     steps:

@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The Linux and mobile jobs share one runner host, so two of them can run apt at the same moment. A direct apt call
-// fails at once on the lock (#372). scripts/ci/install-tauri-libs.sh waits for the locks, so it is the only caller.
+// A direct apt call fails at once when another apt holds a lock (#372), as when two jobs share one runner host.
+// scripts/ci/install-tauri-libs.sh waits for the locks, so it is the only caller.
 const root = join(import.meta.dir, "../..");
 const installer = "scripts/ci/install-tauri-libs.sh";
 // apt or apt-get as a word, quoted or not.
