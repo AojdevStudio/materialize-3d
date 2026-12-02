@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   pullfrog:
-    runs-on: [self-hosted, Linux, X64, m3d-linux-kvm]
+    runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read

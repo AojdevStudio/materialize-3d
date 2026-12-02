@@ -15,8 +15,8 @@
 # table, so the known finding F2, recorded as `fails`, passes. A finding
 # that a code change fixes, or a passing check that starts to fail, fails the job.
 #
-# The job runs on the Linux runner and carries ci.yml's guard against forks and
-# Dependabot (docs/ci-runners.md).
+# The job runs on GitHub-hosted ubuntu-latest and carries ci.yml's guard against
+# forks and Dependabot (docs/ci-runners.md).
 name: Formal verification
 
 on:
@@ -49,8 +49,8 @@ jobs:
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login != 'dependabot[bot]'))
-    runs-on: [self-hosted, Linux, X64, m3d-linux-kvm]
-    # Both runs take about 20 seconds once Java and the jar sit in the runner's tool cache.
+    runs-on: ubuntu-latest
+    # Both runs take about 20 seconds. A hosted runner starts with no TLC jar, so each run downloads it.
     timeout-minutes: 10
     env:
       SCRIPTS: .agents/skills/formal-verify-materialize-3d/scripts
@@ -64,7 +64,7 @@ jobs:
             echo "::error file=$SOURCES::Code the models describe changed. Follow \"Does my change touch the models?\" in the formal-verify-materialize-3d skill, then record the new hashes."
             exit 1
           fi
-      # The runner host has no Java. setup-java keeps the JDK in the runner's tool cache and reuses it.
+      # setup-java uses the Java 21 in the runner image's tool cache, or downloads it when none is there.
       - uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin

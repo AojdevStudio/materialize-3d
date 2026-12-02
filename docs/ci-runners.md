@@ -1,13 +1,14 @@
 # Self-hosted CI runners
 
-Every job in this repository but one runs on a machine Ossie owns. `Merge danger` runs on a GitHub-hosted runner. It checks out only the default branch and skips fork and Dependabot pull requests.
+The macOS jobs run on a Mac Ossie owns. Every other job runs on a GitHub-hosted runner, which is free because the repository is public. The Linux jobs need no local hardware or state, so they moved off `dev-substrate` on 2026-12-02. The hosted jobs keep the same fork and Dependabot conditions, so a fork's pull request still never gets the repository's secrets.
 
 | Job (check-run name) | Runner | Host | Labels |
 |---|---|---|---|
-| `Linux build and checks` | `dev-substrate-materialize-3d` | `dev-substrate`, an x86_64 Ubuntu 24.04 VM (8 vCPUs) | `self-hosted`, `Linux`, `X64`, `m3d-linux-kvm` |
+| `Linux build and checks` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
+| `Mobile app checks` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `macOS desktop build gate` | `mac-mini-m4-materialize-3d-cad` | the Mac mini (Apple M4, macOS 26) | `self-hosted`, `macOS`, `ARM64`, `m3d-mac-vz` |
 | `Landing site` | `mac-mini-m4-materialize-3d-cad` | the Mac mini | `self-hosted`, `macOS`, `ARM64`, `m3d-mac-vz` |
-| `TLA+ models match the code`, `PR body contract`, and Pullfrog | `dev-substrate-materialize-3d` | `dev-substrate` | `self-hosted`, `Linux`, `X64`, `m3d-linux-kvm` |
+| `TLA+ models match the code`, `PR body contract`, and Pullfrog | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `Merge danger` | a GitHub-hosted runner | GitHub | `ubuntu-24.04` |
 
 The `Landing site` job runs on the Mac mini, and its tests launch the Google Chrome installed there. The runner names and the `m3d-linux-kvm` and `m3d-mac-vz` labels date from the CAD runtime jobs, which are gone. They stay so that no runner has to be registered again.
@@ -46,8 +47,10 @@ Read it again before trusting these notes; nothing in CI changes it. Same-reposi
 
 ### Linux: `dev-substrate`
 
+No workflow on `main` targets the `m3d-linux-kvm` label since 2026-12-02. A branch cut from an older `main` still does, so its pull request jobs still run here until it is rebased. The runner and its guard stay registered until no open branch needs them.
+
 - Runner 2.337.0 in `/home/ossie/actions-runner-materialize-3d`, as the user `ossie`, installed with the runner's own `svc.sh` as the systemd service `actions.runner.AojdevStudio-materialize-3d.dev-substrate-materialize-3d.service`. The tarball's sha256 matched the one in the release notes.
-- Bambu Studio for the slice test installs into the runner's tool cache with `scripts/ci/install-bambu-linux.sh`.
+- Bambu Studio for the slice test was installed into this runner's tool cache with `scripts/ci/install-bambu-linux.sh`. The hosted Linux job runs the same script and downloads it on each run.
 - Runner guard: the script is installed root-owned at `/usr/local/libexec/m3d-runner-guard` and runs as `ossie` from the systemd timer `m3d-runner-guard.timer` (30 seconds after boot, then every 5 minutes), which starts `m3d-runner-guard.service`:
 
   ```ini

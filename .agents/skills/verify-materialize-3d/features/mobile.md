@@ -29,7 +29,7 @@ Preconditions:
 - No fixed port. The config takes a free one and passes it to its workers in `M3D_MOBILE_PORT`, so runs in two worktrees do not collide.
 
 - **aojdevlinux (observed 2026-11-27).** With Bun 1.4.4 and Google Chrome 156, all 12 tests pass in about 1 minute, build included. Run it with `TMPDIR=/tmp`, because Chrome fails with "Socket path too long" under a deep `TMPDIR`.
-- **CI.** The `Mobile app checks` job runs it on dev-substrate, after the mobile window build, see `.github/workflows/ci.yml`.
+- **CI.** The `Mobile app checks` job runs it on a GitHub-hosted `ubuntu-latest` runner, after the mobile window build, see `.github/workflows/ci.yml`.
 - **On a device or simulator.** These tests use Chrome, not the iOS web view, and they fake the safe-area insets as 0. The Dynamic Island cutout and the real WebKit layout need the simulator proof on a Mac: `scripts/mobile/layout-proof.sh`, whose header says how to run it.
 
 ## Gotchas
