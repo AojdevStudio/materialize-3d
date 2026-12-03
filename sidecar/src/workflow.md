@@ -25,7 +25,7 @@ Keep each step's script, so a change to `params.json` rebuilds everything.
 
 `.m3d/m3d.py` holds the app's helpers over manifold3d. Import them with `sys.path.insert(0, ".m3d")` and `from m3d import *`. Sizes are in mm with Z up. Each primitive is centered on the Z axis with its bottom at `z0=`, which, like every option, is passed by name. Each helper's docstring in the file gives the details.
 
-- Shapes: `box(x, y, z)`, `cyl(d, h, d2=None)`, `rod(d, length, axis)` (centered on the origin), `bevel(x, y, z, r)` (rounded vertical edges), and `chamfer(x, y, z, c)`.
+- Shapes: `box(x, y, z)`, `cyl(d, h, *, d2=None)` (a cone when `d2` is set), `rod(d, length, axis)` (centered on the origin), `bevel(x, y, z, r)` (rounded vertical edges), and `chamfer(x, y, z, c)`.
 - Placing: `on(part, base, gap=0)` sits a part on top of another. `align(part, axis, "min" | "center" | "max", val)` moves its side or center to a value.
 - `shell(part, wall, open_top=False)` hollows a straight-walled part. `thread(d, pitch, length)` is a right-hand screw thread, and a nut cuts one about 0.4 mm larger. `text3d(text, size, height)` is raised text for labels. `mirror_x(part)`, `union(*parts)`, and `cut(base, *tools)` combine parts.
 - `check` and `render_preview` take the parts as a dict of name to part, such as `{"base": base, "lid": lid}`. The preview shows the front, right, top, and an isometric view, with one color per part.

@@ -136,6 +136,10 @@ def test_shell_works_on_round_outlines_and_refuses_sloped_parts():
     leaning = Manifold.batch_hull([box(10, 10, 0.01), box(10, 10, 0.01, z0=9.99).translate((7, 0, 0))])
     with pytest.raises(ValueError):
         shell(leaning, wall=1)
+    # A thin notch between any few sampled levels still makes the part no prism.
+    notched = cut(box(40, 30, 20), box(10, 6, 0.5, z0=5.25).translate((0, 15, 0)))
+    with pytest.raises(ValueError):
+        shell(notched, wall=2)
     with pytest.raises(ValueError):
         shell(box(10, 10, 10), wall=5)
 
@@ -213,7 +217,7 @@ def test_check_passes_parts_that_touch_and_reports_each_one(capsys):
     assert "vol " in out[0] and "bbox (-30.00, -20.00, 0.00)..(30.00, 20.00, 4.00)" in out[0]
     assert out[1].startswith("lid   WT yes  NM ok  genus 0  size 40.00 x 20.00 x 6.00")
     assert out[2] == "fit base/lid  overlap 0  gap 0.00"
-    assert out[-1] == "check ok: 2 parts, no overlaps"
+    assert out[-1] == "check ok: 2 parts, no overlap above 1e-6 mm3"
 
 
 def test_check_reads_round_off_between_touching_parts_as_no_overlap(capsys):
@@ -261,6 +265,19 @@ def test_check_fails_a_flat_or_inside_out_part():
     with pytest.raises(CheckFailed) as failed:
         check({"inside_out": inside_out})
     assert failed.value.failures == ["inside_out has no volume, or is inside out"]
+
+
+def test_check_fails_a_stray_inside_out_piece_but_passes_a_sealed_cavity():
+    solid_mesh, small_mesh = box(20, 20, 20).to_mesh(), box(10, 10, 10).translate((40, 0, 0)).to_mesh()
+    verts = np.vstack([np.asarray(solid_mesh.vert_properties), np.asarray(small_mesh.vert_properties)])
+    flipped = np.asarray(small_mesh.tri_verts)[:, ::-1] + len(solid_mesh.vert_properties)
+    tris = np.vstack([np.asarray(solid_mesh.tri_verts), flipped])
+    mixed = Manifold(Mesh(np.array(verts, dtype=np.float32, order="C"), np.array(tris, dtype=np.uint32, order="C")))
+    # The inside-out cube takes 1000 mm3 off the solid's 8000, so the total alone looks like a solid.
+    assert mixed.volume() == pytest.approx(7000)
+    with pytest.raises(CheckFailed):
+        check({"mixed": mixed})
+    check({"sealed": shell(box(20, 20, 20), wall=2)})
 
 
 def test_check_passes_a_solid_whose_mesh_splits_vertices_at_sharp_edges():
@@ -322,6 +339,16 @@ def test_render_preview_shades_a_steep_flat_face_instead_of_outlining_it(tmp_pat
     outline = top.max(axis=2) < 60
     assert part.sum() > 1000
     assert outline.sum() / part.sum() < 0.3
+
+
+def test_render_preview_gives_every_part_its_own_color(tmp_path):
+    row = {f"block{i}": box(8, 8, 8).translate((i * 12, 0, 0)) for i in range(9)}
+    path = render_preview(row, str(tmp_path / "row.png"))
+    top = np.asarray(Image.open(path).convert("RGB"))[600:1200, :600].reshape(-1, 3)
+    # From the top, each block's flat roof is one shade of its own color.
+    colors, counts = np.unique(top, axis=0, return_counts=True)
+    roofs = {tuple(c) for c, n in zip(colors, counts) if n > 100 and int(c.max()) - int(c.min()) > 30}
+    assert len(roofs) == 9
 
 
 def test_render_preview_keeps_one_scale_across_views(tmp_path):

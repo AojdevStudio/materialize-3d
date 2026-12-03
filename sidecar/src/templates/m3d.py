@@ -1,4 +1,26 @@
-"""Materialize 3D modeling helpers over manifold3d. MIT License, part of Materialize 3D.
+# MIT License
+#
+# Copyright (c) 2026 Ossie Irondi
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+"""Materialize 3D modeling helpers over manifold3d.
 
 Every part is a `manifold3d.Manifold` in mm, with Z up. Primitives sit centered on the Z axis with their bottom at
 `z0`. A build passes its parts as a dict of name to part, in the order to report and draw them:
@@ -17,6 +39,7 @@ Run with `uv run --with manifold3d --with numpy --with pillow python build/model
 
 from __future__ import annotations
 
+import colorsys
 import math
 from collections.abc import Mapping
 from itertools import combinations
@@ -138,15 +161,9 @@ def shell(part: Manifold, wall: float, open_top: bool = False) -> Manifold:
     _, _, z0, _, _, z1 = part.bounding_box()
     height = z1 - z0
     outline = part.slice(z0 + height / 2)
-
-    # Every level has the same outline, and the volume adds up to that outline all the way up.
-    def same(z: float) -> bool:
-        level = part.slice(z)
-        return (level - outline).area() + (outline - level).area() <= 1e-4 * outline.area()
-
-    if not all(same(z) for z in np.linspace(z0, z1, 11)[1:-1]) or (
-        abs(outline.area() * height - part.volume()) > 1e-3 * part.volume()
-    ):
+    prism = Manifold.extrude(outline, height).translate((0.0, 0.0, z0))
+    # The part must be its mid-height outline, extruded from bottom to top, with nothing added or missing.
+    if (prism - part).volume() + (part - prism).volume() > 1e-4 * part.volume():
         raise ValueError("shell needs a straight-walled part, such as a box, cylinder, bevel, or extruded outline")
     inner = outline.offset(-wall, JoinType.Miter)
     if inner.is_empty():
@@ -312,6 +329,37 @@ def _watertight(part: Manifold) -> bool:
     return len(np.unique(forward)) == len(forward) and bool(np.isin(b * n + a, forward).all())
 
 
+def _stray_inside_out(part: Manifold) -> bool:
+    """A piece of the part faces inward without sitting inside a solid, so it is not a cavity.
+
+    A sealed cavity is a piece with negative volume inside the solid around it, where the total winding number is 0.
+    Anywhere inside a stray inside-out piece, the total winding number is -1.
+    """
+    mesh = part.to_mesh()
+    verts = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3]
+    tris = verts[np.asarray(mesh.tri_verts, dtype=np.int64)]
+    for piece in part.decompose():
+        if piece.volume() >= 0:
+            continue
+        # Its normals face into the space it encloses, so a point just behind its largest face is inside that space.
+        piece_mesh = piece.to_mesh()
+        own = np.asarray(piece_mesh.vert_properties, dtype=np.float64)[:, :3][
+            np.asarray(piece_mesh.tri_verts, dtype=np.int64)
+        ]
+        cross = np.cross(own[:, 1] - own[:, 0], own[:, 2] - own[:, 0])
+        k = int(np.argmax(np.linalg.norm(cross, axis=1)))
+        normal = cross[k] / np.linalg.norm(cross[k])
+        point = own[k].mean(axis=0) + normal * 1e-4
+        a, b, c = (tris[:, i] - point for i in range(3))
+        la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
+        numerator = np.einsum("ij,ij->i", a, np.cross(b, c))
+        denominator = la * lb * lc + np.einsum("ij,ij->i", a, b) * lc + np.einsum("ij,ij->i", b, c) * la
+        denominator += np.einsum("ij,ij->i", c, a) * lb
+        if round(2 * np.arctan2(numerator, denominator).sum() / (4 * math.pi)) < 0:
+            return True
+    return False
+
+
 def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None = None, tol: float = 0.05) -> None:
     """Print one line per part and per pair, then raise CheckFailed if anything is wrong.
 
@@ -336,7 +384,7 @@ def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None 
             failures.append(f"{name} is not a closed solid")
         if status != Error.NoError:
             failures.append(f"{name} status is {status.name}")
-        if part.volume() <= 1e-9:
+        if part.volume() <= 1e-9 or _stray_inside_out(part):
             failures.append(f"{name} has no volume, or is inside out")
         want = wanted.get(name)
         if want is not None and any(abs(got - w) > tol for got, w in zip(size, want)):
@@ -357,12 +405,22 @@ def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None 
         for failure in failures:
             print(f"FAIL {failure}")
         raise CheckFailed(failures)
-    print(f"check ok: {len(parts)} parts, no overlaps")
+    print(f"check ok: {len(parts)} parts, no overlap above 1e-6 mm3")
 
 
 # Preview.
 
 _PALETTE = [(70, 130, 220), (235, 140, 50), (80, 175, 95), (205, 75, 90), (145, 105, 205), (50, 170, 175)]
+
+
+def _color(i: int) -> tuple[float, float, float]:
+    """The palette, then hues a golden angle apart, so every part has a color of its own."""
+    if i < len(_PALETTE):
+        return _PALETTE[i]
+    red, green, blue = colorsys.hsv_to_rgb((0.13 + 0.618034 * i) % 1.0, 0.45 + 0.3 * (i % 2), 0.85 - 0.25 * (i % 3) / 2)
+    return (255 * red, 255 * green, 255 * blue)
+
+
 _EDGE = (25, 25, 30)
 _BACKGROUND = (255, 255, 255)
 
@@ -453,7 +511,7 @@ def render_preview(parts: Parts, path: str = "build/preview.png", size: int = 12
     scale = (panel - 2 * margin) / max(max(f[5], f[6]) for f in frames)
     font = ImageFont.load_default(size=max(12, panel // 30))
     image = Image.new("RGB", (2 * panel, 2 * panel + (legend_rows + 1) * row), _BACKGROUND)
-    colors = np.array([_PALETTE[i % len(_PALETTE)] for i in range(len(names))], dtype=np.float64)
+    colors = np.array([_color(i) for i in range(len(names))], dtype=np.float64)
 
     for k, (label, *_ignored) in enumerate(_VIEWS):
         r, u, toward, cx, cy, _, _ = frames[k]
