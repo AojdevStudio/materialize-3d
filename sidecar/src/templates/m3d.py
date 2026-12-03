@@ -155,23 +155,29 @@ def chamfer(x: float, y: float, z: float, c: float, *, z0: float = 0.0) -> Manif
 def shell(part: Manifold, wall: float, open_top: bool = False) -> Manifold:
     """A straight-walled part hollowed to a wall thickness, with a floor, and a roof unless open_top.
 
-    The part must be a vertical prism (a box, cylinder, bevel, or any extruded outline), since its walls are an
-    exact inward offset of its outline. Any other part raises ValueError.
+    The cavity is the part's mid-height outline, offset inward by wall. A part whose cavity would come closer than
+    wall to its outside anywhere, such as a sloped, notched, or side-drilled part, raises ValueError.
     """
-    _, _, z0, _, _, z1 = part.bounding_box()
+    x0, y0, z0, x1, y1, z1 = part.bounding_box()
     height = z1 - z0
-    outline = part.slice(z0 + height / 2)
-    prism = Manifold.extrude(outline, height).translate((0.0, 0.0, z0))
-    # The part must be its mid-height outline, extruded from bottom to top, with nothing added or missing. Round-off
-    # stays near 1e-5 mm3, and 1e-3 mm3 is far below any feature a printer makes.
-    if (prism - part).volume() + (part - prism).volume() > 1e-3:
-        raise ValueError("shell needs a straight-walled part, such as a box, cylinder, bevel, or extruded outline")
-    inner = outline.offset(-wall, JoinType.Miter)
+    inner = part.slice(z0 + height / 2).offset(-wall, JoinType.Miter)
     if inner.is_empty():
         raise ValueError(f"wall {wall} leaves no space inside the part")
     cavity_height = height - wall if open_top else height - 2 * wall
     if cavity_height <= 0:
         raise ValueError(f"wall {wall} leaves no space inside a part {height} high")
+    # Measured as a distance, so round-off on a large or detailed part cannot pass for a feature, or a feature for
+    # round-off. An open top leaves the space above the part out of the outside, since the cavity opens into it.
+    probe = Manifold.extrude(inner, cavity_height - (1e-3 * wall if open_top else 0.0)).translate((0.0, 0.0, z0 + wall))
+    margin = 3 * wall
+    room = Manifold.cube((x1 - x0 + 2 * margin, y1 - y0 + 2 * margin, height + 2 * margin), center=True)
+    room = room.translate(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+    if open_top:
+        room = room - room.translate((0.0, 0.0, z1 - room.bounding_box()[2]))
+    if probe.min_gap(room - part, 2 * wall) < wall * (1 - 1e-6):
+        raise ValueError(
+            f"shell needs a straight-walled part: a wall {wall} thick would be thinner somewhere, or open through"
+        )
     # An open top cuts on through the roof, past the top face, so no skin is left.
     cavity = Manifold.extrude(inner, cavity_height + (wall if open_top else 0.0)).translate((0.0, 0.0, z0 + wall))
     return part - cavity

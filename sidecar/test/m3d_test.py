@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from manifold3d import Manifold, Mesh
+from manifold3d import CrossSection, Manifold, Mesh, OpType
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src" / "templates"))
@@ -144,6 +144,21 @@ def test_shell_works_on_round_outlines_and_refuses_sloped_parts():
     bored = cut(box(80, 60, 30), rod(2, 6, "y").translate((0, 30, 6)))
     with pytest.raises(ValueError):
         shell(bored, wall=2)
+    # A notch in the band below an open rim would open the side there.
+    rim_notch = cut(box(40, 30, 20), box(50, 4, 3, z0=17).translate((0, 15, 0)))
+    with pytest.raises(ValueError):
+        shell(rim_notch, wall=2, open_top=True)
+
+
+def test_shell_takes_a_large_straight_part_with_many_holes():
+    # An air guide: 100 round holes through a 246 mm plate 200 mm tall, where boolean round-off is largest.
+    holes = [
+        CrossSection.circle(10, 36).translate(((i - 4.5) * 24, (j - 4.5) * 24)) for i in range(10) for j in range(10)
+    ]
+    grid = CrossSection.square((246, 246), center=True) - CrossSection.batch_boolean(holes, OpType.Add)
+    guide = shell(Manifold.extrude(grid, 200), wall=0.8)
+    assert guide.status().name == "NoError"
+    assert guide.volume() < Manifold.extrude(grid, 200).volume()
     with pytest.raises(ValueError):
         shell(box(10, 10, 10), wall=5)
 
