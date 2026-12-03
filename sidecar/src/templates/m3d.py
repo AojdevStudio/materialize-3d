@@ -162,8 +162,9 @@ def shell(part: Manifold, wall: float, open_top: bool = False) -> Manifold:
     height = z1 - z0
     outline = part.slice(z0 + height / 2)
     prism = Manifold.extrude(outline, height).translate((0.0, 0.0, z0))
-    # The part must be its mid-height outline, extruded from bottom to top, with nothing added or missing.
-    if (prism - part).volume() + (part - prism).volume() > 1e-4 * part.volume():
+    # The part must be its mid-height outline, extruded from bottom to top, with nothing added or missing. Round-off
+    # stays near 1e-5 mm3, and 1e-3 mm3 is far below any feature a printer makes.
+    if (prism - part).volume() + (part - prism).volume() > 1e-3:
         raise ValueError("shell needs a straight-walled part, such as a box, cylinder, bevel, or extruded outline")
     inner = outline.offset(-wall, JoinType.Miter)
     if inner.is_empty():
@@ -335,12 +336,12 @@ def _stray_inside_out(part: Manifold) -> bool:
     A sealed cavity is a piece with negative volume inside the solid around it, where the total winding number is 0.
     Anywhere inside a stray inside-out piece, the total winding number is -1.
     """
+    inward = [piece for piece in part.decompose() if piece.volume() < 0]
+    if not inward:
+        return False
     mesh = part.to_mesh()
-    verts = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3]
-    tris = verts[np.asarray(mesh.tri_verts, dtype=np.int64)]
-    for piece in part.decompose():
-        if piece.volume() >= 0:
-            continue
+    tris = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3][np.asarray(mesh.tri_verts, dtype=np.int64)]
+    for piece in inward:
         # Its normals face into the space it encloses, so a point just behind its largest face is inside that space.
         piece_mesh = piece.to_mesh()
         own = np.asarray(piece_mesh.vert_properties, dtype=np.float64)[:, :3][

@@ -140,6 +140,10 @@ def test_shell_works_on_round_outlines_and_refuses_sloped_parts():
     notched = cut(box(40, 30, 20), box(10, 6, 0.5, z0=5.25).translate((0, 15, 0)))
     with pytest.raises(ValueError):
         shell(notched, wall=2)
+    # A 2 mm side bore removes only 9 mm3 of a 144000 mm3 box, and shelling it would open the cavity.
+    bored = cut(box(80, 60, 30), rod(2, 6, "y").translate((0, 30, 6)))
+    with pytest.raises(ValueError):
+        shell(bored, wall=2)
     with pytest.raises(ValueError):
         shell(box(10, 10, 10), wall=5)
 
