@@ -20,3 +20,14 @@ test('a project folder holds the guide template, with Inter and three.js in it a
   expect(page.match(/<\/script/gi)).toHaveLength(3)
   await app.quit()
 })
+
+test('a project folder holds the modeling helpers the app ships, so a build script can import them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm3d-helpers-'))
+  const projects = join(dir, 'projects')
+  const app = spawnSidecar(join(dir, 'state'), projects)
+  await app.next()
+  const { project } = await app.sendDraft('new', 'A labeled box')
+  const seeded = readFileSync(join(projects, project, '.m3d', 'm3d.py'), 'utf8')
+  expect(seeded === readFileSync(join(import.meta.dir, '../src/templates/m3d.py'), 'utf8')).toBe(true)
+  await app.quit()
+})
