@@ -246,7 +246,7 @@ def test_check_passes_parts_that_touch_and_reports_each_one(capsys):
     assert "vol " in out[0] and "bbox (-30.00, -20.00, 0.00)..(30.00, 20.00, 4.00)" in out[0]
     assert out[1].startswith("lid   WT yes  NM ok  genus 0  size 40.00 x 20.00 x 6.00")
     assert out[2] == "fit base/lid  overlap 0  gap 0.00"
-    assert out[-1] == "check ok: 2 parts, no overlap above 1e-6 mm3"
+    assert out[-1] == "check ok: 2 parts, no unplanned overlap above 1e-6 mm3"
 
 
 def test_check_reads_round_off_between_touching_parts_as_no_overlap(capsys):
@@ -255,6 +255,14 @@ def test_check_reads_round_off_between_touching_parts_as_no_overlap(capsys):
     case = on(shell(bevel(60, 40, 22, r=4), wall=1.6, open_top=True), plate).translate((-8, 0, 0))
     check({"plate": plate, "case": case})
     assert "fit plate/case  overlap 0  gap 0.00" in capsys.readouterr().out.splitlines()
+
+
+def test_check_prints_only_pairs_within_5_mm(capsys):
+    row = {f"block{i}": box(10, 10, 10).translate((i * 13, 0, 0)) for i in range(4)}
+    check(row)
+    fits = [line.split()[1] for line in capsys.readouterr().out.splitlines() if line.startswith("fit ")]
+    # Neighbors stand 3 mm apart. Every other pair stands 16 mm or more apart.
+    assert fits == ["block0/block1", "block1/block2", "block2/block3"]
 
 
 def test_check_reports_the_gap_between_parts_with_clearance(capsys):
@@ -278,7 +286,10 @@ def test_check_lets_a_named_press_fit_overlap_and_fails_every_other_pair(capsys)
     pin = cyl(5, 10)
     hub = cut(box(20, 20, 8), cyl(4.9, 30, z0=-10))
     check({"pin": pin, "hub": hub}, interfere=[("hub", "pin")])
-    fit = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("fit pin/hub"))
+    out = capsys.readouterr().out.splitlines()
+    fit = next(line for line in out if line.startswith("fit pin/hub"))
+    # The run tool keeps only the end of a long output, so the last line names the planned overlap too.
+    assert out[-1].startswith("check ok: 2 parts, no unplanned overlap above 1e-6 mm3, interfere pin/hub ")
     assert fit.endswith("(interfere)") and float(fit.split("overlap ")[1].split()[0]) > 1
     with pytest.raises(CheckFailed):
         check({"pin": pin, "hub": hub})
@@ -293,7 +304,7 @@ def test_check_fails_when_a_part_is_not_the_expected_size():
     assert len(failed.value.failures) == 2
     with pytest.raises(CheckFailed) as failed:
         check({}, expect={"lid": (10, 10, 2)})
-    assert failed.value.failures == ["expected a part named lid"]
+    assert failed.value.failures == ["no parts to check", "expected a part named lid"]
 
 
 def test_check_fails_an_empty_part():

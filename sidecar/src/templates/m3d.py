@@ -379,14 +379,17 @@ def check(
     tol: float = 0.05,
     interfere: Iterable[tuple[str, str]] = (),
 ) -> None:
-    """Print one line per part and per pair, then raise CheckFailed if anything is wrong.
+    """Print one line per part and per pair within 5 mm, then raise CheckFailed if anything is wrong.
 
     Each part must be watertight (WT), manifold by its own status (NM ok), and hold volume. Parts may touch or sit on
     each other, but no two may share more than 1e-6 mm3, except a pair named in interfere, such as a press fit's pin
     and bore: its overlap prints and does not fail. A part named in expect must match that size in mm within tol.
     gap is the nearest distance between two parts, up to 5 mm, so it shows a clearance only where nothing else touches.
+    The last line sums up the result, so it holds even when a long output loses its start.
     """
     failures: list[str] = []
+    if not parts:
+        failures.append("no parts to check")
     wanted = expect or {}
     pressed = {frozenset(pair) for pair in interfere}
     for name in sorted({name for pair in pressed for name in pair} - parts.keys()):
@@ -415,23 +418,26 @@ def check(
             )
     for name in wanted.keys() - parts.keys():
         failures.append(f"expected a part named {name}")
+    planned: list[str] = []
     for (a, pa), (b, pb) in combinations(parts.items(), 2):
         # Boolean round-off leaves volumes near 1e-15 where parts only touch, so those read as 0.
         overlap = (pa ^ pb).volume()
         overlap = overlap if overlap > 1e-9 else 0.0
         gap = pa.min_gap(pb, 5.0)
         meant = frozenset((a, b)) in pressed
-        print(
-            f"fit {a}/{b}  overlap {overlap:.3g}  gap {'>5' if gap >= 5.0 else f'{gap:.2f}'}"
-            + ("  (interfere)" if meant else "")
-        )
+        if gap >= 5.0 and overlap == 0.0 and not meant:
+            continue
+        print(f"fit {a}/{b}  overlap {overlap:.3g}  gap {gap:.2f}" + ("  (interfere)" if meant else ""))
         if overlap > 1e-6 and not meant:
             failures.append(f"{a} and {b} overlap by {overlap:.3g} mm3")
+        elif meant:
+            planned.append(f"{a}/{b} {overlap:.3g} mm3")
     if failures:
         for failure in failures:
             print(f"FAIL {failure}")
         raise CheckFailed(failures)
-    print(f"check ok: {len(parts)} parts, no overlap above 1e-6 mm3")
+    allowed = f", interfere {', '.join(planned)}" if planned else ""
+    print(f"check ok: {len(parts)} parts, no unplanned overlap above 1e-6 mm3{allowed}")
 
 
 # Preview.
