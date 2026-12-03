@@ -391,7 +391,7 @@ def check(
     pressed = {frozenset(pair) for pair in interfere}
     for name in sorted({name for pair in pressed for name in pair} - parts.keys()):
         failures.append(f"interfere names no part called {name}")
-    width = max(len(name) for name in parts)
+    width = max((len(name) for name in parts), default=0)
     for name, part in parts.items():
         x0, y0, z0, x1, y1, z1 = part.bounding_box()
         size = (x1 - x0, y1 - y0, z1 - z0)

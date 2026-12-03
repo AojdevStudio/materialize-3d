@@ -291,6 +291,9 @@ def test_check_fails_when_a_part_is_not_the_expected_size():
     with pytest.raises(CheckFailed) as failed:
         check({"plate": box(60, 40, 4)}, expect={"plate": (60, 40, 5), "lid": (1, 1, 1)})
     assert len(failed.value.failures) == 2
+    with pytest.raises(CheckFailed) as failed:
+        check({}, expect={"lid": (10, 10, 2)})
+    assert failed.value.failures == ["expected a part named lid"]
 
 
 def test_check_fails_an_empty_part():
