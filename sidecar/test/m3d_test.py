@@ -293,6 +293,9 @@ def test_check_lets_a_named_press_fit_overlap_and_fails_every_other_pair(capsys)
     assert fit.endswith("(interfere)") and float(fit.split("overlap ")[1].split()[0]) > 1
     with pytest.raises(CheckFailed):
         check({"pin": pin, "hub": hub})
+    # A named pair laid out apart for printing shows the search limit, not a false distance.
+    check({"pin": pin.translate((40, 0, 0)), "hub": hub}, interfere=[("pin", "hub")])
+    assert "fit pin/hub  overlap 0  gap >5  (interfere)" in capsys.readouterr().out.splitlines()
     with pytest.raises(CheckFailed) as failed:
         check({"pin": pin, "hub": hub}, interfere=[("pin", "hb")])
     assert "interfere names no part called hb" in failed.value.failures

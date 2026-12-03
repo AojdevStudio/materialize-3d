@@ -427,7 +427,10 @@ def check(
         meant = frozenset((a, b)) in pressed
         if gap >= 5.0 and overlap == 0.0 and not meant:
             continue
-        print(f"fit {a}/{b}  overlap {overlap:.3g}  gap {gap:.2f}" + ("  (interfere)" if meant else ""))
+        print(
+            f"fit {a}/{b}  overlap {overlap:.3g}  gap {'>5' if gap >= 5.0 else f'{gap:.2f}'}"
+            + ("  (interfere)" if meant else "")
+        )
         if overlap > 1e-6 and not meant:
             failures.append(f"{a} and {b} overlap by {overlap:.3g} mm3")
         elif meant:
