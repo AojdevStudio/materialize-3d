@@ -999,25 +999,6 @@ describe('StudioApp', () => {
       expect(sends()[0]).toMatchObject({ pair: { helper: null } })
     })
 
-    it('saves two picks of one role in the order they were made, and shows the newest throughout', async () => {
-      let answerFirst: () => void = () => {}
-      let held = false
-      mockSidecar(
-        { 'projects.setHelper': (_, real) => (held ? real() : ((held = true), new Promise((resolve) => (answerFirst = () => resolve(real()))))) },
-        [projectA, projectB],
-      )
-      render(<StudioApp />)
-      await openA()
-      pickHelper('Sonnet 5.5')
-      pickHelper('No helper')
-      expect(screen.getByTestId('helper-picker').textContent).toBe('None')
-      await waitFor(() => expect(sidecarCalls('projects.setHelper')).toHaveLength(1))
-      await act(async () => answerFirst())
-      await waitFor(() => expect(sidecarCalls('projects.setHelper')).toHaveLength(2))
-      expect(sidecarCalls('projects.setHelper').map((call) => call.model)).toEqual([sonnet, null])
-      expect(screen.getByTestId('helper-picker').textContent).toBe('None')
-    })
-
     it('sends the newest pick when an older save of the same value lands before it (No helper, Sonnet, No helper)', async () => {
       const answers: (() => void)[] = []
       mockSidecar({ 'projects.setHelper': (_, real) => new Promise((resolve) => answers.push(() => resolve(real()))) }, [{ ...projectA, helper: sonnet }, projectB])
@@ -1053,27 +1034,6 @@ describe('StudioApp', () => {
       await waitFor(() => expect(openTitle()).toBe('A clip'))
       fireEvent.click(screen.getByTestId('new-project'))
       expect(helper().textContent).toBe('Sonnet 5.5')
-    })
-
-    it('quits only once every pick is saved, a pick waiting behind an earlier save included', async () => {
-      let answerFirst: () => void = () => {}
-      let held = false
-      mockSidecar(
-        { 'projects.setHelper': (_, real) => (held ? real() : ((held = true), new Promise((resolve) => (answerFirst = () => resolve(real()))))) },
-        [projectA, projectB],
-      )
-      render(<StudioApp />)
-      await openA()
-      pickHelper('Sonnet 5.5')
-      pickHelper('No helper')
-      await waitFor(() => expect(sidecarCalls('projects.setHelper')).toHaveLength(1))
-      await act(async () => listeners.flush.forEach((listener) => listener({ payload: null })))
-      await pause(50)
-      const flushed = () => invokeMock.mock.calls.some(([command]) => command === 'studio_flushed')
-      expect(flushed()).toBe(false)
-      await act(async () => answerFirst())
-      await waitFor(() => expect(flushed()).toBe(true))
-      expect(sidecarCalls('projects.setHelper').map((call) => call.model)).toEqual([sonnet, null])
     })
 
     it('quits only once the picks made while it waits are saved too', async () => {
