@@ -46,6 +46,9 @@ jobs:
       - name: Install Tauri system libraries
         run: scripts/ci/install-tauri-libs.sh
       - uses: ./.github/actions/shared-checks
+      - uses: astral-sh/setup-uv@v6
+      - name: Modeling helper tests (.m3d/m3d.py)
+        run: uv run --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
       - name: Release facts match their sources
         run: bun scripts/release/release-facts.ts && bun test scripts/release
       - name: Every CI package install goes through scripts/ci/install-tauri-libs.sh
