@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from itertools import combinations, pairwise
+from itertools import combinations
 from pathlib import Path
 from typing import Literal
 
@@ -28,24 +28,24 @@ from manifold3d import CrossSection, Error, JoinType, Manifold, OpType
 from PIL import Image, ImageDraw, ImageFont
 
 __all__ = [
-    "Manifold",
-    "CrossSection",
     "CheckFailed",
-    "box",
-    "cyl",
-    "rod",
-    "on",
+    "CrossSection",
+    "Manifold",
     "align",
     "bevel",
+    "box",
     "chamfer",
-    "shell",
-    "thread",
-    "text3d",
-    "mirror_x",
-    "union",
-    "cut",
     "check",
+    "cut",
+    "cyl",
+    "mirror_x",
+    "on",
     "render_preview",
+    "rod",
+    "shell",
+    "text3d",
+    "thread",
+    "union",
 ]
 
 Axis = Literal["x", "y", "z"]
@@ -67,11 +67,11 @@ def _lift(part: Manifold, z0: float) -> Manifold:
 # Primitives. Each one is centered on the Z axis with its bottom at z0, except rod, which lies centered on the origin.
 
 
-def box(x: float, y: float, z: float, z0: float = 0.0) -> Manifold:
+def box(x: float, y: float, z: float, *, z0: float = 0.0) -> Manifold:
     return Manifold.cube((x, y, z), center=True).translate((0.0, 0.0, z0 + z / 2))
 
 
-def cyl(d: float, h: float, z0: float = 0.0, d2: float | None = None) -> Manifold:
+def cyl(d: float, h: float, *, d2: float | None = None, z0: float = 0.0) -> Manifold:
     """A cylinder of diameter d and height h, or a cone that ends at diameter d2 on top."""
     top = d if d2 is None else d2
     return Manifold.cylinder(h, d / 2, top / 2, _segments(max(d, top))).translate((0.0, 0.0, z0))
@@ -109,22 +109,23 @@ def align(part: Manifold, axis: Axis, mode: Mode, val: float = 0.0) -> Manifold:
 # Shapes.
 
 
-def bevel(x: float, y: float, z: float, r: float, z0: float = 0.0) -> Manifold:
+def bevel(x: float, y: float, z: float, r: float, *, z0: float = 0.0) -> Manifold:
     """A box whose four vertical edges are rounded to radius r: a plate or a case with soft corners."""
     if not 0 <= r <= min(x, y) / 2:
         raise ValueError(f"bevel radius {r} must be between 0 and half the smaller side ({min(x, y) / 2})")
     if r == 0:
-        return box(x, y, z, z0)
-    core = CrossSection.square((x - 2 * r, y - 2 * r), center=True)
-    outline = core.offset(r, JoinType.Round, circular_segments=_segments(2 * r))
-    return Manifold.extrude(outline, z).translate((0.0, 0.0, z0))
+        return box(x, y, z, z0=z0)
+    # A multiple of 4 segments puts a vertex on each side's extreme, so the outline is exactly x by y.
+    dot = CrossSection.circle(r, 4 * math.ceil(_segments(2 * r) / 4))
+    corners = [dot.translate((sx * (x / 2 - r), sy * (y / 2 - r))) for sx in (-1, 1) for sy in (-1, 1)]
+    return Manifold.extrude(CrossSection.batch_hull(corners), z).translate((0.0, 0.0, z0))
 
 
-def chamfer(x: float, y: float, z: float, c: float, z0: float = 0.0) -> Manifold:
+def chamfer(x: float, y: float, z: float, c: float, *, z0: float = 0.0) -> Manifold:
     """A box with every edge cut at 45 degrees by c. Chamfered bottom edges print without supports."""
     if not 0 < c < min(x, y, z) / 2:
         raise ValueError(f"chamfer {c} must be above 0 and below half the smallest side ({min(x, y, z) / 2})")
-    slabs = [box(x, y - 2 * c, z - 2 * c, c), box(x - 2 * c, y, z - 2 * c, c), box(x - 2 * c, y - 2 * c, z)]
+    slabs = [box(x, y - 2 * c, z - 2 * c, z0=c), box(x - 2 * c, y, z - 2 * c, z0=c), box(x - 2 * c, y - 2 * c, z)]
     return Manifold.batch_hull(slabs).translate((0.0, 0.0, z0))
 
 
@@ -137,7 +138,15 @@ def shell(part: Manifold, wall: float, open_top: bool = False) -> Manifold:
     _, _, z0, _, _, z1 = part.bounding_box()
     height = z1 - z0
     outline = part.slice(z0 + height / 2)
-    if abs(outline.area() * height - part.volume()) > 1e-3 * part.volume():
+
+    # Every level has the same outline, and the volume adds up to that outline all the way up.
+    def same(z: float) -> bool:
+        level = part.slice(z)
+        return (level - outline).area() + (outline - level).area() <= 1e-4 * outline.area()
+
+    if not all(same(z) for z in np.linspace(z0, z1, 11)[1:-1]) or (
+        abs(outline.area() * height - part.volume()) > 1e-3 * part.volume()
+    ):
         raise ValueError("shell needs a straight-walled part, such as a box, cylinder, bevel, or extruded outline")
     inner = outline.offset(-wall, JoinType.Miter)
     if inner.is_empty():
@@ -150,7 +159,7 @@ def shell(part: Manifold, wall: float, open_top: bool = False) -> Manifold:
     return part - cavity
 
 
-def thread(d: float, pitch: float, length: float, z0: float = 0.0, depth: float | None = None) -> Manifold:
+def thread(d: float, pitch: float, length: float, *, depth: float | None = None, z0: float = 0.0) -> Manifold:
     """A right-hand helical screw thread of major diameter d, with an ISO style 60 degree profile.
 
     The core under the thread is d - 2 * depth across, and depth is 0.54 * pitch unless given. For an internal thread
@@ -171,7 +180,8 @@ def thread(d: float, pitch: float, length: float, z0: float = 0.0, depth: float 
     theta = -2 * np.pi * u
     outline = CrossSection([np.column_stack([r * np.cos(theta), r * np.sin(theta)])[::-1]])
     turns = length / pitch
-    screw = Manifold.extrude(outline, length, n_divisions=math.ceil(turns * steps), twist_degrees=360.0 * turns)
+    # Between layers each edge cuts straight across the turn, so 64 layers a turn keep it within 0.12% of the radius.
+    screw = Manifold.extrude(outline, length, n_divisions=math.ceil(turns * 64), twist_degrees=360.0 * turns)
     return screw.translate((0.0, 0.0, z0))
 
 
@@ -231,7 +241,7 @@ _GLYPHS: dict[str, list[list[tuple[float, float]]]] = {
 }
 
 
-def text3d(text: str, size: float, height: float, z0: float = 0.0) -> Manifold:
+def text3d(text: str, size: float, height: float, *, z0: float = 0.0) -> Manifold:
     """Raised text for signs and labels: capitals, digits, and - + = . , : / ( ) % #, with lowercase drawn as capitals.
 
     size is the height of a capital letter, edge to edge. The strokes are size / 7 wide with round ends, so they
@@ -245,8 +255,9 @@ def text3d(text: str, size: float, height: float, z0: float = 0.0) -> Manifold:
     strokes = []
     for i, char in enumerate(text.upper()):
         for line in _GLYPHS[char]:
+            # zip, not itertools.pairwise, which needs Python 3.10. The app accepts any Python uv finds.
             dots = [pen.translate(((x + 6 * i) * unit, y * unit)) for x, y in line]
-            strokes += [CrossSection.batch_hull(pair) for pair in pairwise(dots)] or dots
+            strokes += [CrossSection.batch_hull(pair) for pair in zip(dots, dots[1:])] or dots
     if not strokes:
         raise ValueError("text3d needs at least one visible character")
     letters = CrossSection.batch_boolean(strokes, OpType.Add)
@@ -285,10 +296,15 @@ class CheckFailed(Exception):
 
 
 def _watertight(part: Manifold) -> bool:
-    """Every triangle edge in the part's mesh is shared by exactly two triangles, once in each direction."""
-    tris = part.to_mesh().tri_verts.astype(np.int64)
-    if len(tris) == 0:
+    """Every triangle edge in the part's mesh is shared by exactly two triangles, once in each direction.
+
+    Vertices at one position count as one, since a mesh splits a vertex where its normals or colors differ.
+    """
+    mesh = part.to_mesh()
+    if len(mesh.tri_verts) == 0:
         return False
+    _, welded = np.unique(np.asarray(mesh.vert_properties)[:, :3], axis=0, return_inverse=True)
+    tris = welded.reshape(-1)[np.asarray(mesh.tri_verts, dtype=np.int64)]
     n = int(tris.max()) + 1
     a = tris.ravel()
     b = np.roll(tris, -1, axis=1).ravel()
@@ -299,9 +315,9 @@ def _watertight(part: Manifold) -> bool:
 def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None = None, tol: float = 0.05) -> None:
     """Print one line per part and per pair, then raise CheckFailed if anything is wrong.
 
-    Each part must be watertight (WT) and manifold by its own status (NM ok). Parts may touch or sit on each other, but
-    no two may share volume. A part named in expect must match that size in mm within tol. gap is the nearest
-    distance between two parts, up to 5 mm.
+    Each part must be watertight (WT), manifold by its own status (NM ok), and hold volume. Parts may touch or sit on
+    each other, but no two may share more than 1e-6 mm3. A part named in expect must match that size in mm within tol.
+    gap is the nearest distance between two parts, up to 5 mm, so it shows a clearance only where nothing else touches.
     """
     failures: list[str] = []
     wanted = expect or {}
@@ -320,6 +336,8 @@ def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None 
             failures.append(f"{name} is not a closed solid")
         if status != Error.NoError:
             failures.append(f"{name} status is {status.name}")
+        if part.volume() <= 1e-9:
+            failures.append(f"{name} has no volume, or is inside out")
         want = wanted.get(name)
         if want is not None and any(abs(got - w) > tol for got, w in zip(size, want)):
             failures.append(
@@ -330,9 +348,9 @@ def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None 
     for (a, pa), (b, pb) in combinations(parts.items(), 2):
         overlap = (pa ^ pb).volume()
         gap = pa.min_gap(pb, 5.0)
-        print(f"fit {a}/{b}  overlap {overlap:.3f}  gap {'>5' if gap >= 5.0 else f'{gap:.2f}'}")
+        print(f"fit {a}/{b}  overlap {overlap:.3g}  gap {'>5' if gap >= 5.0 else f'{gap:.2f}'}")
         if overlap > 1e-6:
-            failures.append(f"{a} and {b} overlap by {overlap:.3f} mm3")
+            failures.append(f"{a} and {b} overlap by {overlap:.3g} mm3")
     if failures:
         for failure in failures:
             print(f"FAIL {failure}")
@@ -404,7 +422,8 @@ def render_preview(parts: Parts, path: str = "build/preview.png", size: int = 12
     """Write a PNG of the parts from the front, right, top, and an isometric corner, in a 2 x 2 grid, and return path.
 
     Each part has its own color, named in the legend under the views, and all four views share one scale. Read the
-    PNG with the read tool to look at the model. At the default size, the read tool sends the image whole.
+    PNG with the read tool to look at the model. The image stays within 2000 x 2000 pixels, so the read tool sends it
+    whole: many parts shrink the views, and the legend lists the first 22 of more than 24 parts.
     """
     names = list(parts)
     meshes = [parts[name].to_mesh() for name in names]
@@ -415,7 +434,12 @@ def render_preview(parts: Parts, path: str = "build/preview.png", size: int = 12
     normals = np.cross(verts[tris[:, 1]] - verts[tris[:, 0]], verts[tris[:, 2]] - verts[tris[:, 0]])
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
 
-    panel = size // 2
+    listed = names if len(names) <= 24 else names[:22]
+    legend_rows = math.ceil(len(listed) / 2) + (len(listed) < len(names))
+    panel = min(size, 2000) // 2
+    while 2 * panel + (legend_rows + 1) * max(18, panel // 24) > 2000:
+        panel -= 10
+    row = max(18, panel // 24)
     margin = panel * 0.08
     frames = []
     for _, right, up in _VIEWS:
@@ -426,8 +450,6 @@ def render_preview(parts: Parts, path: str = "build/preview.png", size: int = 12
         )
     scale = (panel - 2 * margin) / max(max(f[5], f[6]) for f in frames)
     font = ImageFont.load_default(size=max(12, panel // 30))
-    legend_rows = math.ceil(len(names) / 2)
-    row = max(18, panel // 24)
     image = Image.new("RGB", (2 * panel, 2 * panel + (legend_rows + 1) * row), _BACKGROUND)
     colors = np.array([_PALETTE[i % len(_PALETTE)] for i in range(len(names))], dtype=np.float64)
 
@@ -445,20 +467,23 @@ def render_preview(parts: Parts, path: str = "build/preview.png", size: int = 12
         light /= np.linalg.norm(light)
         shade = 0.4 + 0.6 * np.clip(normals[tri] @ light, 0.0, 1.0)
         pixels = np.where(visible[..., None], colors[part_of[tri]] * shade[..., None], _BACKGROUND)
-        # Outlines wherever the part changes, the surface folds, or the depth jumps.
+        # Outlines wherever the part changes, the surface folds, or the depth jumps more than the surface's slope
+        # explains, so a steep flat face stays one color.
         part = np.where(visible, part_of[tri], -1)
         normal = normals[tri]
-        step = 4.0 / scale  # Four pixels of depth.
+        facing_part = np.maximum(normal @ toward, 1e-9) * scale
+        slopes = (normal @ u / facing_part, -(normal @ r) / facing_part)  # Depth change one pixel down, and right.
+        step = 2.0 / scale  # Two pixels of depth.
         edge = np.zeros_like(visible)
         for axis in (0, 1):
             here = [slice(None), slice(None)]
             there = [slice(None), slice(None)]
             here[axis], there[axis] = slice(0, -1), slice(1, None)
             a, b = tuple(here), tuple(there)
+            rise = depth[b] - depth[a]
+            unexplained = np.minimum(np.abs(rise - slopes[axis][a]), np.abs(rise - slopes[axis][b])) > step
             jump = (part[a] != part[b]) | (
-                visible[a]
-                & visible[b]
-                & ((np.abs(depth[a] - depth[b]) > step) | ((normal[a] * normal[b]).sum(-1) < 0.82))
+                visible[a] & visible[b] & (unexplained | ((normal[a] * normal[b]).sum(-1) < 0.82))
             )
             # One pixel wide: on the first side when it shows a part, else on the second.
             edge[a] |= jump & visible[a]
@@ -471,7 +496,15 @@ def render_preview(parts: Parts, path: str = "build/preview.png", size: int = 12
         image.paste(tile, ((k % 2) * panel, (k // 2) * panel))
 
     draw = ImageDraw.Draw(image)
-    for i, name in enumerate(names):
+    if len(listed) < len(names):
+        top = 2 * panel + (legend_rows - 1) * row + row // 4
+        draw.text(
+            (panel // 40 + row, top - row // 6),
+            f"and {len(names) - len(listed)} more parts",
+            fill=(40, 40, 45),
+            font=font,
+        )
+    for i, name in enumerate(listed):
         x0, y0, z0, x1, y1, z1 = parts[name].bounding_box()
         left = (i % 2) * panel + panel // 40
         top = 2 * panel + (i // 2) * row + row // 4

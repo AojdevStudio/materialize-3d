@@ -8,7 +8,7 @@ bun run test
 cd sidecar && bun install --frozen-lockfile && bunx tsc --noEmit && bun test
 
 # Linux build and checks. These frontend checks also run on a Mac gate host.
-uv run --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
+uv run --python 3.9 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
 bun scripts/release/release-facts.ts && bun test scripts/release
 bun test scripts/ci
 bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts

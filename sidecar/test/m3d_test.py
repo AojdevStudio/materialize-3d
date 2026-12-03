@@ -1,14 +1,16 @@
 """Tests for the modeling helpers the app seeds into every project as .m3d/m3d.py.
 
-uv run --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
+uv run --python 3.9 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
 """
 
+import base64
 import math
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+from manifold3d import Manifold, Mesh
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src" / "templates"))
@@ -90,6 +92,9 @@ def test_bevel_rounds_the_vertical_edges_to_radius_r():
     assert plate.volume() == pytest.approx((60 * 40 - (4 - math.pi) * 25) * 4, rel=0.002)
     assert solid(plate)
     assert bevel(10, 10, 2, r=0).volume() == pytest.approx(200)
+    # At the largest radius, the short sides become half circles.
+    stadium = bevel(10, 10, 2, r=5)
+    assert solid(stadium) and stadium.volume() == pytest.approx(math.pi * 25 * 2, rel=0.01)
     with pytest.raises(ValueError):
         bevel(10, 10, 2, r=6)
 
@@ -127,6 +132,10 @@ def test_shell_works_on_round_outlines_and_refuses_sloped_parts():
     assert solid(cup)
     with pytest.raises(ValueError):
         shell(chamfer(20, 20, 20, c=2), wall=2)
+    # A leaning block has the same area at every level and the volume that area gives, but its walls slope.
+    leaning = Manifold.batch_hull([box(10, 10, 0.01), box(10, 10, 0.01, z0=9.99).translate((7, 0, 0))])
+    with pytest.raises(ValueError):
+        shell(leaning, wall=1)
     with pytest.raises(ValueError):
         shell(box(10, 10, 10), wall=5)
 
@@ -203,7 +212,7 @@ def test_check_passes_parts_that_touch_and_reports_each_one(capsys):
     assert out[0].startswith("base  WT yes  NM ok  genus 0  size 60.00 x 40.00 x 4.00")
     assert "vol " in out[0] and "bbox (-30.00, -20.00, 0.00)..(30.00, 20.00, 4.00)" in out[0]
     assert out[1].startswith("lid   WT yes  NM ok  genus 0  size 40.00 x 20.00 x 6.00")
-    assert out[2] == "fit base/lid  overlap 0.000  gap 0.00"
+    assert out[2] == "fit base/lid  overlap 0  gap 0.00"
     assert out[-1] == "check ok: 2 parts, no overlaps"
 
 
@@ -211,7 +220,7 @@ def test_check_reports_the_gap_between_parts_with_clearance(capsys):
     check({"pin": cyl(5, 10), "hole": cut(box(20, 20, 10), cyl(5.4, 30, z0=-10))})
     fit = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("fit pin/hole"))
     # 0.2 mm each side, a little less where the hole's polygon cuts across between its corners.
-    assert fit.startswith("fit pin/hole  overlap 0.000  gap 0.")
+    assert fit.startswith("fit pin/hole  overlap 0  gap 0.")
     assert float(fit.split("gap ")[1]) == pytest.approx(0.2, abs=0.02)
 
 
@@ -220,8 +229,8 @@ def test_check_fails_loudly_when_parts_overlap(capsys):
     sunk = box(10, 10, 10, z0=4)
     with pytest.raises(CheckFailed) as failed:
         check({"base": base, "sunk": sunk})
-    assert failed.value.failures == ["base and sunk overlap by 100.000 mm3"]
-    assert "FAIL base and sunk overlap by 100.000 mm3" in capsys.readouterr().out
+    assert failed.value.failures == ["base and sunk overlap by 100 mm3"]
+    assert "FAIL base and sunk overlap by 100 mm3" in capsys.readouterr().out
 
 
 def test_check_fails_when_a_part_is_not_the_expected_size():
@@ -233,6 +242,24 @@ def test_check_fails_when_a_part_is_not_the_expected_size():
 def test_check_fails_an_empty_part():
     with pytest.raises(CheckFailed):
         check({"nothing": box(10, 10, 10) - box(20, 20, 20)})
+
+
+def test_check_fails_a_flat_or_inside_out_part():
+    with pytest.raises(CheckFailed):
+        check({"flat": box(10, 10, 10).scale((1, 1, 0))})
+    mesh = box(10, 10, 10).to_mesh()
+    flipped = np.array(np.asarray(mesh.tri_verts)[:, ::-1], dtype=np.uint32, order="C")
+    inside_out = Manifold(Mesh(np.array(mesh.vert_properties, dtype=np.float32, order="C"), flipped))
+    with pytest.raises(CheckFailed) as failed:
+        check({"inside_out": inside_out})
+    assert failed.value.failures == ["inside_out has no volume, or is inside out"]
+
+
+def test_check_passes_a_solid_whose_mesh_splits_vertices_at_sharp_edges():
+    # Normals split each corner of the cube into three vertices, one per face.
+    sharp = box(10, 10, 10).calculate_normals(0, 30)
+    assert len(sharp.to_mesh().vert_properties) > 8
+    check({"sharp": sharp})
 
 
 def multi_part_build():
@@ -266,6 +293,27 @@ def test_render_preview_draws_four_views_of_every_part(tmp_path):
         lit = views[(views.max(axis=1) - views.min(axis=1)) > 40]
         cosine = (lit @ hue) / np.linalg.norm(lit, axis=1)
         assert (cosine > 0.999).sum() > 200, f"color {rgb} is missing"
+
+
+def test_render_preview_stays_within_the_read_tool_limits(tmp_path):
+    many = {f"peg{i}": cyl(4, 6).translate((i % 8 * 6, i // 8 * 6, 0)) for i in range(64)}
+    for parts, size in [(many, 1200), ({"plate": box(40, 40, 4)}, 2000)]:
+        path = render_preview(parts, str(tmp_path / f"{len(parts)}.png"), size=size)
+        width, height = Image.open(path).size
+        assert width <= 2000 and height <= 2000
+        # The read tool counts the base64 text it sends.
+        assert len(base64.b64encode(Path(path).read_bytes())) <= 4.5 * 1024 * 1024
+
+
+def test_render_preview_shades_a_steep_flat_face_instead_of_outlining_it(tmp_path):
+    # A plate tipped 80 degrees: seen from the top, its depth changes fast across one flat face.
+    tipped = box(40, 40, 1).rotate((80, 0, 0))
+    path = render_preview({"plate": tipped}, str(tmp_path / "tipped.png"))
+    top = np.asarray(Image.open(path).convert("RGB")).astype(int)[600:1200, :600]
+    part = top.sum(axis=2) < 3 * 245
+    outline = top.max(axis=2) < 60
+    assert part.sum() > 1000
+    assert outline.sum() / part.sum() < 0.3
 
 
 def test_render_preview_keeps_one_scale_across_views(tmp_path):
