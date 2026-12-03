@@ -1,6 +1,6 @@
 """Tests for the modeling helpers the app seeds into every project as .m3d/m3d.py.
 
-uv run --python 3.9 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
+uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
 """
 
 import base64
@@ -274,6 +274,19 @@ def test_check_fails_loudly_when_parts_overlap(capsys):
     assert "FAIL base and sunk overlap by 100 mm3" in capsys.readouterr().out
 
 
+def test_check_lets_a_named_press_fit_overlap_and_fails_every_other_pair(capsys):
+    pin = cyl(5, 10)
+    hub = cut(box(20, 20, 8), cyl(4.9, 30, z0=-10))
+    check({"pin": pin, "hub": hub}, interfere=[("hub", "pin")])
+    fit = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("fit pin/hub"))
+    assert fit.endswith("(interfere)") and float(fit.split("overlap ")[1].split()[0]) > 1
+    with pytest.raises(CheckFailed):
+        check({"pin": pin, "hub": hub})
+    with pytest.raises(CheckFailed) as failed:
+        check({"pin": pin, "hub": hub}, interfere=[("pin", "hb")])
+    assert "interfere names no part called hb" in failed.value.failures
+
+
 def test_check_fails_when_a_part_is_not_the_expected_size():
     with pytest.raises(CheckFailed) as failed:
         check({"plate": box(60, 40, 4)}, expect={"plate": (60, 40, 5), "lid": (1, 1, 1)})
@@ -307,6 +320,17 @@ def test_check_fails_a_stray_inside_out_piece_but_passes_a_sealed_cavity():
     with pytest.raises(CheckFailed):
         check({"mixed": mixed})
     check({"sealed": shell(box(20, 20, 20), wall=2)})
+
+
+def test_check_fails_an_inside_out_piece_that_pokes_out_of_its_solid():
+    outer, inner = box(20, 20, 20).to_mesh(), box(10, 10, 10).translate((6, 0, 5)).to_mesh()
+    verts = np.vstack([np.asarray(outer.vert_properties), np.asarray(inner.vert_properties)])
+    flipped = np.asarray(inner.tri_verts)[:, ::-1] + len(outer.vert_properties)
+    tris = np.vstack([np.asarray(outer.tri_verts), flipped])
+    # The inside-out cube spans x 1..11, so 1 mm of it sticks out past the solid's face at x = 10.
+    poking = Manifold(Mesh(np.array(verts, dtype=np.float32, order="C"), np.array(tris, dtype=np.uint32, order="C")))
+    with pytest.raises(CheckFailed):
+        check({"poking": poking})
 
 
 def test_check_passes_a_solid_whose_mesh_splits_vertices_at_sharp_edges():
@@ -378,6 +402,15 @@ def test_render_preview_gives_every_part_its_own_color(tmp_path):
     colors, counts = np.unique(top, axis=0, return_counts=True)
     roofs = {tuple(c) for c, n in zip(colors, counts) if n > 100 and int(c.max()) - int(c.min()) > 30}
     assert len(roofs) == 9
+
+
+def test_render_preview_keeps_a_long_name_and_its_size_in_its_legend_column(tmp_path):
+    parts = {"lower left adjustable mounting bracket": box(120, 120, 54), "pin": cyl(4, 10).translate((80, 0, 0))}
+    path = render_preview(parts, str(tmp_path / "legend.png"))
+    legend = np.asarray(Image.open(path).convert("RGB")).astype(int)[1200:, :]
+    ink = legend.max(axis=2) < 120
+    # The first column's text ends before the second column's swatch starts at x = 600.
+    assert not ink[:, 590:600].any()
 
 
 def test_render_preview_keeps_one_scale_across_views(tmp_path):

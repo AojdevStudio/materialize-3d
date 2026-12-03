@@ -50,7 +50,7 @@ jobs:
       - name: Install uv
         run: pipx install uv==0.13.7 && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Modeling helper tests (.m3d/m3d.py), on the oldest Python the app accepts
-        run: uv run --python 3.9 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
+        run: uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
       - name: Release facts match their sources
         run: bun scripts/release/release-facts.ts && bun test scripts/release
       - name: Every CI package install goes through scripts/ci/install-tauri-libs.sh

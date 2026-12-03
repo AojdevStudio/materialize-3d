@@ -41,10 +41,10 @@ from __future__ import annotations
 
 import colorsys
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable
 from itertools import combinations
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Mapping  # noqa: UP035 -- typing's Mapping, since collections.abc's is not subscriptable on Python 3.8
 
 import numpy as np
 from manifold3d import CrossSection, Error, JoinType, Manifold, OpType
@@ -286,7 +286,7 @@ def text3d(text: str, size: float, height: float, *, z0: float = 0.0) -> Manifol
         for line in _GLYPHS[char]:
             # zip, not itertools.pairwise, which needs Python 3.10. The app accepts any Python uv finds.
             dots = [pen.translate(((x + 6 * i) * unit, y * unit)) for x, y in line]
-            strokes += [CrossSection.batch_hull(pair) for pair in zip(dots, dots[1:])] or dots
+            strokes += [CrossSection.batch_hull(pair) for pair in zip(dots, dots[1:])] or dots  # noqa: RUF007
     if not strokes:
         raise ValueError("text3d needs at least one visible character")
     letters = CrossSection.batch_boolean(strokes, OpType.Add)
@@ -353,34 +353,44 @@ def _stray_inside_out(part: Manifold) -> bool:
     mesh = part.to_mesh()
     tris = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3][np.asarray(mesh.tri_verts, dtype=np.int64)]
     for piece in inward:
-        # Its normals face into the space it encloses, so a point just behind its largest face is inside that space.
+        # Its normals face into the space it encloses, so a point just behind each face is inside that space. Its 64
+        # largest faces are sampled, so a piece that pokes out of the solid anywhere large is caught.
         piece_mesh = piece.to_mesh()
         own = np.asarray(piece_mesh.vert_properties, dtype=np.float64)[:, :3][
             np.asarray(piece_mesh.tri_verts, dtype=np.int64)
         ]
         cross = np.cross(own[:, 1] - own[:, 0], own[:, 2] - own[:, 0])
-        k = int(np.argmax(np.linalg.norm(cross, axis=1)))
-        normal = cross[k] / np.linalg.norm(cross[k])
-        point = own[k].mean(axis=0) + normal * 1e-4
-        a, b, c = (tris[:, i] - point for i in range(3))
-        la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
-        numerator = np.einsum("ij,ij->i", a, np.cross(b, c))
-        denominator = la * lb * lc + np.einsum("ij,ij->i", a, b) * lc + np.einsum("ij,ij->i", b, c) * la
-        denominator += np.einsum("ij,ij->i", c, a) * lb
-        if round(2 * np.arctan2(numerator, denominator).sum() / (4 * math.pi)) < 0:
-            return True
+        sizes = np.linalg.norm(cross, axis=1)
+        for k in np.argsort(-sizes)[:64]:
+            point = own[k].mean(axis=0) + cross[k] / sizes[k] * 1e-4
+            a, b, c = (tris[:, i] - point for i in range(3))
+            la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
+            numerator = np.einsum("ij,ij->i", a, np.cross(b, c))
+            denominator = la * lb * lc + np.einsum("ij,ij->i", a, b) * lc + np.einsum("ij,ij->i", b, c) * la
+            denominator += np.einsum("ij,ij->i", c, a) * lb
+            if round(2 * np.arctan2(numerator, denominator).sum() / (4 * math.pi)) < 0:
+                return True
     return False
 
 
-def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None = None, tol: float = 0.05) -> None:
+def check(
+    parts: Parts,
+    expect: Mapping[str, tuple[float, float, float]] | None = None,
+    tol: float = 0.05,
+    interfere: Iterable[tuple[str, str]] = (),
+) -> None:
     """Print one line per part and per pair, then raise CheckFailed if anything is wrong.
 
     Each part must be watertight (WT), manifold by its own status (NM ok), and hold volume. Parts may touch or sit on
-    each other, but no two may share more than 1e-6 mm3. A part named in expect must match that size in mm within tol.
+    each other, but no two may share more than 1e-6 mm3, except a pair named in interfere, such as a press fit's pin
+    and bore: its overlap prints and does not fail. A part named in expect must match that size in mm within tol.
     gap is the nearest distance between two parts, up to 5 mm, so it shows a clearance only where nothing else touches.
     """
     failures: list[str] = []
     wanted = expect or {}
+    pressed = {frozenset(pair) for pair in interfere}
+    for name in sorted({name for pair in pressed for name in pair} - parts.keys()):
+        failures.append(f"interfere names no part called {name}")
     width = max(len(name) for name in parts)
     for name, part in parts.items():
         x0, y0, z0, x1, y1, z1 = part.bounding_box()
@@ -410,8 +420,12 @@ def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None 
         overlap = (pa ^ pb).volume()
         overlap = overlap if overlap > 1e-9 else 0.0
         gap = pa.min_gap(pb, 5.0)
-        print(f"fit {a}/{b}  overlap {overlap:.3g}  gap {'>5' if gap >= 5.0 else f'{gap:.2f}'}")
-        if overlap > 1e-6:
+        meant = frozenset((a, b)) in pressed
+        print(
+            f"fit {a}/{b}  overlap {overlap:.3g}  gap {'>5' if gap >= 5.0 else f'{gap:.2f}'}"
+            + ("  (interfere)" if meant else "")
+        )
+        if overlap > 1e-6 and not meant:
             failures.append(f"{a} and {b} overlap by {overlap:.3g} mm3")
     if failures:
         for failure in failures:
@@ -581,12 +595,14 @@ def render_preview(parts: Parts, path: str = "build/preview.png", size: int = 12
         left = (i % 2) * panel + panel // 40
         top = 2 * panel + (i // 2) * row + row // 4
         draw.rectangle([left, top, left + row // 2, top + row // 2], fill=tuple(int(c) for c in colors[i]))
-        draw.text(
-            (left + row, top - row // 6),
-            f"{name}  {x1 - x0:.1f} x {y1 - y0:.1f} x {z1 - z0:.1f} mm",
-            fill=(40, 40, 45),
-            font=font,
-        )
+        dims = f"  {x1 - x0:.1f} x {y1 - y0:.1f} x {z1 - z0:.1f} mm"
+        # A long name is cut to fit its half of the legend, so the size always shows.
+        room = panel - row - panel // 20
+        shown = name
+        while draw.textlength(shown + dims, font=font) > room and len(shown) > 1:
+            shown = shown[:-1]
+        label = shown if shown == name else shown[:-1] + "\u2026"
+        draw.text((left + row, top - row // 6), label + dims, fill=(40, 40, 45), font=font)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     image.save(path)
     return path
