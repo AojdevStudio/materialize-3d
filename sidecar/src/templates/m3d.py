@@ -168,12 +168,17 @@ def shell(part: Manifold, wall: float, open_top: bool = False) -> Manifold:
         raise ValueError(f"wall {wall} leaves no space inside a part {height} high")
     # Measured as a distance, so round-off on a large or detailed part cannot pass for a feature, or a feature for
     # round-off. An open top leaves the space above the part out of the outside, since the cavity opens into it.
-    probe = Manifold.extrude(inner, cavity_height - (1e-3 * wall if open_top else 0.0)).translate((0.0, 0.0, z0 + wall))
+    # An open cavity stops a little short of the rim, and the outside stops half that short, so float error at the
+    # rim can leave no sliver of outside over the opening.
+    trim = min(1e-3 * wall, cavity_height / 4) if open_top else 0.0
+    probe = Manifold.extrude(inner, cavity_height - trim).translate((0.0, 0.0, z0 + wall))
     margin = 3 * wall
-    room = Manifold.cube((x1 - x0 + 2 * margin, y1 - y0 + 2 * margin, height + 2 * margin), center=True)
-    room = room.translate(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+    span = (x1 - x0 + 2 * margin, y1 - y0 + 2 * margin, height + 2 * margin)
+    centre = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    room = Manifold.cube(span, center=True).translate(centre)
     if open_top:
-        room = room - room.translate((0.0, 0.0, z1 - room.bounding_box()[2]))
+        above = Manifold.cube(span, center=True).translate((centre[0], centre[1], z1 - trim / 2 + span[2] / 2))
+        room = room - above
     if probe.min_gap(room - part, 2 * wall) < wall * (1 - 1e-6):
         raise ValueError(
             f"shell needs a straight-walled part: a wall {wall} thick would be thinner somewhere, or open through"

@@ -150,6 +150,16 @@ def test_shell_works_on_round_outlines_and_refuses_sloped_parts():
         shell(rim_notch, wall=2, open_top=True)
 
 
+def test_shell_takes_open_trays_whose_rim_height_rounds_in_floats():
+    # 13.4 is not exact in binary, so the rim's height carries float error.
+    tray = shell(box(40, 30, 13.4), wall=0.4, open_top=True)
+    assert tray.volume() == pytest.approx(40 * 30 * 13.4 - 39.2 * 29.2 * 13.0)
+    # A cavity far shallower than the rim trim is still measured, so a recess under the floor is caught.
+    recessed = cut(box(40, 30, 2.001), box(10, 10, 0.5))
+    with pytest.raises(ValueError):
+        shell(recessed, wall=2, open_top=True)
+
+
 def test_shell_takes_a_large_straight_part_with_many_holes():
     # An air guide: 100 round holes through a 246 mm plate 200 mm tall, where boolean round-off is largest.
     holes = [
