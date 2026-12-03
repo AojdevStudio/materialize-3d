@@ -216,6 +216,14 @@ def test_check_passes_parts_that_touch_and_reports_each_one(capsys):
     assert out[-1] == "check ok: 2 parts, no overlaps"
 
 
+def test_check_reads_round_off_between_touching_parts_as_no_overlap(capsys):
+    # This pair leaves a volume near -1e-15 from boolean round-off where the case sits on the plate.
+    plate = bevel(80, 60, 4, r=5)
+    case = on(shell(bevel(60, 40, 22, r=4), wall=1.6, open_top=True), plate).translate((-8, 0, 0))
+    check({"plate": plate, "case": case})
+    assert "fit plate/case  overlap 0  gap 0.00" in capsys.readouterr().out.splitlines()
+
+
 def test_check_reports_the_gap_between_parts_with_clearance(capsys):
     check({"pin": cyl(5, 10), "hole": cut(box(20, 20, 10), cyl(5.4, 30, z0=-10))})
     fit = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("fit pin/hole"))

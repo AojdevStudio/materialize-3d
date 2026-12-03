@@ -346,7 +346,9 @@ def check(parts: Parts, expect: Mapping[str, tuple[float, float, float]] | None 
     for name in wanted.keys() - parts.keys():
         failures.append(f"expected a part named {name}")
     for (a, pa), (b, pb) in combinations(parts.items(), 2):
+        # Boolean round-off leaves volumes near 1e-15 where parts only touch, so those read as 0.
         overlap = (pa ^ pb).volume()
+        overlap = overlap if overlap > 1e-9 else 0.0
         gap = pa.min_gap(pb, 5.0)
         print(f"fit {a}/{b}  overlap {overlap:.3g}  gap {'>5' if gap >= 5.0 else f'{gap:.2f}'}")
         if overlap > 1e-6:
