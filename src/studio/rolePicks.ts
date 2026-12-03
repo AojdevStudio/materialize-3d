@@ -51,7 +51,8 @@ export function createRolePicks() {
   let failedSaves = 0
   let pickCount = 0
 
-  const openKey = () => useStudio.getState().current?.id ?? START
+  /** The open project. None on the start screen, which an imported project's id can never stand for, even `START`'s. */
+  const openProject = () => useStudio.getState().current?.id
 
   const pick = (key: string, role: keyof ShownPicks, model: ModelChoice | null, save: () => Promise<unknown>) => {
     pickCount += 1
@@ -75,15 +76,15 @@ export function createRolePicks() {
      * again then, as the new model's provider may differ.
      */
     pickLead: (model: ModelChoice) => {
-      const project = openKey()
-      if (project === START) pick(START, 'lead', model, () => saveSettings({ model }).then(() => checkReady()))
+      const project = openProject()
+      if (project === undefined) pick(START, 'lead', model, () => saveSettings({ model }).then(() => checkReady()))
       else pick(project, 'lead', model, () => sidecar('projects.setLead', { project, model }).then(takeProject))
     },
 
     /** A pick of the open project's helper. On the start screen it is the helper the next project starts with. */
     pickHelper: (model: ModelChoice | null) => {
-      const project = openKey()
-      if (project === START) state.setState({ startHelper: { pick: model } })
+      const project = openProject()
+      if (project === undefined) state.setState({ startHelper: { pick: model } })
       else pick(project, 'helper', model, () => sidecar('projects.setHelper', { project, model }).then(takeProject))
     },
 
@@ -93,15 +94,15 @@ export function createRolePicks() {
      * restart. A helper picked on the start screen is saved only by the send, so it always goes with it.
      */
     send: (send: (pair: SentRoles) => Promise<Project | undefined>) => {
-      const key = openKey()
+      const project = openProject()
       const { shown, startHelper } = state.getState()
-      const picked = shown[key]
-      const helper = key !== START ? picked?.helper : startHelper === null ? undefined : { model: startHelper.pick }
+      const picked = shown[project ?? START]
+      const helper = project !== undefined ? picked?.helper : startHelper === null ? undefined : { model: startHelper.pick }
       const sent = send({ ...(picked?.lead === undefined ? {} : { lead: picked.lead.model }), ...(helper === undefined ? {} : { helper: helper.model }) })
       // A pick made from now on saves once the sidecar answered this send, which it does after it accepted the turn, so
       // the pick goes to the next message and never to this one. The calls themselves can reach it in any order.
       saves = saves.then(() => sent)
-      if (key === START)
+      if (project === undefined)
         void sent.then((project) => {
           // A helper picked while this send was on its way is the next chat's, so only the choice it carried resets.
           if (project !== undefined) state.setState((now) => (now.startHelper === startHelper ? { startHelper: null } : {}))

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/core', async () => (await import('./sidecarMock')).tauriCore())
 vi.mock('@tauri-apps/api/event', async () => (await import('./sidecarMock')).tauriEvent())
 
-import type { Project, SentRoles, Settings } from '../../sidecar/src/protocol'
+import { type Project, type SentRoles, type Settings, START } from '../../sidecar/src/protocol'
 import { chosenRoles, createRolePicks } from './rolePicks'
 import { made, mockSidecar, projectA, resetSidecar, settings, sidecarCalls, type Params } from './sidecarMock'
 import { useStudio } from './store'
@@ -128,6 +128,18 @@ it("sends a start screen helper pick with its send, then shows the default again
   expect(shown(rolePicks).helper).toEqual(sonnet)
   // A start screen helper is saved only by the send it goes with.
   expect(helperSaves()).toEqual([])
+})
+
+it("saves a pick for an imported project whose id is the start screen's key", async () => {
+  mockSidecar({}, [{ ...projectA, id: START }])
+  useStudio.setState({ current: { ...projectA, id: START }, projects: [{ ...projectA, id: START }] })
+  const rolePicks = createRolePicks()
+  rolePicks.pickLead(sonnet)
+  rolePicks.pickHelper(null)
+  await settle()
+  expect(sidecarCalls('projects.setLead')).toEqual([{ project: START, model: sonnet }])
+  expect(helperSaves()).toEqual([null])
+  expect(sidecarCalls('settings.set')).toEqual([])
 })
 
 it('quits only once every pick is saved, picks made while it waits included, and calls it off when one fails', async () => {
