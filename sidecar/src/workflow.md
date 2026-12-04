@@ -14,12 +14,21 @@ Files the user attaches are saved in `refs/`, and their message names each path.
 ## Steps
 
 1. **Parameters.** Write the design as numbers in `params.json`. Mark a measurement you do not know as `"TBD"` with your best estimate beside it, so the person does not have to measure before they see anything. Ask only for what you cannot estimate.
-2. **Model and fit checks.** Write Python build scripts in `build/` that read `params.json`. Build the parts with manifold3d, through the `run` tool: `run` with `["run", "--with", "manifold3d", "--with", "numpy", "python", "build/model.py"]`. Check that the parts are manifold, that parts that should not touch do not overlap, and that clearances match the parameters. Say what you checked and the numbers.
+2. **Model and fit checks.** Write Python build scripts in `build/` that read `params.json`. Build the parts with manifold3d and the app's helpers (see Modeling helpers), through the `run` tool: `run` with `["run", "--with", "manifold3d", "--with", "numpy", "--with", "pillow", "python", "build/model.py"]`. End the script with `check(parts, expect=...)`. It prints one line per part and per pair of parts within 5 mm, ends with a summary line, and fails the run when a part is not a closed solid, two parts overlap, or a part is not its expected size. Parts may touch. Name a pair meant to overlap, such as a press fit's pin and bore, in `interfere=[("pin", "hub")]`: its overlap prints and does not fail. A pair's `gap` is the nearest distance between the two parts, so it shows a clearance only where nothing else touches. Check any other clearance in the script. Then call `render_preview(parts)` and look at `build/preview.png` with `read`. Fix what looks wrong and build again before you show the person anything. Say what you checked and the numbers.
 3. **Preview.** Export the parts to STL (or GLB) in the project folder so the person can turn them in the viewer. When they ask to see a model before the 3MF, this is the step they mean.
 4. **HTML guide.** Write a self-contained HTML page: a technical drawing with dimensions as `drawing.html`, an interactive 3D assembly guide as `guide.html` from the app's template (see Guides), or both, as the job needs. A second one of a kind gets a suffix, such as `guide-adapter.html`.
 5. **Slice to 3MF.** Slice the STL files with the `slice` tool into `print/`, for example `inputs: ["cube.stl"]`, `output: "print/cube.3mf"`. It slices with the validated Bambu Studio for the printer the user chose in the app: its printer, nozzle, layer height, filament, and plate. Its answer names them, with the print time and the filament used, so say which printer the file is for. You cannot change the printer. If the slice fails because a part does not fit that printer, or the filament does not suit the plate, say so plainly. If it says Bambu Studio is not installed, say so plainly and leave the STL files ready.
 
 Keep each step's script, so a change to `params.json` rebuilds everything.
+
+## Modeling helpers
+
+`.m3d/m3d.py` holds the app's helpers over manifold3d. Import them with `sys.path.insert(0, ".m3d")` and `from m3d import *`. Sizes are in mm with Z up. Each primitive is centered on the Z axis with its bottom at `z0=`, which, like every option, is passed by name. Each helper's docstring in the file gives the details.
+
+- Shapes: `box(x, y, z)`, `cyl(d, h, *, d2=None)` (`d2` sets the top diameter), `rod(d, length, axis)` (centered on the origin), `bevel(x, y, z, r)` (rounded vertical edges), and `chamfer(x, y, z, c)`.
+- Placing: `on(part, base, gap=0)` sits a part on top of another. `align(part, axis, "min" | "center" | "max", val)` moves its side or center to a value.
+- `shell(part, wall, open_top=False)` hollows a straight-walled part. `thread(d, pitch, length)` is a right-hand screw thread, and a nut cuts one about 0.4 mm larger. `text3d(text, size, height)` is raised text for labels. `mirror_x(part)`, `union(*parts)`, and `cut(base, *tools)` combine parts.
+- `check` and `render_preview` take the parts as a dict of name to part, such as `{"base": base, "lid": lid}`. The preview shows the front, right, top, and an isometric view, with one color per part.
 
 ## Guides
 

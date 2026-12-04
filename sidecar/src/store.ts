@@ -34,6 +34,7 @@ import {
   type Thinking,
 } from './protocol'
 import { guideTemplate } from './templates/guide' with { type: 'macro' }
+import modelingHelpers from './templates/m3d.py' with { type: 'text' }
 
 const context = BACKGROUND_CONTEXT
 
@@ -583,12 +584,14 @@ export class Store {
 
   /**
    * The project's folder, made if it is missing. A send calls this before it gives a turn this app's instructions, so
-   * the folder then holds this app's guide template in its hidden folder, which those instructions describe.
+   * the folder then holds this app's guide template and modeling helpers in its hidden folder, which those
+   * instructions describe.
    */
   projectFolder(id: string): string {
     const dir = join(this.projectsDir, id)
     mkdirSync(join(dir, META_DIR), { recursive: true })
     writeFileSync(join(dir, META_DIR, 'guide-template.html'), GUIDE_TEMPLATE)
+    writeFileSync(join(dir, META_DIR, 'm3d.py'), modelingHelpers)
     return dir
   }
 

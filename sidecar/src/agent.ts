@@ -295,7 +295,7 @@ export function agentTools({ host, projectOf, signedIn, loginSaves, printer, hel
     name: 'run',
     description:
       'Run uv in the project folder, for the build and check scripts. Pass the arguments after `uv`, for example ' +
-      '["run", "--with", "manifold3d", "--with", "numpy", "python", "build/model.py"]. Returns the exit code and the end of the output.',
+      '["run", "--with", "manifold3d", "--with", "numpy", "--with", "pillow", "python", "build/model.py"]. Returns the exit code and the end of the output.',
     parameters: obj({ args: arr(str(), { minItems: 1 }), timeoutSeconds: opt(int({ minimum: 1, maximum: 3600 })) }),
     replay: 'safe',
     execute: async ({ args, timeoutSeconds }, api, context) => {
