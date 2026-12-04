@@ -102,14 +102,14 @@ Keep each model action one indivisible step in the code. When the code changes o
 
 Kani is a bounded model checker for Rust. It tries every input within the stated bounds, and it fails a proof on any panic, overflow, or out-of-bounds index it can reach. The proofs live in the `proofs` module at the end of `src-tauri/src/studio/print_info.rs`, under `#[cfg(kani)]`. Each one calls the helper that production calls. Kani cannot usefully explore the zip reader, the XML parser, or `str::parse`, so those helpers take what the parsers return. The proofs cover these helpers within their bounds, not the whole reading. The values they check are what the file reports, so a finite, plausible value can still differ from the real print.
 
-Run them from `src-tauri` with Kani 0.68.0, after `scripts/build-sidecar.sh` and `bun run build` (tauri-build needs both). Nothing here installs Kani. Without it, say plainly that the proofs were not checked.
+Run them from `src-tauri` with Kani 0.68.0, after `scripts/build-sidecar.sh` and `bun run build` (tauri-build needs both). Nothing in this skill installs Kani. Without it, say plainly that the proofs were not checked.
 
 ```sh
 cargo kani --lib
 cargo kani --lib --harness no_entry_past_the_limit_is_read
 ```
 
-The first run compiles the whole crate and takes a few minutes. The proofs then take about two minutes, most of it `two_gram_total_is_the_finite_sum`. CI does not run them yet, since the Linux runner host has no Kani.
+The first run compiles the whole crate and takes a few minutes. The proofs then take about two minutes, most of it `two_gram_total_is_the_finite_sum`. CI runs them in `.github/workflows/kani.yml`, which installs its own Kani 0.68.0, on every push or pull request that changes `print_info.rs`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, or that workflow. A change to the pinned Kani version changes it in that workflow and here.
 
 | Proof | Helper | Rule | Bound, and what it covers |
 |---|---|---|---|
