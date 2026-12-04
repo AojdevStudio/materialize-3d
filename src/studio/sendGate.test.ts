@@ -47,6 +47,11 @@ const cases: [string, Partial<GateState>, Partial<SendGate>][] = [
     { needs: [uv], waiting: waitsForClaude },
     { ready: false, locked: 'Install uv to send', banner: uv, refused: 'anthropic' },
   ],
+  [
+    'puts a waiting sign-in before a missing slicer, even when it does not block',
+    { waiting: waitsForChatGpt, slicerFound: false },
+    { banner: turnLogin('openai-codex', 'OpenAI Codex'), refused: 'openai-codex' },
+  ],
   ['ignores a turn that stopped on an error', { waiting: { kind: 'error', detail: 'Overloaded.', fix: 'Retry' } }, {}],
   ['asks for setup when no slicer was found, and leaves Send on', { slicerFound: false }, { banner: { kind: 'slicer' } }],
   ['stays quiet about a slicer setup went on without', { slicerFound: false, wentOnInSetup: true }, {}],
