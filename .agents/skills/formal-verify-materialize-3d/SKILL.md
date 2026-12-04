@@ -109,7 +109,7 @@ cargo kani --lib
 cargo kani --lib --harness no_entry_past_the_limit_is_read
 ```
 
-The first run compiles the whole crate and takes a few minutes. The proofs then take about two minutes, most of it `two_gram_total_is_the_finite_sum`. CI runs them in `.github/workflows/kani.yml`, which installs its own Kani 0.68.0, on every push or pull request that changes `print_info.rs`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, or that workflow. A change to the pinned Kani version changes it in that workflow and here.
+The first run compiles the whole crate and takes a few minutes. The proofs then take about two minutes, most of it `two_gram_total_is_the_finite_sum`. CI runs them in `.github/workflows/kani.yml`, which installs its own Kani 0.68.0, when a push to `main` or a same-repository pull request changes `print_info.rs`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, or that workflow. Like the other CI jobs, it skips forks and Dependabot. A change to the pinned Kani version changes it in that workflow and here.
 
 | Proof | Helper | Rule | Bound, and what it covers |
 |---|---|---|---|
