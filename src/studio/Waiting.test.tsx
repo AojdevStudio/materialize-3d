@@ -1,31 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { type Blocker, lockedText, type SetupCause, SetupBanner } from './Waiting'
+import type { SetupCause } from './sendGate'
+import { SetupBanner } from './Waiting'
 
 afterEach(cleanup)
 
-const blockers: Blocker[] = [
+const blockers: SetupCause[] = [
   { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix: 'Sign in to Anthropic before you send.' },
   { kind: 'turn-login', provider: 'openai-codex', name: 'OpenAI Codex' },
   { kind: 'uv', fix: 'Install uv.' },
   { kind: 'python', fix: 'Install Python.' },
   { kind: 'model', fix: 'Choose a model from Anthropic, OpenAI Codex. The app does not offer faux.' },
 ]
-
-describe('what keeps Send off', () => {
-  it.each(blockers.map((blocker) => [blocker.kind, blocker] as const))('lockedText for %s', (_kind, blocker) => {
-    expect(lockedText(blocker)).toBe(
-      {
-        login: 'Log in to an agent to send',
-        'turn-login': 'Log in to an agent to send',
-        uv: 'Install uv to send',
-        python: 'Install Python to send',
-        model: 'Choose a model to send',
-      }[blocker.kind],
-    )
-  })
-})
 
 describe('SetupBanner', () => {
   const causes: [SetupCause, string, boolean][] = [
