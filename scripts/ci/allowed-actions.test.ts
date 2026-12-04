@@ -39,16 +39,22 @@ const allowed = (uses: string) => {
 
 // Start from every workflow and composite action, then follow each local `./` ref to its action.yml,
 // so a local action outside .github/actions is checked too.
-const pending = [".github/workflows", ".github/actions"].flatMap((dir) => files(dir, /\.ya?ml$/));
+const pending = [...files(".github/workflows", /\.ya?ml$/), ...files(".github/actions", /(^|\/)action\.ya?ml$/)];
 const seen = new Set(pending);
 const uses: { path: string; value: string }[] = [];
+// A local ref this checkout cannot read, such as an action from a second checkout, hides what it uses.
+const unresolved: string[] = [];
 for (const path of pending) {
   for (const value of actionRefs(Bun.YAML.parse(readFileSync(join(root, path), "utf8")))) {
     uses.push({ path, value });
+    if (!value.startsWith("./")) continue;
     const manifest = ["action.yml", "action.yaml"]
       .map((name) => join(value, name))
-      .find((candidate) => value.startsWith("./") && existsSync(join(root, candidate)));
-    if (manifest && !seen.has(manifest)) {
+      .find((candidate) => existsSync(join(root, candidate)));
+    if (manifest === undefined) {
+      // A reusable workflow ref names its own file, which the workflows scan already reads.
+      if (!/\.ya?ml$/.test(value) || !existsSync(join(root, value))) unresolved.push(`${path}: ${value}`);
+    } else if (!seen.has(manifest)) {
       seen.add(manifest);
       pending.push(manifest);
     }
@@ -58,4 +64,8 @@ for (const path of pending) {
 test("CI uses only actions the repo setting allows", () => {
   expect(uses.length).toBeGreaterThan(0);
   expect(uses.filter(({ value }) => !allowed(value)).map(({ path, value }) => `${path}: ${value}`)).toEqual([]);
+});
+
+test("every local action ref resolves to a manifest in this checkout", () => {
+  expect(unresolved).toEqual([]);
 });
