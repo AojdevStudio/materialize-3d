@@ -1,33 +1,10 @@
 import { useState } from 'react'
-import type { LoginEvent, Need, Waiting } from '../../sidecar/src/protocol'
+import type { LoginEvent, Waiting } from '../../sidecar/src/protocol'
 import { AGENTS } from './agents'
 import { openFilesPrivacy, sidecar } from './api'
-
-/** A turn that stopped until the person signs in to its provider again: the saved sign-in was refused, or is gone. */
-export type TurnLogin = { kind: 'turn-login'; provider: string; name: string }
-
-/** What keeps the next message from going out: a finding of the send check, or the sign-in a waiting turn needs. */
-export type Blocker = Need | TurnLogin
-
-/** Why setup is needed again. A missing slicer leaves Send on. */
-export type SetupCause = Blocker | { kind: 'slicer' }
+import type { SetupCause } from './sendGate'
 
 const agentName = ({ provider, name }: { provider: string; name: string }) => AGENTS.find((agent) => agent.provider === provider)?.name ?? name
-
-/** What the composer says while `blocker` keeps Send off. */
-export function lockedText(blocker: Blocker): string {
-  switch (blocker.kind) {
-    case 'login':
-    case 'turn-login':
-      return 'Log in to an agent to send'
-    case 'uv':
-      return 'Install uv to send'
-    case 'python':
-      return 'Install Python to send'
-    case 'model':
-      return 'Choose a model to send'
-  }
-}
 
 function bannerText(cause: SetupCause): string {
   switch (cause.kind) {

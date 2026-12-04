@@ -23,7 +23,8 @@ import {
 import { buildChat } from './transcript'
 import Sidebar from './Sidebar'
 import { useWindowTheme } from './theme'
-import { ImportBlockedBanner, lockedText, SetupBanner, SignInAsk, WaitingBanner, type Blocker, type SetupCause, type TurnLogin } from './Waiting'
+import { sendGate } from './sendGate'
+import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
 import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
 import './studio.css'
@@ -67,12 +68,7 @@ export default function StudioApp() {
   }
 
   const waiting = view?.waiting ?? null
-  const turnLogin: TurnLogin | undefined = waiting?.kind === 'login' ? { kind: 'turn-login', provider: waiting.provider, name: waiting.name } : undefined
-  const nextWaitsForLogin = turnLogin !== undefined && turnLogin.provider === chosenModel?.provider
-  const blocker: Blocker | undefined = needs?.[0] ?? (nextWaitsForLogin ? turnLogin : undefined)
-  const cause: SetupCause | undefined = blocker ?? turnLogin ?? (slicerFound === false && !wentOnInSetup ? { kind: 'slicer' } : undefined)
-  // Send waits for the saved state, which says whether setup is done, and for the check.
-  const notReady = setup?.done !== true || needs === null || blocker !== undefined
+  const gate = sendGate({ setup, needs, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
   const composer = (
     <Composer
@@ -84,18 +80,18 @@ export default function StudioApp() {
       onPaste={drafts.paste}
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={() => {
-        if (running || notReady || chosenModel === null) return
+        if (running || !gate.ready || chosenModel === null) return
         rolePicks.send(drafts.send)
       }}
       onError={setError}
       onStop={current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined}
-      busy={sending || running || notReady}
+      busy={sending || running || !gate.ready}
       running={running}
-      locked={blocker === undefined ? undefined : lockedText(blocker)}
+      locked={gate.locked}
       picker={
-        // A blocked chat with no model list has no lead to offer, but No helper needs no list, and clears a retired helper.
+        // No helper needs no model list, so the Helper picker can always clear a retired helper.
         <span className="model-roles">
-          {(blocker === undefined || models.length > 0) && <ModelPicker role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
+          {gate.offerLead && <ModelPicker role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
           <ModelPicker role="Helper" models={models} chosen={chosenHelper} onPick={rolePicks.pickHelper} />
         </span>
       }
@@ -128,7 +124,7 @@ export default function StudioApp() {
       <SetupStep
         key={opening}
         step={step}
-        refused={turnLogin?.provider}
+        refused={gate.refused}
         onDone={(wentOn) => {
           // A save that ends after its step was left still counts, but closes only the opening it came from.
           if (openings.current === opening) setFixing(null)
@@ -151,7 +147,7 @@ export default function StudioApp() {
         onError={setError}
         error={errorBar}
         signIn={signInAsk}
-        refused={turnLogin?.provider}
+        refused={gate.refused}
       />
     )
   }
@@ -173,7 +169,7 @@ export default function StudioApp() {
         {errorBar}
         {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
         {signInAsk}
-        {cause !== undefined && <SetupBanner cause={cause} onFix={() => openFix('check')} />}
+        {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} />}
         {current ? (
           <>
             {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}
