@@ -9,6 +9,7 @@ The macOS jobs run on a Mac Ossie owns. Every other job runs on a GitHub-hosted 
 | `macOS desktop build gate` | `mac-mini-m4-materialize-3d-cad` | the Mac mini (Apple M4, macOS 26) | `self-hosted`, `macOS`, `ARM64`, `m3d-mac-vz` |
 | `Landing site` | `mac-mini-m4-materialize-3d-cad` | the Mac mini | `self-hosted`, `macOS`, `ARM64`, `m3d-mac-vz` |
 | `TLA+ models match the code`, `PR body contract`, and Pullfrog | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
+| `Kani proofs of the print info helpers` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `Merge danger` | a GitHub-hosted runner | GitHub | `ubuntu-24.04` |
 
 The `Landing site` job runs on the Mac mini, and its tests launch the Google Chrome installed there. The runner names and the `m3d-linux-kvm` and `m3d-mac-vz` labels date from the CAD runtime jobs, which are gone. They stay so that no runner has to be registered again.

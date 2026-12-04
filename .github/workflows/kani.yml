@@ -1,0 +1,65 @@
+# Kani proofs of the 3MF print info helpers in src-tauri/src/studio/print_info.rs.
+# The proofs, their bounds, and the mutants each one catches live in
+# .agents/skills/formal-verify-materialize-3d/SKILL.md ("Kani proofs of the 3MF print info helpers").
+#
+# It runs only when the proofs' file, the crate's manifest or lockfile, or this file changes.
+# These paths are not in formal-verification.yml, whose list check-paths.ts holds to the TLA+ models' sources.
+#
+# The repo allows only GitHub-owned and listed actions, and Kani's own action is neither, so a run step installs
+# the pinned Kani. `cargo kani setup` downloads Kani's bundle and the nightly toolchain Kani builds with.
+#
+# The job runs on GitHub-hosted ubuntu-latest and carries ci.yml's guard against forks and Dependabot
+# (docs/ci-runners.md).
+name: Kani proofs
+
+on:
+  pull_request:
+    paths: &covered
+      - src-tauri/src/studio/print_info.rs
+      - src-tauri/Cargo.toml
+      - src-tauri/Cargo.lock
+      - .github/workflows/kani.yml
+  push:
+    branches: [main]
+    paths: *covered
+
+concurrency:
+  group: kani-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  kani:
+    name: Kani proofs of the print info helpers
+    if: >-
+      github.actor != 'dependabot[bot]' && (
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KANI_VERSION: "0.68.0"
+    steps:
+      - uses: actions/checkout@v4
+      # Kani compiles the whole app crate, so its build scripts need the Tauri system libraries.
+      - name: Install Tauri system libraries
+        run: scripts/ci/install-tauri-libs.sh
+      - uses: ./.github/actions/setup-bun
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the pinned Kani
+        run: |
+          cargo install --locked kani-verifier --version "$KANI_VERSION"
+          cargo kani setup
+      - name: Install JavaScript dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+      # tauri-build refuses to build the app crate until the frontend build and the bundled sidecar exist.
+      - name: Frontend build
+        run: bun run build
+      - name: Build the sidecar
+        run: scripts/build-sidecar.sh
+      - name: Every Kani proof holds
+        working-directory: src-tauri
+        run: cargo kani --lib
