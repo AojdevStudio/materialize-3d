@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The repo's Actions setting allows only GitHub-owned actions and the repos below. A workflow that uses
@@ -16,15 +16,17 @@ const files = (dir: string, name: RegExp) =>
     .filter((file) => name.test(file))
     .map((file) => join(dir, file));
 
-/** Every `uses:` value in a workflow or composite action: steps and reusable-workflow jobs. */
-const usesValues = (node: unknown): string[] =>
-  Array.isArray(node)
-    ? node.flatMap(usesValues)
-    : typeof node === "object" && node !== null
-      ? Object.entries(node).flatMap(([key, value]) =>
-          key === "uses" && typeof value === "string" ? [value] : usesValues(value),
-        )
-      : [];
+/** The `uses:` values GitHub resolves: reusable-workflow jobs, workflow steps, and composite action steps. */
+const actionRefs = (doc: unknown): string[] => {
+  const record = (value: unknown): Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const stepRefs = (steps: unknown) => (Array.isArray(steps) ? steps : []).map((step) => record(step).uses);
+  const { jobs, runs } = record(doc);
+  return [
+    ...Object.values(record(jobs)).flatMap((job) => [record(job).uses, ...stepRefs(record(job).steps)]),
+    ...stepRefs(record(runs).steps),
+  ].filter((uses): uses is string => typeof uses === "string");
+};
 
 /** `owner/repo[/path]@ref` passes when it is local, GitHub-owned, or its owner/repo is allowed. */
 const allowed = (uses: string) => {
@@ -35,9 +37,23 @@ const allowed = (uses: string) => {
   );
 };
 
-const uses = [".github/workflows", ".github/actions"]
-  .flatMap((dir) => files(dir, /\.ya?ml$/))
-  .flatMap((path) => usesValues(Bun.YAML.parse(readFileSync(join(root, path), "utf8"))).map((value) => ({ path, value })));
+// Start from every workflow and composite action, then follow each local `./` ref to its action.yml,
+// so a local action outside .github/actions is checked too.
+const pending = [".github/workflows", ".github/actions"].flatMap((dir) => files(dir, /\.ya?ml$/));
+const seen = new Set(pending);
+const uses: { path: string; value: string }[] = [];
+for (const path of pending) {
+  for (const value of actionRefs(Bun.YAML.parse(readFileSync(join(root, path), "utf8")))) {
+    uses.push({ path, value });
+    const manifest = ["action.yml", "action.yaml"]
+      .map((name) => join(value, name))
+      .find((candidate) => value.startsWith("./") && existsSync(join(root, candidate)));
+    if (manifest && !seen.has(manifest)) {
+      seen.add(manifest);
+      pending.push(manifest);
+    }
+  }
+}
 
 test("CI uses only actions the repo setting allows", () => {
   expect(uses.length).toBeGreaterThan(0);
