@@ -14,6 +14,14 @@ export const pairing = {
   forget: () => invoke<void>('forget'),
 }
 
+/** A rejection's words. Rust commands reject with a string, and a native plugin with an object that holds a message. */
+export function errorText(err: unknown): string {
+  if (typeof err === 'string') return err
+  if (err instanceof Error) return err.message
+  if (typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string') return err.message
+  return JSON.stringify(err)
+}
+
 /** Stops the model download a chat left behind, in Rust, where the download runs. */
 export const stopModelReads = () => invoke<void>('stop_model_reads')
 

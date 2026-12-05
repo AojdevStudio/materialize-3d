@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
+
+import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, SOL, stream } from './computerMock'
+import { PairedComputer } from './paired'
+
+afterEach(() => {
+  invoke.mockReset()
+  stream.heard = null
+  device.forgetFails = null
+  localStorage.clear()
+})
+
+/** The paired computer with its link up, once the list read the link brings has let Send go. */
+async function connected(forgot = () => {}) {
+  answerWithDrafts({})
+  const paired = new PairedComputer(computer, forgot)
+  paired.watch()
+  stream.heard?.({ kind: 'connected' })
+  await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
+  return paired
+}
+
+/** The pair the paired screen shows for the one chat. */
+const shown = (paired: PairedComputer) => {
+  const [chat] = paired.view().chats ?? []
+  return { lead: chat.lead, helper: chat.helper }
+}
+
+/** Gives the write lane its turn, so a pick still waiting would reach the computer now. */
+const laneTurn = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+describe('the paired computer', () => {
+  it('shows picks at once, holds Send while they go out, and ends on the pair the computer kept', async () => {
+    const { saves } = computerWithRoles([], (change) => 'lead' in change)
+    const paired = await connected()
+
+    paired.pick('bracket', { lead: ASTRA })
+    paired.pick('bracket', { helper: null })
+    expect(shown(paired)).toEqual({ lead: ASTRA, helper: null })
+    expect(paired.view().held).toBe(true)
+    expect(paired.confirmed()).toBe(false)
+
+    await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
+    expect(shown(paired)).toEqual({ lead: SOL, helper: null })
+    expect(paired.view().error).toBe('GPT 6 Astra was retired by its provider.')
+    expect(saves).toEqual([{ helper: null }])
+  })
+
+  it('sends a pick already going out when Forget starts, and none still waiting', async () => {
+    const { log, answerNext } = computerWithRoles(['/chats/bracket/roles'])
+    const forgot = vi.fn()
+    const paired = await connected(forgot)
+
+    paired.pick('bracket', { lead: ASTRA })
+    await vi.waitFor(() => expect(log).toEqual(['PUT /chats/bracket/roles']))
+    paired.pick('bracket', { helper: null })
+    const forgetting = paired.forget()
+    answerNext()
+    await forgetting
+    await laneTurn()
+
+    expect(log).toEqual(['PUT /chats/bracket/roles'])
+    expect(forgot).toHaveBeenCalledOnce()
+  })
+
+  it('sends no pick still waiting when Forget fails, and holds Send until the read after the lane drains', async () => {
+    const { log, answerNext } = computerWithRoles(['/chats/bracket/roles'])
+    device.forgetFails = 'The Keychain refused to forget the pairing.'
+    const forgot = vi.fn()
+    const paired = await connected(forgot)
+
+    paired.pick('bracket', { lead: ASTRA })
+    await vi.waitFor(() => expect(log).toEqual(['PUT /chats/bracket/roles']))
+    paired.pick('bracket', { helper: null })
+    await paired.forget()
+    expect(paired.view().forgetError).toBe('The Keychain refused to forget the pairing.')
+    expect(paired.forgetting()).toBe(false)
+    answerNext()
+    await laneTurn()
+
+    expect(log).toEqual(['PUT /chats/bracket/roles'])
+    await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
+    expect(shown(paired)).toEqual({ lead: ASTRA, helper: ASTRA })
+    expect(forgot).not.toHaveBeenCalled()
+  })
+
+  it('holds Send from a reconnect until a list read begun after it answers', async () => {
+    const { answerNext } = computerWithRoles(['/chats'])
+    answerWithDrafts({})
+    const paired = new PairedComputer(computer, () => {})
+    paired.watch()
+    paired.refresh()
+    stream.heard?.({ kind: 'connected' })
+    expect(paired.view()).toMatchObject({ link: 'connected', reconnects: 1, held: true })
+
+    // The read begun before the link came up answers first. It cannot know what the link missed.
+    answerNext()
+    await laneTurn()
+    expect(paired.confirmed()).toBe(false)
+
+    answerNext()
+    await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
+  })
+
+  it('holds Send the moment the desktop changes a chat, and lets it go once the reread shows its pair', async () => {
+    const { desktopSets } = computerWithRoles()
+    const paired = await connected()
+
+    desktopSets({ lead: ASTRA, helper: null })
+    stream.heard?.({ kind: 'event', event: { type: 'project', project: { id: 'bracket' } } })
+    expect(paired.confirmed()).toBe(false)
+
+    await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
+    expect(shown(paired)).toEqual({ lead: ASTRA, helper: null })
+  })
+})

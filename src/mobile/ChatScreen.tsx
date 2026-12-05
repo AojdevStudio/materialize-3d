@@ -64,7 +64,7 @@ const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
  * this pairing, so a draft and a send outlive the screen, and it holds the desktop's Lead and Helper pickers. The
  * chat's roles are its newest requested pair, and `onPick` asks for a new one. `writing` holds Send while a write to
  * the computer is out or the roles it kept are not read yet. `confirmed` says the same at the moment of a tap, from
- * the paired screen's own record rather than the last drawn screen, so a tap that lands before the screen redraws
+ * `PairedComputer`'s own record rather than the last drawn screen, so a tap that lands before the screen redraws
  * sends nothing either.
  */
 export default function ChatScreen({
