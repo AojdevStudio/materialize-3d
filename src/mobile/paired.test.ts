@@ -105,6 +105,22 @@ describe('the paired computer', () => {
     expect(shown(paired)).toEqual({ lead: ASTRA, helper: ASTRA })
   })
 
+  it('keeps the reason a pick was refused when it lands after a failed Forget', async () => {
+    const { log, answerNext } = computerWithRoles(['/chats/bracket/roles'], (change) => 'lead' in change)
+    device.forgetFails = 'The Keychain refused to forget the pairing.'
+    const paired = await connected()
+
+    paired.pick('bracket', { lead: ASTRA })
+    await vi.waitFor(() => expect(log).toEqual(['PUT /chats/bracket/roles']))
+    paired.pick('bracket', { helper: null })
+    await paired.forget()
+    answerNext()
+
+    await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
+    expect(shown(paired)).toEqual({ lead: SOL, helper: ASTRA })
+    expect(paired.view().error).toBe('GPT 6 Astra was retired by its provider.')
+  })
+
   it('holds Send from a reconnect until a list read begun after it answers', async () => {
     const { answerNext } = computerWithRoles(['/chats'])
     answerWithDrafts({})

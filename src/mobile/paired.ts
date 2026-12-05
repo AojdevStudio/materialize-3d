@@ -279,11 +279,12 @@ export class PairedComputer {
       for (const sender of paused) sender.resume()
       // A pick this Forget dropped never went out, and a list the computer sent while Forget waited was dropped, so Send
       // waits for the read that shows the pairs the computer kept.
-      this.#set({ forgetError: errorText(err) })
+      // The error shown before the Forget goes now. One a write still in the lane gives later stays.
+      this.#set({ forgetError: errorText(err), error: null })
       this.#hold(true)
       // The read starts after every write still in the lane, since a read that overlaps a write is dropped. It then
       // follows the lane's own read, so either one that works lets Send go.
-      void this.#lane.then(this.retry)
+      void this.#lane.then(this.refresh)
       return
     }
     try {
