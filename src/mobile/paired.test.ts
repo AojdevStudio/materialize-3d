@@ -87,6 +87,24 @@ describe('the paired computer', () => {
     expect(forgot).not.toHaveBeenCalled()
   })
 
+  it('rereads after a failed Forget only once the pick still going out is done, so one failed read does not keep Send off', async () => {
+    const failLists = { next: 0 }
+    const { log, answerNext } = computerWithRoles(['/chats/bracket/roles'], () => false, failLists)
+    device.forgetFails = 'The Keychain refused to forget the pairing.'
+    const paired = await connected()
+
+    paired.pick('bracket', { lead: ASTRA })
+    await vi.waitFor(() => expect(log).toEqual(['PUT /chats/bracket/roles']))
+    await paired.forget()
+    // The first list read after the pick fails. A read begun after it still lets Send go.
+    failLists.next = 1
+    answerNext()
+
+    await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
+    expect(paired.view().error).toBeNull()
+    expect(shown(paired)).toEqual({ lead: ASTRA, helper: ASTRA })
+  })
+
   it('holds Send from a reconnect until a list read begun after it answers', async () => {
     const { answerNext } = computerWithRoles(['/chats'])
     answerWithDrafts({})

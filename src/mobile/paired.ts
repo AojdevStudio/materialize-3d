@@ -224,15 +224,17 @@ export class PairedComputer {
 
   /** Asks the computer for a new pair for `chat`, shown at once. */
   pick = (chat: string, change: Partial<Roles>) => {
-    this.#set({ chats: this.#view.chats?.map((c) => (c.id === chat ? { ...c, ...change } : c)) ?? null })
     // A pick still waiting when Forget is tapped never goes out, even if that Forget fails. A send holds itself back
     // while Forget runs, and goes on if it fails.
     const forgetsBefore = this.#forgets
-    this.#write(() =>
+    // The write holds Send before the new pair shows, so no one who hears the change finds Send still on.
+    const written = this.#write(() =>
       this.#closing || this.#forgets !== forgetsBefore
         ? Promise.resolve(undefined)
         : remoteJson<Roles>(`${api('/chats')}/${encodeURIComponent(chat)}/roles`, { method: 'PUT', body: change }),
-    ).catch((err: unknown) => {
+    )
+    this.#set({ chats: this.#view.chats?.map((c) => (c.id === chat ? { ...c, ...change } : c)) ?? null })
+    written.catch((err: unknown) => {
       // The write held Send when it began, and the lane's read after it lets Send go with the pair the computer kept.
       this.#listFailed = false
       this.#set({ error: errorText(err) })
@@ -279,7 +281,9 @@ export class PairedComputer {
       // waits for the read that shows the pairs the computer kept.
       this.#set({ forgetError: errorText(err) })
       this.#hold(true)
-      this.retry()
+      // The read starts after every write still in the lane, since a read that overlaps a write is dropped. It then
+      // follows the lane's own read, so either one that works lets Send go.
+      void this.#lane.then(this.retry)
       return
     }
     try {
