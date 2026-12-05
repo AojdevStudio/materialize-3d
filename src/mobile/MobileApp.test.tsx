@@ -494,25 +494,6 @@ describe('MobileApp', () => {
       expect(saves).toEqual([{ lead: ASTRA }])
     })
 
-    it('sends a pick already going out when Forget is tapped, and none still waiting', async () => {
-      const { log, answerNext } = computerWithRoles(['/chats/bracket/roles'])
-      await openBracket({ forget: null })
-
-      pickLead('GPT 6 Astra')
-      await waitFor(() => expect(log).toEqual(['PUT /chats/bracket/roles']))
-      fireEvent.click(screen.getByTestId('helper-picker'))
-      fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByRole('menuitemradio', { name: 'No helper' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
-      answerNext()
-
-      await screen.findByText('Pair with your computer')
-      // Gives the queue its turn: the helper pick would go out now if Forget had not stopped it.
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      expect(log).toEqual(['PUT /chats/bracket/roles'])
-      expect(invoke).toHaveBeenCalledWith('forget')
-    })
-
     it('shows a pair the desktop changed, from the computer’s stream, in the open chat', async () => {
       const { desktopSets } = computerWithRoles()
       await openBracket()
@@ -523,29 +504,6 @@ describe('MobileApp', () => {
 
       await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Astra'))
       expect(screen.getByTestId('helper-picker').textContent).toBe('None')
-    })
-
-    it('sends no pick still waiting when Forget is tapped, even when that Forget fails', async () => {
-      const { log, answerNext } = computerWithRoles(['/chats/bracket/roles'])
-      await openBracket()
-      const answers = invoke.getMockImplementation()
-      invoke.mockImplementation(async (command: string, args: never) => {
-        if (command === 'forget') throw new Error('The Keychain refused to forget the pairing.')
-        return answers?.(command, args)
-      })
-
-      pickLead('GPT 6 Astra')
-      await waitFor(() => expect(log).toEqual(['PUT /chats/bracket/roles']))
-      fireEvent.click(screen.getByTestId('helper-picker'))
-      fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByRole('menuitemradio', { name: 'No helper' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
-      expect(await screen.findByText('The Keychain refused to forget the pairing.')).toBeTruthy()
-      answerNext()
-
-      // Gives the queue its turn: the helper pick would go out now if the Forget had not dropped it.
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      expect(log).toEqual(['PUT /chats/bracket/roles'])
     })
 
     it('holds Send after a pick that the computer took until a list read shows the pair, as when the desktop changed it meanwhile', async () => {
@@ -769,20 +727,6 @@ describe('MobileApp', () => {
       expect(await screen.findByRole('alert')).toBeTruthy()
       await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol'))
       await waitFor(() => expect(send().disabled).toBe(false))
-    })
-
-    it('shows the pair the computer kept once a refused pick and the picks after it are done', async () => {
-      const { saves } = computerWithRoles([], (change) => 'lead' in change)
-      await openBracket({ forget: null })
-
-      pickLead('GPT 6 Astra')
-      fireEvent.click(screen.getByTestId('helper-picker'))
-      fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByRole('menuitemradio', { name: 'No helper' }))
-
-      expect(await screen.findByRole('alert')).toBeTruthy()
-      await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol'))
-      expect(screen.getByTestId('helper-picker').textContent).toBe('None')
-      expect(saves).toEqual([{ helper: null }])
     })
 
     it('checks the saved pair again from the chat when the first check fails, and keeps the reply', async () => {

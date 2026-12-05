@@ -50,7 +50,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 /**
  * One chat's outbox, kept outside React so a send that outlives the chat screen still saves its outcome. The paired
- * screen keeps one for each chat, and the chat screen reads it with `useSyncExternalStore`.
+ * computer (`paired.ts`) keeps one for each chat, and the chat screen reads it with `useSyncExternalStore`.
  */
 export class Sender {
   #outbox: Outbox = { kind: 'loading' }

@@ -31,7 +31,7 @@ export function linkLine(link: Link, saved: boolean): { tone: 'ok' | 'off' | 'wa
 
 export type ChatListener = (change: ChatView) => void
 
-/** The paired computer as a chat screen uses it. The paired screen provides it. */
+/** The paired computer as a chat screen uses it. The paired screen provides it from `PairedComputer` (`paired.ts`). */
 export interface Session {
   link: Link
   /** The chat's one outbox for this pairing, the same each time the chat opens. */
