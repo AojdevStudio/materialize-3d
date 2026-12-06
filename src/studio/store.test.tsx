@@ -13,7 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }))
 
 import type { AppState, ChatView, ModelOption, Printer, Project } from '../../sidecar/src/protocol'
-import { load, loadModels, savePrinter, saveSettings, show, start, takeProject, useStudio, useStudioEvents } from './store'
+import { loadModels, savePrinter, saveSettings, show, start, takeProject, useStudio, useStudioEvents } from './store'
 
 afterEach(() => {
   cleanup()
@@ -39,14 +39,10 @@ it('drops a chat load that answers after the window opened again', async () => {
   })
   const first = render(<Window />)
   act(() => show(project))
-  const loading = load()
   first.unmount()
   render(<Window />)
 
-  await act(async () => {
-    finishOpen({ project: project.id, entries: [], running: true, waiting: null, turn: null, handoffs: [], seq: 2 })
-    await loading
-  })
+  await act(async () => finishOpen({ project: project.id, entries: [], running: true, waiting: null, turn: null, handoffs: [], seq: 2 }))
   expect(useStudio.getState().view).toBeNull()
 })
 

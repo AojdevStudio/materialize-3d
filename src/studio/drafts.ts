@@ -4,7 +4,7 @@ import { createStore } from 'zustand/vanilla'
 import { type AppState, type Draft, type Project, type SentRoles, START } from '../../sidecar/src/protocol'
 import { onFileDrop, onQuitFlush, sidecar } from './api'
 import { releaseAttachment, savedAttachment, type Attachment, type PastedPicture } from './Composer'
-import { checkReady, load, onNextReady, retry, setError, show as showProject, start, takeProject, useStudio } from './store'
+import { checkReady, onNextReady, reopen, setError, show as showProject, start, takeProject, useStudio } from './store'
 
 const DRAFT_PAUSE_MS = 400
 const QUIT_SAVE_TRIES = 4
@@ -154,8 +154,7 @@ export function createDrafts(clock: Clock) {
 
   const open = (project: Project) => {
     if (project.id !== useStudio.getState().current?.id) show(project)
-    else if (!retry()) return
-    void load()
+    else reopen()
   }
 
   const attach = (paths: string[]) => setPictures(openKey(), [...draftOf(openKey()).attachments, ...paths])
