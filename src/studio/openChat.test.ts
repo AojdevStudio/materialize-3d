@@ -67,12 +67,13 @@ it('drops a load for a chat the person left, whether it answers or fails', async
   const { open, reads, shown, failed } = harness()
   open.open('clip')
   open.open('bracket')
+  open.open('gear')
   await reads[0].answer(chat('clip', { entries: [asked] }))
-  await reads[0].refuse('late')
+  await reads[1].refuse('The chat could not be loaded.')
   expect(shown).toHaveLength(0)
   expect(failed).toHaveLength(0)
-  await reads[1].answer(chat('bracket'))
-  expect(shown.map(({ view }) => view.project)).toEqual(['bracket'])
+  await reads[2].answer(chat('gear'))
+  expect(shown.map(({ view }) => view.project)).toEqual(['gear'])
 })
 
 it('drops a load that answers after the window closed', async () => {
@@ -112,13 +113,14 @@ it('tries a failed load again only when the chat is opened again, and only after
   expect(reads).toHaveLength(2)
 })
 
-it("keeps the reload's chat when the load it replaced answers late, and drops that load's failure", async () => {
+it("keeps the newest reload's chat when the loads it replaced answer or fail late", async () => {
   const { open, reads, failed, texts } = harness()
   open.open('clip')
   open.reload()
-  await reads[1].answer(chat('clip', { entries: [asked, reply], seq: 5 }))
+  open.reload()
+  await reads[2].answer(chat('clip', { entries: [asked, reply], seq: 5 }))
   await reads[0].answer(chat('clip', { entries: [asked], running: true, seq: 1 }))
-  await reads[0].refuse('The chat could not be loaded.')
+  await reads[1].refuse('The chat could not be loaded.')
   expect(texts()).toEqual(['A clip', 'The clip is ready.'])
   expect(failed).toHaveLength(0)
 })
