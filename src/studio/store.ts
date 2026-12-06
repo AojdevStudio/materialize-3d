@@ -3,8 +3,9 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile } from './api'
-import { merge, newer } from './chatView'
+import { newer } from './chatView'
 import { firstView, panelFiles, viewOf, type PanelView } from './files'
+import { openChat, type OpenChat } from './openChat'
 
 const STATE_RETRY_MS = 3000
 
@@ -95,10 +96,8 @@ type Kept = {
    */
   runs: Record<string, ChatState>
   reading: { busy: boolean; again: boolean }
-  /** The project whose chat view is loaded. Chat changes for the open project wait in `early` until it is. */
-  loaded: string | null
-  early: ChatView[]
-  failedLoad: { project: string; message: string } | null
+  /** The open project's chat: its loads and the changes heard for it. */
+  chat: OpenChat
   /**
    * The newest guide, model, or drawing time the panel has seen, so only a newer one takes the panel over. Null until
    * the open project's files are first listed, which picks the view it opens on.
@@ -121,9 +120,12 @@ const fresh = (): Kept => ({
   read: {},
   runs: {},
   reading: { busy: false, again: false },
-  loaded: null,
-  early: [],
-  failedLoad: null,
+  chat: openChat({
+    read: (project) => sidecar('chat.open', { project }),
+    show: (view, recovered) => set(({ error }) => ({ view, error: recovered !== null && error === recovered ? null : error })),
+    // `setError` is declared below, so it is reached only when a load fails.
+    fail: (message) => setError(message),
+  }),
   lastSeen: null,
   events: null,
   engineChanged: false,
@@ -135,16 +137,12 @@ const fresh = (): Kept => ({
 })
 
 let kept = fresh()
-/** Bumped on every switch and every reset, so a slow load for a project already left is dropped. */
-let switches = 0
 
 function reset() {
   window.clearTimeout(kept.saved?.retry)
+  kept.chat.close()
   kept = fresh()
-  switches += 1
 }
-/** Counts chat loads, so only the newest load of the open chat replaces its view, not an older one that answers late. */
-let loads = 0
 /** Counts readiness checks, so only the newest check's answer reaches the screen. */
 let checks = 0
 /** Counts looks for Bambu Studio, so an older look that answers late never replaces a newer one. */
@@ -379,44 +377,16 @@ export async function importAgain() {
   takeSaved(state.projects)
 }
 
-/** Shows a project, or the start screen with null, from a clean slate. `load` reads the project's chat. */
+/** Shows a project and loads its chat, or the start screen with null, from a clean slate. */
 export function show(project: Project | null) {
-  switches += 1
-  kept.loaded = null
-  kept.failedLoad = null
-  kept.early = []
   kept.lastSeen = null
   set({ current: project, view: null, files: [], selected: null, panelView: null, error: null })
+  kept.chat.open(project?.id ?? null)
 }
 
-/** Whether the open project's last load failed. Clears that failure and its error, so a `load` can try again. */
-export function retry() {
-  if (kept.failedLoad?.project !== get().current?.id) return false
-  kept.failedLoad = null
-  setError(null)
-  return true
-}
-
-/** Loads the open project's chat, with the changes that arrived while it loaded. */
-export async function load() {
-  const project = get().current?.id
-  if (project === undefined) return
-  const request = switches
-  const load = ++loads
-  const failed = kept.failedLoad
-  kept.failedLoad = null
-  try {
-    const opened = await sidecar('chat.open', { project })
-    if (request !== switches || load !== loads) return
-    set(({ error }) => ({ view: kept.early.reduce(merge, opened), error: failed !== null && error === failed.message ? null : error }))
-    kept.early = []
-    kept.loaded = project
-  } catch (err) {
-    if (request !== switches || load !== loads) return
-    const message = String(err)
-    kept.failedLoad = { project, message }
-    setError(message)
-  }
+/** The open project was opened again. A chat whose load failed is loaded again, and its error goes. */
+export function reopen() {
+  if (kept.chat.reopen()) setError(null)
 }
 
 export const openFile = (rel: string | null) => set(rel === null ? { selected: null } : { selected: rel, panelView: viewOf(rel) })
@@ -446,11 +416,7 @@ function heardReady(version: string) {
   kept.runs = {}
   set({ status: withRuns() })
   readStatus()
-  if (get().current !== null) {
-    kept.loaded = null
-    kept.early = []
-    void load()
-  }
+  kept.chat.reload()
   kept.engineChanged = true
   set({ engine: `Engine ${version}` })
   // A check that failed while the engine started again is asked again, so Send does not stay off.
@@ -471,9 +437,7 @@ function heardChat(event: ChatView) {
       readStatus()
     }
   }
-  if (event.project !== get().current?.id) return
-  if (kept.loaded !== event.project) kept.early.push(event)
-  else set(({ view }) => ({ view: view && merge(view, event) }))
+  kept.chat.heard(event)
 }
 
 function heardLogin(event: LoginEvent) {

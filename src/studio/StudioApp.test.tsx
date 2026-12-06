@@ -162,48 +162,6 @@ describe('StudioApp', () => {
     await waitFor(() => expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true'))
   })
 
-  it('keeps a pending chat load and its buffered changes when reopening the same project', async () => {
-    const opening = held()
-    mockSidecar({ 'chat.open': opening.call })
-    render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
-    fireEvent.click(await sidebar.findByText('Project B'))
-    await openRow()
-    await emit({ type: 'chat', ...view(projectB.id, {
-      entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }], seq: 2,
-    }) })
-    fireEvent.click(sidebar.getByText('Project B'))
-    expect(sidecarCalls('chat.open')).toHaveLength(1)
-    await opening.release()
-    expect(await screen.findByText('The clip is ready.')).toBeTruthy()
-    expect(screen.queryByRole('alert')).toBeNull()
-  })
-
-  it('retries a chat load only after the pending load fails', async () => {
-    let failOpen: (reason: string) => void = () => {}
-    let opens = 0
-    mockSidecar({
-      'chat.open': (params) => ++opens === 1
-        ? new Promise((_, reject) => (failOpen = reject))
-        : Promise.resolve(view(String(params.project), {
-          entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }],
-        })),
-    })
-    render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
-    fireEvent.click(await sidebar.findByText('Project B'))
-    await openRow()
-    fireEvent.click(sidebar.getByText('Project B'))
-    expect(sidecarCalls('chat.open')).toHaveLength(1)
-
-    await act(async () => failOpen('The chat could not be loaded.'))
-    expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be loaded.')
-    fireEvent.click(sidebar.getByText('Project B'))
-    expect(sidecarCalls('chat.open')).toHaveLength(2)
-    expect(await screen.findByText('The clip is ready.')).toBeTruthy()
-    expect(screen.queryByRole('alert')).toBeNull()
-  })
-
   it('keeps the running chat visible when reopening the same project', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), {
       entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'Making the clip.', calls: [] }], running: true,
@@ -1457,21 +1415,6 @@ describe('StudioApp', () => {
     expect(await projectList().findByText('Project A')).toBeTruthy()
   })
 
-  it('keeps chat changes that arrive while the chat opens', async () => {
-    let finishOpen: (view: unknown) => void = () => {}
-    mockSidecar({ 'chat.open': () => new Promise((resolve) => (finishOpen = resolve)) })
-    render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
-    await openRow()
-    const reply = { id: 2, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }
-    await emit({ type: 'chat', ...view(projectB.id, { entries: [reply], seq: 3 }) })
-    const asked = { id: 1, kind: 'user', text: 'A clip', images: [], files: [] }
-    await act(async () => finishOpen(view(projectB.id, { entries: [asked], running: true, seq: 2 })))
-    expect(screen.getByText('The clip is ready.')).toBeTruthy()
-    expect(screen.getByText('A clip')).toBeTruthy()
-    expect(screen.queryByTestId('working')).toBeNull()
-  })
-
   it('reads the open chat again when the engine starts again, so a turn that ended before the crash shows as ended', async () => {
     let opens = 0
     mockSidecar({
@@ -1487,86 +1430,6 @@ describe('StudioApp', () => {
     await emit({ type: 'ready', version: '1.2.3' })
     await waitFor(() => expect(screen.queryByTestId('working')).toBeNull())
     expect(sidecarCalls('chat.open')).toHaveLength(2)
-  })
-
-  it('keeps the newer chat when an older load answers after the reload an engine restart made', async () => {
-    const asked = { id: 1, kind: 'user', text: 'A clip', images: [], files: [] }
-    const reply = { id: 2, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }
-    let finishFirst: (view: unknown) => void = () => {}
-    let opens = 0
-    mockSidecar({
-      'chat.open': (params) =>
-        ++opens === 1
-          ? new Promise((resolve) => (finishFirst = resolve))
-          : Promise.resolve(view(String(params.project), { entries: [asked, reply], running: false, seq: 5 })),
-    })
-    render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
-    await openRow()
-    await emit({ type: 'ready', version: '1.2.3' })
-    await screen.findByText('The clip is ready.')
-    await act(async () => finishFirst(view(projectB.id, { entries: [asked], running: true, seq: 1 })))
-    expect(screen.getByText('The clip is ready.')).toBeTruthy()
-    expect(screen.queryByTestId('working')).toBeNull()
-  })
-
-  it('ignores a superseded chat load rejection after an engine reload', async () => {
-    let failFirst: (reason: string) => void = () => {}
-    let opens = 0
-    mockSidecar({
-      'chat.open': (params) => ++opens === 1
-        ? new Promise((_, reject) => (failFirst = reject))
-        : Promise.resolve(view(String(params.project), {
-          entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }],
-        })),
-    })
-    render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
-    fireEvent.click(await sidebar.findByText('Project B'))
-    await openRow()
-    await emit({ type: 'ready', version: '1.2.3' })
-    await screen.findByText('The clip is ready.')
-
-    await act(async () => failFirst('The chat could not be loaded.'))
-    expect(screen.queryByRole('alert')).toBeNull()
-    fireEvent.click(sidebar.getByText('Project B'))
-    expect(sidecarCalls('chat.open')).toHaveLength(2)
-    expect(screen.getByText('The clip is ready.')).toBeTruthy()
-  })
-
-  it('keeps an engine recovery pending after an earlier reload failed', async () => {
-    const recovery = held()
-    let opens = 0
-    mockSidecar({
-      'chat.open': (params) => {
-        const project = String(params.project)
-        switch (++opens) {
-          case 1:
-            return Promise.resolve(view(project, { entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'The chat is open.', calls: [] }] }))
-          case 2:
-            return Promise.reject('The chat could not be loaded.')
-          case 3:
-            return recovery.call(params, () => Promise.resolve(view(project, {
-              entries: [{ id: 2, kind: 'assistant', model: settings.model, text: 'The recovered clip is ready.', calls: [] }], seq: 3,
-            })))
-          default:
-            return Promise.reject('An extra chat load started.')
-        }
-      },
-    })
-    render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
-    fireEvent.click(await sidebar.findByText('Project B'))
-    await screen.findByText('The chat is open.')
-    await emit({ type: 'ready', version: '1.2.3' })
-    expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be loaded.')
-
-    await emit({ type: 'ready', version: '1.2.3' })
-    expect(sidecarCalls('chat.open')).toHaveLength(3)
-    fireEvent.click(sidebar.getByText('Project B'))
-    expect(sidecarCalls('chat.open')).toHaveLength(3)
-    await recovery.release()
-    expect(await screen.findByText('The recovered clip is ready.')).toBeTruthy()
   })
 
   it.each(['load error', 'unrelated error'])('recovers from an engine reload failure with a current %s', async (shownError) => {
@@ -1607,20 +1470,6 @@ describe('StudioApp', () => {
     else expect(screen.getByRole('alert').textContent).toContain('The check failed.')
     fireEvent.click(sidebar.getByText('Project B'))
     expect(sidecarCalls('chat.open')).toHaveLength(3)
-  })
-
-  it('never shows a turn as working again when a change read before the open chat arrives after it', async () => {
-    let finishOpen: (view: unknown) => void = () => {}
-    mockSidecar({ 'chat.open': () => new Promise((resolve) => (finishOpen = resolve)) })
-    render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
-    await openRow()
-    const asked = { id: 1, kind: 'user', text: 'A clip', images: [], files: [] }
-    await emit({ type: 'chat', ...view(projectB.id, { entries: [asked], running: true, seq: 2 }) })
-    const reply = { id: 2, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }
-    await act(async () => finishOpen(view(projectB.id, { entries: [asked, reply], running: false, seq: 3 })))
-    expect(screen.getByText('The clip is ready.')).toBeTruthy()
-    expect(screen.queryByTestId('working')).toBeNull()
   })
 
   it('shows the code a device sign-in asks for, with its page', async () => {

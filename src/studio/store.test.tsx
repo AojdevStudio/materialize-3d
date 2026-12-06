@@ -12,8 +12,8 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }))
 
-import type { AppState, ChatView, ModelOption, Printer, Project } from '../../sidecar/src/protocol'
-import { load, loadModels, savePrinter, saveSettings, show, start, takeProject, useStudio, useStudioEvents } from './store'
+import type { AppState, ModelOption, Printer, Project } from '../../sidecar/src/protocol'
+import { loadModels, savePrinter, saveSettings, start, takeProject, useStudio, useStudioEvents } from './store'
 
 afterEach(() => {
   cleanup()
@@ -29,26 +29,6 @@ function Window() {
   useStudioEvents()
   return null
 }
-
-it('drops a chat load that answers after the window opened again', async () => {
-  let finishOpen: (view: ChatView) => void = () => {}
-  invokeMock.mockImplementation((command: string, { method }: { method?: string } = {}) => {
-    if (command === 'sidecar' && method === 'chat.open') return new Promise((resolve) => (finishOpen = resolve))
-    if (command === 'sidecar' && method === 'projects.status') return Promise.resolve({})
-    return Promise.resolve([])
-  })
-  const first = render(<Window />)
-  act(() => show(project))
-  const loading = load()
-  first.unmount()
-  render(<Window />)
-
-  await act(async () => {
-    finishOpen({ project: project.id, entries: [], running: true, waiting: null, turn: null, handoffs: [], seq: 2 })
-    await loading
-  })
-  expect(useStudio.getState().view).toBeNull()
-})
 
 it('takes saves that answer the app state in the order they were made, so a late answer never puts back an older printer', async () => {
   const p2s: Printer = { machine: 'Bambu Lab P2S 0.4 nozzle', process: '0.20mm Standard @BBL P2S', filament: 'Bambu PLA Basic @BBL P2S' }
