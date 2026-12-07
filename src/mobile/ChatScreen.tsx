@@ -96,7 +96,6 @@ export default function ChatScreen({
   const tablet = useSyncExternalStore(watchTablet, isTablet)
   const [modelOpened, setModelOpened] = useState(false)
   if (tablet && !modelOpened) setModelOpened(true)
-  const chatPane = useRef<HTMLDivElement>(null)
   // A role menu opens 4 px above the composer, which `studio.css` positions it from. The room it has there is measured,
   // as the composer grows with pictures and a phone on its side is short, and `mobile.css` caps the menu to it, so the
   // menu scrolls rather than leave the screen. A composer the Model tab hides has no box, and keeps the last room.
@@ -190,35 +189,6 @@ export default function ChatScreen({
   }, [chat.id, link, sends, reconnects, tries, ended])
 
   const items = useMemo(() => buildChat(view?.entries ?? [], view === null || running, view?.handoffs ?? []), [view, running])
-  // What the chat shows, in the measure the chat follows its newest line by: its items, their lines (a trace's steps,
-  // a handoff's progress), whether the turn runs, and each handoff's state. A reread that shows the same is no change.
-  const shownLines = items.reduce(
-    (count, item) => count + (item.kind === 'trace' ? item.lines.length : item.kind === 'handoff' ? 1 + (item.progress?.steps ?? 0) : 1),
-    0,
-  )
-  // A handoff that ends keeps its line count but changes its state and shows its result, so those count too.
-  const handoffs = items.map((item) => (item.kind === 'handoff' ? `${item.state}:${item.result?.length ?? 0}` : '')).join(',')
-  const shownState = `${items.length}:${shownLines}:${running}:${handoffs}`
-  // The chat keeps itself at its newest line, but cannot while it is hidden, which only a phone-sized screen on the
-  // Model tab does. What it showed in the last render it was visible is kept. When it shows again, the newest line
-  // comes into view only if that changed, so a reader who missed nothing keeps their place, and a reply that came in
-  // the very render that hid the chat still counts as missed.
-  const chatHidden = !tablet && tab === 'model'
-  const lastVisible = useRef(shownState)
-  const wasHidden = useRef(false)
-  useEffect(() => {
-    if (chatHidden) {
-      wasHidden.current = true
-      return
-    }
-    if (wasHidden.current && lastVisible.current !== shownState) {
-      chatPane.current?.querySelector('[data-testid=messages]')?.lastElementChild?.scrollIntoView({ block: 'end' })
-    }
-    wasHidden.current = false
-  }, [chatHidden])
-  useEffect(() => {
-    if (!chatHidden) lastVisible.current = shownState
-  })
   const newest = [...items].reverse().find((item): item is HandoffItem => item.kind === 'handoff')
   const file = files.find((f) => f.rel === chosenFile) ?? files.find(fits) ?? files[0]
   const editable = outbox.kind === 'draft'
@@ -295,7 +265,7 @@ export default function ChatScreen({
           </div>
         )}
       </div>
-      <div className="mobile-chat-pane" ref={chatPane}>
+      <div className="mobile-chat-pane">
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
@@ -304,7 +274,7 @@ export default function ChatScreen({
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} onError={setError} />
+        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={!tablet && tab === 'model'} onError={setError} />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
             {outbox.detail}{' '}

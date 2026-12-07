@@ -38,6 +38,33 @@ describe('ChatView', () => {
     expect(scroll).toHaveBeenCalledWith({ block: 'end' })
   })
 
+  it('scrolls a handoff’s result into view when it ends while the turn still runs, though it adds no line', () => {
+    const lead = { provider: 'codex', modelId: 'gpt-6.2-sol' }
+    const helper = { provider: 'claudeAgent', modelId: 'claude-opus-5-5' }
+    const handoff: ChatItem = { kind: 'handoff', id: 'h1', lead, helper, task: 'Check the fit', state: 'running' }
+    const { rerender } = render(chat([ask, handoff], true))
+    scroll.mockClear()
+    rerender(chat([ask, { ...handoff, state: 'done', result: 'It fits, with 0.2 mm to spare.' }], true))
+    expect(scroll).toHaveBeenCalledWith({ block: 'end' })
+  })
+
+  it('keeps its place while hidden, and on showing again follows only what changed meanwhile', () => {
+    const hidden = (items: ChatItem[], hide: boolean) => (
+      <ChatView items={items} running={false} startedMs={undefined} hidden={hide} onError={() => {}} />
+    )
+    const { rerender } = render(hidden([ask], false))
+    // Nothing changes while hidden: showing again keeps the reader's place.
+    rerender(hidden([ask], true))
+    scroll.mockClear()
+    rerender(hidden([ask], false))
+    expect(scroll).not.toHaveBeenCalled()
+    // A reply comes in the very render that hides the chat: nothing scrolls while hidden, and showing again follows it.
+    rerender(hidden([ask, reply], true))
+    expect(scroll).not.toHaveBeenCalled()
+    rerender(hidden([ask, reply], false))
+    expect(scroll).toHaveBeenCalledWith({ block: 'end' })
+  })
+
   it('shows a message’s picture where it loads from, and by its name where none is given, as on a phone', () => {
     const photo: ChatItem = { ...ask, images: ['refs/shelf.jpg'] }
     const { rerender } = render(<ChatView pictureUrl={(rel) => `m3dfile://p/${rel}`} items={[photo]} running={false} startedMs={undefined} onError={() => {}} />)
