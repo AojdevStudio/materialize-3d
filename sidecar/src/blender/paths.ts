@@ -53,13 +53,13 @@ function opened(path: string, links: { count: number }): string {
 }
 
 /**
- * Where a string of a call leads when Blender reads it as a path: `//` starts at the .blend's folder, which is in the
- * project, `~` at the home folder, and any other relative path at the project folder, where Blender runs.
+ * Where a string of a call leads when Blender reads it as a path: `~` from the home folder, and any other relative
+ * path from the project folder, where Blender runs. The bridge turns a backslash into `/` in some paths, so it is read as one.
  */
 function target(value: string, project: string): string {
-  if (value.startsWith('//')) return `${project}/${value.slice(2)}`
-  if (value === '~' || value.startsWith('~/')) return `${homedir()}/${value.slice(1)}`
-  return isAbsolute(value) ? value : `${project}/${value}`
+  const path = value.replaceAll('\\', '/')
+  if (path === '~' || path.startsWith('~/')) return `${homedir()}/${path.slice(1)}`
+  return isAbsolute(path) ? path : `${project}/${path}`
 }
 
 /**
@@ -69,6 +69,8 @@ function target(value: string, project: string): string {
  */
 function outside(value: string, project: string, root: string): string | null {
   if (value.includes('\0')) return 'it holds a NUL character'
+  // Blender reads `//` from the folder of the .blend file open now, which only the scene knows.
+  if (value.replaceAll('\\', '/').startsWith('//')) return 'it is relative to the open .blend file; give the path from the project folder'
   const path = target(value, project)
   try {
     for (const leads of [opened(path, { count: 0 }), opened(resolve(path), { count: 0 })]) {
@@ -139,7 +141,7 @@ export interface Placed {
 export function placed(tool: string, args: Record<string, unknown>, project: string): { args: Record<string, unknown>; moved: Placed[] } {
   const moved: Placed[] = []
   const place = (value: string, existing: boolean) => {
-    const to = opened(target(value, project), { count: 0 }) + (value.endsWith('/') ? '/' : '')
+    const to = opened(target(value, project), { count: 0 }) + (/[/\\]$/.test(value) ? '/' : '')
     if ((existing && !existsSync(to)) || to === value) return value
     moved.push({ from: value, to })
     return to

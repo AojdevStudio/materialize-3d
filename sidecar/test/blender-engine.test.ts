@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import { ProjectEnv } from '../src/agent'
 import { installBlenderMcp } from '../src/blender/install'
-import type { Called } from '../src/blender/mcp'
+import { type Called, McpClient } from '../src/blender/mcp'
 import { BlenderSessions } from '../src/blender/session'
 import { blenderTools } from '../src/blender/tools'
 
@@ -151,16 +151,28 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const next = await session.call('scene', {})
       expect(textOf(next)).not.toContain('build/scene.py')
 
-      // Closing the chat's session ends its Blender and server, and every process they started.
+      // Closing the chat ends its Blender and server at once, mid-call too. The call settles with an error, and the
+      // closing session stays the project's, so a call meanwhile is refused instead of starting a second Blender.
       const last = session.pids!
-      await sessions.close(project)
+      const long = session.call('exec', { code: 'import time\ntime.sleep(60)' })
+      await Bun.sleep(500)
+      const closedAt = Date.now()
+      const closing = sessions.close(project)
+      expect(textOf(await sessions.of(project).call('scene', {}))).toBe("This project's Blender was closed with its chat.")
+      await closing
+      expect(Date.now() - closedAt).toBeLessThan(10_000)
+      expect((await long).isError).toBe(true)
       expect([gone(last.blender), gone(last.server)]).toEqual([true, true])
+      // Once it is gone, the project's next call gets a new session and a new Blender.
+      const reopened = await sessions.of(project).call('scene', {})
+      expect(reopened.isError).toBe(false)
+      expect(sessions.of(project).pids!.blender).not.toBe(last.blender)
     },
     240_000,
   )
 
   test(
-    'ends its Blender and server when the sidecar exits, and when the sidecar is killed outright',
+    'ends its Blender and server when the sidecar exits, and when the sidecar is killed outright mid-call',
     async () => {
       const mcpDir = process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp')
       for (const [how, end] of [
@@ -178,17 +190,26 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
           const session = sessions.of(${JSON.stringify(owner)})
           await session.call('scene', {})
           console.log(JSON.stringify(session.pids))
+          // A call still running, as a long render would be, when the sidecar ends.
+          void session.call('exec', { code: 'import time\\ntime.sleep(60)' })
+          await Bun.sleep(500)
           ${end}
         `
         const sidecar = Bun.spawn(['bun', '-e', script], { stdout: 'pipe', stderr: 'inherit' })
         const said = await new Response(sidecar.stdout).text()
         await sidecar.exited
         const pids = JSON.parse(said.trim()) as { blender: number; server: number }
-        // A killed sidecar ends nothing itself: its server reads the end of its input, and Blender quits once its
-        // last client has been gone two seconds.
-        expect([how, await ended(pids.server), await ended(pids.blender)]).toEqual([how, true, true])
+        // A killed sidecar ends nothing itself: its server reads the end of its input, and the watch in Blender's
+        // group ends Blender within a second, though Blender is busy and never looks for its client.
+        expect([how, await ended(pids.server, 3000), await ended(pids.blender, 3000)]).toEqual([how, true, true])
       }
     },
     120_000,
   )
+})
+
+test('a server that cannot start fails its start at once instead of waiting', async () => {
+  const startedAt = Date.now()
+  await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow('could not run')
+  expect(Date.now() - startedAt).toBeLessThan(5000)
 })

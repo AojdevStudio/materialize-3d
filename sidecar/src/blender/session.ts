@@ -4,18 +4,20 @@
  * The adapter starts a headless Blender for the project and loads the bridge into it itself, as the pinned extension
  * does not serve in background mode. It then starts the server with `--pid`, so the server talks to that Blender and
  * never to another one the person has open. Each runs in a process group of its own, which the adapter ends when the
- * chat closes or the sidecar exits. A sidecar killed outright ends nothing, but its server then reads the end of its
- * input and exits, and the bridge quits Blender two seconds after its last client is gone.
+ * chat closes or the sidecar exits. A sidecar killed outright ends nothing itself: a watch in Blender's group ends the
+ * group within a second, mid-render too, and the server exits when its input closes.
  *
  * A scene that outlived a crash is never trusted: when either process dies, both are ended, and the next call starts
  * a fresh pair and rebuilds the scene with the project's `build/scene.py`.
+ *
+ * The lifecycle is modelled in `flow/BlenderSession.tla`.
  */
-import { type ChildProcess, spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEPT_ENV, META_DIR } from '../protocol'
 import type { BlenderMcp } from './install'
-import { type Called, endGroup, McpClient, ServerGone, type ServerToolInfo } from './mcp'
+import { type Called, McpClient, ServerGone, type ServerToolInfo } from './mcp'
+import { type Owned, spawnOwned } from './owned'
 
 /** What runs the Blender engine on this machine. */
 export interface BlenderInstall extends BlenderMcp {
@@ -42,14 +44,15 @@ function keptEnv(): Record<string, string> {
   return vars
 }
 
-const running = (child: ChildProcess) => child.exitCode === null && child.signalCode === null
-
-/** A Blender and the server bound to it. */
-interface Pair {
-  blender: ChildProcess
-  blenderExited: Promise<void>
-  server: McpClient
-}
+/**
+ * Runs a command under a watch on the sidecar, in the command's own process group: the watch ends the group, command
+ * and all, within a second of the sidecar's end. `exec` keeps the command's pid the group's, which `--pid` binds to.
+ */
+const WATCHED = [
+  'sidecar=$1; shift',
+  '(while kill -0 "$sidecar" 2>/dev/null; do sleep 1; done; kill -KILL 0) </dev/null >/dev/null 2>&1 &',
+  'exec "$@"',
+].join('\n')
 
 /** The Python a new Blender runs: an empty scene, then the bridge, served until its last client is gone. */
 const bridgeStart = (bridgeDir: string) =>
@@ -61,45 +64,53 @@ const bridgeStart = (bridgeDir: string) =>
     'bmcp_bridge.serve_forever()',
   ].join('\n')
 
+/** A Blender and the server bound to it. */
+interface Pair {
+  blender: Owned
+  server: McpClient
+}
+
+const alive = (pair: Pair) => pair.blender.running && pair.server.alive
+
+/** Ends both processes of a pair and waits until both are gone. */
+async function end(pair: Pair) {
+  pair.server.server.stop()
+  pair.blender.stop()
+  await Promise.all([pair.server.server.exited, pair.blender.exited])
+}
+
 /** Starts a headless Blender with the bridge, and a server bound to it, both ready for calls. */
 async function startPair(install: BlenderInstall, project: string): Promise<Pair> {
   const env = { ...keptEnv(), BLENDER_USER_RESOURCES: install.userResources }
   mkdirSync(install.userResources, { recursive: true })
   mkdirSync(join(project, META_DIR), { recursive: true })
   const log = openSync(join(project, META_DIR, 'blender.log'), 'a')
-  const blender = spawn(install.blender, ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)], {
-    cwd: project,
-    env,
-    detached: true,
-    stdio: ['ignore', log, log],
-  })
+  const command = [install.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)]
+  const blender = spawnOwned('/bin/sh', ['-c', WATCHED, 'm3d-blender', String(process.pid), ...command], { cwd: project, env, stdio: ['ignore', log, log] })
   closeSync(log)
-  const blenderExited = new Promise<void>((resolve) => blender.once('exit', () => resolve()))
-  const started = new Promise<void>((resolve, reject) => {
-    blender.once('spawn', () => resolve())
-    blender.once('error', reject)
-  })
-  await started
   let server: McpClient | undefined
   try {
-    server = (await McpClient.start([install.server, '--exec', 'guarded', '--pid', String(blender.pid), 'serve'], { cwd: project, env })).client
+    const pid = blender.child.pid
+    if (pid === undefined) throw new Error(`Blender could not start: ${install.blender}`)
+    server = (await McpClient.start([install.server, '--exec', 'guarded', '--pid', String(pid), 'serve'], { cwd: project, env })).client
     // The server finds the bridge once Blender has loaded it. The first call that reaches it is also the client the
     // bridge waits for, as it quits a Blender no client reached within a minute.
     const deadline = Date.now() + START_MS
     for (;;) {
-      if (!running(blender)) throw new Error(`Blender exited while it started: see ${join(META_DIR, 'blender.log')} in the project`)
-      const reached = await server.call('scene', { limit: 1 })
-      if (!reached.isError) break
+      if (!blender.running) throw new Error(`Blender exited while it started: see ${join(META_DIR, 'blender.log')} in the project`)
+      if (!(await server.call('scene', { limit: 1 })).isError) return { blender, server }
       if (Date.now() > deadline) throw new Error(`Blender did not load its bridge within ${START_MS / 1000} s`)
       await Bun.sleep(100)
     }
-    return { blender, blenderExited, server }
   } catch (error) {
-    endGroup(blender)
-    await Promise.all([blenderExited, server?.close()])
+    blender.stop()
+    await Promise.all([blender.exited, server?.close()])
     throw error
   }
 }
+
+const failed = (text: string): Called => ({ content: [{ type: 'text', text }], isError: true })
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** Why a new Blender was started: the project's first call, or one after a Blender stopped. */
 export type Fresh = 'first' | 'crashed'
@@ -118,9 +129,9 @@ export class BlenderSession {
 
   /** The pids of the Blender and the server running now, for a check that they end. */
   get pids(): { blender: number; server: number } | undefined {
-    const pair = this.pair
-    if (pair?.blender.pid === undefined || pair.server.process.pid === undefined) return undefined
-    return { blender: pair.blender.pid, server: pair.server.process.pid }
+    const blender = this.pair?.blender.child.pid
+    const server = this.pair?.server.server.child.pid
+    return blender === undefined || server === undefined ? undefined : { blender, server }
   }
 
   /** Runs one call, starting Blender first when none runs for the project. A note says when the scene was rebuilt. */
@@ -130,48 +141,53 @@ export class BlenderSession {
     return next
   }
 
-  /** Ends the project's Blender and server, and waits until both are gone. */
+  /**
+   * Ends the project's Blender and server at once, a call still running included, and waits until both are gone and
+   * every call has settled. A session never starts Blender again once closing.
+   */
   async close() {
     this.closed = true
+    this.endNow()
     await this.queue
-    await this.end()
+    if (this.pair !== undefined) await end(this.pair)
+    this.pair = undefined
   }
 
   /** Ends both processes at once, without waiting, for a sidecar on its way out. */
   endNow() {
     this.closed = true
     if (this.pair === undefined) return
-    endGroup(this.pair.server.process)
-    endGroup(this.pair.blender)
-  }
-
-  private async end() {
-    const pair = this.pair
-    this.pair = undefined
-    if (pair === undefined) return
-    endGroup(pair.server.process)
-    endGroup(pair.blender)
-    await Promise.all([pair.server.exited, pair.blenderExited])
-  }
-
-  private alive(pair: Pair) {
-    return running(pair.blender) && pair.server.alive
+    this.pair.server.server.stop()
+    this.pair.blender.stop()
   }
 
   private async callNow(tool: string, args: Record<string, unknown>): Promise<Called> {
-    if (this.closed) throw new Error('this Blender session is closed')
-    let note: string | null = null
-    if (this.pair !== undefined && !this.alive(this.pair)) {
-      await this.end()
+    if (this.closed) return failed("This project's Blender was closed with its chat.")
+    if (this.pair !== undefined && !alive(this.pair)) {
+      await end(this.pair)
+      this.pair = undefined
       this.crashed = true
     }
+    let note: string | null = null
     if (this.pair === undefined) {
+      // The pair is the session's only once its scene is rebuilt, so a start or a rebuild that throws leaves none.
+      let pair: Pair
       try {
-        this.pair = await startPair(this.install, this.project)
+        pair = await startPair(this.install, this.project)
       } catch (error) {
-        return { content: [{ type: 'text', text: `Blender could not start: ${error instanceof Error ? error.message : String(error)}` }], isError: true }
+        return failed(`Blender could not start: ${messageOf(error)}`)
       }
-      note = await this.rebuild(this.pair, this.crashed ? 'crashed' : 'first')
+      try {
+        note = await this.rebuild(pair, this.crashed ? 'crashed' : 'first')
+      } catch (error) {
+        await end(pair)
+        return failed(`Blender started, but the scene could not be rebuilt, so the next call starts again: ${messageOf(error)}`)
+      }
+      if (this.closed) {
+        await end(pair)
+        return failed("This project's Blender was closed with its chat.")
+      }
+      this.pair = pair
       this.crashed = false
     }
     const pair = this.pair
@@ -180,20 +196,17 @@ export class BlenderSession {
       result = await pair.server.call(tool, args)
     } catch (error) {
       if (!(error instanceof ServerGone)) throw error
-      // Blender or its server died during the call. Both are ended now, and the next call starts afresh.
-      await this.end()
+      // Blender or its server died during the call, or the chat closed. Both are ended, and a next call starts afresh.
+      await end(pair)
+      this.pair = undefined
       this.crashed = true
-      return { content: [{ type: 'text', text: `Blender stopped during this call, so it has no result. The next Blender call starts a new Blender and rebuilds the scene from ${SCENE_SCRIPT}.` }], isError: true }
-    }
-    if (!this.alive(pair)) {
-      await this.end()
-      this.crashed = true
+      return failed(`Blender stopped during this call, so it has no result. The next Blender call starts a new Blender and rebuilds the scene from ${SCENE_SCRIPT}.`)
     }
     return note === null ? result : { ...result, content: [{ type: 'text', text: note }, ...result.content] }
   }
 
   /**
-   * Runs the project's rebuild script in the new Blender, with its params, and says what happened. Guarded Python
+   * Runs the project's rebuild script in a new Blender, with its params, and says what happened. Guarded Python
    * cannot open files, so the params go in as `PARAMS`, parsed from `params.json`, or None when there is none. The
    * script runs once per new Blender: an `exec` that fails rolls its changes back, so the scene stays empty, and the
    * model reads the error and fixes the script.
@@ -250,17 +263,20 @@ export class BlenderSessions {
     return session
   }
 
-  /** Ends a project's Blender, when its chat closes. */
+  /**
+   * Ends a project's Blender, when its chat closes. The closing session stays the project's until its processes are
+   * gone, so a call that comes meanwhile is refused instead of starting a second Blender on the same files.
+   */
   async close(project: string) {
     const session = this.sessions.get(project)
-    this.sessions.delete(project)
-    await session?.close()
+    if (session === undefined) return
+    await session.close()
+    if (this.sessions.get(project) === session) this.sessions.delete(project)
   }
 
   /** Ends every project's Blender. */
   async closeAll() {
     process.off('exit', this.onExit)
-    const all = [...this.sessions.keys()]
-    await Promise.all(all.map((project) => this.close(project)))
+    await Promise.all([...this.sessions.keys()].map((project) => this.close(project)))
   }
 }

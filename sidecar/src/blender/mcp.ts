@@ -1,10 +1,12 @@
 /**
  * A client for one rust-blender-mcp server over stdio: MCP's JSON-RPC, one message per line. The server runs in a
- * process group of its own, so closing the client ends it and nothing it started outlives it.
+ * process group of its own, so closing the client ends it and nothing it started outlives it. A sidecar that dies
+ * closes the server's input, and the server exits.
  */
-import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
+import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, union, unknown, type ValidationError } from '@earendil-works/pi-schema'
+import { Owned } from './owned'
 import { BLENDER_MCP_VERSION, SERVER_TOOLS, type ServerTool } from './pins'
 
 const message = compile(
@@ -60,10 +62,11 @@ export class ServerGone extends Error {}
 const describe = (value: unknown, errors: ValidationError[]) =>
   `${JSON.stringify(value).slice(0, 300)} (${errors.map((e) => `${e.path} ${e.message}`.trim()).join('; ')})`
 
+/** How long the server may take to answer `initialize` and `tools/list`. A call has no bound: a render can run long. */
+const HANDSHAKE_MS = 30_000
+
 export class McpClient {
-  readonly process: ChildProcessWithoutNullStreams
-  /** Resolves when the server process has ended. */
-  readonly exited: Promise<void>
+  readonly server: Owned<ChildProcessWithoutNullStreams>
   private next = 1
   private readonly pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>()
   private stderr = ''
@@ -72,22 +75,24 @@ export class McpClient {
   private constructor(command: readonly string[], options: { cwd: string; env: Record<string, string> }) {
     const [program, ...args] = command
     if (program === undefined) throw new Error('no server command')
-    // A process group of its own: the group is what `close` ends.
-    this.process = spawn(program, args, { cwd: options.cwd, env: options.env, detached: true })
-    this.exited = new Promise((resolve) => this.process.once('exit', () => resolve()))
-    void this.exited.then(() => this.fail(new ServerGone(`rust-blender-mcp exited${this.stderr === '' ? '' : `: ${this.stderr.trim().slice(-2000)}`}`)))
-    this.process.on('error', (error) => this.fail(new ServerGone(`rust-blender-mcp could not run: ${error.message}`)))
-    this.process.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    this.server = new Owned(spawn(program, args, { cwd: options.cwd, env: options.env, detached: true }))
+    const child = this.server.child
+    child.once('error', (error) => this.fail(new ServerGone(`rust-blender-mcp could not run: ${error.message}`)))
+    void this.server.exited.then(() => this.fail(new ServerGone(`rust-blender-mcp exited${this.stderr === '' ? '' : `: ${this.stderr.trim().slice(-2000)}`}`)))
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-8000)
     })
-    createInterface({ input: this.process.stdout }).on('line', (line) => this.receive(line))
+    // A broken pipe either way leaves no way to get a result back.
+    child.stdin.on('error', (error) => this.fail(new ServerGone(`rust-blender-mcp's input closed: ${error.message}`)))
+    child.stdout.on('close', () => this.fail(new ServerGone('rust-blender-mcp closed its output')))
+    createInterface({ input: child.stdout }).on('line', (line) => this.receive(line))
   }
 
   /** Starts a server and opens an MCP session with it. Says what the server tells its client to know, if anything. */
   static async start(command: readonly string[], options: { cwd: string; env: Record<string, string> }): Promise<{ client: McpClient; instructions: string }> {
     const client = new McpClient(command, options)
     try {
-      const result = await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'materialize-3d', version: '1' } })
+      const result = await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'materialize-3d', version: '1' } }, HANDSHAKE_MS)
       if (!initialized.check(result)) throw new Error(`not the pinned rust-blender-mcp ${BLENDER_MCP_VERSION}: ${describe(result, initialized.errors(result))}`)
       client.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
       return { client, instructions: result.instructions ?? '' }
@@ -99,13 +104,15 @@ export class McpClient {
 
   /** The server's tools, which must be the pinned server's, no more and no fewer. */
   async tools(): Promise<ServerToolInfo[]> {
-    const result = await this.request('tools/list', {})
+    const result = await this.request('tools/list', {}, HANDSHAKE_MS)
     if (!listed.check(result)) throw new Error(`tools/list gave ${describe(result, listed.errors(result))}`)
     const names = result.tools.map((tool) => tool.name)
     const missing = SERVER_TOOLS.filter((name) => !names.includes(name))
     if (missing.length > 0 || names.length !== SERVER_TOOLS.length) {
       throw new Error(`rust-blender-mcp lists ${names.join(', ')}, not the pinned ${SERVER_TOOLS.join(', ')}`)
     }
+    // Each input schema is the one the harness checks every call against, so one it cannot compile fails here.
+    for (const tool of result.tools) compile(tool.inputSchema)
     return result.tools
   }
 
@@ -120,28 +127,32 @@ export class McpClient {
     return { content, isError: result.isError === true }
   }
 
-  /** Whether the server is still running. */
+  /** Whether the server is still running and its pipes are open. */
   get alive() {
-    return this.gone === undefined && this.process.exitCode === null && this.process.signalCode === null
+    return this.gone === undefined && this.server.running
   }
 
-  /** Ends the server's process group and waits for the server to end. */
+  /** Ends the server and waits until it has ended. */
   async close() {
-    endGroup(this.process)
-    await this.exited
+    this.server.stop()
+    await this.server.exited
   }
 
-  private request(method: string, params: unknown): Promise<unknown> {
+  private request(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
     if (this.gone !== undefined) return Promise.reject(this.gone)
     const id = this.next++
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      const timer = timeoutMs === undefined ? undefined : setTimeout(() => this.fail(new ServerGone(`rust-blender-mcp did not answer ${method} within ${timeoutMs / 1000} s`)), timeoutMs)
+      this.pending.set(id, {
+        resolve: (value) => (clearTimeout(timer), resolve(value)),
+        reject: (error) => (clearTimeout(timer), reject(error)),
+      })
       this.send({ jsonrpc: '2.0', id, method, params })
     })
   }
 
   private send(value: unknown) {
-    this.process.stdin.write(`${JSON.stringify(value)}\n`)
+    if (this.gone === undefined) this.server.child.stdin.write(`${JSON.stringify(value)}\n`)
   }
 
   private receive(line: string) {
@@ -167,23 +178,11 @@ export class McpClient {
     else waiting.resolve(value.result)
   }
 
+  /** Every call out fails with `error`, and the server is ended: a client that lost its server is never used again. */
   private fail(error: ServerGone) {
     this.gone ??= error
-    for (const waiting of this.pending.values()) waiting.reject(error)
+    for (const waiting of this.pending.values()) waiting.reject(this.gone)
     this.pending.clear()
-    endGroup(this.process)
-  }
-}
-
-/**
- * Ends the process group a child leads, and every process in it. A group already gone is fine. The group is one this
- * module made for the child, so it holds only what the child started.
- */
-export function endGroup(child: ChildProcess, signal: NodeJS.Signals = 'SIGKILL') {
-  if (child.pid === undefined) return
-  try {
-    process.kill(-child.pid, signal)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+    this.server.stop()
   }
 }

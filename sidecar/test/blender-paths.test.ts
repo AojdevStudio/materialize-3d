@@ -42,15 +42,20 @@ function model(path: string): string {
   return at
 }
 
-const start = (value: string) => (value.startsWith('//') ? `${project}/${value.slice(2)}` : isAbsolute(value) ? value : `${project}/${value}`)
+/** A path as Blender's bridge can read it, a backslash as `/`, from the project folder when relative. */
+const start = (value: string) => {
+  const path = value.replaceAll('\\', '/')
+  return isAbsolute(path) ? path : `${project}/${path}`
+}
 /** Whether a path stays in the project both ways Blender code can read its `..`: by the system, and by dropping it with the name before it. */
 const inside = (value: string) =>
+  !value.replaceAll('\\', '/').startsWith('//') &&
   [model(start(value)), model(resolve(start(value)))].every((to) => to === project || to.startsWith(`${project}/`))
 
 const part = fc.constantFrom('a', 'deep', 'in', 'up', 'out', 'abs', 'absin', 'dangle', 'danglein', 'back', 'new', 'part.stl', '.', '..', 'outside', 'project', 'b', 'toproj')
 const pathString = fc
-  .tuple(fc.constantFrom('', '//', `${root}/`, `${project}/`, '/etc/'), fc.array(part, { maxLength: 6 }))
-  .map(([prefix, parts]) => `${prefix}${parts.join('/')}`)
+  .tuple(fc.constantFrom('', '//', '\\\\', `${root}/`, `${project}/`, '/etc/'), fc.array(part, { maxLength: 6 }), fc.constantFrom('/', '\\'))
+  .map(([prefix, parts, separator]) => `${prefix}${parts.join(separator)}`)
 
 /** Any args tree: objects and arrays at any depth, with paths, names, and other values at the leaves. */
 const tree = fc.letrec<{ node: unknown }>((tie) => ({
@@ -111,7 +116,7 @@ describe('a Blender call', () => {
       fc.property(pathString, fc.boolean(), (path, folder) => {
         const given = folder ? `${path}/` : path
         fc.pre(refusal('file', { action: 'export', path: given }, project) === null)
-        const want = model(start(given)) + (given.endsWith('/') ? '/' : '')
+        const want = model(start(given)) + (/[/\\]$/.test(given) ? '/' : '')
         const direct = placed('file', { action: 'export', path: given }, project)
         const nested = placed('batch', { steps: [{ op: 'file', args: { action: 'export', path: given } }, { op: 'object', args: { name: given } }] }, project)
         expect(direct.args.path).toBe(want)
@@ -127,7 +132,8 @@ describe('a Blender call', () => {
     expect(placed('stage', { hdri: 'a' }, project).args).toEqual({ hdri: join(project, 'a') })
   })
 
-  test('reads `~` as the home folder, and refuses a NUL', () => {
+  test('reads `~` as the home folder, and refuses a NUL and a path from the open .blend file', () => {
+    expect(refusal('render', { output: '//render_' }, project)?.reason).toBe('it is relative to the open .blend file; give the path from the project folder')
     expect(refusal('file', { action: 'export', path: '~/part.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'part\0.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'build/part.stl' }, project)).toBeNull()
