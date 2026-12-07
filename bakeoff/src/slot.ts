@@ -1,0 +1,186 @@
+/**
+ * One attempt at one slot (rules section 1): a fresh project folder and app data, the app's real sidecar, the first
+ * message, the caps, and up to two continuations. It ends with how the run ended. Scoring is `score.ts`'s.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CONTINUE, firstMessage, LEAD, MAX_CONTINUATIONS, MODEL_CALL_CAP, PRINTER, type Prompt, THINKING, TOKEN_CAP, WALL_CAP_MS } from './frozen'
+import { firstCrossing, modelCalls, readObserve } from './observe'
+import { type ChatState, Sidecar, type SliceReceipt } from './sidecar'
+
+/** A fault of the harness's own setup. It stops the batch instead of using up a slot's reruns. */
+export class StopBatch extends Error {}
+
+export type Ended ='finished' | 'wall_cap' | 'call_cap' | 'token_cap' | 'agent_error'
+
+export type Attempt =
+  | {
+      kind: 'run'
+      ended: Ended
+      error: string | null
+      project: string
+      projectDir: string
+      firstMessageAt: number
+      endedAt: number
+      turns: number
+      continuations: number
+      receipts: SliceReceipt[]
+    }
+  | { kind: 'infrastructure'; cause: string }
+
+export interface AttemptPaths {
+  dir: string
+  data: string
+  projects: string
+  observe: string
+  hostLog: string
+}
+
+export const attemptPaths = (dir: string): AttemptPaths => ({
+  dir,
+  data: join(dir, 'app-data', 'store'),
+  projects: join(dir, 'projects'),
+  observe: join(dir, 'observe.jsonl'),
+  hostLog: join(dir, 'host.jsonl'),
+})
+
+/** Provider failures that rules section 4 reruns: HTTP 5xx, 429, network loss, an expired login. */
+const INFRA = /\b(5\d\d|429)\b|overloaded|rate.?limit|network|ECONN|ETIMEDOUT|EAI_AGAIN|socket|fetch failed|timed? ?out|connection|unavailable/i
+
+export interface SlotEnv {
+  anthropic: { key: string; baseUrl: string }
+  bambuCli: string
+  presetCache: string
+  appVersion: string
+  /** Checks gate items 2 and 5 between turns, for the continuation rule. */
+  delivered(projectDir: string, receipts: readonly SliceReceipt[]): Promise<boolean>
+}
+
+type TurnEnd = { kind: 'idle'; state: ChatState } | { kind: 'cap'; ended: Ended } | { kind: 'exited'; code: number }
+
+export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotEnv, log: (line: string) => void): Promise<Attempt> {
+  mkdirSync(paths.data, { recursive: true })
+  mkdirSync(paths.projects, { recursive: true })
+  const sidecar = new Sidecar({
+    data: paths.data,
+    projects: paths.projects,
+    observe: paths.observe,
+    hostLog: paths.hostLog,
+    presetCache: env.presetCache,
+    bambuCli: env.bambuCli,
+    appVersion: env.appVersion,
+  })
+  try {
+    await Promise.race([sidecar.ready(), Bun.sleep(60_000).then(() => Promise.reject(new Error('the sidecar was not ready in 60 s')))])
+    await sidecar.call('auth.setKey', { provider: 'anthropic', key: env.anthropic.key, baseUrl: env.anthropic.baseUrl })
+    // Rules section 1: the app's defaults. A store that opens with others is a fault of the harness, so the batch stops.
+    const { settings } = await sidecar.call<{ settings: { model: { provider: string; modelId: string }; thinking: string; printer: { machine: string; process: string; filament: string; plate?: string | null } } }>('state.get', {})
+    const { model, thinking, printer } = settings
+    const same =
+      model.provider === LEAD.provider &&
+      model.modelId === LEAD.modelId &&
+      thinking === THINKING &&
+      printer.machine === PRINTER.machine &&
+      printer.process === PRINTER.process &&
+      printer.filament === PRINTER.filament &&
+      // No plate set: the app leaves the key out.
+      (printer.plate ?? null) === PRINTER.plate
+    if (!same) throw new StopBatch(`the app's defaults are not the rules' settings: ${JSON.stringify(settings)}`)
+
+    let latest: ChatState | undefined
+    let project = ''
+    const watchers = new Set<(state: ChatState) => void>()
+    // A chat event carries only the entries new since the last one, so the harness keeps every entry it was shown.
+    const shown = new Map<number, ChatState['entries'][number]>()
+    sidecar.onChat((s) => {
+      if (project !== '' && s.project !== project) return
+      for (const entry of s.entries) shown.set(entry.id, entry)
+      latest = { ...s, entries: [...shown.values()].sort((a, b) => a.id - b.id) }
+      for (const w of watchers) w(latest)
+    })
+
+    let firstMessageAt = 0
+    let turns = 0
+    /** Sends one message and resolves when its turn ends, a cap is crossed, or the sidecar ends. */
+    const turn = async (send: () => Promise<string>): Promise<TurnEnd> => {
+      const before = Math.max(0, ...(latest?.entries.filter((e) => e.kind === 'user').map((e) => e.id) ?? []))
+      const idle = Promise.withResolvers<TurnEnd>()
+      const check = (s: ChatState) => {
+        const sent = s.entries.find((e) => e.kind === 'user' && e.id > before)
+        if (sent === undefined || s.running) return
+        if (s.waiting !== null || s.entries.some((e) => e.kind === 'assistant' && e.id > sent.id)) idle.resolve({ kind: 'idle', state: s })
+      }
+      watchers.add(check)
+      if (firstMessageAt === 0) firstMessageAt = Date.now()
+      project = await send()
+      turns++
+      if (latest !== undefined) check(latest)
+      const caps = new Promise<TurnEnd>((resolve) => {
+        const tick = setInterval(() => {
+          if (Date.now() - firstMessageAt > WALL_CAP_MS) resolve({ kind: 'cap', ended: 'wall_cap' })
+          const calls = modelCalls(readObserve(paths.observe))
+          if (calls.length > MODEL_CALL_CAP) resolve({ kind: 'cap', ended: 'call_cap' })
+          if (firstCrossing(calls, TOKEN_CAP) !== undefined) resolve({ kind: 'cap', ended: 'token_cap' })
+        }, 1000)
+        void idle.promise.finally(() => clearInterval(tick))
+      })
+      const exited = sidecar.exited.then((code): TurnEnd => ({ kind: 'exited', code }))
+      const end = await Promise.race([idle.promise, caps, exited])
+      watchers.delete(check)
+      idle.resolve(end)
+      return end
+    }
+
+    let continuations = 0
+    let end = await turn(async () => {
+      const { rev } = await sidecar.call<{ rev: number }>('drafts.set', { key: 'new', text: firstMessage(prompt), attachments: [] })
+      const sent = await sidecar.call<{ project: { id: string } }>('chat.send', { key: 'new', rev, pair: { lead: LEAD, helper: null } })
+      log(`sent the first message to project ${sent.project.id}`)
+      return sent.project.id
+    })
+    const projectDir = () => join(paths.projects, project)
+    for (;;) {
+      if (end.kind === 'exited') return { kind: 'infrastructure', cause: `the sidecar exited with ${end.code} during a turn` }
+      if (end.kind === 'cap') {
+        log(`stopped: ${end.ended}`)
+        await sidecar.call('chat.stop', { project }).catch(() => undefined)
+        return finish(end.ended, null)
+      }
+      const { waiting } = end.state
+      if (waiting !== null) {
+        const detail = `${waiting.kind}: ${waiting.detail ?? waiting.fix ?? ''}`
+        if (waiting.kind === 'login' || INFRA.test(detail)) return { kind: 'infrastructure', cause: `provider: ${detail}` }
+        log(`the turn stopped: ${detail}`)
+        return finish('agent_error', detail)
+      }
+      if (await env.delivered(projectDir(), sidecar.receipts)) return finish('finished', null)
+      if (continuations === MAX_CONTINUATIONS) return finish('finished', null)
+      continuations++
+      log(`continuation ${continuations}`)
+      end = await turn(async () => {
+        const { rev } = await sidecar.call<{ rev: number }>('drafts.set', { key: project, text: CONTINUE, attachments: [] })
+        await sidecar.call('chat.send', { key: project, rev })
+        return project
+      })
+    }
+
+    async function finish(ended: Ended, error: string | null): Promise<Attempt> {
+      const endedAt = Date.now()
+      // The observer reads the transcript every half second. Wait for it to hold the last entry the chat showed.
+      const last = Math.max(0, ...(latest?.entries.map((e) => e.id) ?? [0]))
+      for (let i = 0; i < 40; i++) {
+        const lines = readObserve(paths.observe)
+        if (lines.some((l) => l.t === 'entry' && l.entry.id >= last)) break
+        await Bun.sleep(250)
+      }
+      const transcript = readObserve(paths.observe).filter((l) => l.t === 'entry')
+      writeFileSync(join(paths.dir, 'transcript.json'), JSON.stringify(transcript.map((l) => l.t === 'entry' && l.entry), null, 1))
+      return { kind: 'run', ended, error, project, projectDir: projectDir(), firstMessageAt, endedAt, turns, continuations, receipts: [...sidecar.receipts] }
+    }
+  } catch (error) {
+    if (error instanceof StopBatch) throw error
+    return { kind: 'infrastructure', cause: `harness: ${error instanceof Error ? error.message : String(error)}` }
+  } finally {
+    await sidecar.close()
+  }
+}

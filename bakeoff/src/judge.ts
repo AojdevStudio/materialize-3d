@@ -1,0 +1,123 @@
+/**
+ * Blind visual judging (rules section 8): the packet each judge reads, and the import of their scores.
+ *
+ *   bun bakeoff/src/judge.ts packets --records <folder> --out <packets folder>
+ *   bun bakeoff/src/judge.ts import --records <folder> --key <packets folder>/key.json --scores <folder of <judge>.json>
+ *
+ * A packet holds, per prompt, the prompt text, the rubric, and the renders of every gate-passing run under a random
+ * 6-letter id, in the seeded order. File names and PNG metadata carry no engine name. The key from id to run stays
+ * outside the prompt folders and never goes to a judge.
+ *
+ * A judge's scores file is `{"<prompt id>": {"<run id>": <1 to 10> | "refused" | "error"}}`. A run's V is the median of
+ * the judges that scored it, from at least 2. A prompt with a gate-passing run short of 2 scores drops V for every run.
+ */
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { map, num, oneOf, str, union, compile, arr, obj, int } from '@earendil-works/pi-schema'
+import { prompt as promptById } from './frozen'
+import { type BakeoffRecord, readRecords, recordName } from './record'
+import { blindOrder, ENGINES, type Engine } from './seed'
+import { runScore, visual } from './verdict'
+import { VIEWS } from './render'
+
+export const RUBRIC = [
+  'Score each run on its own, 1 to 10, not as a ranking.',
+  'Judge three things together: how well the object matches the prompt’s intent and form, its surface and form quality, and how ready it looks to print and use.',
+  'Each run shows six views: front, right, top, underside, isometric, and a three-quarter view from above, all from one renderer with the same cameras and light.',
+].join('\n')
+
+/** A PNG with only its image chunks: every text and time chunk is dropped, so no file carries a name or a date. */
+export function stripPng(bytes: Uint8Array): Uint8Array {
+  const keep = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'sBIT', 'pHYs'])
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const out: Uint8Array[] = [bytes.subarray(0, 8)]
+  for (let at = 8; at < bytes.length; ) {
+    const length = view.getUint32(at)
+    const type = new TextDecoder().decode(bytes.subarray(at + 4, at + 8))
+    const end = at + 12 + length
+    if (keep.has(type)) out.push(bytes.subarray(at, end))
+    at = end
+  }
+  const total = out.reduce((n, b) => n + b.length, 0)
+  const joined = new Uint8Array(total)
+  let at = 0
+  for (const b of out) {
+    joined.set(b, at)
+    at += b.length
+  }
+  return joined
+}
+
+type KeyRow = { id: string; engine: Engine; run: number }
+
+function packets(records: BakeoffRecord[], out: string) {
+  const byPrompt = new Map<string, BakeoffRecord[]>()
+  for (const r of records) if (r.gate.pass) byPrompt.set(r.prompt, [...(byPrompt.get(r.prompt) ?? []), r])
+  const key: Record<string, KeyRow[]> = {}
+  for (const { prompt, shown } of blindOrder(byPrompt)) {
+    const folder = join(out, 'prompts', prompt)
+    mkdirSync(folder, { recursive: true })
+    const p = promptById(prompt)
+    const lines = [`# ${p.title}`, '', p.text, '', '## Rubric', '', RUBRIC, '', '## Runs, in this order', '']
+    for (const { id, run } of shown) {
+      if (run.renders.length !== VIEWS.length) throw new Error(`${run.engine} ${prompt} r${run.run} has no renders: run render.ts first`)
+      for (const render of run.renders) writeFileSync(join(folder, `${id}-${render.view}.png`), stripPng(readFileSync(render.path)))
+      lines.push(`- ${id}: ${VIEWS.map((v) => `${id}-${v}.png`).join(', ')}`)
+    }
+    lines.push('', 'Answer with JSON only: {"<run id>": <score 1 to 10>, ...}, one score per run above.')
+    writeFileSync(join(folder, 'packet.md'), `${lines.join('\n')}\n`)
+    key[prompt] = shown.map(({ id, run }) => ({ id, engine: run.engine, run: run.run }))
+  }
+  writeFileSync(join(out, 'key.json'), `${JSON.stringify(key, null, 2)}\n`)
+}
+
+const keyFile = compile(map(arr(obj({ id: str(), engine: oneOf(ENGINES), run: int() }))))
+const scoresFile = compile(map(map(union([num({ minimum: 1, maximum: 10 }), oneOf(['refused', 'error'])]))))
+
+function importScores(dir: string, records: BakeoffRecord[], keyPath: string, scoresDir: string) {
+  const key: unknown = JSON.parse(readFileSync(keyPath, 'utf8'))
+  if (!keyFile.check(key)) throw new Error(`${keyPath} is not a key file`)
+  const judges = readdirSync(scoresDir).filter((n) => n.endsWith('.json')).sort()
+  const byRun = new Map<string, BakeoffRecord['scores']['judges']>()
+  for (const name of judges) {
+    const scores: unknown = JSON.parse(readFileSync(join(scoresDir, name), 'utf8'))
+    if (!scoresFile.check(scores)) throw new Error(`${name} is not a scores file`)
+    for (const [prompt, rows] of Object.entries(key)) {
+      for (const row of rows) {
+        const given = scores[prompt]?.[row.id]
+        const entry = { judge: name.replace(/\.json$/, ''), score: typeof given === 'number' ? given : null, status: given === undefined ? 'missing' : typeof given === 'number' ? 'scored' : given }
+        const k = `${row.engine}/${prompt}/${row.run}`
+        byRun.set(k, [...(byRun.get(k) ?? []), entry])
+      }
+    }
+  }
+  const dropped = new Set<string>()
+  for (const r of records) {
+    if (!r.gate.pass) continue
+    const scored = (byRun.get(`${r.engine}/${r.prompt}/${r.run}`) ?? []).filter((j) => j.score !== null)
+    if (scored.length < 2) dropped.add(r.prompt)
+  }
+  for (const r of records) {
+    const judgesOf = byRun.get(`${r.engine}/${r.prompt}/${r.run}`) ?? []
+    r.scores.judges = judgesOf
+    r.scores.V = r.gate.pass ? visual(judgesOf.flatMap((j) => (j.score === null ? [] : [j.score]))) : null
+    const V = dropped.has(r.prompt) ? ('dropped' as const) : (r.scores.V ?? 0)
+    r.scores.score = runScore(r.category, r.gate.pass, r.scores.F, V, r.scores.E)
+    r.notes = [...(r.notes ?? []).filter((n) => !n.startsWith('V dropped')), ...(dropped.has(r.prompt) ? ['V dropped for this prompt: a gate-passing run had fewer than 2 judge scores'] : [])]
+    writeFileSync(join(dir, recordName(r.engine, r.prompt, r.run)), `${JSON.stringify(r, null, 2)}\n`)
+  }
+}
+
+async function main() {
+  const command = process.argv[2]
+  const { values } = parseArgs({ args: process.argv.slice(3), options: { records: { type: 'string' }, out: { type: 'string' }, key: { type: 'string' }, scores: { type: 'string' } }, strict: true })
+  if (values.records === undefined) throw new Error('usage: judge.ts packets|import --records <folder> ...')
+  const dir = resolve(values.records)
+  const records = readRecords(dir)
+  if (command === 'packets' && values.out !== undefined) return packets(records, resolve(values.out))
+  if (command === 'import' && values.key !== undefined && values.scores !== undefined) return importScores(dir, records, resolve(values.key), resolve(values.scores))
+  throw new Error('usage: judge.ts packets --records <folder> --out <folder> | import --records <folder> --key <key.json> --scores <folder>')
+}
+
+if (import.meta.main) await main()

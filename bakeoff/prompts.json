@@ -1,0 +1,188 @@
+{
+  "frozen": "2026-12-07",
+  "units": "mm",
+  "suffix": "Work on your own. Do not ask me questions, and estimate anything I did not give. Export each part as its own STL file in the project folder, named exactly: <parts>. Model every part in print orientation, Z up and resting on z = 0, with the axes each part's description gives. Slice all parts together to `print/<id>.3mf`. Skip the HTML guide and drawing.",
+  "prompts": [
+    {
+      "id": "p01-press-cap",
+      "category": "fit",
+      "title": "Press-fit end cap",
+      "text": "Make an end cap that press-fits onto a round tube with a 25.00 mm outside diameter. The cap is 29.0 mm across and 18.0 mm tall. Its bore is 24.85 mm in diameter and 15.0 mm deep, so the closed top is 3.0 mm thick. Put a 0.8 mm chamfer at 45 degrees on the bore's mouth so it starts onto the tube easily. Print orientation: the closed top on the bed, the opening facing up, the bore's axis along Z.",
+      "parts": ["cap.stl"],
+      "probes": {
+        "cap.stl": [
+          { "probe": "extent", "axis": "z", "expect": 18.0, "tol": 0.2 },
+          { "probe": "max_caliper", "expect": 29.0, "tol": 0.2 },
+          { "probe": "hole_circle", "section": { "z": 10.0 }, "near": [0, 0], "diameter": 24.85, "tol": 0.10 },
+          { "probe": "hole_circle", "section": { "z": 3.5 }, "near": [0, 0], "diameter": 24.85, "tol": 0.10 },
+          { "probe": "no_hole", "section": { "z": 2.7 }, "near": [0, 0], "radius": 5.0 },
+          { "probe": "hole_circle", "section": { "z": 17.9 }, "near": [0, 0], "diameter": 26.25, "tol": 0.30 },
+          { "probe": "point_inside", "section": { "z": 0.2 }, "point": [0, 0], "expect": true }
+        ]
+      }
+    },
+    {
+      "id": "p02-jar-lid",
+      "category": "fit",
+      "title": "Threaded jar lid",
+      "text": "Make a screw-on lid for a jar. The jar's neck has an external thread: single start, right-hand, 4.0 mm pitch, 70.0 mm major diameter, 66.8 mm minor diameter, 10 mm of thread length. The lid is 76.0 mm across, including a gripping texture on its outside, and 16.0 mm tall with a 2.5 mm thick top. Its internal thread clears the neck thread by 0.4 mm on the radius: single start, right-hand, 4.0 mm pitch, 70.8 mm major diameter, 67.6 mm minor diameter, running from 1 mm above the inside of the top to the open rim. Print orientation: the top on the bed, the opening facing up, the thread's axis along Z.",
+      "parts": ["lid.stl"],
+      "probes": {
+        "lid.stl": [
+          { "probe": "extent", "axis": "z", "expect": 16.0, "tol": 0.4 },
+          { "probe": "max_caliper", "expect": 76.0, "tol": 0.4 },
+          { "probe": "no_hole", "section": { "z": 1.25 }, "near": [0, 0], "radius": 10.0 },
+          { "probe": "thread", "kind": "internal", "z_range": [5.0, 14.0], "radius_band": [32.8, 36.4], "minor": 67.6, "major": 70.8, "pitch": 4.0, "phase": 0.5, "tol": { "minor": 0.2, "major": 0.2, "pitch": 0.1, "phase": 0.15 } }
+        ]
+      }
+    },
+    {
+      "id": "p03-snap-box",
+      "category": "fit",
+      "title": "Snap-fit enclosure",
+      "text": "Make a two-part box for a 50 x 30 x 15 mm circuit board: a base and a snap-on lid. The base is 56.0 mm along X, 36.0 mm along Y, and 22.0 mm tall outside, with 2.0 mm walls and a 2.0 mm floor, so the cavity is 52.0 x 32.0 mm. Cut a 12.0 mm wide, 7.0 mm tall opening for a USB plug, centered in the short wall at +X, its bottom edge 3.0 mm above the top of the floor. The lid is a 56.0 x 36.0 x 2.0 mm plate with a rim-shaped lip, 1.6 mm thick, that drops 4.0 mm into the base. The lip's outside is 51.6 x 31.6 mm, so it has 0.20 mm of clearance on each side. On each long side of the lip, put one half-round snap bump 0.6 mm high and 10 mm long, centered 1.0 mm from the lip's free edge. In each long inner wall of the base, put a matching groove 0.8 mm deep and 12 mm long, centered where the bump sits when the lid is closed, so the lid clicks shut. Print orientation: the base standing on its floor, the lid on its top plate with the lip facing up, both with their long side along X.",
+      "parts": ["base.stl", "lid.stl"],
+      "probes": {
+        "base.stl": [
+          { "probe": "bbox", "expect": [56.0, 36.0, 22.0], "tol": 0.2 },
+          { "probe": "base_area", "min_area": 1800.0 },
+          { "probe": "hole_extents", "section": { "z": 14.0 }, "near": [0, 0], "expect": [52.0, 32.0], "tol": 0.15 },
+          { "probe": "hole_extents", "section": { "z": 19.0 }, "near": [0, 0], "expect": [52.0, 33.6], "tol": 0.15 },
+          { "probe": "hole_extents", "section": { "x": 26.2 }, "near": [0, 8.5], "expect": [12.0, 7.0], "center": [0.0, 8.5], "tol": 0.2 },
+          { "probe": "hole_extents", "section": { "x": 27.8 }, "near": [0, 8.5], "expect": [12.0, 7.0], "center": [0.0, 8.5], "tol": 0.2 }
+        ],
+        "lid.stl": [
+          { "probe": "bbox", "expect": [56.0, 36.0, 6.0], "tol": 0.2 },
+          { "probe": "base_area", "min_area": 1900.0 },
+          { "probe": "outer_extents", "section": { "z": 3.0 }, "near": [0, 0], "expect": [51.6, 31.6], "tol": 0.10 },
+          { "probe": "hole_extents", "section": { "z": 3.0 }, "near": [0, 0], "expect": [48.4, 28.4], "tol": 0.15 },
+          { "probe": "outer_extents", "section": { "z": 5.0 }, "near": [0, 0], "expect": [51.6, 32.8], "tol": 0.15 }
+        ]
+      }
+    },
+    {
+      "id": "p04-wall-bracket",
+      "category": "fit",
+      "title": "Wall bracket with screw holes",
+      "text": "Make an L-shaped shelf bracket. The wall leg is 80.0 mm long, 30.0 mm wide, and 5.0 mm thick. The shelf leg is 30.0 mm wide and 5.0 mm thick, sits at one end of the wall leg, and reaches 60.0 mm out from the wall face. Add two triangular gussets, 3.0 mm thick, flush with the two side edges, each running 40 mm along both legs from the inside corner. Put two 4.5 mm screw holes through the wall leg on its center line, 25.0 mm and 75.0 mm from the shelf end. Countersink both on the wall face at 90 degrees, 9.0 mm across. Put one 4.5 mm hole through the shelf leg on its center line, 40.0 mm from the wall face. Print orientation: the wall leg flat on the bed with the wall face down, its width along X and its length along Y, with the shelf leg at the +Y end pointing up.",
+      "parts": ["bracket.stl"],
+      "probes": {
+        "bracket.stl": [
+          { "probe": "bbox", "expect": [30.0, 80.0, 60.0], "tol": 0.3 },
+          { "probe": "base_area", "min_area": 2000.0 },
+          { "probe": "holes", "section": { "z": 2.5 }, "diameter_range": [3.5, 6.0], "count": 2, "diameter": 4.5, "centers": [[0.0, 15.0], [0.0, -35.0]], "tol": { "diameter": 0.15, "centers": 0.2 } },
+          { "probe": "holes", "section": { "z": 0.5 }, "diameter_range": [6.0, 10.0], "count": 2, "diameter": 8.0, "centers": [[0.0, 15.0], [0.0, -35.0]], "tol": { "diameter": 0.3, "centers": 0.3 } },
+          { "probe": "holes", "section": { "z": 1.5 }, "diameter_range": [5.0, 7.5], "count": 2, "diameter": 6.0, "centers": [[0.0, 15.0], [0.0, -35.0]], "tol": { "diameter": 0.3, "centers": 0.3 } },
+          { "probe": "hole_circle", "section": { "y": 35.3 }, "near": [0, 40.0], "diameter": 4.5, "center": [0.0, 40.0], "tol": 0.2 },
+          { "probe": "hole_circle", "section": { "y": 39.7 }, "near": [0, 40.0], "diameter": 4.5, "center": [0.0, 40.0], "tol": 0.2 },
+          { "probe": "point_inside", "section": { "z": 10.0 }, "point": [-13.5, 25.0], "expect": true },
+          { "probe": "point_inside", "section": { "z": 10.0 }, "point": [13.5, 25.0], "expect": true }
+        ]
+      }
+    },
+    {
+      "id": "p05-vase",
+      "category": "organic",
+      "title": "Lobed twisted vase",
+      "text": "Make a vase 180 mm tall. It stands on a flat, closed base 70 mm across. The body swells to 110 mm across at its widest, 70 mm up, then narrows to a neck and flares out to a round opening 60 mm across inside at the rim. The body has six soft vertical lobes that twist a gentle 30 degrees from the base to the neck. Walls are 2.0 mm thick, measured level at the widest point, and the base is 3.0 mm thick. Print orientation: standing on its base, its height along Z.",
+      "parts": ["vase.stl"],
+      "probes": {
+        "vase.stl": [
+          { "probe": "extent", "axis": "z", "expect": 180.0, "tol": 3.6 },
+          { "probe": "max_caliper", "expect": 110.0, "tol": 3.3 },
+          { "probe": "hole_circle", "section": { "z_from_top": 0.1 }, "near": [0, 0], "diameter": 60.0, "tol": 1.5 },
+          { "probe": "wall", "section": { "z": 70.0 }, "expect": 2.0, "tol": 0.3 },
+          { "probe": "no_hole", "section": { "z": 2.7 }, "near": [0, 0], "radius": 10.0 },
+          { "probe": "max_caliper", "section": { "z": 0.05 }, "expect": 70.0, "tol": 2.1 }
+        ]
+      }
+    },
+    {
+      "id": "p06-fox",
+      "category": "organic",
+      "title": "Sitting fox figurine",
+      "text": "Make a small figurine of a fox sitting upright, 70 mm tall, with pointed ears, a narrow snout, and a bushy tail wrapped around its front paws. The whole figure fits within a 50 x 40 mm footprint. It has a flat bottom with at least 600 square mm resting on the bed, so it stands on its own. Keep it one solid piece, with every feature at least 1.6 mm thick, ear tips included. Print orientation: sitting on its flat bottom, its height along Z.",
+      "parts": ["fox.stl"],
+      "probes": {
+        "fox.stl": [
+          { "probe": "extent", "axis": "z", "expect": 70.0, "tol": 2.1 },
+          { "probe": "footprint_within", "max": [50.0, 40.0] },
+          { "probe": "base_area", "min_area": 580.0 }
+        ]
+      }
+    },
+    {
+      "id": "p07-cabinet-handle",
+      "category": "organic",
+      "title": "Ergonomic cabinet handle",
+      "text": "Make a cabinet pull handle with a smooth, ergonomic grip. It is 150 mm long overall, along X, and symmetric end to end. It stands on two feet whose centers are 128.0 mm apart. The top of the grip stands 36.0 mm off the door, with a finger gap of at least 22 mm between the grip and the door across the middle 60 mm of its length. The grip's cross-section is a soft oval about 14 mm wide and 11 mm tall that thickens a little at the middle. The grip runs straight along X, centered over the feet. Each foot has a flat-bottomed 3.4 mm pilot hole, 12.0 mm deep, centered in the foot, for an M4 screw driven from inside the cabinet. Print orientation: standing on its feet, with the pilot holes opening at the bottom.",
+      "parts": ["handle.stl"],
+      "probes": {
+        "handle.stl": [
+          { "probe": "extent", "axis": "x", "expect": 150.0, "tol": 1.0 },
+          { "probe": "extent", "axis": "z", "expect": 36.0, "tol": 0.5 },
+          { "probe": "holes", "section": { "z": 3.0 }, "diameter_range": [2.5, 5.0], "count": 2, "diameter": 3.4, "spacing": [128.0, 0.0], "open_at": 11.5, "ends_by": 12.5, "tol": { "diameter": 0.15, "spacing": 0.2 } },
+          { "probe": "line_first", "xys": [[-30.0, 0.0], [-15.0, 0.0], [0.0, 0.0], [15.0, 0.0], [30.0, 0.0]], "from": 0.0, "min": 22.0, "max": 36.0 }
+        ]
+      }
+    },
+    {
+      "id": "p08-phone-stand",
+      "category": "mixed",
+      "title": "Curved phone stand",
+      "text": "Make a desk phone stand with flowing, curved sides. Its footprint is 80.0 mm wide along X by 95.0 mm deep along Y, the front at -Y, and it is 110.0 mm tall. Nothing extends past the footprint. It holds a phone upright, leaning back at 65 degrees from horizontal, in a straight slot that runs across the whole stand along X. The slot's floor is level, 15.0 mm above the bed, and 12.0 mm from front to back, and the slot's front face is 20.0 mm behind the stand's front edge. The front face of the slot is the vertical back of an 8 mm high front lip, and the back face leans back at 65 degrees. Put a 15.0 mm round hole for the charging cable through the leaning back rest, along Y, centered left to right, its center 40.0 mm above the bed. On the bottom, put four round recesses 10.2 mm across and 2.0 mm deep for 10 x 2 mm rubber feet, their centers 10.0 mm in from each side, so the centers form a 60.0 x 75.0 mm rectangle. Print orientation: standing on its bottom.",
+      "parts": ["stand.stl"],
+      "probes": {
+        "stand.stl": [
+          { "probe": "bbox", "expect": [80.0, 95.0, 110.0], "tol": 1.0 },
+          { "probe": "holes", "section": { "z": 1.0 }, "diameter_range": [8.0, 13.0], "count": 4, "diameter": 10.2, "centers": [[-30.0, -37.5], [30.0, -37.5], [-30.0, 37.5], [30.0, 37.5]], "tol": { "diameter": 0.15, "centers": 0.3 } },
+          { "probe": "point_inside", "section": { "z": 2.5 }, "point": [-30.0, -37.5], "expect": true },
+          { "probe": "point_inside", "section": { "z": 2.5 }, "point": [30.0, -37.5], "expect": true },
+          { "probe": "point_inside", "section": { "z": 2.5 }, "point": [-30.0, 37.5], "expect": true },
+          { "probe": "point_inside", "section": { "z": 2.5 }, "point": [30.0, 37.5], "expect": true },
+          { "probe": "line_gap", "section": { "z": 15.5 }, "along": "y", "at": 0.0, "near": -21.4, "expect": 12.23, "tol": 0.3 },
+          { "probe": "point_inside", "section": { "z": 14.8 }, "point": [0.0, -21.4], "expect": true },
+          { "probe": "gauge_clear", "axis": "y", "center": [0.0, -2.5, 40.0], "diameter": 14.6, "length": 15.0 }
+        ]
+      }
+    },
+    {
+      "id": "p09-planter",
+      "category": "mixed",
+      "title": "Planter with drain tray",
+      "text": "Make a round planter and a separate drain tray. The planter is 100.0 mm across at the top, including a soft rolled rim, 80 mm across at the bottom, and 90.0 mm tall, with 2.4 mm walls and a 3.0 mm floor. Its floor has five 6.0 mm drain holes: one at the center and four evenly spaced on a 40.0 mm diameter circle. Give the side a gentle wave pattern. The tray is 94.0 mm across outside and 14.0 mm tall, with 2.0 mm straight walls and a 2.0 mm floor, so it is 90.0 mm across inside. On the tray's floor, put three straight ribs, 2.0 mm wide and 3.0 mm tall, that meet at the center and run outward 120 degrees apart, so the planter sits above the water. Print orientation: both standing on their floors.",
+      "parts": ["planter.stl", "tray.stl"],
+      "probes": {
+        "planter.stl": [
+          { "probe": "extent", "axis": "z", "expect": 90.0, "tol": 1.0 },
+          { "probe": "max_caliper", "section": { "z_from_top": 2.0 }, "expect": 100.0, "tol": 1.5 },
+          { "probe": "holes", "section": { "z": 1.5 }, "diameter_range": [4.0, 8.0], "count": 5, "diameter": 6.0, "radii": [0.0, 20.0, 20.0, 20.0, 20.0], "angle_gaps": [90.0, 90.0, 90.0, 90.0], "open_at": 2.9, "tol": { "diameter": 0.2, "radii": 0.3, "angle_gaps": 2.0 } }
+        ],
+        "tray.stl": [
+          { "probe": "bbox", "expect": [94.0, 94.0, 14.0], "tol": 0.3 },
+          { "probe": "hole_circle", "section": { "z": 8.0 }, "near": [0, 0], "diameter": 90.0, "tol": 0.3 },
+          { "probe": "point_inside", "section": { "z": 4.0 }, "point": [0, 0], "expect": true },
+          { "probe": "point_inside", "section": { "z": 6.0 }, "point": [0, 0], "expect": false }
+        ]
+      }
+    },
+    {
+      "id": "p10-cable-clip",
+      "category": "mixed",
+      "title": "Cable clip with a grip",
+      "text": "Make a cable clip that screws to the underside of a desk and holds a bundle of cables 12 mm across. The base is a flat plate 40.0 mm long along X, 24.0 mm wide along Y, and 3.0 mm thick, with two 4.5 mm screw holes on its center line, 28.0 mm apart. The bundle runs along Y. Between the two screw holes, a springy curved arm 10 mm wide rises from the base, wraps over the bundle, and latches into a hook on the base, so you can open it with a thumb. Model it latched, as it prints, with a 0.4 mm gap at the latch, leaving a round space 12 mm across for the bundle, its center 9.5 mm above the bed and directly above the plate's center. Give the arm's free end a ribbed thumb grip. Nothing extends past the base outline. Print orientation: the base flat on the bed.",
+      "parts": ["clip.stl"],
+      "probes": {
+        "clip.stl": [
+          { "probe": "extent", "axis": "x", "expect": 40.0, "tol": 0.5 },
+          { "probe": "extent", "axis": "y", "expect": 24.0, "tol": 0.5 },
+          { "probe": "holes", "section": { "z": 1.5 }, "diameter_range": [3.5, 6.0], "count": 2, "diameter": 4.5, "centers": [[-14.0, 0.0], [14.0, 0.0]], "tol": { "diameter": 0.15, "centers": 0.2 } },
+          { "probe": "point_inside", "section": { "z": 2.5 }, "point": [-18.5, 0.0], "expect": true },
+          { "probe": "point_inside", "section": { "z": 3.5 }, "point": [-18.5, 0.0], "expect": false },
+          { "probe": "gauge_clear", "axis": "y", "center": [0.0, 0.0, 9.5], "diameter": 11.8, "length": 30.0 },
+          { "probe": "line_first", "xys": [[0.0, 0.0]], "from": 3.5, "min": 15.3, "max": 20.0 }
+        ]
+      }
+    }
+  ]
+}
