@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import fc from 'fast-check'
+import { refusal } from '../src/blender/paths'
+
+// A project folder beside an outside one, with links that stay in, lead out, climb out, and point at nothing yet.
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'm3d-blender-paths-')))
+const project = join(root, 'project')
+const dirs = [project, join(project, 'a'), join(project, 'a', 'deep'), join(root, 'outside'), join(root, 'outside', 'b')]
+const links = new Map<string, string>([
+  [join(project, 'in'), 'a'],
+  [join(project, 'up'), '..'],
+  [join(project, 'out'), '../outside'],
+  [join(project, 'abs'), join(root, 'outside')],
+  [join(project, 'absin'), join(project, 'a')],
+  [join(project, 'dangle'), '../outside/new'],
+  [join(project, 'danglein'), 'a/new'],
+  [join(project, 'a', 'back'), '../..'],
+  [join(root, 'outside', 'toproj'), '../project'],
+])
+for (const dir of dirs) mkdirSync(dir, { recursive: true })
+for (const [path, to] of links) symlinkSync(to, path)
+
+/**
+ * Where a path leads, worked out from the fixture's own list of links rather than the disk: each part in turn, a link
+ * followed from the folder it sits in, `..` taken from where the parts before it really lead.
+ */
+function model(path: string): string {
+  let at = '/'
+  for (const part of path.split('/').filter(Boolean)) {
+    if (part === '.') continue
+    if (part === '..') {
+      at = dirname(at)
+      continue
+    }
+    const next = join(at, part)
+    const to = links.get(next)
+    at = to === undefined ? next : model(isAbsolute(to) ? to : `${at}/${to}`)
+  }
+  return at
+}
+
+const start = (value: string) => (value.startsWith('//') ? `${project}/${value.slice(2)}` : isAbsolute(value) ? value : `${project}/${value}`)
+/** Whether a path stays in the project both ways Blender code can read its `..`: by the system, and by dropping it with the name before it. */
+const inside = (value: string) =>
+  [model(start(value)), model(resolve(start(value)))].every((to) => to === project || to.startsWith(`${project}/`))
+
+const part = fc.constantFrom('a', 'deep', 'in', 'up', 'out', 'abs', 'absin', 'dangle', 'danglein', 'back', 'new', 'part.stl', '.', '..', 'outside', 'project', 'b', 'toproj')
+const pathString = fc
+  .tuple(fc.constantFrom('', '//', `${root}/`, `${project}/`, '/etc/'), fc.array(part, { maxLength: 6 }))
+  .map(([prefix, parts]) => `${prefix}${parts.join('/')}`)
+
+/** Any args tree: objects and arrays at any depth, with paths, names, and other values at the leaves. */
+const tree = fc.letrec<{ node: unknown }>((tie) => ({
+  node: fc.oneof(
+    { depthSize: 'small', withCrossShrink: true },
+    pathString,
+    fc.constantFrom('Cube', 'Material.001', 'render.filepath', ''),
+    fc.integer(),
+    fc.boolean(),
+    fc.constant(null),
+    fc.array(tie('node'), { maxLength: 4 }),
+    fc.dictionary(fc.constantFrom('path', 'output', 'values', 'args', 'steps', 'filepath', 'name'), tie('node'), { maxKeys: 4 }),
+  ),
+})).node
+
+/** Every string of a tree. */
+const strings = (value: unknown): string[] =>
+  typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(strings) : typeof value === 'object' && value !== null ? Object.values(value).flatMap(strings) : []
+
+describe('a Blender call', () => {
+  test('passes a path exactly when it leads into the project folder, through links, `..`, `//`, and absolute paths', () => {
+    fc.assert(
+      fc.property(pathString, (path) => {
+        expect(refusal('file', { action: 'export', path }, project) === null).toBe(inside(path))
+      }),
+      { numRuns: 500 },
+    )
+  })
+
+  test('is refused when any string at any depth leads out, the steps of a batch included', () => {
+    fc.assert(
+      fc.property(fc.array(fc.record({ op: fc.constantFrom('file', 'set', 'render', 'material'), args: tree }), { maxLength: 4 }), (steps) => {
+        const args = { steps }
+        const leaving = strings(steps).filter((value) => !inside(value))
+        const found = refusal('batch', args, project)
+        expect(found === null).toBe(leaving.length === 0)
+        if (found !== null) expect(inside(found.path)).toBe(false)
+      }),
+      { numRuns: 300 },
+    )
+  })
+
+  test('reads the Python of an exec as code, not a path, and reads every other string beside it', () => {
+    fc.assert(
+      fc.property(pathString, pathString, (code, label) => {
+        expect(refusal('exec', { code, label }, project) === null).toBe(inside(label))
+        const step = { op: 'exec', args: { code, label } }
+        expect(refusal('batch', { steps: [step] }, project) === null).toBe(inside(label))
+        // A `code` outside an exec is read like any other string.
+        expect(refusal('set', { target: 'scene', values: { code } }, project) === null).toBe(inside(code))
+      }),
+      { numRuns: 300 },
+    )
+  })
+
+  test('reads `~` as the home folder, and refuses a NUL', () => {
+    expect(refusal('file', { action: 'export', path: '~/part.stl' }, project)).not.toBeNull()
+    expect(refusal('file', { action: 'export', path: 'part\0.stl' }, project)).not.toBeNull()
+    expect(refusal('file', { action: 'export', path: 'build/part.stl' }, project)).toBeNull()
+  })
+})

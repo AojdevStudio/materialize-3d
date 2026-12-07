@@ -1,0 +1,179 @@
+/**
+ * The Blender engine against a real headless Blender and the pinned rust-blender-mcp. It runs when
+ * `M3D_TEST_BLENDER` names a Blender executable (4.2 or newer). The server and bridge are installed, sha256-checked,
+ * into `M3D_TEST_BLENDER_MCP_DIR`, or a cache folder outside the repo.
+ */
+import { afterAll, describe, expect, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ToolExecutionApi } from '@earendil-works/pi-durable'
+import { ProjectEnv } from '../src/agent'
+import { installBlenderMcp } from '../src/blender/install'
+import type { Called } from '../src/blender/mcp'
+import { BlenderSessions } from '../src/blender/session'
+import { blenderTools } from '../src/blender/tools'
+
+const blender = process.env.M3D_TEST_BLENDER
+const textOf = (called: Called) => called.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
+const gone = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
+/** Waits until `pid` has ended, for at most `ms`. */
+async function ended(pid: number, ms = 10_000) {
+  const until = Date.now() + ms
+  while (!gone(pid) && Date.now() < until) await Bun.sleep(50)
+  return gone(pid)
+}
+
+/** The size of a binary STL's bounding box, in the file's own units. */
+function stlSize(path: string): [number, number, number] {
+  const data = new DataView(readFileSync(path).buffer)
+  const count = data.getUint32(80, true)
+  const low = [Infinity, Infinity, Infinity]
+  const high = [-Infinity, -Infinity, -Infinity]
+  for (let face = 0; face < count; face++) {
+    for (let corner = 0; corner < 3; corner++) {
+      for (let axis = 0; axis < 3; axis++) {
+        const value = data.getFloat32(84 + face * 50 + 12 + corner * 12 + axis * 4, true)
+        low[axis] = Math.min(low[axis]!, value)
+        high[axis] = Math.max(high[axis]!, value)
+      }
+    }
+  }
+  return [0, 1, 2].map((axis) => high[axis]! - low[axis]!) as [number, number, number]
+}
+
+/** The rebuild script a project keeps: one part, sized in mm by its params. */
+const SCENE = `
+import bpy
+w, d, h = (PARAMS[k] / 1000 for k in ("width", "depth", "height"))
+bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, h / 2))
+part = bpy.context.active_object
+part.name = "Part"
+part.scale = (w, d, h)
+`
+
+describe.skipIf(blender === undefined)('the Blender engine, in a real headless Blender', () => {
+  const root = mkdtempSync(join(tmpdir(), 'm3d-blender-engine-'))
+  const project = join(root, 'project')
+  mkdirSync(join(project, 'build'), { recursive: true })
+  let sessions: BlenderSessions
+
+  afterAll(async () => {
+    await sessions?.closeAll()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  test(
+    'builds and exports a part in mm, refuses a path out of the project, comes back after a crash, and leaves no process behind',
+    async () => {
+      const mcp = await installBlenderMcp(process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp'))
+      sessions = await BlenderSessions.open({ ...mcp, blender: blender!, userResources: join(root, 'blender-user') })
+      const tools = blenderTools(sessions)
+      expect(tools.map((tool) => tool.name)).not.toContain('session')
+      expect(tools).toHaveLength(20)
+      const session = sessions.of(project)
+
+      // A new project has no rebuild script: Blender starts on an empty scene, and the call says nothing of it.
+      const first = await session.call('scene', {})
+      expect(first.isError).toBe(false)
+      expect(textOf(first)).not.toContain('A new Blender')
+      const started = session.pids!
+
+      // One batch builds a 20 x 30 x 10 mm part. `look` sees it, and `measure` finds it watertight.
+      const built = await session.call('batch', {
+        steps: [{ op: 'object', args: { action: 'create', kind: 'cube', name: 'Part', location: [0, 0, 0.005], scale: [0.01, 0.015, 0.005] } }],
+      })
+      expect(built.isError).toBe(false)
+      const look = await session.call('look', { targets: ['Part'] })
+      expect(look.isError).toBe(false)
+      expect(look.content.some((item) => item.type === 'image' && item.data.length > 1000)).toBe(true)
+      const checked = await session.call('measure', { action: 'check', profile: 'print', objects: ['Part'] })
+      expect(textOf(checked)).toContain('watertight')
+
+      const exported = await session.call('file', { action: 'export', path: 'export/part.stl', preset: 'print', objects: ['Part'] })
+      expect(exported.isError).toBe(false)
+      const size = stlSize(join(project, 'export', 'part.stl'))
+      expect(size.map((mm) => Math.round(mm * 1000) / 1000)).toEqual([20, 30, 10])
+
+      // A path out of the project is refused before it reaches Blender, in a call and in a batch step alike.
+      const file = tools.find((tool) => tool.name === 'file')!
+      const batch = tools.find((tool) => tool.name === 'batch')!
+      const api = { env: new ProjectEnv({ cwd: project }) } as unknown as ToolExecutionApi
+      const out = join(root, 'outside.stl')
+      const direct = await file.execute({ action: 'export', path: out, preset: 'print' }, api, undefined!)
+      const nested = await batch.execute({ steps: [{ op: 'file', args: { action: 'export', path: '../outside.stl', preset: 'print' } }] }, api, undefined!)
+      expect([direct.isError, nested.isError]).toEqual([true, true])
+      expect(existsSync(out)).toBe(false)
+
+      // The project now keeps its rebuild script. Blender is killed. The next call starts a new one and rebuilds.
+      writeFileSync(join(project, 'params.json'), JSON.stringify({ width: 24, depth: 30, height: 10 }))
+      writeFileSync(join(project, 'build', 'scene.py'), SCENE)
+      process.kill(started.blender, 'SIGKILL')
+      expect(await ended(started.blender)).toBe(true)
+      const after = await session.call('measure', { action: 'bounds', objects: ['Part'] })
+      expect(textOf(after)).toContain('Blender stopped, so a new Blender was started. The scene was rebuilt with build/scene.py from params.json.')
+      expect(after.isError).toBe(false)
+      const rebuilt = session.pids!
+      expect(rebuilt.blender).not.toBe(started.blender)
+      // The old server ended with its Blender.
+      expect(await ended(started.server)).toBe(true)
+      await session.call('file', { action: 'export', path: 'export/rebuilt.stl', preset: 'print', objects: ['Part'] })
+      expect(stlSize(join(project, 'export', 'rebuilt.stl')).map((mm) => Math.round(mm * 1000) / 1000)).toEqual([24, 30, 10])
+
+      // A dead server counts as a crash too. Without the script, the result says the scene must be rebuilt.
+      rmSync(join(project, 'build', 'scene.py'))
+      process.kill(rebuilt.server, 'SIGKILL')
+      expect(await ended(rebuilt.server)).toBe(true)
+      const empty = await session.call('scene', {})
+      expect(textOf(empty)).toContain('The scene is empty and must be rebuilt: build/scene.py does not exist.')
+      // Its Blender is ended at once, not left to quit on its own.
+      expect(await ended(rebuilt.blender, 1000)).toBe(true)
+
+      // Closing the chat's session ends its Blender and server, and every process they started.
+      const last = session.pids!
+      await sessions.close(project)
+      expect([gone(last.blender), gone(last.server)]).toEqual([true, true])
+    },
+    240_000,
+  )
+
+  test(
+    'ends its Blender and server when the sidecar exits, and when the sidecar is killed outright',
+    async () => {
+      const mcpDir = process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp')
+      for (const [how, end] of [
+        ['exits', 'process.exit(0)'],
+        ['is killed', "process.kill(process.pid, 'SIGKILL')"],
+      ] as const) {
+        const owner = join(root, `owner-${how.replace(' ', '-')}`)
+        mkdirSync(owner)
+        // A sidecar of its own, which opens a project's Blender, says the pids, and ends as asked.
+        const script = `
+          import { installBlenderMcp } from ${JSON.stringify(join(import.meta.dir, '../src/blender/install'))}
+          import { BlenderSessions } from ${JSON.stringify(join(import.meta.dir, '../src/blender/session'))}
+          const mcp = await installBlenderMcp(${JSON.stringify(mcpDir)})
+          const sessions = await BlenderSessions.open({ ...mcp, blender: ${JSON.stringify(blender)}, userResources: ${JSON.stringify(join(root, 'blender-user'))} })
+          const session = sessions.of(${JSON.stringify(owner)})
+          await session.call('scene', {})
+          console.log(JSON.stringify(session.pids))
+          ${end}
+        `
+        const sidecar = Bun.spawn(['bun', '-e', script], { stdout: 'pipe', stderr: 'inherit' })
+        const said = await new Response(sidecar.stdout).text()
+        await sidecar.exited
+        const pids = JSON.parse(said.trim()) as { blender: number; server: number }
+        // A killed sidecar ends nothing itself: its server reads the end of its input, and Blender quits once its
+        // last client has been gone two seconds.
+        expect([how, await ended(pids.server), await ended(pids.blender)]).toEqual([how, true, true])
+      }
+    },
+    120_000,
+  )
+})
