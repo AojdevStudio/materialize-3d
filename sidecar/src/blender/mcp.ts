@@ -89,9 +89,16 @@ export class McpClient {
       .on('error', (error) => this.fail(new ServerGone(`reading rust-blender-mcp failed: ${error.message}`)))
   }
 
-  /** Starts a server and opens an MCP session with it. Says what the server tells its client to know, if anything. */
-  static async start(command: readonly string[], options: { cwd: string; env: Record<string, string> }): Promise<{ client: McpClient; instructions: string }> {
+  /**
+   * Starts a server and opens an MCP session with it. Says what the server tells its client to know, if anything.
+   * `own` gets the server the moment it starts, so its owner can end it during the handshake too.
+   */
+  static async start(
+    command: readonly string[],
+    options: { cwd: string; env: Record<string, string>; own?: (server: Owned) => void },
+  ): Promise<{ client: McpClient; instructions: string }> {
     const client = new McpClient(command, options)
+    options.own?.(client.server)
     try {
       const result = await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'materialize-3d', version: '1' } }, HANDSHAKE_MS)
       if (!initialized.check(result)) throw new Error(`not the pinned rust-blender-mcp ${BLENDER_MCP_VERSION}: ${describe(result, initialized.errors(result))}`)

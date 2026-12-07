@@ -4,7 +4,7 @@
  * into `M3D_TEST_BLENDER_MCP_DIR`, or a cache folder outside the repo.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
@@ -167,11 +167,27 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       expect((await long).isError).toBe(true)
       expect([gone(last.blender), gone(last.server)]).toEqual([true, true])
 
+      // Each pair's private home and temp folder, where render scene copies go, is gone once the pair is.
+      const record = join(project, '.m3d', 'blender-private')
+      expect(existsSync(readFileSync(record, 'utf8'))).toBe(false)
+
+      // A private folder a killed sidecar left is removed at the project's next start.
+      const left = mkdtempSync(join(tmpdir(), 'm3d-blender-'))
+      writeFileSync(record, left)
+
       // A close also ends a Blender that is still rebuilding its scene, without waiting for the script.
       writeFileSync(join(project, 'build', 'scene.py'), 'import time\ntime.sleep(60)\n')
       const slow = sessions.of(project)
       const rebuilding = slow.call('scene', {})
-      await Bun.sleep(4000)
+      // The rebuild starts once the bridge is up, which its instance file in the pair's private home shows.
+      const instances = () => {
+        const dir = readFileSync(record, 'utf8')
+        const found = join(dir, 'home', '.local', 'share', 'rust-blender-mcp', 'instances')
+        return dir !== left && existsSync(found) && readdirSync(found).length > 0
+      }
+      while (!instances()) await Bun.sleep(50)
+      expect(existsSync(left)).toBe(false)
+      await Bun.sleep(1000)
       const slowAt = Date.now()
       await sessions.close(project)
       expect(Date.now() - slowAt).toBeLessThan(5000)
@@ -217,6 +233,10 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
         // A killed sidecar ends nothing itself: its server reads the end of its input, and the watch in Blender's
         // group ends Blender within a second, though Blender is busy and never looks for its client.
         expect([how, await ended(pids.server, 3000), await ended(pids.blender, 3000)]).toEqual([how, true, true])
+        // An exit removes the pair's private folder at once. A kill cannot, and the project's next start removes it.
+        const left = readFileSync(join(owner, '.m3d', 'blender-private'), 'utf8')
+        expect([how, existsSync(left)]).toEqual([how, how === 'is killed'])
+        rmSync(left, { recursive: true, force: true })
       }
     },
     120_000,
@@ -226,5 +246,13 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
 test('a server that cannot start fails its start at once instead of waiting', async () => {
   const startedAt = Date.now()
   await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow(/^rust-blender-mcp (exited|closed its output): .*No such file/)
+  expect(Date.now() - startedAt).toBeLessThan(5000)
+})
+
+test('a server owned at its start can be ended during its handshake', async () => {
+  // A server that never answers `initialize`, as one that hangs would.
+  const startedAt = Date.now()
+  const starting = McpClient.start(['/bin/sh', '-c', 'exec sleep 60'], { cwd: tmpdir(), env: {}, own: (server) => setTimeout(() => server.stop(), 200) })
+  await expect(starting).rejects.toThrow('rust-blender-mcp')
   expect(Date.now() - startedAt).toBeLessThan(5000)
 })

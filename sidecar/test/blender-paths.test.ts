@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import fc from 'fast-check'
@@ -22,6 +22,7 @@ const links = new Map<string, string>([
 ])
 for (const dir of dirs) mkdirSync(dir, { recursive: true })
 for (const [path, to] of links) symlinkSync(to, path)
+afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 /**
  * Where a path leads, worked out from the fixture's own list of links rather than the disk: each part in turn, a link

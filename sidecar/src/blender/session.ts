@@ -12,8 +12,9 @@
  *
  * The lifecycle is modelled in `flow/BlenderSession.tla`.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { KEPT_ENV, META_DIR } from '../protocol'
 import type { BlenderMcp } from './install'
 import { type Called, McpClient, ServerGone, type ServerToolInfo } from './mcp'
@@ -54,19 +55,43 @@ const bridgeStart = (bridgeDir: string) =>
     'bmcp_bridge.serve_forever()',
   ].join('\n')
 
-/** A Blender and the server bound to it. */
+/** A Blender, the server bound to it, and the private folder both use as home and temp. */
 interface Pair {
   blender: Owned
   server: McpClient
+  dir: string
 }
 
 const alive = (pair: Pair) => pair.blender.running && pair.server.alive
 
-/** Ends both processes of a pair and waits until both are gone. */
+/** Ends both processes of a pair, waits until both are gone, and removes their private folder. */
 async function end(pair: Pair) {
   pair.server.server.stop()
   pair.blender.stop()
   await Promise.all([pair.server.server.exited, pair.blender.exited])
+  rmSync(pair.dir, { recursive: true, force: true })
+}
+
+/** Where a project records the private folder of its running pair, so the next start removes one a crash left. */
+const PRIVATE_RECORD = 'blender-private'
+const PRIVATE_PREFIX = 'm3d-blender-'
+
+/**
+ * A new private folder for a pair, readable by this user only, as the home and temp folder of its Blender and server.
+ * The server's copy of the bridge, which background renders load, is made afresh from the checked one in it, and the
+ * scene copies a background render writes stay in it. The folder a killed sidecar left goes first.
+ */
+function privateFolder(project: string): string {
+  const record = join(project, META_DIR, PRIVATE_RECORD)
+  if (existsSync(record)) {
+    const left = readFileSync(record, 'utf8').trim()
+    if (dirname(left) === tmpdir() && basename(left).startsWith(PRIVATE_PREFIX)) rmSync(left, { recursive: true, force: true })
+  }
+  const dir = mkdtempSync(join(tmpdir(), PRIVATE_PREFIX))
+  mkdirSync(join(dir, 'home'))
+  mkdirSync(join(dir, 'tmp'))
+  writeFileSync(record, dir)
+  return dir
 }
 
 /**
@@ -74,9 +99,10 @@ async function end(pair: Pair) {
  * the moment it starts, so a close can end a start still under way.
  */
 async function startPair(install: BlenderInstall, project: string, own: (process: Owned) => void): Promise<Pair> {
-  const env = { ...keptEnv(), BLENDER_USER_RESOURCES: install.userResources }
   mkdirSync(install.userResources, { recursive: true })
   mkdirSync(join(project, META_DIR), { recursive: true })
+  const dir = privateFolder(project)
+  const env = { ...keptEnv(), HOME: join(dir, 'home'), TMPDIR: join(dir, 'tmp'), BLENDER_USER_RESOURCES: install.userResources }
   const log = openSync(join(project, META_DIR, 'blender.log'), 'a')
   const blender = spawnWatched([install.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)], {
     cwd: project,
@@ -90,20 +116,20 @@ async function startPair(install: BlenderInstall, project: string, own: (process
     const pid = blender.child.pid
     if (pid === undefined) throw new Error(`Blender could not start: ${install.blender}`)
     // `--blender` is for the workers a background render starts, which find the bridge beside the server.
-    server = (await McpClient.start([install.server, '--exec', 'guarded', '--pid', String(pid), '--blender', install.blender, 'serve'], { cwd: project, env })).client
-    own(server.server)
+    server = (await McpClient.start([install.server, '--exec', 'guarded', '--pid', String(pid), '--blender', install.blender, 'serve'], { cwd: project, env, own })).client
     // The server finds the bridge once Blender has loaded it. The first call that reaches it is also the client the
     // bridge waits for, as it quits a Blender no client reached within a minute.
     const deadline = Date.now() + START_MS
     for (;;) {
       if (!blender.running) throw new Error(`Blender exited while it started: see ${join(META_DIR, 'blender.log')} in the project`)
-      if (!(await server.call('scene', { limit: 1 })).isError) return { blender, server }
+      if (!(await server.call('scene', { limit: 1 })).isError) return { blender, server, dir }
       if (Date.now() > deadline) throw new Error(`Blender did not load its bridge within ${START_MS / 1000} s`)
       await Bun.sleep(100)
     }
   } catch (error) {
     blender.stop()
     await Promise.all([blender.exited, server?.close()])
+    rmSync(dir, { recursive: true, force: true })
     throw error
   }
 }
@@ -153,13 +179,17 @@ export class BlenderSession {
     this.endNow()
     await this.queue
     await Promise.all([...this.live].map((process) => process.exited))
-    this.pair = undefined
+    if (this.pair !== undefined) await this.drop(this.pair)
   }
 
-  /** Ends every process of the session at once, without waiting, for a sidecar on its way out. */
+  /**
+   * Ends every process of the session at once, for a sidecar on its way out, and removes the running pair's private
+   * folder. The processes die on their own signals, so nothing is awaited.
+   */
   endNow() {
     this.closed = true
     for (const process of this.live) process.stop()
+    if (this.pair !== undefined) rmSync(this.pair.dir, { recursive: true, force: true })
   }
 
   private own(process: Owned) {
