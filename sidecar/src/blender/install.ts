@@ -16,7 +16,7 @@ import { BLENDER_MCP_VERSION, type Pinned, PINS, platform } from './pins'
 export interface BlenderMcp {
   /** The `rust-blender-mcp` executable. */
   server: string
-  /** The folder Blender imports `bmcp_bridge` from. */
+  /** The folder Blender imports `bmcp_bridge` from: the server's own. */
   bridgeDir: string
 }
 
@@ -40,16 +40,17 @@ export async function installBlenderMcp(folder: string): Promise<BlenderMcp> {
   if (where === null) throw new Error(`rust-blender-mcp is not pinned for ${process.platform}-${process.arch}`)
   const pins = PINS[where]
   const root = join(folder, `v${BLENDER_MCP_VERSION}`)
-  // Blender imports the bridge by its module name, so it sits alone in its folder under that name.
-  const installed = { server: join(root, 'rust-blender-mcp'), bridgeDir: join(root, 'bridge') }
-  const sound = async () => (await holds(installed.server, pins.server.binary)) && (await holds(join(installed.bridgeDir, 'bmcp_bridge.so'), pins.bridge.sha256))
+  // Blender imports the bridge by its module name. It sits beside the server, where the server's background render
+  // workers look for it, so they load this checked file and never fetch one of their own.
+  const installed = { server: join(root, 'rust-blender-mcp'), bridgeDir: root }
+  const sound = async () => (await holds(installed.server, pins.server.binary)) && (await holds(join(root, 'bmcp_bridge.so'), pins.bridge.sha256))
   if (await sound()) return installed
 
   mkdirSync(folder, { recursive: true })
   const stage = mkdtempSync(join(folder, `.v${BLENDER_MCP_VERSION}-`))
   try {
     const built = join(stage, 'built')
-    mkdirSync(join(built, 'bridge'), { recursive: true })
+    mkdirSync(built)
     const tarball = join(stage, 'server.tar.gz')
     await download(pins.server, tarball)
     const untar = Bun.spawnSync(['tar', 'xzf', tarball, '-C', stage], { stderr: 'pipe' })
@@ -57,7 +58,7 @@ export async function installBlenderMcp(folder: string): Promise<BlenderMcp> {
     renameSync(join(stage, pins.server.folder, 'rust-blender-mcp'), join(built, 'rust-blender-mcp'))
     if (!(await holds(join(built, 'rust-blender-mcp'), pins.server.binary))) throw new Error(`the server in ${pins.server.url} is not the pinned binary`)
     chmodSync(join(built, 'rust-blender-mcp'), 0o755)
-    await download(pins.bridge, join(built, 'bridge', 'bmcp_bridge.so'))
+    await download(pins.bridge, join(built, 'bmcp_bridge.so'))
     try {
       renameSync(built, root)
     } catch (error) {

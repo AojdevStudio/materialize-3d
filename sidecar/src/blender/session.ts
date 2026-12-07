@@ -4,8 +4,8 @@
  * The adapter starts a headless Blender for the project and loads the bridge into it itself, as the pinned extension
  * does not serve in background mode. It then starts the server with `--pid`, so the server talks to that Blender and
  * never to another one the person has open. Each runs in a process group of its own, which the adapter ends when the
- * chat closes or the sidecar exits. A sidecar killed outright ends nothing itself: a watch in Blender's group ends the
- * group within a second, mid-render too, and the server exits when its input closes.
+ * chat closes or the sidecar exits. A sidecar killed outright ends nothing itself: a watch in each group ends the
+ * group within a second, mid-render too (see `owned.ts`).
  *
  * A scene that outlived a crash is never trusted: when either process dies, both are ended, and the next call starts
  * a fresh pair and rebuilds the scene with the project's `build/scene.py`.
@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { KEPT_ENV, META_DIR } from '../protocol'
 import type { BlenderMcp } from './install'
 import { type Called, McpClient, ServerGone, type ServerToolInfo } from './mcp'
-import { type Owned, spawnOwned } from './owned'
+import { type Owned, spawnWatched } from './owned'
 
 /** What runs the Blender engine on this machine. */
 export interface BlenderInstall extends BlenderMcp {
@@ -44,16 +44,6 @@ function keptEnv(): Record<string, string> {
   return vars
 }
 
-/**
- * Runs a command under a watch on the sidecar, in the command's own process group: the watch ends the group, command
- * and all, within a second of the sidecar's end. `exec` keeps the command's pid the group's, which `--pid` binds to.
- */
-const WATCHED = [
-  'sidecar=$1; shift',
-  '(while kill -0 "$sidecar" 2>/dev/null; do sleep 1; done; kill -KILL 0) </dev/null >/dev/null 2>&1 &',
-  'exec "$@"',
-].join('\n')
-
 /** The Python a new Blender runs: an empty scene, then the bridge, served until its last client is gone. */
 const bridgeStart = (bridgeDir: string) =>
   [
@@ -79,20 +69,29 @@ async function end(pair: Pair) {
   await Promise.all([pair.server.server.exited, pair.blender.exited])
 }
 
-/** Starts a headless Blender with the bridge, and a server bound to it, both ready for calls. */
-async function startPair(install: BlenderInstall, project: string): Promise<Pair> {
+/**
+ * Starts a headless Blender with the bridge, and a server bound to it, both ready for calls. `own` gets each process
+ * the moment it starts, so a close can end a start still under way.
+ */
+async function startPair(install: BlenderInstall, project: string, own: (process: Owned) => void): Promise<Pair> {
   const env = { ...keptEnv(), BLENDER_USER_RESOURCES: install.userResources }
   mkdirSync(install.userResources, { recursive: true })
   mkdirSync(join(project, META_DIR), { recursive: true })
   const log = openSync(join(project, META_DIR, 'blender.log'), 'a')
-  const command = [install.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)]
-  const blender = spawnOwned('/bin/sh', ['-c', WATCHED, 'm3d-blender', String(process.pid), ...command], { cwd: project, env, stdio: ['ignore', log, log] })
+  const blender = spawnWatched([install.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)], {
+    cwd: project,
+    env,
+    stdio: ['ignore', log, log],
+  })
   closeSync(log)
+  own(blender)
   let server: McpClient | undefined
   try {
     const pid = blender.child.pid
     if (pid === undefined) throw new Error(`Blender could not start: ${install.blender}`)
-    server = (await McpClient.start([install.server, '--exec', 'guarded', '--pid', String(pid), 'serve'], { cwd: project, env })).client
+    // `--blender` is for the workers a background render starts, which find the bridge beside the server.
+    server = (await McpClient.start([install.server, '--exec', 'guarded', '--pid', String(pid), '--blender', install.blender, 'serve'], { cwd: project, env })).client
+    own(server.server)
     // The server finds the bridge once Blender has loaded it. The first call that reaches it is also the client the
     // bridge waits for, as it quits a Blender no client reached within a minute.
     const deadline = Date.now() + START_MS
@@ -111,6 +110,7 @@ async function startPair(install: BlenderInstall, project: string): Promise<Pair
 
 const failed = (text: string): Called => ({ content: [{ type: 'text', text }], isError: true })
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const CLOSED = "This project's Blender was closed with its chat."
 
 /** Why a new Blender was started: the project's first call, or one after a Blender stopped. */
 export type Fresh = 'first' | 'crashed'
@@ -118,8 +118,12 @@ export type Fresh = 'first' | 'crashed'
 /** One project's Blender session. Calls run one at a time, in the order they came. */
 export class BlenderSession {
   private pair: Pair | undefined
+  /** Every process of the session that runs or is starting, for a close to end at once. */
+  private readonly live = new Set<Owned>()
   private queue: Promise<unknown> = Promise.resolve()
   private crashed = false
+  /** The rebuild script failed in the last Blender, so the next one starts empty without it. */
+  private scriptFailed = false
   private closed = false
 
   constructor(
@@ -142,51 +146,68 @@ export class BlenderSession {
   }
 
   /**
-   * Ends the project's Blender and server at once, a call still running included, and waits until both are gone and
-   * every call has settled. A session never starts Blender again once closing.
+   * Ends the project's Blender and server at once, a call, a start, or a rebuild still under way included, and waits
+   * until they are gone and every call has settled. A session never starts Blender again once closing.
    */
   async close() {
-    this.closed = true
     this.endNow()
     await this.queue
-    if (this.pair !== undefined) await end(this.pair)
+    await Promise.all([...this.live].map((process) => process.exited))
     this.pair = undefined
   }
 
-  /** Ends both processes at once, without waiting, for a sidecar on its way out. */
+  /** Ends every process of the session at once, without waiting, for a sidecar on its way out. */
   endNow() {
     this.closed = true
-    if (this.pair === undefined) return
-    this.pair.server.server.stop()
-    this.pair.blender.stop()
+    for (const process of this.live) process.stop()
+  }
+
+  private own(process: Owned) {
+    this.live.add(process)
+    void process.exited.then(() => this.live.delete(process))
+    if (this.closed) process.stop()
+  }
+
+  private async drop(pair: Pair) {
+    await end(pair)
+    if (this.pair === pair) this.pair = undefined
   }
 
   private async callNow(tool: string, args: Record<string, unknown>): Promise<Called> {
-    if (this.closed) return failed("This project's Blender was closed with its chat.")
+    if (this.closed) return failed(CLOSED)
     if (this.pair !== undefined && !alive(this.pair)) {
-      await end(this.pair)
-      this.pair = undefined
+      await this.drop(this.pair)
       this.crashed = true
+      if (this.closed) return failed(CLOSED)
     }
     let note: string | null = null
     if (this.pair === undefined) {
-      // The pair is the session's only once its scene is rebuilt, so a start or a rebuild that throws leaves none.
+      // The pair is the session's only once its scene is rebuilt, so a start or a rebuild that fails leaves none.
       let pair: Pair
       try {
-        pair = await startPair(this.install, this.project)
+        pair = await startPair(this.install, this.project, (process) => this.own(process))
       } catch (error) {
-        return failed(`Blender could not start: ${messageOf(error)}`)
+        return failed(this.closed ? CLOSED : `Blender could not start: ${messageOf(error)}`)
       }
+      let rebuilt: { ok: true; note: string | null } | { ok: false; text: string }
       try {
-        note = await this.rebuild(pair, this.crashed ? 'crashed' : 'first')
+        rebuilt = await this.rebuild(pair, this.crashed ? 'crashed' : 'first')
       } catch (error) {
         await end(pair)
-        return failed(`Blender started, but the scene could not be rebuilt, so the next call starts again: ${messageOf(error)}`)
+        return failed(this.closed ? CLOSED : `Blender started, but the scene could not be rebuilt, so the next call starts again: ${messageOf(error)}`)
       }
       if (this.closed) {
         await end(pair)
-        return failed("This project's Blender was closed with its chat.")
+        return failed(CLOSED)
       }
+      if (!rebuilt.ok) {
+        // What a failed script did is not trusted either: its Blender goes, and the next call gets an empty one.
+        await end(pair)
+        this.scriptFailed = true
+        this.crashed = false
+        return failed(rebuilt.text)
+      }
+      note = rebuilt.note
       this.pair = pair
       this.crashed = false
     }
@@ -197,9 +218,9 @@ export class BlenderSession {
     } catch (error) {
       if (!(error instanceof ServerGone)) throw error
       // Blender or its server died during the call, or the chat closed. Both are ended, and a next call starts afresh.
-      await end(pair)
-      this.pair = undefined
+      await this.drop(pair)
       this.crashed = true
+      if (this.closed) return failed(CLOSED)
       return failed(`Blender stopped during this call, so it has no result. The next Blender call starts a new Blender and rebuilds the scene from ${SCENE_SCRIPT}.`)
     }
     return note === null ? result : { ...result, content: [{ type: 'text', text: note }, ...result.content] }
@@ -208,23 +229,29 @@ export class BlenderSession {
   /**
    * Runs the project's rebuild script in a new Blender, with its params, and says what happened. Guarded Python
    * cannot open files, so the params go in as `PARAMS`, parsed from `params.json`, or None when there is none. The
-   * script runs once per new Blender: an `exec` that fails rolls its changes back, so the scene stays empty, and the
-   * model reads the error and fixes the script.
+   * script runs once per Blender that needs it. After it fails, the next Blender starts empty without it, until the
+   * model has fixed it and a later crash runs it again.
    */
-  private async rebuild(pair: Pair, fresh: Fresh): Promise<string | null> {
+  private async rebuild(pair: Pair, fresh: Fresh): Promise<{ ok: true; note: string | null } | { ok: false; text: string }> {
+    if (this.scriptFailed) {
+      this.scriptFailed = false
+      return { ok: true, note: `A new Blender was started with an empty scene. ${SCENE_SCRIPT} failed in the last one, so it was not run again.` }
+    }
     const script = join(this.project, SCENE_SCRIPT)
     const lead = fresh === 'crashed' ? 'Blender stopped, so a new Blender was started.' : 'A new Blender was started for this project.'
     if (!existsSync(script)) {
-      return fresh === 'crashed' ? `${lead} The scene is empty and must be rebuilt: ${SCENE_SCRIPT} does not exist.` : null
+      return { ok: true, note: fresh === 'crashed' ? `${lead} The scene is empty and must be rebuilt: ${SCENE_SCRIPT} does not exist.` : null }
     }
     const params = join(this.project, PARAMS_FILE)
     const paramsLine = existsSync(params) ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
     const code = ['import json', paramsLine, readFileSync(script, 'utf8')].join('\n')
     const ran = await pair.server.call('exec', { code, label: `rebuild from ${SCENE_SCRIPT}` })
+    if (!ran.isError) return { ok: true, note: `${lead} The scene was rebuilt with ${SCENE_SCRIPT} from ${PARAMS_FILE}.` }
     const output = ran.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
-    return ran.isError
-      ? `${lead} The scene is empty: rebuilding it with ${SCENE_SCRIPT} failed, and it is not run again on its own.\n${output}`
-      : `${lead} The scene was rebuilt with ${SCENE_SCRIPT} from ${PARAMS_FILE}.`
+    return {
+      ok: false,
+      text: `${lead} Rebuilding the scene with ${SCENE_SCRIPT} failed, so this call did not run, and the scene is empty. The next Blender call starts a new Blender with an empty scene and does not run ${SCENE_SCRIPT} again on its own.\n${output}`,
+    }
   }
 }
 

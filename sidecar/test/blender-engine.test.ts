@@ -139,17 +139,20 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       // Its Blender is ended at once, not left to quit on its own.
       expect(await ended(rebuilt.blender, 1000)).toBe(true)
 
-      // A rebuild script that fails leaves the scene empty, says why, and is not run again on its own.
-      writeFileSync(join(project, 'build', 'scene.py'), 'raise ValueError("no such part size")\n')
+      // A rebuild script that fails, after it changed the scene, is not trusted: the call says why and does not run,
+      // its Blender goes, and the next call gets an empty Blender without running the script again.
+      writeFileSync(join(project, 'build', 'scene.py'), 'import bpy\nbpy.ops.mesh.primitive_cube_add()\nraise ValueError("no such part size")\n')
       const failing = session.pids!
       process.kill(failing.blender, 'SIGKILL')
       expect(await ended(failing.blender)).toBe(true)
       const failed = await session.call('scene', {})
-      expect(textOf(failed)).toContain('Blender stopped, so a new Blender was started. The scene is empty: rebuilding it with build/scene.py failed, and it is not run again on its own.')
+      expect(failed.isError).toBe(true)
+      expect(textOf(failed)).toContain('Blender stopped, so a new Blender was started. Rebuilding the scene with build/scene.py failed, so this call did not run, and the scene is empty.')
       expect(textOf(failed)).toContain('no such part size')
-      expect(textOf(failed)).toContain('objects: none match')
+      expect(session.pids).toBeUndefined()
       const next = await session.call('scene', {})
-      expect(textOf(next)).not.toContain('build/scene.py')
+      expect(textOf(next)).toContain('A new Blender was started with an empty scene. build/scene.py failed in the last one, so it was not run again.')
+      expect(textOf(next)).toContain('objects: none match')
 
       // Closing the chat ends its Blender and server at once, mid-call too. The call settles with an error, and the
       // closing session stays the project's, so a call meanwhile is refused instead of starting a second Blender.
@@ -160,10 +163,22 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const closing = sessions.close(project)
       expect(textOf(await sessions.of(project).call('scene', {}))).toBe("This project's Blender was closed with its chat.")
       await closing
-      expect(Date.now() - closedAt).toBeLessThan(10_000)
+      expect(Date.now() - closedAt).toBeLessThan(5000)
       expect((await long).isError).toBe(true)
       expect([gone(last.blender), gone(last.server)]).toEqual([true, true])
+
+      // A close also ends a Blender that is still rebuilding its scene, without waiting for the script.
+      writeFileSync(join(project, 'build', 'scene.py'), 'import time\ntime.sleep(60)\n')
+      const slow = sessions.of(project)
+      const rebuilding = slow.call('scene', {})
+      await Bun.sleep(4000)
+      const slowAt = Date.now()
+      await sessions.close(project)
+      expect(Date.now() - slowAt).toBeLessThan(5000)
+      expect(textOf(await rebuilding)).toBe("This project's Blender was closed with its chat.")
+
       // Once it is gone, the project's next call gets a new session and a new Blender.
+      rmSync(join(project, 'build', 'scene.py'))
       const reopened = await sessions.of(project).call('scene', {})
       expect(reopened.isError).toBe(false)
       expect(sessions.of(project).pids!.blender).not.toBe(last.blender)
@@ -210,6 +225,6 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
 
 test('a server that cannot start fails its start at once instead of waiting', async () => {
   const startedAt = Date.now()
-  await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow('could not run')
+  await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow(/^rust-blender-mcp (exited|closed its output): .*No such file/)
   expect(Date.now() - startedAt).toBeLessThan(5000)
 })

@@ -97,8 +97,24 @@ function withoutCode(tool: string, args: Record<string, unknown>): Record<string
   return args
 }
 
+/** The exporter options that would send a `file` export somewhere other than its `path`. */
+const DESTINATIONS = ['filepath', 'filename', 'directory']
+
+/** A `file` call, or a `batch` step of one, whose exporter options name their own destination. */
+function overridden(tool: string, args: Record<string, unknown>): Refusal | null {
+  const calls = tool === 'batch' && Array.isArray(args.steps) ? args.steps.flatMap((step: unknown) => (isRecord(step) && step.op === 'file' && isRecord(step.args) ? [step.args] : [])) : tool === 'file' ? [args] : []
+  for (const call of calls) {
+    const options = call.options
+    const key = isRecord(options) ? DESTINATIONS.find((name) => name in options) : undefined
+    if (key !== undefined) return { path: `options.${key}`, reason: 'it would write somewhere other than `path`; give the destination as `path` only' }
+  }
+  return null
+}
+
 /** The first string in a call to `tool` that leads out of `project`, or null when every one stays in. */
 export function refusal(tool: string, args: Record<string, unknown>, project: string): Refusal | null {
+  const override = overridden(tool, args)
+  if (override !== null) return override
   const root = opened(realpathSync.native(project), { count: 0 })
   const walk = (value: unknown): Refusal | null => {
     if (typeof value === 'string') {

@@ -3,10 +3,10 @@
  * process group of its own, so closing the client ends it and nothing it started outlives it. A sidecar that dies
  * closes the server's input, and the server exits.
  */
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, union, unknown, type ValidationError } from '@earendil-works/pi-schema'
-import { Owned } from './owned'
+import { type Owned, spawnWatchedPiped } from './owned'
 import { BLENDER_MCP_VERSION, SERVER_TOOLS, type ServerTool } from './pins'
 
 const message = compile(
@@ -73,19 +73,20 @@ export class McpClient {
   private gone: ServerGone | undefined
 
   private constructor(command: readonly string[], options: { cwd: string; env: Record<string, string> }) {
-    const [program, ...args] = command
-    if (program === undefined) throw new Error('no server command')
-    this.server = new Owned(spawn(program, args, { cwd: options.cwd, env: options.env, detached: true }))
+    this.server = spawnWatchedPiped(command, options)
     const child = this.server.child
     child.once('error', (error) => this.fail(new ServerGone(`rust-blender-mcp could not run: ${error.message}`)))
-    void this.server.exited.then(() => this.fail(new ServerGone(`rust-blender-mcp exited${this.stderr === '' ? '' : `: ${this.stderr.trim().slice(-2000)}`}`)))
+    void this.server.exited.then(() => this.fail(this.gone ?? new ServerGone(this.said('rust-blender-mcp exited'))))
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-8000)
     })
     // A broken pipe either way leaves no way to get a result back.
     child.stdin.on('error', (error) => this.fail(new ServerGone(`rust-blender-mcp's input closed: ${error.message}`)))
-    child.stdout.on('close', () => this.fail(new ServerGone('rust-blender-mcp closed its output')))
-    createInterface({ input: child.stdout }).on('line', (line) => this.receive(line))
+    child.stdout.on('close', () => this.fail(new ServerGone(this.said('rust-blender-mcp closed its output'))))
+    // readline passes a read error of its input on as its own.
+    createInterface({ input: child.stdout })
+      .on('line', (line) => this.receive(line))
+      .on('error', (error) => this.fail(new ServerGone(`reading rust-blender-mcp failed: ${error.message}`)))
   }
 
   /** Starts a server and opens an MCP session with it. Says what the server tells its client to know, if anything. */
@@ -176,6 +177,12 @@ export class McpClient {
     this.pending.delete(id)
     if (value.error !== undefined) waiting.reject(new Error(`rust-blender-mcp: ${value.error.message}`))
     else waiting.resolve(value.result)
+  }
+
+  /** What happened, with the end of what the server wrote to stderr, where it says why. */
+  private said(what: string) {
+    const stderr = this.stderr.trim()
+    return stderr === '' ? what : `${what}: ${stderr.slice(-2000)}`
   }
 
   /** Every call out fails with `error`, and the server is ended: a client that lost its server is never used again. */

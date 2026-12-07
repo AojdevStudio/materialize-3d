@@ -137,5 +137,8 @@ describe('a Blender call', () => {
     expect(refusal('file', { action: 'export', path: '~/part.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'part\0.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'build/part.stl' }, project)).toBeNull()
+    // An exporter option that names its own destination would write somewhere other than `path`.
+    expect(refusal('file', { action: 'export', path: 'a.stl', options: { filepath: 'b.stl' } }, project)?.path).toBe('options.filepath')
+    expect(refusal('batch', { steps: [{ op: 'file', args: { action: 'export', path: 'a.stl', options: { directory: 'a' } } }] }, project)?.path).toBe('options.directory')
   })
 })

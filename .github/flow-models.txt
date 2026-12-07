@@ -27,3 +27,4 @@ Model: sidecar/src/blender/flow/BlenderSession.tla
 Passes: sidecar/src/blender/flow/BlenderSessionHolds.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionEarlyUnregister.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionPublishBeforeRebuild.cfg
+Fails: sidecar/src/blender/flow/BlenderSessionCloseSparesStart.cfg

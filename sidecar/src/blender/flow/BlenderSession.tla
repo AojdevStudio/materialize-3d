@@ -9,10 +9,12 @@
 (*   Start   a call finds no pair and starts a Blender with its server.    *)
 (*   Settle  the new pair's rebuild settles. The pair becomes the          *)
 (*           session's, or is ended when the session closed meanwhile.     *)
-(*   Throw   reading the rebuild's files throws, and the pair is ended.    *)
+(*   Throw   the rebuild throws or its script fails: the pair is ended.   *)
 (*   Crash   a Blender or its server dies, at any time.                    *)
 (*   Detect  the next call finds its pair dead and ends it.                *)
-(*   Close   the chat closes: the session's pair is ended at once.         *)
+(*   Close   the chat closes: every Blender of the session is signalled at *)
+(*           once, one still starting or rebuilding included.              *)
+(*   Die     a signalled Blender is gone. It runs until then.              *)
 (*   Done    every Blender of a closing session is gone: the manager lets  *)
 (*           go of the session.                                            *)
 (* A pair is one Blender and the server bound to it, which live and die    *)
@@ -25,7 +27,7 @@ CONSTANTS
   MaxStarts,    \* Blenders that can be started over time
   Mutant        \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "early-unregister", "publish-before-rebuild"}
+Mutants == {"none", "early-unregister", "publish-before-rebuild", "close-spares-start"}
 ASSUME Mutant \in Mutants
 
 Sessions == 1..MaxSessions
@@ -36,14 +38,14 @@ VARIABLES
   status,      \* session -> "none", "open", "closing", or "closed"
   registered,  \* the session the manager hands calls to, or NoOne
   owner,       \* Blender -> the session that started it, or NoOne
-  life,        \* Blender -> "none", "starting", "ready", or "dead"
+  life,        \* Blender -> "none", "starting", "ready", "stopping", or "dead"
   published,   \* session -> the Blender its calls go to, or NoOne
   settled,     \* the Blenders whose scene was rebuilt from the script
   next         \* the next Blender id
 
 vars == <<status, registered, owner, life, published, settled, next>>
 
-Alive(i) == life[i] \in {"starting", "ready"}
+Alive(i) == life[i] \in {"starting", "ready", "stopping"}
 
 Init ==
   /\ status = [s \in Sessions |-> "none"]
@@ -99,10 +101,16 @@ Detect(s) ==
 Close(s) ==
   /\ status[s] = "open"
   /\ status' = [status EXCEPT ![s] = "closing"]
-  /\ life' = IF published[s] = NoOne THEN life ELSE [life EXCEPT ![published[s]] = "dead"]
+  /\ life' = [i \in Ids |->
+       IF owner[i] = s /\ life[i] \in {"starting", "ready"} /\ (Mutant /= "close-spares-start" \/ i = published[s]) THEN "stopping" ELSE life[i]]
   /\ published' = [published EXCEPT ![s] = NoOne]
   /\ registered' = IF Mutant = "early-unregister" /\ registered = s THEN NoOne ELSE registered
   /\ UNCHANGED <<owner, settled, next>>
+
+Die(i) ==
+  /\ life[i] = "stopping"
+  /\ life' = [life EXCEPT ![i] = "dead"]
+  /\ UNCHANGED <<status, registered, owner, published, settled, next>>
 
 Done(s) ==
   /\ status[s] = "closing"
@@ -113,7 +121,7 @@ Done(s) ==
 
 Next ==
   \/ \E s \in Sessions : Open(s) \/ Start(s) \/ Detect(s) \/ Close(s) \/ Done(s)
-  \/ \E i \in Ids : Settle(i) \/ Throw(i) \/ Crash(i)
+  \/ \E i \in Ids : Settle(i) \/ Throw(i) \/ Crash(i) \/ Die(i)
 
 Spec == Init /\ [][Next]_vars
 
@@ -123,11 +131,14 @@ OneBlender == Cardinality({i \in Ids : Alive(i)}) <= 1
 \* A call reaches only a Blender whose scene was rebuilt after it started.
 CallsOnRebuilt == \A s \in Sessions : published[s] /= NoOne /\ life[published[s]] = "ready" => published[s] \in settled
 
+\* A closing session waits for no start: its Blenders end at once.
+CloseEndsStarts == \A i \in Ids : owner[i] /= NoOne /\ status[owner[i]] = "closing" => life[i] /= "starting"
+
 \* A closed session leaves no Blender running.
 ClosedLeavesNothing == \A i \in Ids : owner[i] /= NoOne /\ status[owner[i]] = "closed" => ~Alive(i)
 
 TypeOK ==
   /\ registered \in Sessions \cup {NoOne}
   /\ next \in 1..(MaxStarts + 1)
-  /\ \A i \in Ids : life[i] \in {"none", "starting", "ready", "dead"}
+  /\ \A i \in Ids : life[i] \in {"none", "starting", "ready", "stopping", "dead"}
 =============================================================================
