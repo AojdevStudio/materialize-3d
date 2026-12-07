@@ -6,7 +6,7 @@ import { defineTool, type ToolRegistration } from '@earendil-works/pi-durable'
 import type { Schema } from '@earendil-works/pi-schema'
 import { NoProjectFolder, ProjectEnv } from '../agent'
 import type { ServerTool } from './pins'
-import { refusal } from './paths'
+import { placed, refusal } from './paths'
 import type { BlenderSessions } from './session'
 
 /** The server tools the adapter keeps from the model. */
@@ -26,7 +26,11 @@ export function blenderTools(sessions: BlenderSessions): ToolRegistration[] {
           if (!(env instanceof ProjectEnv)) throw new NoProjectFolder()
           const refused = refusal(tool.name, args, env.cwd)
           if (refused !== null) return { output: [{ type: 'text', text: `Refused ${JSON.stringify(refused.path)}: ${refused.reason}.` }], isError: true }
-          return sessions.of(env.cwd).call(tool.name, args).then(({ content, isError }) => ({ output: content, isError }))
+          const { args: sent, moved } = placed(tool.name, args, env.cwd)
+          const { content, isError } = await sessions.of(env.cwd).call(tool.name, sent)
+          if (moved.length === 0) return { output: content, isError }
+          const paths = `Paths sent to Blender:\n${moved.map(({ from, to }) => `${from} -> ${to}`).join('\n')}`
+          return { output: [{ type: 'text', text: paths }, ...content], isError }
         },
       }),
     )

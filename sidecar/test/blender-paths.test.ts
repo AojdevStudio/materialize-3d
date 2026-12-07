@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import fc from 'fast-check'
-import { refusal } from '../src/blender/paths'
+import { placed, refusal } from '../src/blender/paths'
 
 // A project folder beside an outside one, with links that stay in, lead out, climb out, and point at nothing yet.
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'm3d-blender-paths-')))
@@ -104,6 +104,27 @@ describe('a Blender call', () => {
       }),
       { numRuns: 300 },
     )
+  })
+
+  test('sends each passed file path to Blender as the absolute path the system opens, in a call and in a batch step', () => {
+    fc.assert(
+      fc.property(pathString, fc.boolean(), (path, folder) => {
+        const given = folder ? `${path}/` : path
+        fc.pre(refusal('file', { action: 'export', path: given }, project) === null)
+        const want = model(start(given)) + (given.endsWith('/') ? '/' : '')
+        const direct = placed('file', { action: 'export', path: given }, project)
+        const nested = placed('batch', { steps: [{ op: 'file', args: { action: 'export', path: given } }, { op: 'object', args: { name: given } }] }, project)
+        expect(direct.args.path).toBe(want)
+        expect(nested.args).toEqual({ steps: [{ op: 'file', args: { action: 'export', path: want } }, { op: 'object', args: { name: given } }] })
+        expect(direct.moved).toEqual(want === given ? [] : [{ from: given, to: want }])
+      }),
+      { numRuns: 300 },
+    )
+  })
+
+  test('places an image field only when it names a file in the project, as it can also name an image in the scene', () => {
+    expect(placed('stage', { hdri: 'Sky' }, project)).toEqual({ args: { hdri: 'Sky' }, moved: [] })
+    expect(placed('stage', { hdri: 'a' }, project).args).toEqual({ hdri: join(project, 'a') })
   })
 
   test('reads `~` as the home folder, and refuses a NUL', () => {

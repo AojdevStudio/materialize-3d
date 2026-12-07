@@ -7,7 +7,7 @@
  * that is not a path, such as an object name, reads as a name in the project folder and passes. The Python an `exec`
  * runs is code, not a path, and is not read: like the `run` tool's scripts, it can still write where it likes.
  */
-import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { leaves } from '../agent'
@@ -111,4 +111,58 @@ export function refusal(tool: string, args: Record<string, unknown>, project: st
     return null
   }
   return walk(withoutCode(tool, args))
+}
+
+/**
+ * The fields that name a file, by tool. Their paths go to Blender as the absolute path they lead to, so where a file
+ * really went shows in the call. A field marked `existing` can also name an image in the scene, so its path is
+ * placed only when it names a file in the project.
+ */
+const FILE_FIELDS: Record<string, readonly { field: string; existing?: true }[]> = {
+  file: [{ field: 'path' }, { field: 'roots' }],
+  bake: [{ field: 'output' }],
+  render: [{ field: 'output' }],
+  stage: [{ field: 'hdri', existing: true }],
+  material: [{ field: 'path', existing: true }, { field: 'textures', existing: true }],
+}
+
+/** A path of a call and the absolute path it went to Blender as. */
+export interface Placed {
+  from: string
+  to: string
+}
+
+/**
+ * The args of a call that `refusal` passed, with each path in a file field made absolute, and the paths it changed.
+ * A trailing `/` stays, as Blender reads it as a folder.
+ */
+export function placed(tool: string, args: Record<string, unknown>, project: string): { args: Record<string, unknown>; moved: Placed[] } {
+  const moved: Placed[] = []
+  const place = (value: string, existing: boolean) => {
+    const to = opened(target(value, project), { count: 0 }) + (value.endsWith('/') ? '/' : '')
+    if ((existing && !existsSync(to)) || to === value) return value
+    moved.push({ from: value, to })
+    return to
+  }
+  const placeAll = (value: unknown, existing: boolean): unknown =>
+    typeof value === 'string'
+      ? place(value, existing)
+      : Array.isArray(value)
+        ? value.map((item) => placeAll(item, existing))
+        : isRecord(value)
+          ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, placeAll(item, existing)]))
+          : value
+  const ofTool = (name: string, given: Record<string, unknown>) => {
+    const fields = FILE_FIELDS[name] ?? []
+    const next = { ...given }
+    for (const { field, existing } of fields) if (field in next) next[field] = placeAll(next[field], existing === true)
+    return next
+  }
+  if (tool === 'batch' && Array.isArray(args.steps)) {
+    const steps = args.steps.map((step: unknown) =>
+      isRecord(step) && typeof step.op === 'string' && isRecord(step.args) ? { ...step, args: ofTool(step.op, step.args) } : step,
+    )
+    return { args: { ...args, steps }, moved }
+  }
+  return { args: ofTool(tool, args), moved }
 }

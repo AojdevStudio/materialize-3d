@@ -171,7 +171,7 @@ export class BlenderSession {
       } catch (error) {
         return { content: [{ type: 'text', text: `Blender could not start: ${error instanceof Error ? error.message : String(error)}` }], isError: true }
       }
-      note = await this.rebuild(this.crashed ? 'crashed' : 'first')
+      note = await this.rebuild(this.pair, this.crashed ? 'crashed' : 'first')
       this.crashed = false
     }
     const pair = this.pair
@@ -194,9 +194,11 @@ export class BlenderSession {
 
   /**
    * Runs the project's rebuild script in the new Blender, with its params, and says what happened. Guarded Python
-   * cannot open files, so the params go in as `PARAMS`, parsed from `params.json`, or None when there is none.
+   * cannot open files, so the params go in as `PARAMS`, parsed from `params.json`, or None when there is none. The
+   * script runs once per new Blender: an `exec` that fails rolls its changes back, so the scene stays empty, and the
+   * model reads the error and fixes the script.
    */
-  private async rebuild(fresh: Fresh): Promise<string | null> {
+  private async rebuild(pair: Pair, fresh: Fresh): Promise<string | null> {
     const script = join(this.project, SCENE_SCRIPT)
     const lead = fresh === 'crashed' ? 'Blender stopped, so a new Blender was started.' : 'A new Blender was started for this project.'
     if (!existsSync(script)) {
@@ -205,12 +207,10 @@ export class BlenderSession {
     const params = join(this.project, PARAMS_FILE)
     const paramsLine = existsSync(params) ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
     const code = ['import json', paramsLine, readFileSync(script, 'utf8')].join('\n')
-    const pair = this.pair
-    if (pair === undefined) throw new Error('no Blender to rebuild in')
     const ran = await pair.server.call('exec', { code, label: `rebuild from ${SCENE_SCRIPT}` })
     const output = ran.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
     return ran.isError
-      ? `${lead} Rebuilding the scene with ${SCENE_SCRIPT} failed, so the scene may be empty or partial:\n${output}`
+      ? `${lead} The scene is empty: rebuilding it with ${SCENE_SCRIPT} failed, and it is not run again on its own.\n${output}`
       : `${lead} The scene was rebuilt with ${SCENE_SCRIPT} from ${PARAMS_FILE}.`
   }
 }

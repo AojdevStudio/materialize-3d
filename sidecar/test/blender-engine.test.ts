@@ -4,7 +4,7 @@
  * into `M3D_TEST_BLENDER_MCP_DIR`, or a cache folder outside the repo.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
@@ -97,15 +97,18 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const checked = await session.call('measure', { action: 'check', profile: 'print', objects: ['Part'] })
       expect(textOf(checked)).toContain('watertight')
 
-      const exported = await session.call('file', { action: 'export', path: 'export/part.stl', preset: 'print', objects: ['Part'] })
+      // The export goes through the agent's `file` tool, which sends Blender the absolute path and says so.
+      const file = tools.find((tool) => tool.name === 'file')!
+      const batch = tools.find((tool) => tool.name === 'batch')!
+      const api = { env: new ProjectEnv({ cwd: project }) } as unknown as ToolExecutionApi
+      const exported = await file.execute({ action: 'export', path: 'export/part.stl', preset: 'print', objects: ['Part'] }, api, undefined!)
       expect(exported.isError).toBe(false)
+      const said = exported.output!.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
+      expect(said).toContain(`Paths sent to Blender:\nexport/part.stl -> ${join(realpathSync(project), 'export', 'part.stl')}`)
       const size = stlSize(join(project, 'export', 'part.stl'))
       expect(size.map((mm) => Math.round(mm * 1000) / 1000)).toEqual([20, 30, 10])
 
       // A path out of the project is refused before it reaches Blender, in a call and in a batch step alike.
-      const file = tools.find((tool) => tool.name === 'file')!
-      const batch = tools.find((tool) => tool.name === 'batch')!
-      const api = { env: new ProjectEnv({ cwd: project }) } as unknown as ToolExecutionApi
       const out = join(root, 'outside.stl')
       const direct = await file.execute({ action: 'export', path: out, preset: 'print' }, api, undefined!)
       const nested = await batch.execute({ steps: [{ op: 'file', args: { action: 'export', path: '../outside.stl', preset: 'print' } }] }, api, undefined!)
@@ -135,6 +138,18 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       expect(textOf(empty)).toContain('The scene is empty and must be rebuilt: build/scene.py does not exist.')
       // Its Blender is ended at once, not left to quit on its own.
       expect(await ended(rebuilt.blender, 1000)).toBe(true)
+
+      // A rebuild script that fails leaves the scene empty, says why, and is not run again on its own.
+      writeFileSync(join(project, 'build', 'scene.py'), 'raise ValueError("no such part size")\n')
+      const failing = session.pids!
+      process.kill(failing.blender, 'SIGKILL')
+      expect(await ended(failing.blender)).toBe(true)
+      const failed = await session.call('scene', {})
+      expect(textOf(failed)).toContain('Blender stopped, so a new Blender was started. The scene is empty: rebuilding it with build/scene.py failed, and it is not run again on its own.')
+      expect(textOf(failed)).toContain('no such part size')
+      expect(textOf(failed)).toContain('objects: none match')
+      const next = await session.call('scene', {})
+      expect(textOf(next)).not.toContain('build/scene.py')
 
       // Closing the chat's session ends its Blender and server, and every process they started.
       const last = session.pids!
