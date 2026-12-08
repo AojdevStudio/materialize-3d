@@ -148,6 +148,14 @@ function main() {
   if (dirs.length === 0) throw new Error('usage: scorecard.ts --records <folder> [--records <folder>] [--print-check passed|failed|"not run"]')
   const print = (values['print-check'] ?? 'not run') as PrintCheck
   const records = dirs.flatMap((d) => readRecords(resolve(d)))
+  // One record per slot: a folder given twice, or two copies of a slot, would weigh the means and the picks.
+  const seen = new Map<string, number>()
+  for (const r of records) {
+    const slot = `${r.batch} ${r.engine} ${r.prompt} r${r.run}`
+    seen.set(slot, (seen.get(slot) ?? 0) + 1)
+  }
+  const twice = [...seen].filter(([, n]) => n > 1).map(([slot]) => slot)
+  if (twice.length > 0) throw new Error(`these slots have more than one record: ${twice.join(', ')}`)
   const batches = [...new Set(records.map((r) => r.batch))]
   const lines = ['# Bake-off scorecard', '', 'Every number is measured from the records, apart from cost, which is the catalog price Pi computes (an estimate).', '']
   for (const batch of batches) lines.push(...batchSection(batch, records.filter((r) => r.batch === batch), print))

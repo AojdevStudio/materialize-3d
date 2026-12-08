@@ -129,10 +129,8 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
       const caps = new Promise<TurnEnd>((resolve) => {
         const tick = setInterval(() => {
           if (latest !== undefined) check(latest)
-          if (Date.now() - firstMessageAt > WALL_CAP_MS) resolve({ kind: 'cap', ended: 'wall_cap' })
-          const calls = modelCalls(readObserve(paths.observe))
-          if (calls.length > MODEL_CALL_CAP) resolve({ kind: 'cap', ended: 'call_cap' })
-          if (firstCrossing(calls, TOKEN_CAP) !== undefined) resolve({ kind: 'cap', ended: 'token_cap' })
+          const cap = crossed(Date.now())
+          if (cap !== null) resolve({ kind: 'cap', ended: cap })
         }, 1000)
         void idle.promise.finally(() => clearInterval(tick))
       })
@@ -141,6 +139,15 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
       watchers.delete(check)
       idle.resolve(end)
       return end
+    }
+
+    /** The cap the run crossed by `now`, if any (rules section 1). */
+    const crossed = (now: number): Ended | null => {
+      if (now - firstMessageAt > WALL_CAP_MS) return 'wall_cap'
+      const calls = modelCalls(readObserve(paths.observe))
+      if (calls.length > MODEL_CALL_CAP) return 'call_cap'
+      if (firstCrossing(calls, TOKEN_CAP) !== undefined) return 'token_cap'
+      return null
     }
 
     let continuations = 0
@@ -156,12 +163,13 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
     for (;;) {
       if (end.kind === 'exited') return { kind: 'infrastructure', cause: `the sidecar exited with ${end.code} during a turn` }
       if (sidecar.programMissing !== null) return { kind: 'infrastructure', cause: sidecar.programMissing }
+      // A run past a cap fails on it, whatever its last turn did: the caps are read before a stop reason or a continuation.
       if (end.kind === 'cap') {
         lastTurnEndedAt = Date.now()
-        log(`stopped: ${end.ended}`)
-        await sidecar.call('chat.stop', { project }).catch(() => undefined)
-        return finish(end.ended, null)
+        return stop(end.ended)
       }
+      const cap = crossed(lastTurnEndedAt)
+      if (cap !== null) return stop(cap)
       const { waiting } = end.state
       if (waiting !== null) {
         const detail = `${waiting.kind}: ${waiting.detail ?? waiting.fix ?? ''}`
@@ -178,6 +186,12 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
         await sidecar.call('chat.send', { key: project, rev })
         return project
       })
+    }
+
+    async function stop(cap: Ended): Promise<Attempt> {
+      log(`stopped: ${cap}`)
+      await sidecar.call('chat.stop', { project }).catch(() => undefined)
+      return finish(cap, null)
     }
 
     async function finish(ended: Ended, error: string | null): Promise<Attempt> {

@@ -278,7 +278,9 @@ export const SLICE_TIMEOUT_MS = 20 * 60_000
  * its own, so a timeout or `stop` ends Bambu Studio with it.
  */
 export async function runSlicer(bambuCli: string, flags: string[], request: object, stop?: AbortSignal): Promise<SlicerAnswer> {
-  const child = Bun.spawn(['setsid', SLICER, ...flags], {
+  // Linux has setsid for the group. A Mac does not, so there only the slicer itself is ended.
+  const grouped = process.platform === 'linux'
+  const child = Bun.spawn([...(grouped ? ['setsid'] : []), SLICER, ...flags], {
     env: { ...pick(process.env, KEPT_ENV), BAMBU_STUDIO_CLI: bambuCli },
     stdin: new TextEncoder().encode(JSON.stringify(request)),
     stdout: 'pipe',
@@ -288,7 +290,7 @@ export async function runSlicer(bambuCli: string, flags: string[], request: obje
   const end = (why: string) => {
     ended = why
     try {
-      process.kill(-child.pid, 'SIGKILL')
+      process.kill(grouped ? -child.pid : child.pid, 'SIGKILL')
     } catch {
       // The group already ended.
     }

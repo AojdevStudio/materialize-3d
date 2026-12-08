@@ -83,6 +83,13 @@ const scoresFile = compile(map(map(union([num({ minimum: 1, maximum: 10 }), oneO
 function importScores(dir: string, records: BakeoffRecord[], keyPath: string, scoresDir: string) {
   const key: unknown = JSON.parse(readFileSync(keyPath, 'utf8'))
   if (!keyFile.check(key)) throw new Error(`${keyPath} is not a key file`)
+  // The key must name exactly the gate-passing runs as they are now. A run that passed after a rescore never reached a
+  // judge, so its packet must be built again first.
+  const slot = (engine: string, prompt: string, run: number) => `${engine} ${prompt} r${run}`
+  const keyed = new Set(Object.entries(key).flatMap(([prompt, rows]) => rows.map((row) => slot(row.engine, prompt, row.run))))
+  const passing = new Set(records.filter((r) => r.gate.pass).map((r) => slot(r.engine, r.prompt, r.run)))
+  const stale = [...[...passing].filter((s) => !keyed.has(s)).map((s) => `${s} is not in the key`), ...[...keyed].filter((s) => !passing.has(s)).map((s) => `${s} no longer passes the gate`)]
+  if (stale.length > 0) throw new Error(`the key does not match the records: ${stale.join('; ')}. Build the packets again.`)
   const judges = readdirSync(scoresDir).filter((n) => n.endsWith('.json')).sort()
   const seats = JUDGE_SEATS.map((seat) => `${seat}.json`)
   if (judges.length !== seats.length || !seats.every((seat) => judges.includes(seat))) {

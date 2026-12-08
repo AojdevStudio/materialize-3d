@@ -93,6 +93,28 @@ interface PartsAnswer {
   >
 }
 
+/** The `uv run` flags that take a value as the next argument, as uv 0.13 documents them. */
+const UV_VALUE_FLAGS = new Set([
+  '--python', '-p', '--with', '-w', '--with-requirements', '--with-editable', '--project', '--directory', '--package',
+  '--extra', '--group', '--only-group', '--no-group', '--index', '--default-index', '--index-url', '-i',
+  '--extra-index-url', '--find-links', '-f', '--index-strategy', '--keyring-provider', '--resolution', '--prerelease',
+  '--exclude-newer', '--env-file', '--python-platform', '--config-file', '--cache-dir', '--color', '--link-mode',
+  '--refresh-package', '--reinstall-package', '--upgrade-package', '-P', '--no-binary-package', '--no-build-package',
+  '--config-setting', '-C',
+])
+
+/** The index of the program `uv run` runs: its first argument that is neither a flag nor a flag's value. -1 if none. */
+export function programIndex(args: readonly string[]): number {
+  if (args[0] !== 'run') return -1
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i] as string
+    if (arg === '--') return i + 1 < args.length ? i + 1 : -1
+    if (!arg.startsWith('-')) return i
+    if (!arg.includes('=') && UV_VALUE_FLAGS.has(arg)) i++
+  }
+  return -1
+}
+
 const PRINT_VERSIONS = 'import importlib.metadata as m, json; print(json.dumps({d.metadata["Name"].lower(): d.version for d in m.distributions()}))'
 
 /**
@@ -107,9 +129,10 @@ async function pythonVersions(starts: readonly CallStart[], projectDir: string):
     if (call.name !== 'run') continue
     const args = (call.args as { args?: unknown }).args
     if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) continue
-    const program = args.findIndex((a) => /^python(3(\.\d+)?)?$/.test(a))
-    const flags = program === -1 ? args : args.slice(0, program)
-    environments.set(JSON.stringify(flags), program === -1 ? [] : flags)
+    const program = programIndex(args)
+    // A `--` before the program ends uv's own flags, so the replay drops it to add its own after them.
+    const flags = (program === -1 ? args : args.slice(0, program)).filter((a, i, all) => !(a === '--' && i === all.length - 1))
+    environments.set(JSON.stringify(flags), program === -1 || !/^python(3(\.\d+)?)?$/.test(args[program] as string) ? [] : flags)
   }
   const out: BakeoffRecord['settings']['python'] = []
   for (const [key, flags] of environments) {

@@ -395,16 +395,27 @@ def thread(part: Part, spec: Spec) -> dict:
         x, y = part.triangles[:, :, 0], part.triangles[:, :, 1]
         turned[:, :, 0], turned[:, :, 1] = x * c - y * s, x * s + y * c
         section = cut(turned, "y", 0.0)
-        # The boundary's own vertices in the band hold its true extremes, which samples between them can miss.
-        for contour in section.contours:
-            x, z = contour.points[:, 0], contour.points[:, 1]
-            inside = (x >= band_lo) & (x <= band_hi) & (z >= z_lo) & (z <= z_hi)
-            radii_all += x[inside].tolist()
+        def nearest(zv: float) -> float | None:
+            """The radius of the boundary nearest the axis at height `zv`, within the band."""
+            hits = [x for lo, hi in section.intervals(0, zv) for x in (lo, hi) if band_lo <= x <= band_hi]
+            return min(hits) if hits else None
+
         series = np.full(len(zs), np.nan)
         for i, zv in enumerate(zs):
-            hits = [x for lo, hi in section.intervals(0, zv) for x in (lo, hi) if band_lo <= x <= band_hi]
-            if hits:
-                series[i] = min(hits)
+            r = nearest(zv)
+            if r is not None:
+                series[i] = r
+        # The nearest boundary's own vertices hold its true extremes, which samples between them can miss. A vertex
+        # counts only when it lies on that boundary: within 0.05 mm of the sampled profile at its height, far less
+        # than any texture farther out in the band, so a grip is never read as thread.
+        points = np.vstack([c.points for c in section.contours]) if section.contours else np.empty((0, 2))
+        x, z = points[:, 0], points[:, 1]
+        candidate = (x >= band_lo) & (x <= band_hi) & (z >= z_lo) & (z <= z_hi)
+        step = np.clip(np.floor((z[candidate] - z_lo) / THREAD_STEP).astype(int), 0, len(zs) - 1)
+        after = np.clip(step + 1, 0, len(zs) - 1)
+        profile = np.fmax(series[step], series[after])
+        on_boundary = ~np.isnan(profile) & (x[candidate] <= profile + CREST_RUN)
+        radii_all += x[candidate][on_boundary].tolist()
         valid = ~np.isnan(series)
         radii_all += series[valid].tolist()
         found: list[float] = []

@@ -96,8 +96,10 @@ async function main() {
     const file = join(records, recordName(s.engine, s.prompt, s.run))
     if (!existsSync(file)) return true
     const record = parseRecord(JSON.parse(readFileSync(file, 'utf8')), file)
-    if (record.batch !== batch || record.settings.appCommit !== appCommit) {
-      throw new Error(`${file} is from batch ${record.batch} at ${record.settings.appCommit.slice(0, 7)}, not ${batch} at ${appCommit.slice(0, 7)}`)
+    const same = record.engine === s.engine && record.prompt === s.prompt && record.run === s.run
+    if (!same || record.batch !== batch || record.settings.appCommit !== appCommit) {
+      const was = `${record.engine} ${record.prompt} r${record.run} of batch ${record.batch} at ${record.settings.appCommit.slice(0, 7)}`
+      throw new Error(`${file} holds ${was}, not ${s.engine} ${s.prompt} r${s.run} of ${batch} at ${appCommit.slice(0, 7)}`)
     }
     return false
   })
@@ -144,9 +146,23 @@ async function main() {
         keep()
         continue
       }
+      // Rules section 4: a program lost while the scorer runs is an infrastructure failure too. The scorer needs uv, the
+      // slicer, and Bambu Studio, so a score taken while one went missing is not kept.
+      const scored = await scoreAttempt(p, paths, attempt, { ...ctx(), attempts: [...attempts, { attempt: n, dir: paths.dir, startedAt, endedAt: attempt.endedAt, outcome: 'scored', cause: null }] }).then(
+        (record) => ({ record, error: null }),
+        (error: unknown) => ({ record: null, error }),
+      )
+      const lost = await missingProgram(cli)
+      if (lost !== null) {
+        log(`infrastructure: ${lost}`)
+        attempts.push({ attempt: n, dir: paths.dir, startedAt, endedAt: Date.now(), outcome: 'infrastructure', cause: `while scoring: ${lost}` })
+        keep()
+        continue
+      }
+      if (scored.record === null) throw scored.error
       attempts.push({ attempt: n, dir: paths.dir, startedAt, endedAt: attempt.endedAt, outcome: 'scored', cause: null })
       keep()
-      const record = await scoreAttempt(p, paths, attempt, ctx())
+      const { record } = scored
       writeRecord(records, record)
       log(`gate ${record.gate.pass ? 'passed' : 'failed'}, F ${record.scores.F.toFixed(2)}, ${record.outcome.wallMinutes.toFixed(1)} min, $${record.outcome.costUsd.toFixed(2)}`)
       return

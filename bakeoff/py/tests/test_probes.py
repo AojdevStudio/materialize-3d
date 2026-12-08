@@ -206,3 +206,16 @@ def test_line_first_skips_material_that_ends_at_from_and_finds_the_roof(top, roo
     assert found["pass"], found["values"]
     inside = run_probe(part(body), {"probe": "line_first", "xys": [[0.0, 0.0]], "from": top / 2, "min": top / 2 - 0.01, "max": top / 2 + 0.01})
     assert inside["pass"], inside["values"]
+
+
+def test_a_textured_lid_reads_its_thread_and_not_its_grip():
+    # A right-hand internal thread inside a lid whose outer grip has deep valleys inside the radius band.
+    pitch, radius, depth, height = 4.0, 34.6, 0.8, 16.0
+    screw = m.Manifold.extrude(m.CrossSection.circle(radius, SEGMENTS).translate([depth, 0]), height + 2, int((height + 2) / pitch * 180), 360 * (height + 2) / pitch).translate([0, 0, -1])
+    lid = m.Manifold.cylinder(height, 38, 38, SEGMENTS)
+    for k in range(24):
+        a = 2 * math.pi * k / 24
+        lid -= m.Manifold.cylinder(height + 2, 1.9, 1.9, 64).translate([38 * math.cos(a), 38 * math.sin(a), -1])
+    spec = {"probe": "thread", "kind": "internal", "z_range": [5.0, 14.0], "radius_band": [32.8, 36.4], "minor": 2 * (radius - depth), "major": 2 * (radius + depth), "pitch": pitch, "phase": pitch / 8, "tol": {"minor": 0.1, "major": 0.1, "pitch": 0.05, "phase": 0.1}}
+    found = run_probe(part(lid - screw), spec)
+    assert found["pass"], (found["values"], found["detail"])
