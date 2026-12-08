@@ -7,12 +7,12 @@
  * time, in that order. A slot with a record is done, so a stopped batch resumes with the first slot that has none. An
  * attempt that ends on infrastructure is logged and run again, at most twice. A third scores the slot as a failure.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { BAKEOFF_DIR, BAMBU_VERSION, PRINTER, prompt as promptById, PROMPTS, REPO_DIR } from './frozen'
-import { parseRecord, recordName } from './record'
+import { parseRecord, recordName, writeAtomic, writeRecord } from './record'
 import { delivered, infrastructureLimit, scoreAttempt, type ScoreContext } from './score'
 import { ENGINES, type Engine, type Slot, slotOrder } from './seed'
 import { runSlicer, SLICER } from './sidecar'
@@ -89,14 +89,24 @@ async function main() {
   const wantRuns = values.runs === undefined ? [1, 2, 3] : values.runs.split(',').map(Number)
   // The order comes from the full list, so a partial batch runs its slots in their places in it.
   const order = slotOrder([engine], ids, [1, 2, 3]).filter((s) => wantPrompts.includes(s.prompt) && wantRuns.includes(s.run))
-  const todo = order.filter((s) => !existsSync(join(records, recordName(s.engine, s.prompt, s.run))))
+  const appCommit = (await sh(['git', 'rev-parse', 'HEAD'])).out
+  // A slot is done only by a whole record of this batch on this commit (rules sections 10 and 11). Any other file in
+  // its place stops the batch, so it is never taken for done or written over.
+  const todo = order.filter((s) => {
+    const file = join(records, recordName(s.engine, s.prompt, s.run))
+    if (!existsSync(file)) return true
+    const record = parseRecord(JSON.parse(readFileSync(file, 'utf8')), file)
+    if (record.batch !== batch || record.settings.appCommit !== appCommit) {
+      throw new Error(`${file} is from batch ${record.batch} at ${record.settings.appCommit.slice(0, 7)}, not ${batch} at ${appCommit.slice(0, 7)}`)
+    }
+    return false
+  })
   const limited = values.limit === undefined ? todo : todo.slice(0, Number(values.limit))
   console.log(`batch ${batch}: ${order.length} slots, ${order.length - todo.length} with records, running ${limited.length}`)
 
   const cli = bambuCli()
   const presetCache = join(SCRATCH, batch, 'preset-cache')
   const studio = await preflight(engine, cli, presetCache)
-  const appCommit = (await sh(['git', 'rev-parse', 'HEAD'])).out
   const env: Omit<SlotEnv, 'delivered'> = { anthropic: anthropic(), bambuCli: cli, presetCache, appVersion: `bakeoff-${appCommit.slice(0, 12)}` }
 
   const runSlot = async (slot: Slot) => {
@@ -104,9 +114,15 @@ async function main() {
     const slotDir = join(SCRATCH, batch, slot.engine, slot.prompt, String(slot.run))
     mkdirSync(slotDir, { recursive: true })
     const log = (line: string) => console.log(`[${slot.engine} ${slot.prompt} r${slot.run}] ${line}`)
-    // An attempt folder left by a stopped batch was cut off by the harness, outside the agent's tools.
+    // Each attempt is logged when it ends, so a resumed batch keeps the causes. An attempt folder with no log entry was
+    // cut off by the harness itself, outside the agent's tools (rules section 4).
+    const logFile = join(slotDir, 'attempts.json')
+    const logged: ScoreContext['attempts'] = existsSync(logFile) ? (JSON.parse(readFileSync(logFile, 'utf8')) as ScoreContext['attempts']) : []
     const earlier = readdirSync(slotDir).filter((n) => /^attempt-\d+$/.test(n)).map((n) => Number(n.slice(8))).sort((a, b) => a - b)
-    const attempts: ScoreContext['attempts'] = earlier.map((n) => ({ attempt: n, dir: join(slotDir, `attempt-${n}`), startedAt: 0, endedAt: 0, outcome: 'infrastructure' as const, cause: 'the harness stopped during this attempt' }))
+    const attempts: ScoreContext['attempts'] = earlier.map(
+      (n) => logged.find((a) => a.attempt === n && a.outcome === 'infrastructure') ?? { attempt: n, dir: join(slotDir, `attempt-${n}`), startedAt: 0, endedAt: 0, outcome: 'infrastructure' as const, cause: 'the harness stopped during this attempt' },
+    )
+    const keep = () => writeAtomic(logFile, JSON.stringify(attempts, null, 2))
     const ctx = (): ScoreContext => ({ batch, engine: slot.engine, run: slot.run, appCommit, bambuStudio: studio, bambuCli: cli, presetCache, attempts })
     while (attempts.length < MAX_ATTEMPTS) {
       const n = (attempts.at(-1)?.attempt ?? 0) + 1
@@ -117,9 +133,19 @@ async function main() {
       if (attempt.kind === 'infrastructure') {
         log(`infrastructure: ${attempt.cause}`)
         attempts.push({ attempt: n, dir: paths.dir, startedAt, endedAt: Date.now(), outcome: 'infrastructure', cause: attempt.cause })
+        keep()
+        continue
+      }
+      // Rules section 4: a required program gone after the preflight reruns the slot, as the scorer needs them too.
+      const gone = await missingProgram(cli)
+      if (gone !== null) {
+        log(`infrastructure: ${gone}`)
+        attempts.push({ attempt: n, dir: paths.dir, startedAt, endedAt: Date.now(), outcome: 'infrastructure', cause: gone })
+        keep()
         continue
       }
       attempts.push({ attempt: n, dir: paths.dir, startedAt, endedAt: attempt.endedAt, outcome: 'scored', cause: null })
+      keep()
       const record = await scoreAttempt(p, paths, attempt, ctx())
       writeRecord(records, record)
       log(`gate ${record.gate.pass ? 'passed' : 'failed'}, F ${record.scores.F.toFixed(2)}, ${record.outcome.wallMinutes.toFixed(1)} min, $${record.outcome.costUsd.toFixed(2)}`)
@@ -127,6 +153,7 @@ async function main() {
     }
     const last = attempts.at(-1)
     if (last !== undefined) last.outcome = 'infrastructure_limit'
+    keep()
     writeRecord(records, infrastructureLimit(p, ctx()))
     log('three infrastructure failures: scored as a failure')
   }
@@ -139,9 +166,12 @@ async function main() {
   )
 }
 
-function writeRecord(dir: string, record: unknown) {
-  const parsed = parseRecord(record, 'a new record')
-  writeFileSync(join(dir, recordName(parsed.engine, parsed.prompt, parsed.run)), `${JSON.stringify(parsed, null, 2)}\n`)
+/** The first required program that is gone, or null. */
+async function missingProgram(cli: string): Promise<string | null> {
+  if (!existsSync(cli)) return `Bambu Studio is gone: ${cli}`
+  if (!existsSync(SLICER)) return `the slicer is gone: ${SLICER}`
+  if ((await sh(['uv', '--version']).catch(() => ({ code: 1 }))).code !== 0) return 'uv is gone'
+  return null
 }
 
 if (import.meta.main) await main()

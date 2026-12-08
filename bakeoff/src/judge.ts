@@ -8,15 +8,18 @@
  * 6-letter id, in the seeded order. File names and PNG metadata carry no engine name. The key from id to run stays
  * outside the prompt folders and never goes to a judge.
  *
- * A judge's scores file is `{"<prompt id>": {"<run id>": <1 to 10> | "refused" | "error"}}`. A run's V is the median of
- * the judges that scored it, from at least 2. A prompt with a gate-passing run short of 2 scores drops V for every run.
+ * The scores folder holds one file per seat of the arena cross-judge pool, `sol.json`, `neon.json`, and `kimi.json`, and
+ * no other. Each is `{"<prompt id>": {"<run id>": <1 to 10> | "refused" | "error_after_retry"}}`, with an answer for
+ * every run in the key. A judge that errors gets one retry before the dispatcher writes `error_after_retry`. A refusal
+ * gets none. A run's V is the median of the judges that scored it, from at least 2. A prompt with a gate-passing run
+ * short of 2 scores drops V for every run of that prompt.
  */
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { map, num, oneOf, str, union, compile, arr, obj, int } from '@earendil-works/pi-schema'
 import { prompt as promptById } from './frozen'
-import { type BakeoffRecord, readRecords, recordName } from './record'
+import { type BakeoffRecord, readRecords, writeRecord } from './record'
 import { blindOrder, ENGINES, type Engine } from './seed'
 import { runScore, visual } from './verdict'
 import { VIEWS } from './render'
@@ -73,12 +76,18 @@ function packets(records: BakeoffRecord[], out: string) {
 }
 
 const keyFile = compile(map(arr(obj({ id: str(), engine: oneOf(ENGINES), run: int() }))))
-const scoresFile = compile(map(map(union([num({ minimum: 1, maximum: 10 }), oneOf(['refused', 'error'])]))))
+/** The three seats of the arena cross-judge pool (rules section 8): GPT-6.2 Sol, Gemini 4 Neon, Kimi K3.1 Pro. */
+export const JUDGE_SEATS = ['sol', 'neon', 'kimi'] as const
+const scoresFile = compile(map(map(union([num({ minimum: 1, maximum: 10 }), oneOf(['refused', 'error_after_retry'])]))))
 
 function importScores(dir: string, records: BakeoffRecord[], keyPath: string, scoresDir: string) {
   const key: unknown = JSON.parse(readFileSync(keyPath, 'utf8'))
   if (!keyFile.check(key)) throw new Error(`${keyPath} is not a key file`)
   const judges = readdirSync(scoresDir).filter((n) => n.endsWith('.json')).sort()
+  const seats = JUDGE_SEATS.map((seat) => `${seat}.json`)
+  if (judges.length !== seats.length || !seats.every((seat) => judges.includes(seat))) {
+    throw new Error(`the scores folder must hold exactly ${seats.join(', ')}, and holds ${judges.join(', ') || 'nothing'}`)
+  }
   const byRun = new Map<string, BakeoffRecord['scores']['judges']>()
   for (const name of judges) {
     const scores: unknown = JSON.parse(readFileSync(join(scoresDir, name), 'utf8'))
@@ -86,6 +95,7 @@ function importScores(dir: string, records: BakeoffRecord[], keyPath: string, sc
     for (const [prompt, rows] of Object.entries(key)) {
       for (const row of rows) {
         const given = scores[prompt]?.[row.id]
+        if (given === undefined) throw new Error(`${name} has no answer for ${prompt} ${row.id}: every run gets a score, a refusal, or an error after its retry`)
         const entry = { judge: name.replace(/\.json$/, ''), score: typeof given === 'number' ? given : null, status: given === undefined ? 'missing' : typeof given === 'number' ? 'scored' : given }
         const k = `${row.engine}/${prompt}/${row.run}`
         byRun.set(k, [...(byRun.get(k) ?? []), entry])
@@ -105,7 +115,7 @@ function importScores(dir: string, records: BakeoffRecord[], keyPath: string, sc
     const V = dropped.has(r.prompt) ? ('dropped' as const) : (r.scores.V ?? 0)
     r.scores.score = runScore(r.category, r.gate.pass, r.scores.F, V, r.scores.E)
     r.notes = [...(r.notes ?? []).filter((n) => !n.startsWith('V dropped')), ...(dropped.has(r.prompt) ? ['V dropped for this prompt: a gate-passing run had fewer than 2 judge scores'] : [])]
-    writeFileSync(join(dir, recordName(r.engine, r.prompt, r.run)), `${JSON.stringify(r, null, 2)}\n`)
+    writeRecord(dir, r)
   }
 }
 

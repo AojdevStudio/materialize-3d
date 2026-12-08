@@ -33,13 +33,14 @@ const chatEvent = compile(
       type: lit('chat'),
       project: str(),
       running: bool(),
+      seq: int(),
       waiting: nullable(obj({ kind: str(), detail: opt(str()), fix: opt(str()) }, { open: true })),
       entries: arr(obj({ id: int(), kind: str() }, { open: true })),
     },
     { open: true },
   ),
 )
-export type ChatState = { project: string; running: boolean; waiting: { kind: string; detail?: string; fix?: string } | null; entries: { id: number; kind: string }[] }
+export type ChatState = { project: string; running: boolean; seq: number; waiting: { kind: string; detail?: string; fix?: string } | null; entries: { id: number; kind: string }[] }
 
 export function sha256(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -79,6 +80,9 @@ export class Sidecar {
   readonly #slices = new Map<string, Promise<unknown>>()
   readonly #keychain = new Map<string, string>()
   readonly receipts: SliceReceipt[] = []
+  /** Set when a required program went missing during the run. */
+  programMissing: string | null = null
+  readonly #stop = new AbortController()
   #next = 1
   #ready = Promise.withResolvers<void>()
   #chatListeners = new Set<(state: ChatState) => void>()
@@ -222,8 +226,13 @@ export class Sidecar {
       return existsSync(path) ? sha256(path) : null
     }
     const startedAt = Date.now()
-    const inputSha = Object.fromEntries(inputs.map((rel) => [normalize(rel), shaOf(rel)]))
-    const answer = await runSlicer(this.#o.bambuCli, [], { dir, cache: this.#o.presetCache, inputs, output, printer: params.printer })
+    const before = inputs.map(shaOf)
+    const answer = await runSlicer(this.#o.bambuCli, [], { dir, cache: this.#o.presetCache, inputs, output, printer: params.printer }, this.#stop.signal)
+    // An input that changed while Bambu read it has no one hash at slice time, so it records none and fails delivery.
+    const after = inputs.map(shaOf)
+    const inputSha = Object.fromEntries(inputs.map((rel, i) => [normalize(rel), before[i] === after[i] ? (before[i] ?? null) : null]))
+    // Rules section 4: a required program gone after the preflight is an infrastructure failure, not the engine's.
+    if (!answer.ok && !existsSync(this.#o.bambuCli)) this.programMissing = `Bambu Studio is gone: ${this.#o.bambuCli}`
     const receipt: SliceReceipt = {
       operation: params.operation,
       startedAt,
@@ -244,6 +253,8 @@ export class Sidecar {
 
   /** Ends the sidecar as Rust does to quit: stdin closes. A sidecar still running after `graceMs` is killed. */
   async close(graceMs = 20_000): Promise<number> {
+    // A slice still running when the run ends is ended with it, Bambu Studio and all.
+    this.#stop.abort()
     try {
       this.#process.stdin.end()
     } catch {
@@ -258,17 +269,41 @@ export class Sidecar {
 
 export type SlicerAnswer = { ok: true; studio: string; sliced?: unknown } | { ok: false; studio: string | null; error: string }
 
-/** One run of `bakeoff-slice`, with the validated Bambu Studio named by `BAMBU_STUDIO_CLI`. */
-export async function runSlicer(bambuCli: string, flags: string[], request: object): Promise<SlicerAnswer> {
-  const child = Bun.spawn([SLICER, ...flags], {
+/** How long one slice may run before it is ended, Bambu Studio and all. Longer than any slice the bake-off makes. */
+export const SLICE_TIMEOUT_MS = 20 * 60_000
+
+/**
+ * One run of `bakeoff-slice`, with the validated Bambu Studio named by `BAMBU_STUDIO_CLI`. It runs in a process group of
+ * its own, so a timeout or `stop` ends Bambu Studio with it.
+ */
+export async function runSlicer(bambuCli: string, flags: string[], request: object, stop?: AbortSignal): Promise<SlicerAnswer> {
+  const child = Bun.spawn(['setsid', SLICER, ...flags], {
     env: { ...pick(process.env, KEPT_ENV), BAMBU_STUDIO_CLI: bambuCli },
     stdin: new TextEncoder().encode(JSON.stringify(request)),
     stdout: 'pipe',
     stderr: 'pipe',
   })
-  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-  if (code !== 0) return { ok: false, studio: null, error: `bakeoff-slice exited with ${code}: ${err.slice(-2000)}` }
-  return JSON.parse(out) as SlicerAnswer
+  let ended: string | null = null
+  const end = (why: string) => {
+    ended = why
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+    } catch {
+      // The group already ended.
+    }
+  }
+  const timer = setTimeout(() => end(`the slice ran past ${SLICE_TIMEOUT_MS / 60_000} minutes`), SLICE_TIMEOUT_MS)
+  const onStop = () => end('the run ended while the slice ran')
+  stop?.addEventListener('abort', onStop)
+  try {
+    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    if (ended !== null) return { ok: false, studio: null, error: ended }
+    if (code !== 0) return { ok: false, studio: null, error: `bakeoff-slice exited with ${code}: ${err.slice(-2000)}` }
+    return JSON.parse(out) as SlicerAnswer
+  } finally {
+    clearTimeout(timer)
+    stop?.removeEventListener('abort', onStop)
+  }
 }
 
 function pick(env: NodeJS.ProcessEnv, names: readonly string[]): Record<string, string> {

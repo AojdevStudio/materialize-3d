@@ -92,31 +92,43 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
     const watchers = new Set<(state: ChatState) => void>()
     // A chat event carries only the entries new since the last one, so the harness keeps every entry it was shown.
     const shown = new Map<number, ChatState['entries'][number]>()
+    // Chat reads can arrive out of order. An event older than one already taken is dropped.
+    let newest = -1
     sidecar.onChat((s) => {
       if (project !== '' && s.project !== project) return
+      if (s.seq < newest) return
+      newest = s.seq
       for (const entry of s.entries) shown.set(entry.id, entry)
       latest = { ...s, entries: [...shown.values()].sort((a, b) => a.id - b.id) }
       for (const w of watchers) w(latest)
     })
 
     let firstMessageAt = 0
+    /** When the last turn ended: the end of the run's wall time (rules section 1). */
+    let lastTurnEndedAt = 0
     let turns = 0
     /** Sends one message and resolves when its turn ends, a cap is crossed, or the sidecar ends. */
     const turn = async (send: () => Promise<string>): Promise<TurnEnd> => {
       const before = Math.max(0, ...(latest?.entries.filter((e) => e.kind === 'user').map((e) => e.id) ?? []))
       const idle = Promise.withResolvers<TurnEnd>()
+      // The turn ended when the chat is idle after an answer to this message. An answer with no text and no call is
+      // hidden from the chat's entries, so the transcript the observer copied counts too.
+      const answered = (sent: number) => modelCalls(readObserve(paths.observe)).some((c) => c.entryId > sent)
       const check = (s: ChatState) => {
         const sent = s.entries.find((e) => e.kind === 'user' && e.id > before)
         if (sent === undefined || s.running) return
-        if (s.waiting !== null || s.entries.some((e) => e.kind === 'assistant' && e.id > sent.id)) idle.resolve({ kind: 'idle', state: s })
+        if (s.waiting !== null || s.entries.some((e) => e.kind === 'assistant' && e.id > sent.id) || answered(sent.id)) {
+          lastTurnEndedAt = Date.now()
+          idle.resolve({ kind: 'idle', state: s })
+        }
       }
       watchers.add(check)
-      if (firstMessageAt === 0) firstMessageAt = Date.now()
       project = await send()
       turns++
       if (latest !== undefined) check(latest)
       const caps = new Promise<TurnEnd>((resolve) => {
         const tick = setInterval(() => {
+          if (latest !== undefined) check(latest)
           if (Date.now() - firstMessageAt > WALL_CAP_MS) resolve({ kind: 'cap', ended: 'wall_cap' })
           const calls = modelCalls(readObserve(paths.observe))
           if (calls.length > MODEL_CALL_CAP) resolve({ kind: 'cap', ended: 'call_cap' })
@@ -134,6 +146,8 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
     let continuations = 0
     let end = await turn(async () => {
       const { rev } = await sidecar.call<{ rev: number }>('drafts.set', { key: 'new', text: firstMessage(prompt), attachments: [] })
+      // The wall time starts with the send of the first message.
+      firstMessageAt = Date.now()
       const sent = await sidecar.call<{ project: { id: string } }>('chat.send', { key: 'new', rev, pair: { lead: LEAD, helper: null } })
       log(`sent the first message to project ${sent.project.id}`)
       return sent.project.id
@@ -141,7 +155,9 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
     const projectDir = () => join(paths.projects, project)
     for (;;) {
       if (end.kind === 'exited') return { kind: 'infrastructure', cause: `the sidecar exited with ${end.code} during a turn` }
+      if (sidecar.programMissing !== null) return { kind: 'infrastructure', cause: sidecar.programMissing }
       if (end.kind === 'cap') {
+        lastTurnEndedAt = Date.now()
         log(`stopped: ${end.ended}`)
         await sidecar.call('chat.stop', { project }).catch(() => undefined)
         return finish(end.ended, null)
@@ -165,7 +181,7 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
     }
 
     async function finish(ended: Ended, error: string | null): Promise<Attempt> {
-      const endedAt = Date.now()
+      const endedAt = lastTurnEndedAt
       // The observer reads the transcript every half second. Wait for it to hold the last entry the chat showed.
       const last = Math.max(0, ...(latest?.entries.map((e) => e.id) ?? [0]))
       for (let i = 0; i < 40; i++) {

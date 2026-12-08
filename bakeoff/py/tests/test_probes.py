@@ -180,3 +180,17 @@ def test_blind_holes_that_end_at_their_depth_pass_ends_by(depth, spacing):
     assert found["pass"], [v for v in found["values"] if not v["pass"]]
     deeper = run_probe(part(bar), {**spec, "ends_by": depth - 0.5})
     assert not deeper["pass"]
+
+
+def test_an_empty_section_fails_point_inside_as_missing():
+    plate = part(m.Manifold.cube([40, 24, 3]).translate([-20, -12, 0]))
+    found = run_probe(plate, {"probe": "point_inside", "section": {"z": 3.5}, "point": [-18.5, 0.0], "expect": False})
+    assert not found["pass"] and found["missing"] == 1
+
+
+def test_a_plain_bore_gives_its_diameters_and_misses_pitch_and_phase():
+    bore = part(m.Manifold.cylinder(16, 38, 38, SEGMENTS) - m.Manifold.cylinder(20, 34, 34, SEGMENTS).translate([0, 0, -2]))
+    spec = {"probe": "thread", "kind": "internal", "z_range": [5.0, 14.0], "radius_band": [32.8, 36.4], "minor": 68.0, "major": 68.0, "pitch": 4.0, "phase": 0.5, "tol": {"minor": 0.05, "major": 0.05, "pitch": 0.1, "phase": 0.15}}
+    values = {v["name"]: v for v in run_probe(bore, spec)["values"]}
+    assert values["minor"]["pass"] and values["major"]["pass"]
+    assert values["pitch"]["missing"] and values["phase"]["missing"]

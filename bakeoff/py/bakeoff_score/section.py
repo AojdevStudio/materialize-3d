@@ -61,47 +61,56 @@ def _segments(triangles: np.ndarray, plane: str, value: float) -> np.ndarray:
 
 
 def _loops(segments: np.ndarray) -> list[np.ndarray]:
-    """The closed loops the segments join into. A chain that does not close is dropped."""
+    """The closed loops the segments join into. Two ends join, and a chain closes, only where the ends lie within
+    0.000001 mm of each other, measured. A chain that does not close is dropped.
+
+    Both triangles of a shared edge compute its point the same way, so twin ends are almost always equal to the bit and
+    join by an exact lookup. Only an end with no exact twin is searched for by distance."""
     if len(segments) == 0:
         return []
-    keys = np.round(segments / JOIN).astype(np.int64)
-    ends: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    exact: dict[tuple[float, float], list[tuple[int, int]]] = {}
+    grid: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    cells = np.floor(segments / JOIN).astype(np.int64)
     for s in range(len(segments)):
         for e in (0, 1):
-            ends.setdefault((int(keys[s, e, 0]), int(keys[s, e, 1])), []).append((s, e))
+            exact.setdefault((float(segments[s, e, 0]), float(segments[s, e, 1])), []).append((s, e))
+            grid.setdefault((int(cells[s, e, 0]), int(cells[s, e, 1])), []).append((s, e))
 
-    def partners(key: tuple[int, int]) -> list[tuple[int, int]]:
-        found = list(ends.get(key, []))
-        # A point a rounding step off its twin still joins, within the 0.000001 mm the rules give.
-        if len(found) < 2:
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    if dx or dy:
-                        found += ends.get((key[0] + dx, key[1] + dy), [])
-        return found
+    def near(a: np.ndarray, b: np.ndarray) -> bool:
+        return float(np.hypot(*(a - b))) <= JOIN
 
     used = np.zeros(len(segments), dtype=bool)
+
+    def partner(point: np.ndarray) -> tuple[int, int] | None:
+        found = next(((s, e) for s, e in exact.get((float(point[0]), float(point[1])), []) if not used[s]), None)
+        if found is not None:
+            return found
+        # Ends within the join distance lie in this grid cell or one of its eight neighbors.
+        cx, cy = (int(v) for v in np.floor(point / JOIN))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for s, e in grid.get((cx + dx, cy + dy), []):
+                    if not used[s] and near(segments[s, e], point):
+                        return (s, e)
+        return None
+
     loops = []
     for start in range(len(segments)):
         if used[start]:
             continue
         used[start] = True
         chain = [segments[start, 0], segments[start, 1]]
-        first_key = (int(keys[start, 0, 0]), int(keys[start, 0, 1]))
-        key = (int(keys[start, 1, 0]), int(keys[start, 1, 1]))
         closed = False
         while True:
-            if np.all(np.abs(np.array(key) - np.array(first_key)) <= 1) and len(chain) > 2:
+            if len(chain) > 3 and (np.array_equal(chain[-1], chain[0]) or near(chain[-1], chain[0])):
                 closed = True
                 break
-            step = next(((s, e) for s, e in partners(key) if not used[s]), None)
+            step = partner(chain[-1])
             if step is None:
                 break
             s, e = step
             used[s] = True
-            other = 1 - e
-            chain.append(segments[s, other])
-            key = (int(keys[s, other, 0]), int(keys[s, other, 1]))
+            chain.append(segments[s, 1 - e])
         if closed:
             loops.append(np.array(chain[:-1]))
     return loops

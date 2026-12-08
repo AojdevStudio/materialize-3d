@@ -5,12 +5,12 @@
  *
  *   bun bakeoff/src/rescore.ts --records bakeoff/baseline
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { bambuCli, SCRATCH } from './batch'
 import { prompt as promptById } from './frozen'
-import { parseRecord, readRecords, recordName } from './record'
+import { readRecords, writeRecord } from './record'
 import { scoreAttempt } from './score'
 import type { SliceReceipt } from './sidecar'
 import { attemptPaths } from './slot'
@@ -56,11 +56,10 @@ async function main() {
         attempts: record.attempts,
       },
     )
-    // What the run made does not change: its renders and judge scores stay. A run score built on the old F is cleared,
-    // and `judge.ts import` builds it again.
-    const kept = { ...again, renders: record.renders, scores: { ...again.scores, V: record.scores.V, judges: record.scores.judges, score: null } }
-    const file = join(dir, recordName(record.engine, record.prompt, record.run))
-    writeFileSync(file, `${JSON.stringify(parseRecord(kept, file), null, 2)}\n`)
+    // What the run made does not change: its renders and judge scores stay. A passing run's score built on the old F is
+    // cleared, and `judge.ts import` builds it again. A failing run scores 0.
+    const kept = { ...again, renders: record.renders, scores: { ...again.scores, V: record.scores.V, judges: record.scores.judges, score: again.scores.score } }
+    writeRecord(dir, kept)
     const changed = again.scores.F !== record.scores.F || again.gate.pass !== record.gate.pass
     console.log(`${record.engine} ${record.prompt} r${record.run}: gate ${again.gate.pass ? 'pass' : 'fail'}, F ${again.scores.F.toFixed(2)}${changed ? ` (was gate ${record.gate.pass ? 'pass' : 'fail'}, F ${record.scores.F.toFixed(2)})` : ''}`)
   }

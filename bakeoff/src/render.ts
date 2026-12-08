@@ -3,15 +3,15 @@
  *
  *   bun bakeoff/src/render.ts --records bakeoff/baseline
  *
- * A record renders only its own run's meshes, from its own attempt folder. A record whose parts are not all there has
- * nothing to render.
+ * A record renders only its own run's meshes, from its own attempt folder. Only gate-passing runs are rendered, as
+ * only they go to the judges (rules section 8). Each render starts from an empty folder, and a Blender error fails it.
  */
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { BAKEOFF_DIR, prompt as promptById } from './frozen'
-import { parseRecord, readRecords, recordName } from './record'
+import { readRecords, writeRecord } from './record'
 import { sha256 } from './sidecar'
 
 export const BLENDER = process.env.BAKEOFF_BLENDER ?? join(homedir(), '.local', 'bin', 'blender')
@@ -34,23 +34,21 @@ async function main() {
   if (found !== BLENDER_VERSION) throw new Error(`the renderer needs Blender ${BLENDER_VERSION}, found ${found} at ${BLENDER}`)
   for (const record of readRecords(dir)) {
     const p = promptById(record.prompt)
-    if (record.artifacts.project === null) continue
+    if (!record.gate.pass || record.artifacts.project === null) continue
     const project = join(record.artifacts.dir, 'projects', record.artifacts.project)
     const parts = p.parts.map((name) => join(project, name))
     if (!parts.every((path) => existsSync(path))) continue
     // The renders show the files the record measured.
     if (!p.parts.every((name) => record.artifacts.stl[name] === sha256(join(project, name)))) throw new Error(`${record.prompt} r${record.run}: an STL changed since it was scored`)
     const out = join(record.artifacts.dir, 'renders')
+    rmSync(out, { recursive: true, force: true })
     const request = join(record.artifacts.dir, 'render.json')
     writeFileSync(request, JSON.stringify({ parts, out }))
-    const child = Bun.spawn([BLENDER, '--factory-startup', '-b', '--python', SCRIPT, '--', request], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([BLENDER, '--factory-startup', '-b', '--python-exit-code', '1', '--python', SCRIPT, '--', request], { stdout: 'pipe', stderr: 'pipe' })
     const [log, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
     if (code !== 0 || !VIEWS.every((v) => existsSync(join(out, `${v}.png`)))) throw new Error(`rendering ${record.prompt} r${record.run} failed:\n${log.slice(-2000)}`)
     record.renders = VIEWS.map((view) => ({ view, path: join(out, `${view}.png`), sha256: sha256(join(out, `${view}.png`)) }))
-    const file = join(dir, recordName(record.engine, record.prompt, record.run))
-    // Read back through the schema before writing, so a record never leaves this tool malformed.
-    parseRecord(JSON.parse(JSON.stringify(record)), file)
-    writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`)
+    writeRecord(dir, record)
     console.log(`rendered ${record.engine} ${record.prompt} r${record.run}`)
   }
 }

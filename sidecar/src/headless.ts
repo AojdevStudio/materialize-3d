@@ -12,7 +12,7 @@
  */
 import { createHash } from 'node:crypto'
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import type { Context } from '@earendil-works/chord'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { Conversation, ConversationId, EntryRecord, ToolRegistration } from '@earendil-works/pi-durable'
@@ -41,10 +41,14 @@ function meshes(root: string): Record<string, string> {
   return found
 }
 
-/** What the log keeps of a call's arguments: the paths a file tool names, and every small argument of the others. */
-function argsShown(name: string, args: unknown): unknown {
-  if (name === 'write' || name === 'edit' || name === 'read') return { path: (args as { path?: unknown }).path }
-  return args
+/**
+ * What the log keeps of a call's arguments: the path a file tool names, relative to the project folder as the mesh
+ * hashes are, so `/abs/project/cap.stl` and `cap.stl` read the same. The other tools keep their small arguments.
+ */
+function argsShown(name: string, args: unknown, root: string | undefined): unknown {
+  if (name !== 'write' && name !== 'edit' && name !== 'read') return args
+  const path = (args as { path?: unknown }).path
+  return { path: typeof path === 'string' && root !== undefined ? relative(root, resolve(root, path)) : path }
 }
 
 function observer(log: string) {
@@ -56,7 +60,7 @@ function observer(log: string) {
       // A call with no project folder (none in a bake-off run) has nothing to hash.
       const root = api.env instanceof ProjectEnv ? api.env.cwd : undefined
       const call = { callId: api.callId, operation: operationId(String(api.taskId), api.callId), name: tool.name }
-      write({ t: 'start', ...call, args: argsShown(tool.name, args), meshes: root === undefined ? {} : meshes(root) })
+      write({ t: 'start', ...call, args: argsShown(tool.name, args, root), meshes: root === undefined ? {} : meshes(root) })
       let isError = true
       try {
         const result = await tool.execute(args, api, callContext)

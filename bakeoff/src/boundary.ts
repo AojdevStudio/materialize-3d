@@ -4,9 +4,12 @@
  * exempt.
  *
  * The observer hashed every mesh file when each tool call started and when it ended. Pi runs a step's calls in parallel,
- * so a change seen inside one call's window may be another call's. A change goes to the call that names the file (a
- * file tool's `path`, a slice's `output`), else to an engine tool whose window saw it, else to the call itself. A change
- * seen while no call ran goes to no tool, and fails.
+ * so a change seen inside one call's window may be another call's:
+ * - A file tool that succeeded on a mesh path wrote that mesh, so it fails the boundary, whatever else ran beside it.
+ *   A file tool that failed wrote nothing.
+ * - A `print/` 3MF change inside a slice's window is the slice's own: its output, or Bambu's staging file beside it.
+ * - Any other change goes to an engine tool whose window saw it, else to the call itself.
+ * - A change seen while no call ran goes to no tool, and fails.
  */
 import { normalize } from 'node:path'
 import type { CallEnd, CallStart, ObserveLine } from './observe'
@@ -14,6 +17,9 @@ import type { CallEnd, CallStart, ObserveLine } from './observe'
 export const ENGINE_TOOLS = { manifold: ['run'], blender: [] as string[] } as const
 
 const FILE_TOOLS = new Set(['write', 'edit'])
+/** The mesh files rules section 1 names. */
+export const MESH = /\.(stl|obj|ply|off|glb|gltf|fbx|3mf|blend)$/i
+const PRINT_3MF = /^print\/.*\.3mf$/i
 
 export interface Change {
   path: string
@@ -35,13 +41,6 @@ interface Call {
 
 const changedPaths = (before: Record<string, string>, after: Record<string, string>) =>
   new Set(Object.keys(after).filter((p) => before[p] !== after[p]))
-
-const named = (call: Call): string | undefined => {
-  const args = call.start.args as { path?: unknown; output?: unknown } | undefined
-  if (FILE_TOOLS.has(call.start.name) && typeof args?.path === 'string') return normalize(args.path)
-  if (call.start.name === 'slice' && typeof args?.output === 'string') return normalize(args.output)
-  return undefined
-}
 
 export function boundary(lines: readonly ObserveLine[], engineTools: readonly string[]): { pass: boolean; changes: Change[] } {
   const engine = new Set(engineTools)
@@ -69,14 +68,24 @@ export function boundary(lines: readonly ObserveLine[], engineTools: readonly st
   const all = [...calls.values()]
   const changes: Change[] = [...outside]
   for (const call of all) {
-    for (const path of call.changed) {
-      const seenBy = all.filter((other) => other.from < call.to && call.from < other.to && other.changed.has(path))
-      const writer =
-        seenBy.find((other) => named(other) === normalize(path)) ?? seenBy.find((other) => engine.has(other.start.name)) ?? call
-      if (writer !== call) continue
-      const exempt = writer.start.name === 'slice' && /^print\/.*\.3mf$/i.test(normalize(path))
-      changes.push({ path, tool: writer.start.name, operation: writer.start.operation, at: call.end?.at ?? call.start.at, exempt, allowed: exempt || engine.has(writer.start.name) })
+    const path = (call.start.args as { path?: unknown } | undefined)?.path
+    if (FILE_TOOLS.has(call.start.name) && call.end?.isError === false && typeof path === 'string' && MESH.test(path)) {
+      changes.push({ path: normalize(path), tool: call.start.name, operation: call.start.operation, at: call.end.at, exempt: false, allowed: false })
     }
   }
+  // Each change is recorded once, under the call it goes to. A slice's staging file never shows in its own window.
+  const attributed = new Map<string, Change>()
+  for (const call of all) {
+    for (const path of call.changed) {
+      const overlapping = all.filter((other) => other.from < call.to && call.from < other.to)
+      const slice = PRINT_3MF.test(normalize(path)) ? overlapping.find((other) => other.start.name === 'slice') : undefined
+      const writer = slice ?? overlapping.find((other) => engine.has(other.start.name) && other.changed.has(path)) ?? call
+      const key = `${writer.start.operation}\0${path}`
+      if (attributed.has(key)) continue
+      const exempt = writer === slice
+      attributed.set(key, { path, tool: writer.start.name, operation: writer.start.operation, at: call.end?.at ?? call.start.at, exempt, allowed: exempt || engine.has(writer.start.name) })
+    }
+  }
+  changes.push(...attributed.values())
   return { pass: changes.every((c) => c.allowed), changes: changes.sort((a, b) => a.at - b.at) }
 }

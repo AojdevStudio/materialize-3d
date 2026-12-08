@@ -54,3 +54,32 @@ test('a mesh that changed while no call ran fails the boundary', () => {
   ]
   expect(boundary(lines, ENGINE_TOOLS.manifold).pass).toBe(false)
 })
+
+const call = (id: string, name: string, args: unknown, at: number, before: Record<string, string>, after: Record<string, string>, isError = false): ObserveLine[] => [
+  { t: 'start', callId: id, operation: id, name, args, meshes: before, at },
+  { t: 'end', callId: id, operation: id, name, isError, meshes: after, at: at + 1 },
+]
+
+test('a file tool that wrote a mesh beside a run fails the boundary, and one that failed does not', () => {
+  const overlap = (isError: boolean): ObserveLine[] => [
+    { t: 'start', callId: 'r', operation: 'r', name: 'run', args: {}, meshes: {}, at: 0 },
+    { t: 'start', callId: 'w', operation: 'w', name: 'write', args: { path: 'cap.stl' }, meshes: {}, at: 1 },
+    { t: 'end', callId: 'w', operation: 'w', name: 'write', isError, meshes: { 'cap.stl': 'x' }, at: 2 },
+    { t: 'end', callId: 'r', operation: 'r', name: 'run', isError: false, meshes: { 'cap.stl': 'x' }, at: 3 },
+  ]
+  expect(boundary(overlap(false), ENGINE_TOOLS.manifold).pass).toBe(false)
+  expect(boundary(overlap(true), ENGINE_TOOLS.manifold).pass).toBe(true)
+})
+
+test("a slice's staging file seen by a call beside it is the slice's own", () => {
+  const lines: ObserveLine[] = [
+    ...call('r', 'run', {}, 0, {}, { 'cap.stl': 'x' }),
+    { t: 'start', callId: 's', operation: 's', name: 'slice', args: { inputs: ['cap.stl'], output: 'print/p.3mf' }, meshes: { 'cap.stl': 'x' }, at: 3 },
+    { t: 'start', callId: 'q', operation: 'q', name: 'read', args: { path: 'params.json' }, meshes: { 'cap.stl': 'x' }, at: 4 },
+    { t: 'end', callId: 'q', operation: 'q', name: 'read', isError: false, meshes: { 'cap.stl': 'x', 'print/.slice-ab12/out.3mf': 'y' }, at: 5 },
+    { t: 'end', callId: 's', operation: 's', name: 'slice', isError: false, meshes: { 'cap.stl': 'x', 'print/p.3mf': 'z' }, at: 6 },
+  ]
+  const result = boundary(lines, ENGINE_TOOLS.manifold)
+  expect(result.pass).toBe(true)
+  expect(result.changes.filter((c) => c.tool === 'slice').every((c) => c.exempt)).toBe(true)
+})

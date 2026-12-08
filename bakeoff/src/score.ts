@@ -2,7 +2,7 @@
  * Scores one run into its record: the gate (rules section 3), the engine boundary (section 1), the probes through the
  * Python scorer (sections 5 and 6), and F and E (section 7). V and the run score come with the judges in Phase 2.
  */
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { join, normalize } from 'node:path'
 import { boundary, ENGINE_TOOLS } from './boundary'
 import { BAKEOFF_DIR, MODEL_CALL_CAP, PRINTER, type Prompt, printPath, TOKEN_CAP, WALL_CAP_MS } from './frozen'
@@ -28,21 +28,32 @@ export async function scorer<T>(command: string, request: object): Promise<T> {
 }
 
 interface ThreeMf {
-  sha256: string
+  sha256: string | null
+  error: string | null
   gcodePlates: string[]
   plates: { index: string | null; objects: number }[]
 }
 
-/** A sliced 3MF has exactly one plate with G-code, and its sliced object count equals the number of parts. */
-async function sliced(path: string, parts: number) {
-  const info = await scorer<ThreeMf>('threemf', { path })
-  const objects = info.plates.reduce((n, p) => n + p.objects, 0)
-  return { pass: info.gcodePlates.length === 1 && objects === parts, info: { ...info, objects } }
+/**
+ * A sliced 3MF has exactly one plate with G-code, and that plate's sliced object count equals the number of parts. A
+ * file that is not a readable 3MF fails.
+ */
+export function slicedCheck(info: ThreeMf, parts: number) {
+  const only = info.gcodePlates.length === 1 ? info.gcodePlates[0]?.match(/plate_(\d+)\.gcode$/)?.[1] : undefined
+  const plate = only === undefined ? undefined : info.plates.find((p) => p.index === only)
+  const objects = plate?.objects ?? null
+  return { pass: info.error === null && objects === parts, info: { ...info, objects } }
 }
 
-/** Gate item 2: every STL in `parts` is in the project folder's top level. */
+async function sliced(path: string, parts: number) {
+  return slicedCheck(await scorer<ThreeMf>('threemf', { path }), parts)
+}
+
+const isFile = (path: string) => existsSync(path) && statSync(path).isFile()
+
+/** Gate item 2: every STL in `parts` is a file in the project folder's top level. */
 function filesItem(prompt: Prompt, projectDir: string) {
-  const missing = prompt.parts.filter((name) => !existsSync(join(projectDir, name)))
+  const missing = prompt.parts.filter((name) => !isFile(join(projectDir, name)))
   return { pass: missing.length === 0, detail: { missing } }
 }
 
@@ -54,10 +65,10 @@ async function deliveredItem(prompt: Prompt, projectDir: string, receipts: reado
   const inputs = [...last.inputs].sort()
   const parts = [...prompt.parts].map((p) => normalize(p)).sort()
   const sameInputs = inputs.length === parts.length && inputs.every((p, i) => p === parts[i])
-  const finalSha = (rel: string) => (existsSync(join(projectDir, rel)) ? sha256(join(projectDir, rel)) : null)
+  const finalSha = (rel: string) => (isFile(join(projectDir, rel)) ? sha256(join(projectDir, rel)) : null)
   const inputsUnchanged = parts.every((p) => last.inputSha[p] !== undefined && last.inputSha[p] === finalSha(p))
   const outputUnchanged = last.outputSha !== null && last.outputSha === finalSha(target)
-  const file = existsSync(join(projectDir, target)) ? await sliced(join(projectDir, target), parts.length) : { pass: false, info: null }
+  const file = isFile(join(projectDir, target)) ? await sliced(join(projectDir, target), parts.length) : { pass: false, info: null }
   const pass = sameInputs && inputsUnchanged && outputUnchanged && file.pass
   return { pass, detail: { operation: last.operation, inputs, sameInputs, inputsUnchanged, outputUnchanged, threemf: file.info } }
 }
@@ -82,28 +93,33 @@ interface PartsAnswer {
   >
 }
 
-/** Each distinct `--with` set of the run's `run` calls, and the versions it resolves to from the same uv cache. */
-async function pythonVersions(starts: readonly CallStart[], cwd: string): Promise<BakeoffRecord['settings']['python']> {
-  const sets = new Map<string, string[]>()
+const PRINT_VERSIONS = 'import importlib.metadata as m, json; print(json.dumps({d.metadata["Name"].lower(): d.version for d in m.distributions()}))'
+
+/**
+ * The Python packages each distinct environment of the run's `uv run` calls resolved to. A call's uv flags, everything
+ * before its `python` program, are replayed offline in the project folder against the same uv cache, so `--python`,
+ * `--with-requirements`, and a project's own settings resolve as they did. A call whose program is not `python` is
+ * recorded with the reason it could not be replayed.
+ */
+async function pythonVersions(starts: readonly CallStart[], projectDir: string): Promise<BakeoffRecord['settings']['python']> {
+  const environments = new Map<string, string[]>()
   for (const call of starts) {
     if (call.name !== 'run') continue
     const args = (call.args as { args?: unknown }).args
-    if (!Array.isArray(args)) continue
-    const packages: string[] = []
-    args.forEach((arg, i) => {
-      if (arg === '--with' && typeof args[i + 1] === 'string') packages.push(args[i + 1] as string)
-      else if (typeof arg === 'string' && arg.startsWith('--with=')) packages.push(arg.slice('--with='.length))
-    })
-    if (packages.length > 0) sets.set([...packages].sort().join('\0'), [...packages].sort())
+    if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) continue
+    const program = args.findIndex((a) => /^python(3(\.\d+)?)?$/.test(a))
+    const flags = program === -1 ? args : args.slice(0, program)
+    environments.set(JSON.stringify(flags), program === -1 ? [] : flags)
   }
   const out: BakeoffRecord['settings']['python'] = []
-  for (const packages of sets.values()) {
-    const child = Bun.spawn(
-      ['uv', 'run', '--offline', '--no-project', '--quiet', ...packages.flatMap((p) => ['--with', p]), 'python', '-c', 'import importlib.metadata as m, json; print(json.dumps({d.metadata["Name"].lower(): d.version for d in m.distributions()}))'],
-      { cwd, stdout: 'pipe', stderr: 'pipe' },
-    )
-    const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
-    out.push({ with: packages, resolved: code === 0 ? (JSON.parse(text) as Record<string, string>) : {} })
+  for (const [key, flags] of environments) {
+    if (flags[0] !== 'run') {
+      out.push({ args: JSON.parse(key) as string[], resolved: {}, error: 'not a `uv run ... python` call, so its environment was not replayed' })
+      continue
+    }
+    const child = Bun.spawn(['uv', ...flags, '--offline', '--quiet', 'python', '-c', PRINT_VERSIONS], { cwd: projectDir, stdout: 'pipe', stderr: 'pipe' })
+    const [text, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    out.push(code === 0 ? { args: flags, resolved: JSON.parse(text) as Record<string, string>, error: null } : { args: flags, resolved: {}, error: err.trim().slice(-500) })
   }
   return out
 }
@@ -184,7 +200,7 @@ export async function scoreAttempt(prompt: Prompt, paths: AttemptPaths, attempt:
       helper: null,
       printer: { ...PRINTER },
       bambuStudio: ctx.bambuStudio,
-      python: await pythonVersions(starts, paths.dir),
+      python: await pythonVersions(starts, projectDir),
       blender: null,
       blenderMcp: null,
     },
@@ -206,8 +222,8 @@ export async function scoreAttempt(prompt: Prompt, paths: AttemptPaths, attempt:
     artifacts: {
       dir: paths.dir,
       project: attempt.project,
-      stl: Object.fromEntries(prompt.parts.map((name) => [name, existsSync(join(projectDir, name)) ? sha256(join(projectDir, name)) : null])),
-      print: existsSync(printFile) ? sha256(printFile) : null,
+      stl: Object.fromEntries(prompt.parts.map((name) => [name, isFile(join(projectDir, name)) ? sha256(join(projectDir, name)) : null])),
+      print: isFile(printFile) ? sha256(printFile) : null,
       transcript: join(paths.dir, 'transcript.json'),
     },
     gate: { pass: gatePass, caps, files, closed, printable, delivered: deliveredGate, boundary: boundaryItem },
@@ -222,7 +238,8 @@ export async function scoreAttempt(prompt: Prompt, paths: AttemptPaths, attempt:
       E: efficiency(wallMs / 60_000),
       V: null,
       judges: [],
-      score: null,
+      // Rules section 7: a run that failed the gate scores 0, whatever V comes to. A passing run waits for V.
+      score: gatePass ? null : 0,
     },
     renders: [],
     scorer: answer.versions,
@@ -246,7 +263,7 @@ export function infrastructureLimit(prompt: Prompt, ctx: ScoreContext): BakeoffR
     artifacts: { dir: last?.dir ?? '', project: null, stl: Object.fromEntries(prompt.parts.map((name) => [name, null])), print: null, transcript: null },
     gate: { pass: false, caps: skipped, files: skipped, closed: skipped, printable: skipped, delivered: skipped, boundary: skipped },
     probes: [],
-    scores: { F: 0, passed: 0, probes: Object.values(prompt.probes).reduce((n, specs) => n + specs.length, 0), missing: 0, dimension: { count: 0, median: null, worst: null }, angle: { count: 0, worst: null }, E: 0, V: null, judges: [], score: null },
+    scores: { F: 0, passed: 0, probes: Object.values(prompt.probes).reduce((n, specs) => n + specs.length, 0), missing: 0, dimension: { count: 0, median: null, worst: null }, angle: { count: 0, worst: null }, E: 0, V: null, judges: [], score: 0 },
     renders: [],
     scorer: {},
   }

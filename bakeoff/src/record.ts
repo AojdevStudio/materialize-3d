@@ -1,5 +1,5 @@
 /** One run slot's record, the one shape every reader parses at the edge. */
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { arr, bool, compile, int, map, nullable, num, obj, oneOf, opt, type Static, str, unknown } from '@earendil-works/pi-schema'
 import { ENGINES } from './seed'
@@ -31,8 +31,8 @@ export const recordSchema = obj({
     helper: nullable(str()),
     printer: obj({ machine: str(), process: str(), filament: str(), plate: nullable(str()) }),
     bambuStudio: nullable(str()),
-    /** Each distinct `uv run --with` set the run used, and the versions it resolves to, read after the run. */
-    python: arr(obj({ with: arr(str()), resolved: map(str()) })),
+    /** Each distinct environment of the run's `uv run` calls: its uv flags, and the packages they resolve to. */
+    python: arr(obj({ args: arr(str()), resolved: map(str()), error: nullable(str()) })),
     blender: nullable(str()),
     blenderMcp: nullable(str()),
   }),
@@ -99,4 +99,16 @@ export function readRecords(dir: string): BakeoffRecord[] {
     .filter((name) => name.endsWith('.json'))
     .sort()
     .map((name) => parseRecord(JSON.parse(readFileSync(join(dir, name), 'utf8')), join(dir, name)))
+}
+
+/** Writes a file whole or not at all, so a stopped command never leaves half a record that reads as done. */
+export function writeAtomic(path: string, text: string) {
+  writeFileSync(`${path}.new`, text)
+  renameSync(`${path}.new`, path)
+}
+
+/** Writes a record into a folder under its slot's name, after parsing it with the one schema. */
+export function writeRecord(dir: string, record: unknown) {
+  const parsed = parseRecord(record, 'a record to write')
+  writeAtomic(join(dir, recordName(parsed.engine, parsed.prompt, parsed.run)), `${JSON.stringify(parsed, null, 2)}\n`)
 }

@@ -49,17 +49,23 @@ def parts(request: dict) -> dict:
 
 
 def threemf(request: dict) -> dict:
+    """The 3MF's plates with G-code, and each plate's sliced objects. A file that is not a readable 3MF says so in
+    `error`, which fails the check that reads it, and never stops the scorer."""
     path = Path(request["path"])
-    with zipfile.ZipFile(path) as archive:
-        names = archive.namelist()
-        gcode = sorted(n for n in names if re.fullmatch(r"Metadata/plate_\d+\.gcode", n))
-        info = ElementTree.fromstring(archive.read("Metadata/slice_info.config"))
+    digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            gcode = sorted(n for n in names if re.fullmatch(r"Metadata/plate_\d+\.gcode", n))
+            info = ElementTree.fromstring(archive.read("Metadata/slice_info.config"))
+    except (OSError, zipfile.BadZipFile, KeyError, ElementTree.ParseError) as error:
+        return {"sha256": digest, "error": f"{type(error).__name__}: {error}", "gcodePlates": [], "plates": []}
     plates = []
     for plate in info.iter("plate"):
         index = next((m.get("value") for m in plate.iter("metadata") if m.get("key") == "index"), None)
         objects = sum(1 for o in plate.iter("object") if o.get("skipped") != "true")
         plates.append({"index": index, "objects": objects})
-    return {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "gcodePlates": gcode, "plates": plates}
+    return {"sha256": digest, "error": None, "gcodePlates": gcode, "plates": plates}
 
 
 COMMANDS = {"parts": parts, "threemf": threemf, "versions": lambda _: versions()}

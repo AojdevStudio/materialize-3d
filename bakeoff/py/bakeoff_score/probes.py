@@ -21,7 +21,9 @@ Spec = dict[str, Any]
 #: The thread probe's sample step along z, and the crest run width the rules give.
 THREAD_STEP = 0.01
 CREST_RUN = 0.05
-GAUGE_SEGMENTS = 512
+#: The gauge is a polygon of this many sides with the circle's area, so its overlap differs from the true cylinder's by
+#: far less than the 0.5 mm³ the probe allows.
+GAUGE_SEGMENTS = 4096
 
 
 def value(name: str, measured: float | None, expect: Any = None, tol: float | None = None, unit: str | None = "mm", error: float | None = None, passed: bool | None = None) -> dict:
@@ -294,6 +296,8 @@ def base_area(part: Part, spec: Spec) -> dict:
 
 def point_inside(part: Part, spec: Spec) -> dict:
     section = section_of(part, spec["section"])
+    if section.empty:
+        return result(spec, [value("inside", None, spec["expect"], unit=None)], "missing: the section is empty")
     measured = section.material_at(spec["point"])
     return result(spec, [value("inside", measured, spec["expect"], unit=None, passed=measured == spec["expect"])])
 
@@ -331,6 +335,8 @@ def gauge_clear(part: Part, spec: Spec) -> dict:
     if solid.status().name != "NoError":
         return result(spec, [value("overlap", None, 0.5, unit=None)], f"the part is not a valid solid: {solid.status().name}")
     r = spec["diameter"] / 2
+    side = 2 * math.pi / GAUGE_SEGMENTS
+    r *= math.sqrt(side / math.sin(side))
     gauge = manifold3d.Manifold.cylinder(spec["length"], r, r, GAUGE_SEGMENTS, True)
     turn = {"x": [0, 90, 0], "y": [90, 0, 0], "z": [0, 0, 0]}[spec["axis"]]
     gauge = gauge.rotate(turn).translate(list(map(float, spec["center"])))
@@ -386,6 +392,11 @@ def thread(part: Part, spec: Spec) -> dict:
         x, y = part.triangles[:, :, 0], part.triangles[:, :, 1]
         turned[:, :, 0], turned[:, :, 1] = x * c - y * s, x * s + y * c
         section = cut(turned, "y", 0.0)
+        # The boundary's own vertices in the band hold its true extremes, which samples between them can miss.
+        for contour in section.contours:
+            x, z = contour.points[:, 0], contour.points[:, 1]
+            inside = (x >= band_lo) & (x <= band_hi) & (z >= z_lo) & (z <= z_hi)
+            radii_all += x[inside].tolist()
         series = np.full(len(zs), np.nan)
         for i, zv in enumerate(zs):
             hits = [x for lo, hi in section.intervals(0, zv) for x in (lo, hi) if band_lo <= x <= band_hi]
@@ -403,27 +414,28 @@ def thread(part: Part, spec: Spec) -> dict:
                 start = None
         crests.append(found)
     gaps = [b - a for found in crests for a, b in zip(found, found[1:])]
-    if not radii_all or not gaps:
-        values = [value(name, None, spec[name]) for name in ("minor", "major", "pitch", "phase")]
-        return result(spec, values, "missing")
-    pitch = float(np.median(gaps))
-    if pitch <= 0:
-        values = [value("minor", 2 * min(radii_all), spec["minor"], tol["minor"]), value("major", 2 * max(radii_all), spec["major"], tol["major"])]
-        values += [value("pitch", pitch, spec["pitch"], tol["pitch"]), value("phase", None, spec["phase"])]
-        return result(spec, values, f"crests per section: {[len(c) for c in crests]}")
+    detail = f"crests per section: {[len(c) for c in crests]}"
+    if not radii_all:
+        return result(spec, [value(name, None, spec[name]) for name in ("minor", "major", "pitch", "phase")], "missing: no boundary in the band")
+    values = [
+        value("minor", 2 * min(radii_all), spec["minor"], tol["minor"]),
+        value("major", 2 * max(radii_all), spec["major"], tol["major"]),
+    ]
+    pitch = float(np.median(gaps)) if gaps else None
+    if pitch is None or pitch <= 0:
+        # A plain bore has no crests: its diameters stand, its pitch and phase are missing.
+        return result(spec, values + [value("pitch", pitch, spec["pitch"], tol["pitch"]), value("phase", None, spec["phase"])], detail)
     shifts = []
     for k in range(8):
         here, after = crests[k], crests[(k + 1) % 8]
         for zc in here:
             if after:
                 shifts.append(min((z2 - zc) % pitch for z2 in after))
-    values = [
-        value("minor", 2 * min(radii_all), spec["minor"], tol["minor"]),
-        value("major", 2 * max(radii_all), spec["major"], tol["major"]),
+    values += [
         value("pitch", pitch, spec["pitch"], tol["pitch"]),
         value("phase", float(np.median(shifts)) if shifts else None, spec["phase"], tol["phase"]),
     ]
-    return result(spec, values, f"crests per section: {[len(c) for c in crests]}")
+    return result(spec, values, detail)
 
 
 PROBES: dict[str, Callable[[Part, Spec], dict]] = {
