@@ -42,7 +42,7 @@ describe('the Engine switch', () => {
 
     fireEvent.click(engine('Blender'))
     await waitFor(() => expect(screen.getByTestId('engine-hint').textContent).toContain(FIX))
-    expect(prompt().placeholder).toBe('Install Blender to send')
+    expect(prompt().placeholder).toBe(FIX)
     expect(send().disabled).toBe(true)
     // The engine's need asks for no setup: picking the other engine is a fix too.
     expect(screen.queryByTestId('setup-needed')).toBeNull()

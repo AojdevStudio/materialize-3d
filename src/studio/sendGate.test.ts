@@ -67,7 +67,7 @@ const cases: [string, Partial<GateState>, Partial<SendGate>][] = [
   ],
   ['offers the Lead picker when nothing blocks, even with no model listed', { modelsListed: false }, {}],
   ["waits for the start screen engine's check, with no banner", { engineNeeds: null }, { ready: false }],
-  ["locks on the start screen engine's need, and asks for no setup", { engineNeeds: [blender] }, { ready: false, locked: 'Install Blender to send' }],
+  ["locks on the start screen engine's need, and asks for no setup", { engineNeeds: [blender] }, { ready: false, locked: blender.fix }],
   ["puts the check's finding before the engine's need", { needs: [uv], engineNeeds: [blender] }, { ready: false, locked: 'Install uv to send', banner: uv }],
 ]
 

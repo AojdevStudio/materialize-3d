@@ -57,11 +57,12 @@ function lockedText(blocker: Blocker): string {
       return 'Install Python to send'
     case 'model':
       return 'Choose a model to send'
+    // The Blender engine's needs each say their one fix, as the sidecar found it: Blender to install, or the app to
+    // open again or install again.
     case 'blender':
-      return 'Install Blender to send'
     case 'blender-server':
     case 'blender-bridge':
-      return 'Install Materialize 3D again to send'
+      return blocker.fix
   }
 }
 
