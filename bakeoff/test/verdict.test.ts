@@ -13,6 +13,7 @@ import {
   printCheckRun,
   runScore,
   type ScoredRun,
+  settled,
   visual,
 } from '../src/verdict'
 
@@ -120,11 +121,17 @@ test('the verdict table is symmetric between the engines and holds its threshold
       const interval: [number, number] = [low, low + width]
       const v = kindVerdict(d, interval, { manifold: fm, blender: fb })
       expect(kindVerdict(-d, [-interval[1], -interval[0]], { manifold: fb, blender: fm })).toBe(swap[v] as never)
-      if (v === 'Blender better') expect(d >= 5 && interval[0] > 0 && fb - fm <= 1).toBe(true)
-      if (v === 'Even') expect(interval[0] > -5 && interval[1] < 5 && Math.abs(fb - fm) <= 1).toBe(true)
+      // The table reads values settled to 1e-9, so the property states its bounds on the same values.
+      const [sd, lo, hi] = [settled(d), settled(interval[0]), settled(interval[1])]
+      if (v === 'Blender better') expect(sd >= 5 && lo > 0 && fb - fm <= 1).toBe(true)
+      if (v === 'Even') expect(lo > -5 && hi < 5 && Math.abs(fb - fm) <= 1).toBe(true)
     }),
     RUNS,
   )
+  // Pinned: a d one ulp under 5 settles to 5, a win, and the strict interval bounds still hold.
+  expect(kindVerdict(4.999999999999999, [1, 2], { manifold: 0, blender: 0 })).toBe('Blender better')
+  expect(kindVerdict(5, [0, 2], { manifold: 0, blender: 0 })).toBe('Inconclusive')
+  expect(kindVerdict(0, [-5, 4.9], { manifold: 0, blender: 0 })).toBe('Inconclusive')
 })
 
 const kind = (category: KindResult['category'], verdict: KindResult['verdict'], floor = true): KindResult => ({ category, d: 0, interval: [0, 0], gateFailures: { manifold: 0, blender: 0 }, verdict, floor })
