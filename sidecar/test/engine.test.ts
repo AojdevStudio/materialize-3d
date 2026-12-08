@@ -8,10 +8,21 @@ import { createRegistry, defineDoc } from '@earendil-works/pi-durable'
 import fc from 'fast-check'
 import { atLeast } from '../src/blender/found'
 import { installBlenderMcp } from '../src/blender/install'
-import { type AppState, type ChatView, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
+import { type AppState, type ChatEntry, type ChatView, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { Store } from '../src/store'
 import { workflowFor } from '../src/workflows'
 import { spawnSidecar } from './sidecar'
+
+/** The scripted lead, which answers with the engine whose workflow it received (`test/fixtures/scripted-sidecar.ts`). */
+const FAUX = { provider: 'faux', modelId: 'faux-a' }
+
+/** The first answer in a chat: the scripted lead's word for the workflow it received. */
+async function answered(app: ReturnType<typeof spawnSidecar>, project: string): Promise<string | undefined> {
+  const isAnswer = (entry: ChatEntry) => entry.kind === 'assistant'
+  const event = await app.until((e) => e.type === 'chat' && e.project === project && (e.entries as ChatEntry[]).some(isAnswer), 30_000)
+  const answer = (event.entries as ChatEntry[]).find(isAnswer)
+  return answer?.kind === 'assistant' ? answer.text : undefined
+}
 
 const open = (dir: string) =>
   Store.open({
@@ -94,7 +105,7 @@ test('a Blender version passes the minimum exactly when its numbers are not belo
 test('a sidecar without the Blender server names its fix, and a start screen send on Blender makes no project and keeps the draft', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-off-'))
   // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'))
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow' })
   try {
     await app.next()
     const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
@@ -109,11 +120,12 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
     expect(state.projects).toEqual([])
     expect(state.drafts.new?.text).toBe('A vase')
     // The same revision still goes out on manifold, as a chat on that engine.
-    const { project } = (await app.call('chat.send', { key: 'new', rev, engine: 'manifold' })) as { project: Project }
+    const { project } = (await app.call('chat.send', { key: 'new', rev, engine: 'manifold', pair: { lead: FAUX } })) as { project: Project }
     expect(project.engine).toBe('manifold')
-    // Its turn runs the manifold engine's own workflow.
+    // Its turn runs the manifold engine's own workflow: the turn records it, and the model received it.
     const { turn } = (await app.call('chat.open', { project: project.id })) as ChatView
     expect([turn?.engine, turn?.instructions]).toEqual(['manifold', workflowFor('manifold').version])
+    expect(await answered(app, project.id)).toBe('manifold')
   } finally {
     await app.quit()
     rmSync(dir, { recursive: true, force: true })
@@ -132,18 +144,20 @@ describe.skipIf(blender === undefined || process.platform === 'darwin')('a send 
       .split(':')
       .filter((folder) => folder !== '' && !existsSync(join(folder, 'blender')))
       .join(':')
-    const open = (path: string) => spawnSidecar(join(dir, 'state'), join(dir, 'projects'), undefined, { env: { PATH: path }, args: [`--${FLAGS.blenderMcp}`, mcp.bridgeDir] })
+    const open = (path: string) =>
+      spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: path }, args: [`--${FLAGS.blenderMcp}`, mcp.bridgeDir] })
     try {
       // With Blender, a start send on Blender makes its chat.
       const first = open(withBlender)
       await first.next()
       expect(((await first.call('setup.check', { engine: 'blender' })) as Need[]).filter((need) => need.kind.startsWith('blender'))).toEqual([])
       const { rev: made } = (await first.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
-      const { project } = (await first.call('chat.send', { key: 'new', rev: made, engine: 'blender' })) as { project: Project }
+      const { project } = (await first.call('chat.send', { key: 'new', rev: made, engine: 'blender', pair: { lead: FAUX } })) as { project: Project }
       expect(project.engine).toBe('blender')
-      // Its turn runs the Blender engine's own workflow and offers Blender's tools.
+      // Its turn runs the Blender engine's own workflow, which the model received, and offers Blender's tools.
       const { turn } = (await first.call('chat.open', { project: project.id })) as ChatView
       expect([turn?.engine, turn?.instructions]).toEqual(['blender', workflowFor('blender').version])
+      expect(await answered(first, project.id)).toBe('blender')
       expect(workflowFor('blender').version).not.toBe(workflowFor('manifold').version)
       expect(turn?.tools).toEqual(expect.arrayContaining(['batch', 'measure', 'look', 'file']))
       await first.quit()
