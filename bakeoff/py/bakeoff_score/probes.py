@@ -14,7 +14,7 @@ from typing import Any, Callable
 import numpy as np
 
 from .mesh import Part
-from .section import AXIS, COORDS, Section, cut, section_index
+from .section import AXIS, COORDS, ON_PLANE, Section, cut, section_index
 
 Spec = dict[str, Any]
 
@@ -321,7 +321,10 @@ def line_first(part: Part, spec: Spec) -> dict:
     for i, (x, y) in enumerate(spec["xys"]):
         section = cut(part.triangles, "x", x)
         intervals = section.intervals(section_index("x", "z"), y)
-        starts = [max(lo, spec["from"]) for lo, hi in intervals if hi > spec["from"]]
+        # Material that ends at `from` does not reach above it: as a vertex on a section plane counts 0.0001 mm above
+        # it, `from` is read 0.0001 mm up, so a surface lying exactly there is not where material starts.
+        start_at = spec["from"] + ON_PLANE
+        starts = [max(lo, spec["from"]) for lo, hi in intervals if hi > start_at]
         first = min(starts, default=None)
         passed = first is not None and spec["min"] <= first <= spec["max"]
         values.append(value(f"first[{i}]", first, [spec["min"], spec["max"]], unit=None, passed=passed))

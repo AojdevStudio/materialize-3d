@@ -194,3 +194,15 @@ def test_a_plain_bore_gives_its_diameters_and_misses_pitch_and_phase():
     values = {v["name"]: v for v in run_probe(bore, spec)["values"]}
     assert values["minor"]["pass"] and values["major"]["pass"]
     assert values["pitch"]["missing"] and values["phase"]["missing"]
+
+
+@settings(max_examples=20, deadline=None)
+@given(top=st.floats(min_value=1.0, max_value=8.0), roof=st.floats(min_value=10.0, max_value=25.0))
+def test_line_first_skips_material_that_ends_at_from_and_finds_the_roof(top, roof):
+    # A pad whose top lies exactly at `from`, then air, then a roof: material first starts at the roof.
+    body = m.Manifold.cube([20, 20, top]).translate([-10, -10, 0]) + m.Manifold.cube([20, 20, 2]).translate([-10, -10, roof])
+    body += m.Manifold.cube([2, 20, roof + 2]).translate([8, -10, 0])
+    found = run_probe(part(body), {"probe": "line_first", "xys": [[0.0, 0.0]], "from": top, "min": roof - 0.01, "max": roof + 0.01})
+    assert found["pass"], found["values"]
+    inside = run_probe(part(body), {"probe": "line_first", "xys": [[0.0, 0.0]], "from": top / 2, "min": top / 2 - 0.01, "max": top / 2 + 0.01})
+    assert inside["pass"], inside["values"]
