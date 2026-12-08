@@ -115,8 +115,12 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
         expect(checked).toContain('2 object(s)')
         expect(checked).toContain('0 error(s), 0 warning(s)')
         expect(checked.match(/\| 1 shell\(s\) \| watertight$/gm)).toHaveLength(2)
-        // The pin's fit: the gap between the surfaces is the bore's designed clearance, (8.2 - 8) / 2 mm.
-        expect(await ok('measure', { action: 'distance', objects: ['asm.base', 'asm.pin'] })).toMatch(/^surfaces: 0\.1 apart/m)
+        // The pin's fit, read at the feature: a ray out from the axis hits the bore at 4.1 mm and the pin at 4 mm, the
+        // designed clearance of (8.2 - 8) / 2 mm. Neither copy crosses the other.
+        const ray = (copy: string) => ok('measure', { action: 'raycast', objects: [copy], origin: [0, 0, 6], direction: [1, 0, 0] })
+        expect(await ray('asm.base')).toContain('Hit asm.base at (4.1, 0, 6), 4.1 from the origin')
+        expect(await ray('asm.pin')).toContain('Hit asm.pin at (4, 0, 6), 4 from the origin')
+        expect(await ok('measure', { action: 'overlaps', objects: ['asm.*'] })).toContain('No intersecting surfaces among 2 objects.')
         const files = ['base.stl', 'pin.stl', 'build/asm/base.stl', 'build/asm/pin.stl', 'assembly.stl']
         // Each round writes every file anew, so a file an earlier round left can never pass for this one.
         for (const file of files) rmSync(join(project, file), { force: true })
@@ -128,6 +132,13 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
         expect(readStl(join(project, 'build', 'asm', 'pin.stl')).floor).toBe(2)
       }
       await checkAndExport({ base: [40, 30, 12], pin: [8, 8, 20], assembly: [40, 30, 22] })
+
+      // A mesh the user attached in refs/ is imported into a `refs` collection only to measure it. It is in no export
+      // and not in build/scene.py, so the rebuild after the crash below leaves it out.
+      mkdirSync(join(project, 'refs'))
+      copyFileSync(join(project, 'pin.stl'), join(project, 'refs', 'owned-peg.stl'))
+      await ok('file', { action: 'import', path: 'refs/owned-peg.stl', collection: 'refs' })
+      expect(await ok('measure', { action: 'bounds', objects: ['owned-peg'] })).toContain('owned-peg: min (-4, -4, 0) max (4, 4, 20) size (8, 8, 20)')
 
       // 3. Blender is killed. The next call starts a new one, which rebuilds the same scene from build/scene.py.
       const crashed = sessions.of(project).pids!
