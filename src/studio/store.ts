@@ -3,9 +3,9 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile } from './api'
-import { newer } from './chatView'
 import { firstView, panelFiles, viewOf, type PanelView } from './files'
 import { openChat, type OpenChat } from './openChat'
+import { projectStatus, type ProjectStatuses } from './projectStatus'
 
 const STATE_RETRY_MS = 3000
 
@@ -79,8 +79,6 @@ export const useStudio = create<StudioState>()(() => EMPTY)
 
 const { getState: get, setState: set } = useStudio
 
-type ChatState = Pick<ChatView, 'running' | 'seq'>
-
 /**
  * The startup read of the saved state. Only its first answer is taken: every startup read began before a send could go,
  * so a later answer would bring back what that send took.
@@ -89,13 +87,8 @@ type SavedRead = { taken: boolean; retry?: number; take: (state: AppState) => vo
 
 /** What the store keeps outside its state: it changes as each event arrives, and nothing renders from it. */
 type Kept = {
-  read: Record<string, ProjectStatus>
-  /**
-   * Each project's newest chat state from this engine run's events. Events come in order, so they are newer than any
-   * status read, and a read that comes back late cannot move a project out of Working or into it.
-   */
-  runs: Record<string, ChatState>
-  reading: { busy: boolean; again: boolean }
+  /** Each project's status: its reads and this engine run's chat states. */
+  status: ProjectStatuses
   /** The open project's chat: its loads and the changes heard for it. */
   chat: OpenChat
   /**
@@ -117,9 +110,11 @@ type Kept = {
 }
 
 const fresh = (): Kept => ({
-  read: {},
-  runs: {},
-  reading: { busy: false, again: false },
+  status: projectStatus({
+    read: () => sidecar('projects.status', {}),
+    show: (status) => set({ status }),
+    fail: (message) => setError(message),
+  }),
   chat: openChat({
     read: (project) => sidecar('chat.open', { project }),
     show: (view, recovered) => set(({ error }) => ({ view, error: recovered !== null && error === recovered ? null : error })),
@@ -141,6 +136,7 @@ let kept = fresh()
 function reset() {
   window.clearTimeout(kept.saved?.retry)
   kept.chat.close()
+  kept.status.close()
   kept = fresh()
 }
 /** Counts readiness checks, so only the newest check's answer reaches the screen. */
@@ -151,9 +147,6 @@ let looks = 0
 let loginReads = 0
 /** Counts model list reads, so an older read that answers late never replaces a newer one. */
 let modelReads = 0
-
-const withRuns = () =>
-  Object.fromEntries(Object.entries(kept.read).map(([id, s]) => [id, { ...s, running: kept.runs[id]?.running ?? s.running }]))
 
 export const setError = (error: string | null) => set({ error })
 
@@ -168,7 +161,7 @@ const newest = (row: Project | undefined, incoming: Project): Project =>
 function setProjects(projects: Project[]) {
   if (projects === get().projects) return
   set({ projects })
-  readStatus()
+  kept.status.refresh()
 }
 
 /**
@@ -189,31 +182,9 @@ function takeSaved(saved: Project[]) {
   setProjects([...made.filter((p) => !saved.some((s) => s.id === p.id)), ...saved.map((s) => newest(made.find((p) => p.id === s.id), s))])
 }
 
-/** Reads every project's status again. One read at a time, and a read asked for meanwhile runs once that one ends. */
-export function readStatus() {
-  const reading = kept.reading
-  reading.again = true
-  if (reading.busy) return
-  reading.busy = true
-  void (async () => {
-    while (reading.again) {
-      reading.again = false
-      try {
-        const read = await sidecar('projects.status', {})
-        if (reading !== kept.reading) return
-        kept.read = read
-        set({ status: withRuns() })
-      } catch (err) {
-        if (reading === kept.reading) setError(String(err))
-      }
-    }
-    reading.busy = false
-  })()
-}
-
 export function markPrinted(project: string) {
   void sidecar('projects.markPrinted', { project })
-    .then(readStatus)
+    .then(() => kept.status.refresh())
     .catch((err: unknown) => setError(String(err)))
 }
 
@@ -413,9 +384,7 @@ function heardReady(version: string) {
   // An engine that started again holds its own turns, so its status read replaces what the old run's events said. It
   // also holds what a crash cut off from the window, such as a turn's last entry, so the open chat is read again. The
   // changes that arrive meanwhile are kept, as when it first opened.
-  kept.runs = {}
-  set({ status: withRuns() })
-  readStatus()
+  kept.status.engineStarted()
   kept.chat.reload()
   kept.engineChanged = true
   set({ engine: `Engine ${version}` })
@@ -424,20 +393,6 @@ function heardReady(version: string) {
   loadModels()
   for (const wake of kept.readyWaiters.splice(0)) wake()
   if (kept.saved !== null && !kept.saved.taken) readState(kept.saved)
-}
-
-function heardChat(event: ChatView) {
-  const before = kept.runs[event.project]
-  if (newer(before?.seq, event.seq)) {
-    kept.runs = { ...kept.runs, [event.project]: { running: event.running, seq: event.seq } }
-    // A turn that starts or ends moves its row at once, and reads the status again for the files it wrote and its last
-    // activity. A transcript line that changes nothing reads nothing.
-    if (before?.running !== event.running) {
-      set({ status: withRuns() })
-      readStatus()
-    }
-  }
-  kept.chat.heard(event)
 }
 
 function heardLogin(event: LoginEvent) {
@@ -472,7 +427,8 @@ function hear(event: SidecarEvent) {
     case 'login':
       return heardLogin(event)
     case 'chat':
-      return heardChat(event)
+      kept.status.heard(event)
+      return kept.chat.heard(event)
     case 'project':
       // A paired phone can change a chat's roles too, so what the next send needs is checked again, as after a pick here.
       takeProject(event.project)
@@ -490,7 +446,7 @@ export function useStudioEvents() {
     set(EMPTY)
     const events = onSidecarEvent(hear)
     kept.events = events
-    readStatus()
+    kept.status.refresh()
     return () => {
       events.stop()
       reset()
