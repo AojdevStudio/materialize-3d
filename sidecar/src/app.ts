@@ -77,13 +77,14 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
     retired: async (conversation, model) => (await opened.promise).chats.retired(conversation, model),
   }
   const blender = await openBlender(blenderMcp, join(data, 'blender'))
-  // The Blender engine offers the manifold engine's tools and Blender's, so its list holds every tool the app has.
-  const manifold = agentTools(deps)
-  const made = blender === null ? manifold : agentTools(deps, { engine: 'blender', tools: blenderTools(blender) })
+  // The Blender engine offers the manifold engine's tools and then Blender's, so its list holds every tool the app has.
+  const blenderOnly = blender === null ? [] : blenderTools(blender)
+  const made = blender === null ? agentTools(deps) : agentTools(deps, { engine: 'blender', tools: blenderOnly })
   const all = observe?.tools(made) ?? made
   const extension = agentExtension(all)
   registry.install(extension)
-  const tools = { manifold: all.filter((tool) => manifold.some((m) => m.name === tool.name)), blender: blender === null ? null : all }
+  // The bake-off may wrap the tools it observes, so Blender's are told apart by name.
+  const tools = { manifold: all.filter((tool) => !blenderOnly.some((own) => own.name === tool.name)), blender: blender === null ? null : all }
 
   let store: Store
   try {
@@ -150,7 +151,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // The pipe opens before the pass is asked for and before the reconcile, which asks Rust's Keychain whether a
   // waited-on login is there now.
   const mobile = new Mobile({ store, chats, logins, version, pictures, events: phones, emit, port: mobilePort, pairingTtlMs })
-  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, blenderMcp, emit }), process.stdin)
+  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, blender: { folder: blenderMcp, listed: blender !== null }, emit }), process.stdin)
   // Work a crash cut off resumes only with the pass. Without it an update is installing, and the work resumes after
   // the restart.
   const resumable = await busy.watch(store.harness)

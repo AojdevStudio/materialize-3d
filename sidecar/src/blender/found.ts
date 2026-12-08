@@ -2,9 +2,9 @@
  * What the Blender engine finds on this machine: the person's Blender, and the app's own copies of the pinned server
  * and bridge. Nothing here installs anything, and nothing touches the person's Blender config.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { BlenderMcp } from './install'
 import { PINS, platform } from './pins'
 
@@ -33,31 +33,43 @@ export function atLeast(found: string, least: string): boolean {
   return true
 }
 
-const sha256 = async (path: string) => new Bun.CryptoHasher('sha256').update(await Bun.file(path).arrayBuffer()).digest('hex')
+/** The sha256 of the regular file at `path`, or null when there is none or it cannot be read. */
+async function sha256(path: string): Promise<string | null> {
+  try {
+    if (!statSync(path).isFile()) return null
+    return new Bun.CryptoHasher('sha256').update(await Bun.file(path).arrayBuffer()).digest('hex')
+  } catch {
+    // A file that is gone or unreadable is the same need as a changed one: the Blender engine waits on its fix.
+    return null
+  }
+}
 
-/** The team whose valid signature `path` carries, or null when it has none. macOS only. */
-function signedBy(path: string): string | null {
-  if (Bun.spawnSync(['codesign', '--verify', '--strict', path]).exitCode !== 0) return null
-  const details = Bun.spawnSync(['codesign', '-dv', '--verbose=4', path], { stderr: 'pipe' }).stderr.toString()
-  return /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(details)?.[1] ?? null
+/**
+ * Whether `path` ships inside the signed app this sidecar runs from: it sits beside the sidecar in the app's
+ * `Contents/MacOS`, and the app's signature, which seals every file it holds, verifies. macOS only.
+ */
+function sealedInApp(path: string): boolean {
+  const macos = dirname(process.execPath)
+  const app = dirname(dirname(macos))
+  if (dirname(path) !== macos || basename(dirname(macos)) !== 'Contents' || !app.endsWith('.app')) return false
+  return Bun.spawnSync(['codesign', '--verify', '--strict', app]).exitCode === 0
 }
 
 /**
  * The server and bridge the app ships in `folder`, each found only when it is the pinned file. In the app the folder is
  * the sidecar's own, where the bundle puts both beside it. A file has its pinned sha256, or on macOS, where the release
- * signs every file it ships and so changes its bytes, a valid signature by the team that signed this sidecar. The
- * release build checked its sha256 before it signed it.
+ * signs every file it ships and so changes its bytes, it is sealed in this app's own signature. The release build
+ * checked each file's sha256 before it signed it.
  */
 export async function bundledMcp(folder: string): Promise<{ server: string | null; bridge: string | null }> {
   const where = platform()
   if (where === null) return { server: null, bridge: null }
   const pins = PINS[where]
   const checked = async (path: string, want: string) => {
-    if (!existsSync(path)) return null
-    if ((await sha256(path)) === want) return path
-    if (process.platform !== 'darwin') return null
-    const team = signedBy(process.execPath)
-    return team !== null && signedBy(path) === team ? path : null
+    const got = await sha256(path)
+    if (got === null) return null
+    if (got === want) return path
+    return process.platform === 'darwin' && sealedInApp(path) ? path : null
   }
   const [server, bridge] = await Promise.all([checked(join(folder, 'rust-blender-mcp'), pins.server.binary), checked(join(folder, BRIDGE), pins.bridge.sha256)])
   return { server, bridge }

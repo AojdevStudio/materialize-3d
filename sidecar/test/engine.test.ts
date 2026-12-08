@@ -7,8 +7,9 @@ import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { createRegistry, defineDoc } from '@earendil-works/pi-durable'
 import fc from 'fast-check'
 import { atLeast } from '../src/blender/found'
-import { ENGINES, type Engine, type ModelChoice } from '../src/protocol'
+import { type AppState, ENGINES, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { Store } from '../src/store'
+import { spawnSidecar } from './sidecar'
 
 const open = (dir: string) =>
   Store.open({
@@ -87,3 +88,27 @@ test('a Blender version passes the minimum exactly when its numbers are not belo
   expect(atLeast('5.2.3 LTS'.split(' ')[0]!, '4.2')).toBe(true)
   expect(atLeast('not-a-version', '4.2')).toBe(false)
 })
+
+test('a sidecar without the Blender server names its fix, and a start screen send on Blender makes no project and keeps the draft', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-off-'))
+  // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'))
+  try {
+    await app.next()
+    const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
+    expect(needs.map((need) => need.kind)).toEqual(expect.arrayContaining(['blender-server', 'blender-bridge']))
+    expect((await app.call('setup.check', {})) as Need[]).not.toContainEqual(expect.objectContaining({ kind: 'blender-server' }))
+
+    const { rev } = (await app.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
+    await expect(app.call('chat.send', { key: 'new', rev, engine: 'blender' })).rejects.toThrow('The Blender engine is not ready')
+    const state = (await app.call('state.get')) as AppState
+    expect(state.projects).toEqual([])
+    expect(state.drafts.new?.text).toBe('A vase')
+    // The same revision still goes out on manifold, as a chat on that engine.
+    const { project } = (await app.call('chat.send', { key: 'new', rev, engine: 'manifold' })) as { project: Project }
+    expect(project.engine).toBe('manifold')
+  } finally {
+    await app.quit()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)

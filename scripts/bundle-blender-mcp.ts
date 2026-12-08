@@ -6,15 +6,17 @@
  * Tauri ships each `bundle.externalBin` from `<name>-<triple>`, so this writes `rust-blender-mcp-<triple>` and
  * `bmcp_bridge.so-<triple>`. Every file is checked against its pin in `sidecar/src/blender/pins.ts`, the one source of
  * the pins. Downloads are kept in a cache folder outside the repo, and a cached file is used only while it still has
- * its sha256.
+ * its sha256. Two builds at once never share a half-written file: each download and each copy is written under a name
+ * of this run's own, checked, and published with one rename.
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { BLENDER_MCP_VERSION, type Pinned, PINS, type Platform } from '../sidecar/src/blender/pins'
 
 const PLATFORMS: Record<string, Platform> = {
   'x86_64-unknown-linux-gnu': 'linux-x64',
+  'aarch64-unknown-linux-gnu': 'linux-arm64',
   'aarch64-apple-darwin': 'macos-arm64',
   'x86_64-apple-darwin': 'macos-x64',
 }
@@ -28,15 +30,36 @@ const pins = PINS[where]
 const sha256 = async (path: string) => new Bun.CryptoHasher('sha256').update(await Bun.file(path).arrayBuffer()).digest('hex')
 const holds = async (path: string, want: string) => existsSync(path) && (await sha256(path)) === want
 
+/** A name beside `path` that only this run writes. */
+const own = (path: string) => `${path}.${process.pid}.${crypto.randomUUID()}`
+
 /** The pinned file at `path` in the cache, downloaded first when it is missing or changed. */
 async function cached(pin: Pinned, path: string): Promise<string> {
   if (await holds(path, pin.sha256)) return path
   const response = await fetch(pin.url)
   if (!response.ok) throw new Error(`downloading ${pin.url} failed: HTTP ${response.status}`)
-  await Bun.write(path, response)
-  const got = await sha256(path)
-  if (got !== pin.sha256) throw new Error(`${pin.url} has sha256 ${got}, not the pinned ${pin.sha256}`)
+  const part = own(path)
+  try {
+    await Bun.write(part, response)
+    const got = await sha256(part)
+    if (got !== pin.sha256) throw new Error(`${pin.url} has sha256 ${got}, not the pinned ${pin.sha256}`)
+    renameSync(part, path)
+  } finally {
+    rmSync(part, { force: true })
+  }
   return path
+}
+
+/** Copies `from` to `to` through a name of this run's own, so a reader of `to` sees the old file or the whole new one. */
+function publish(from: string, to: string, mode: number) {
+  const part = own(to)
+  try {
+    copyFileSync(from, part)
+    chmodSync(part, mode)
+    renameSync(part, to)
+  } finally {
+    rmSync(part, { force: true })
+  }
 }
 
 const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'materialize-3d', 'blender-mcp-bundle', `v${BLENDER_MCP_VERSION}`, where)
@@ -52,9 +75,8 @@ try {
   const server = join(unpacked, pins.server.folder, 'rust-blender-mcp')
   if (!(await holds(server, pins.server.binary))) throw new Error(`the server in ${pins.server.url} is not the pinned binary`)
   mkdirSync(out, { recursive: true })
-  copyFileSync(server, join(out, `rust-blender-mcp-${triple}`))
-  chmodSync(join(out, `rust-blender-mcp-${triple}`), 0o755)
-  copyFileSync(bridge, join(out, `bmcp_bridge.so-${triple}`))
+  publish(server, join(out, `rust-blender-mcp-${triple}`), 0o755)
+  publish(bridge, join(out, `bmcp_bridge.so-${triple}`), 0o644)
 } finally {
   rmSync(unpacked, { recursive: true, force: true })
 }

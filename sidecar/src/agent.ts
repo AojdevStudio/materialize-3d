@@ -95,12 +95,14 @@ export async function toolchain(): Promise<Toolchain> {
 
 /**
  * What a chat on `engine` lacks, and the one thing that gives each. Every engine runs the `run` tool. The Blender engine
- * also needs a Blender it can start, and the app's own pinned server and bridge in `blenderMcp`, the folder they ship
- * in. It never installs an add-on into the person's Blender: the adapter loads the bridge into a Blender it starts.
+ * also needs a Blender it can start, the app's own pinned server and bridge in `blender.folder`, the folder they ship
+ * in, and that server to have listed its tools when the sidecar started (`blender.listed`), which is what gives a chat
+ * the engine's tools. It never installs an add-on into the person's Blender: the adapter loads the bridge into a
+ * Blender it starts.
  */
-export async function toolchainNeeds(engine: Engine, blenderMcp: string): Promise<Need[]> {
-  const [run, blender] = await Promise.all([runNeeds(), engine === 'blender' ? blenderNeeds(blenderMcp) : []])
-  return [...run, ...blender]
+export async function toolchainNeeds(engine: Engine, blender: { folder: string; listed: boolean }): Promise<Need[]> {
+  const [run, engineNeeds] = await Promise.all([runNeeds(), engine === 'blender' ? blenderNeeds(blender) : []])
+  return [...run, ...engineNeeds]
 }
 
 /** What the `run` tool lacks. */
@@ -116,7 +118,7 @@ async function runNeeds(): Promise<Need[]> {
 }
 
 /** What the Blender engine lacks: Blender itself, or the app's server or bridge. */
-async function blenderNeeds(blenderMcp: string): Promise<Need[]> {
+async function blenderNeeds({ folder, listed }: { folder: string; listed: boolean }): Promise<Need[]> {
   const path = findBlender()
   const version = path === null ? null : await outputOf([path, '--version'])
   const found = version === null ? null : versionIn(version)
@@ -124,10 +126,11 @@ async function blenderNeeds(blenderMcp: string): Promise<Need[]> {
   const needs: Need[] = []
   if (found === null) needs.push({ kind: 'blender', fix: `Blender not found. ${install}` })
   else if (!atLeast(found, MIN_BLENDER)) needs.push({ kind: 'blender', fix: `Blender ${found} is too old. ${install}` })
-  const { server, bridge } = await bundledMcp(blenderMcp)
+  const { server, bridge } = await bundledMcp(folder)
   const reinstall = 'Install Materialize 3D again, then check again.'
   if (server === null) needs.push({ kind: 'blender-server', fix: `The app's Blender server (rust-blender-mcp ${BLENDER_MCP_VERSION}) is missing or changed. ${reinstall}` })
   if (bridge === null) needs.push({ kind: 'blender-bridge', fix: `The app's Blender bridge (rust-blender-mcp ${BLENDER_MCP_VERSION}) is missing or changed. ${reinstall}` })
+  else if (server !== null && !listed) needs.push({ kind: 'blender-server', fix: "The app's Blender server did not start. Quit Materialize 3D and open it again." })
   return needs
 }
 

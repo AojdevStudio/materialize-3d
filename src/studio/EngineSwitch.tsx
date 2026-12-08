@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Engine, Need } from '../../sidecar/src/protocol'
-import { sidecar } from './api'
+import { sidecar as ask } from './api'
 
 /** The Blender engine's own needs, apart from those every engine shares. */
 export type EngineNeed = Extract<Need, { kind: 'blender' | 'blender-server' | 'blender-bridge' }>
@@ -12,21 +12,23 @@ const ENGINE_HINTS: Record<Engine, string> = { manifold: 'precise fit parts', bl
 
 /**
  * The engine the start screen's next chat builds with, and what the Blender engine still needs on this machine. Each
- * start screen showing and each pick checks Blender again, so a Blender installed meanwhile is found. A check that a
- * newer one overtook is dropped. `needs` is null until a check answers.
+ * start screen showing, each pick, and each change of `sidecar`, the sidecar's state, checks Blender again, so a
+ * Blender installed or removed meanwhile is found. Each check forgets the last answer first, so Send waits for the new
+ * one, and a check that a newer one overtook is dropped. `needs` is null until a check answers.
  */
-export function useStartEngine(onStart: boolean, onError: (message: string) => void) {
+export function useStartEngine(onStart: boolean, sidecar: string, onError: (message: string) => void) {
   const [engine, setEngine] = useState<Engine>('manifold')
   const [needs, setNeeds] = useState<EngineNeed[] | null>(null)
   const checks = useRef(0)
   useEffect(() => {
     if (!onStart) return
     const check = ++checks.current
-    void sidecar('setup.check', { engine: 'blender' }).then(
+    setNeeds(null)
+    void ask('setup.check', { engine: 'blender' }).then(
       (found) => check === checks.current && setNeeds(found.filter(isEngineNeed)),
       (err: unknown) => check === checks.current && onError(String(err)),
     )
-  }, [onStart, engine, onError])
+  }, [onStart, engine, sidecar, onError])
   return { engine, pick: setEngine, needs }
 }
 

@@ -11,7 +11,7 @@ const RELEASE = `https://github.com/EL4CTEO/rust-blender-mcp/releases/download/v
 export const MIN_BLENDER = '4.2'
 
 /** The platforms the app ships on, as the release names them. */
-export type Platform = 'linux-x64' | 'macos-arm64' | 'macos-x64'
+export type Platform = 'linux-x64' | 'linux-arm64' | 'macos-arm64' | 'macos-x64'
 
 /** A file of the release and the sha256 it must have. */
 export interface Pinned {
@@ -33,6 +33,15 @@ export const PINS: Record<Platform, { server: Pinned & { folder: string; binary:
       binary: '615fcb08fb1812ec77e7310d2bee2b5a76b8b2e1129180675274583c2ab2a9dc',
     },
     bridge: { url: `${RELEASE}/bmcp_bridge-linux-x64.so`, sha256: '25f72d528172a0dcc30bb2db01ba0dbf9676bf88c47e21d717a284efe72aa034' },
+  },
+  'linux-arm64': {
+    server: {
+      url: `${RELEASE}/rust-blender-mcp-aarch64-unknown-linux-gnu.tar.gz`,
+      sha256: '96f24eb8f273eff47372f642aea9a76efbfb894599492995cfe65fa4893622ca',
+      folder: 'rust-blender-mcp-aarch64-unknown-linux-gnu',
+      binary: 'd80d093e6d9ba1690f51274d58961da5df4d094ad691d1652205db130f309086',
+    },
+    bridge: { url: `${RELEASE}/bmcp_bridge-linux-arm64.so`, sha256: '6a3eff5250504781a5d82048eb5b4153ca61de156d244a21fcf5b815739ce24a' },
   },
   'macos-arm64': {
     server: {
@@ -87,6 +96,7 @@ export type ServerTool = (typeof SERVER_TOOLS)[number]
 /** The platform this process runs on, or null where the app does not ship. */
 export function platform(): Platform | null {
   if (process.platform === 'linux' && process.arch === 'x64') return 'linux-x64'
+  if (process.platform === 'linux' && process.arch === 'arm64') return 'linux-arm64'
   if (process.platform === 'darwin') return process.arch === 'arm64' ? 'macos-arm64' : 'macos-x64'
   return null
 }

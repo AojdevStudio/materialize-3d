@@ -70,7 +70,7 @@ export default function StudioApp() {
 
   const waiting = view?.waiting ?? null
   // A chat builds with the engine it started with. The start screen's next chat builds with the one picked there.
-  const start = useStartEngine(current === null, setError)
+  const start = useStartEngine(current === null, engine, setError)
   const engineNeeds = current !== null || start.engine === 'manifold' ? [] : start.needs
   const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 

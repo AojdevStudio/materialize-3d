@@ -60,6 +60,9 @@ const context: Context = BACKGROUND_CONTEXT
  * The instructions a turn on `engine` runs with, and the version the turn records. A stand-in until the per-engine
  * workflows land in `workflows.ts`, whose `workflowFor` takes its place: both engines get today's workflow.
  */
+/** Why a send on the Blender engine is refused while the app's Blender server did not list its tools. */
+const BLENDER_OFF = "The Blender engine is not ready: the app's Blender server did not start. Quit Materialize 3D and open it again."
+
 const workflowFor = (_engine: Engine): { text: string; version: string } => ({ text: WORKFLOW, version: WORKFLOW_VERSION })
 
 /** A model as the window or a paired device names it, before `Chats` checks that pi-ai can run it. */
@@ -509,11 +512,13 @@ export class Chats {
     // A start screen send fills a role it leaves out with the default as saved when the send's commit accepts the turn,
     // so a retry of a first try that never went out takes the defaults saved since. The Astra a new chat can run is
     // found here, as it reads a sign-in, and the commit takes it only while the Astra setting is on then.
+    // An engine the app cannot run makes no project and moves no draft.
+    if (key === START && tools[engine] === null) throw new Error(BLENDER_OFF)
     const astra = key === START && pair?.helper === undefined ? await this.#newHelper() : null
     const started = key === START ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine) : undefined
     const project = started?.project ?? (await store.project(to))
     const engineTools = tools[project.engine]
-    if (engineTools === null) throw new Error('The Blender engine is not ready: the app could not start its Blender server. Install Materialize 3D again.')
+    if (engineTools === null) throw new Error(BLENDER_OFF)
     const workflow = workflowFor(project.engine)
     const saved = started === undefined ? key : project.id
     const conversation = await this.#conversation(project.id)
