@@ -4,7 +4,6 @@ import type { MutableModels } from '@earendil-works/pi-ai'
 import { createRegistry, type ToolRegistration } from '@earendil-works/pi-durable'
 import { type AgentHost, agentExtension, agentTools, engineNeeds, NoProjectFolder, ProjectEnv } from './agent'
 import { blenderMcpIn, findBlender } from './blender/found'
-import { releaseWhenIdle } from './blender/idle'
 import { BlenderSessions } from './blender/session'
 import { blenderTools } from './blender/tools'
 import { Busy } from './busy'
@@ -78,10 +77,8 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
     retired: async (conversation, model) => (await opened.promise).chats.retired(conversation, model),
   }
   const blender = await openBlender(blenderMcp, join(data, 'blender'))
-  // A project's Blender ends once no Blender call has run in it for a while.
-  const idle = releaseWhenIdle((folder) => blender?.close(folder) ?? Promise.resolve())
   // The Blender engine offers the manifold engine's tools and then Blender's, so its list holds every tool the app has.
-  const blenderOnly = blender === null ? [] : blenderTools(blender).map((tool) => idle.wrap(tool))
+  const blenderOnly = blender === null ? [] : blenderTools(blender)
   const made = blender === null ? agentTools(deps) : agentTools(deps, { engine: 'blender', tools: blenderOnly })
   const all = observe?.tools(made) ?? made
   const extension = agentExtension(all)
@@ -173,7 +170,6 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   mobile.stop()
   busy.close()
   await chats.close()
-  idle.stop()
   await blender?.closeAll()
   await store.close()
   process.exit(EXIT.done)

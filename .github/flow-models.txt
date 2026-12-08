@@ -36,9 +36,3 @@ Passes: sidecar/src/blender/flow/BlenderSessionHolds.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionEarlyUnregister.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionPublishBeforeRebuild.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionCloseSparesStart.cfg
-
-# The Blender engine's idle release: a project's Blender ends only while no call runs in it (sidecar/src/blender/idle.ts).
-Model: sidecar/src/blender/flow/IdleRelease.tla
-Passes: sidecar/src/blender/flow/IdleReleaseHolds.cfg
-Fails: sidecar/src/blender/flow/IdleReleaseNoWait.cfg
-Fails: sidecar/src/blender/flow/IdleReleaseKeepTimer.cfg

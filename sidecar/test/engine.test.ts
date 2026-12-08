@@ -7,7 +7,6 @@ import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { createRegistry, defineDoc } from '@earendil-works/pi-durable'
 import fc from 'fast-check'
 import { atLeast } from '../src/blender/found'
-import { releaseWhenIdle } from '../src/blender/idle'
 import { installBlenderMcp } from '../src/blender/install'
 import { type AppState, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { Store } from '../src/store'
@@ -119,7 +118,8 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
 
 const blender = process.env.M3D_TEST_BLENDER
 
-describe.skipIf(blender === undefined)('a send on the Blender engine, with the pinned server in place', () => {
+// On macOS the app also finds Blender.app in an Applications folder, which no PATH can hide, so this runs on Linux.
+describe.skipIf(blender === undefined || process.platform === 'darwin')('a send on the Blender engine, with the pinned server in place', () => {
   test('waits on Blender itself: a start send and a chat send are refused with the fix while Blender is gone, and keep their drafts', async () => {
     const mcp = await installBlenderMcp(process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp'))
     const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-gone-'))
@@ -158,43 +158,4 @@ describe.skipIf(blender === undefined)('a send on the Blender engine, with the p
       rmSync(dir, { recursive: true, force: true })
     }
   }, 120_000)
-})
-
-test("a project's Blender ends once no call runs in it, never during a call, and a call that comes meanwhile waits", async () => {
-  const log: string[] = []
-  let closed = Promise.withResolvers<void>()
-  const idle = releaseWhenIdle(async (folder) => {
-    log.push(`close ${folder}`)
-    await closed.promise
-    log.push(`closed ${folder}`)
-  }, 20)
-  const call = (folder: string, ms: number) =>
-    idle.during(folder, async () => {
-      log.push(`call ${folder}`)
-      await Bun.sleep(ms)
-      log.push(`done ${folder}`)
-    })
-
-  // A call longer than the wait holds the release off until it ends.
-  await call('a', 60)
-  expect(log).toEqual(['call a', 'done a'])
-  await Bun.sleep(40)
-  expect(log).toEqual(['call a', 'done a', 'close a'])
-  // A call during the release waits for it, then runs.
-  const late = call('a', 1)
-  await Bun.sleep(10)
-  expect(log.at(-1)).toBe('close a')
-  closed.resolve()
-  await late
-  expect(log.slice(2)).toEqual(['close a', 'closed a', 'call a', 'done a'])
-
-  // A new call before the wait ends keeps the Blender, and stop cancels the last wait.
-  closed = Promise.withResolvers<void>()
-  log.length = 0
-  await call('b', 1)
-  await Bun.sleep(10)
-  await call('b', 1)
-  idle.stop()
-  await Bun.sleep(40)
-  expect(log).toEqual(['call b', 'done b', 'call b', 'done b'])
 })
