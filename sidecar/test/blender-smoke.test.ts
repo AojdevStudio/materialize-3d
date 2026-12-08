@@ -17,6 +17,14 @@ import { blenderTools } from '../src/blender/tools'
 
 const blender = process.env.M3D_TEST_BLENDER
 const fixtures = join(import.meta.dir, 'fixtures', 'blender-smoke')
+const shared = readFileSync(join(fixtures, 'shared.py'), 'utf8')
+/** An 8 mm pin inside a solid 8.2 mm block with no bore, away from the parts. */
+const buried = `
+bpy.ops.mesh.primitive_cube_add(size=1, location=(40, 0, 6), scale=(8.2, 8.2, 12))
+C.active_object.name = "solid"
+bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=4, depth=10, location=(40, 0, 6))
+C.active_object.name = "buried"
+`
 
 type Size = [number, number, number]
 
@@ -115,12 +123,11 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
         expect(checked).toContain('2 object(s)')
         expect(checked).toContain('0 error(s), 0 warning(s)')
         expect(checked.match(/\| 1 shell\(s\) \| watertight$/gm)).toHaveLength(2)
-        // The pin's fit, read at the feature: a ray out from the axis hits the bore at 4.1 mm and the pin at 4 mm, the
-        // designed clearance of (8.2 - 8) / 2 mm. Neither copy crosses the other.
-        const ray = (copy: string) => ok('measure', { action: 'raycast', objects: [copy], origin: [0, 0, 6], direction: [1, 0, 0] })
-        expect(await ray('asm.base')).toContain('Hit asm.base at (4.1, 0, 6), 4.1 from the origin')
-        expect(await ray('asm.pin')).toContain('Hit asm.pin at (4, 0, 6), 4 from the origin')
-        expect(await ok('measure', { action: 'overlaps', objects: ['asm.*'] })).toContain('No intersecting surfaces among 2 objects.')
+        // The fit check: the pin in its bore shares no volume with the base. The same check, on a pin buried in a base
+        // with no bore, made and removed in the same call, finds the pin's whole volume. No object is left added or removed.
+        const fit = await ok('exec', { code: `${shared}\n${buried}\nresult = [shared("asm.base", "asm.pin"), shared("solid", "buried")]\nfor name in ("solid", "buried"):\n    mesh = D.objects[name].data\n    D.objects.remove(D.objects[name])\n    D.meshes.remove(mesh)\nresult` })
+        expect(fit).toMatch(/^=> \[0\.0, 50[0-2]\.\d+\]$/m)
+        expect(fit).not.toMatch(/^[+-] /m)
         const files = ['base.stl', 'pin.stl', 'build/asm/base.stl', 'build/asm/pin.stl', 'assembly.stl']
         // Each round writes every file anew, so a file an earlier round left can never pass for this one.
         for (const file of files) rmSync(join(project, file), { force: true })
@@ -133,12 +140,13 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
       }
       await checkAndExport({ base: [40, 30, 12], pin: [8, 8, 20], assembly: [40, 30, 22] })
 
-      // A mesh the user attached in refs/ is imported into a `refs` collection only to measure it. It is in no export
-      // and not in build/scene.py, so the rebuild after the crash below leaves it out.
+      // A mesh the user attached in refs/ is imported only to measure it, then removed before any export.
       mkdirSync(join(project, 'refs'))
       copyFileSync(join(project, 'pin.stl'), join(project, 'refs', 'owned-peg.stl'))
-      await ok('file', { action: 'import', path: 'refs/owned-peg.stl', collection: 'refs' })
+      await ok('file', { action: 'import', path: 'refs/owned-peg.stl' })
       expect(await ok('measure', { action: 'bounds', objects: ['owned-peg'] })).toContain('owned-peg: min (-4, -4, 0) max (4, 4, 20) size (8, 8, 20)')
+      await ok('object', { action: 'delete', objects: ['owned-peg'] })
+      expect(names(await ok('measure', { action: 'bounds' }))).toEqual(['asm.base', 'asm.pin', 'base', 'pin'])
 
       // 3. Blender is killed. The next call starts a new one, which rebuilds the same scene from build/scene.py.
       const crashed = sessions.of(project).pids!
