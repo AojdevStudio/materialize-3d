@@ -25,8 +25,22 @@ test('an STL the harness cannot read fails the delivery check instead of throwin
   const { join } = await import('node:path')
   const { delivered } = await import('../src/score')
   const { prompt } = await import('../src/frozen')
+  const { sha256 } = await import('../src/sidecar')
   const dir = mkdtempSync(join(tmpdir(), 'bakeoff-unreadable-'))
   writeFileSync(join(dir, 'cap.stl'), 'solid x\nendsolid x\n')
+  // A successful slice of this very file, so the check goes on to read it: before the fix, that read threw.
+  const receipt = {
+    operation: 'op',
+    startedAt: 0,
+    endedAt: 1,
+    inputs: ['cap.stl'],
+    inputSha: { 'cap.stl': sha256(join(dir, 'cap.stl')) },
+    output: 'print/p01-press-cap.3mf',
+    ok: true,
+    outputSha: 'x',
+    error: null,
+    answer: null,
+  }
   chmodSync(join(dir, 'cap.stl'), 0o000)
-  expect(await delivered(prompt('p01-press-cap'), dir, [])).toBe(false)
+  expect(await delivered(prompt('p01-press-cap'), dir, [receipt])).toBe(false)
 })

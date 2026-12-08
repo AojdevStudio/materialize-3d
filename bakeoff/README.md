@@ -29,8 +29,8 @@ The slicer binary needs `scripts/build-sidecar.sh` once, then this build:
 Bambu Studio 02.08.02.61 comes from `scripts/ci/install-bambu-linux.sh`, with `RUNNER_TOOL_CACHE=~/scratch/20261207-blender-bakeoff/tools` and `GITHUB_ENV` pointing at `tools/bambu.env`. Alternatively, set `BAMBU_STUDIO_CLI`.
 
 ```bash
-bun bakeoff/src/batch.ts --batch <name> --engine manifold --records <new folder>     # a fresh batch, resumes where it stopped
-bun bakeoff/src/render.ts --records <folder>                                          # Blender 5.2.3, shared renderer
+bun bakeoff/src/batch.ts --batch phase0-rerun --engine manifold --records ~/scratch/phase0-rerun-records   # a fresh batch, resumes where it stopped
+bun bakeoff/src/render.ts --records ~/scratch/phase0-rerun-records                     # Blender 5.2.3, shared renderer
 bun bakeoff/src/scorecard.ts --records bakeoff/baseline                               # the checked-in baseline, from its records alone
 bun bakeoff/src/judge.ts packets --records <phase2 records> --out <packets>            # Phase 2: blind packets
 bun bakeoff/src/judge.ts import --records <phase2 records> --key <packets>/key.json --scores <scores folder>   # each score file names key.sha256
