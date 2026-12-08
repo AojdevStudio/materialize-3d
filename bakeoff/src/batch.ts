@@ -119,6 +119,17 @@ async function main() {
     // Each attempt is logged when it ends, so a resumed batch keeps the causes. An attempt folder with no log entry was
     // cut off by the harness itself, outside the agent's tools (rules section 4).
     const logFile = join(slotDir, 'attempts.json')
+    // The slot folder belongs to one app commit. Attempts made on another commit are not this batch's, so a folder that
+    // holds them stops the batch instead of using up this commit's reruns.
+    const commitFile = join(slotDir, 'commit')
+    const folderCommit = existsSync(commitFile) ? readFileSync(commitFile, 'utf8').trim() : null
+    if (folderCommit !== null && folderCommit !== appCommit) {
+      throw new Error(`${slotDir} holds attempts made on ${folderCommit.slice(0, 7)}, not ${appCommit.slice(0, 7)}: move it aside or use another batch name`)
+    }
+    if (folderCommit === null && readdirSync(slotDir).some((n) => /^attempt-\d+$/.test(n))) {
+      throw new Error(`${slotDir} holds attempts with no commit recorded: move it aside or use another batch name`)
+    }
+    writeAtomic(commitFile, `${appCommit}\n`)
     const logged: ScoreContext['attempts'] = existsSync(logFile) ? (JSON.parse(readFileSync(logFile, 'utf8')) as ScoreContext['attempts']) : []
     const earlier = readdirSync(slotDir).filter((n) => /^attempt-\d+$/.test(n)).map((n) => Number(n.slice(8))).sort((a, b) => a - b)
     const attempts: ScoreContext['attempts'] = earlier.map(

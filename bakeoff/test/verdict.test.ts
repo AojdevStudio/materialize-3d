@@ -174,3 +174,14 @@ test('the print check takes the median of three, the higher of two, ties to the 
   expect(printCheckRun([r(1, 0, false), r(2, 5), r(3, 0, false)])).toBe(2)
   expect(printCheckRun([r(1, 0, false), r(2, 0, false), r(3, 0, false)])).toBeUndefined()
 })
+
+test('a difference of exactly five points is a win however the floats round, and one below five is not', () => {
+  const runs = (score: number): ScoredRun[] => [1, 2, 3].map((run) => ({ run, gate: true, F: 1, score }))
+  // F = V = 1 and wall times of 1.00052 and 16.00052 minutes: the exact gap is 5 points.
+  const fit = (wall: number) => runScore('fit', true, 1, 1, Math.max(0, 1 - wall / 45))
+  const prompts: PromptRuns[] = ['p01', 'p02', 'p03', 'p04'].map((prompt) => ({ prompt, manifold: runs(fit(960_031 / 60_000)), blender: runs(fit(60_031 / 60_000)) }))
+  expect(categoryD(prompts)).not.toBe(5)
+  expect(judgeKind('fit', prompts).verdict).toBe('Blender better')
+  const below = prompts.map((p) => ({ ...p, blender: runs((p.blender[0] as ScoredRun).score - 0.01) }))
+  expect(judgeKind('fit', below).verdict).not.toBe('Blender better')
+})

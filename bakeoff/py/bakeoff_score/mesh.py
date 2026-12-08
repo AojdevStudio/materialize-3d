@@ -70,7 +70,9 @@ def component_volumes(vertices: np.ndarray, faces: np.ndarray) -> list[float]:
     roots = np.array([find(i) for i in range(n)])
     a, b, c = (vertices[faces[:, k]] for k in range(3))
     signed = np.einsum("ij,ij->i", a, np.cross(b, c)) / 6.0
-    volumes = [float(signed[roots == root].sum()) for root in np.unique(roots)]
+    # One pass over the faces: each face's volume is added to its component's total.
+    _, component = np.unique(roots, return_inverse=True)
+    volumes = np.bincount(component, weights=signed).tolist()
     return sorted(volumes, reverse=True)
 
 

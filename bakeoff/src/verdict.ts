@@ -93,7 +93,15 @@ export type KindVerdict = 'Blender better' | 'manifold3d better' | 'Even' | 'Inc
 const failures = (runs: readonly ScoredRun[]) => runs.filter((r) => !r.gate).length
 
 /** The category verdict table of section 9, without the fit floor. */
-export function kindVerdict(d: number, [low, high]: [number, number], gateFailures: Record<Engine, number>): KindVerdict {
+/**
+ * Scores are sums and means of floats, so a value the rules put exactly on a threshold can come out a few ulps off it.
+ * Every value a threshold reads is rounded to 1e-9 first, far below any score difference the runs can make, and the
+ * table's inclusive and strict bounds then hold as written.
+ */
+export const settled = (x: number) => Math.round(x * 1e9) / 1e9
+
+export function kindVerdict(rawD: number, [rawLow, rawHigh]: [number, number], gateFailures: Record<Engine, number>): KindVerdict {
+  const [d, low, high] = [settled(rawD), settled(rawLow), settled(rawHigh)]
   const { manifold, blender } = gateFailures
   if (d >= 5 && low > 0 && blender - manifold <= 1) return 'Blender better'
   if (d <= -5 && high < 0 && manifold - blender <= 1) return 'manifold3d better'
@@ -103,7 +111,7 @@ export function kindVerdict(d: number, [low, high]: [number, number], gateFailur
 
 /** Fit floor: on each fit prompt, Blender's mean F is at least manifold3d's minus 0.05. */
 export const fitFloor = (prompts: readonly PromptRuns[]) =>
-  prompts.every((p) => mean(p.blender.map((r) => r.F)) >= mean(p.manifold.map((r) => r.F)) - 0.05 - 1e-12)
+  prompts.every((p) => settled(mean(p.blender.map((r) => r.F))) >= settled(mean(p.manifold.map((r) => r.F)) - 0.05))
 
 export interface KindResult {
   category: Category

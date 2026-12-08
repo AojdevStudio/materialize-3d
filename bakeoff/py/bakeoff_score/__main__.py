@@ -33,8 +33,9 @@ def parts(request: dict) -> dict:
         if not path.is_file():
             out[name] = {"exists": False}
             continue
-        entry: dict = {"exists": True, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        entry: dict = {"exists": True, "sha256": None}
         try:
+            entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
             entry["closed"] = closed_solid(read_stl(path)).to_json()
             part = Part.load(path)
         except Exception as error:  # noqa: BLE001 - an unreadable STL is the run's failure, recorded

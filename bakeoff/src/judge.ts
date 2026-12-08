@@ -14,7 +14,8 @@
  * gets none. A run's V is the median of the judges that scored it, from at least 2. A prompt with a gate-passing run
  * short of 2 scores drops V for every run of that prompt.
  */
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { map, num, oneOf, str, union, compile, arr, obj, int } from '@earendil-works/pi-schema'
@@ -52,7 +53,11 @@ export function stripPng(bytes: Uint8Array): Uint8Array {
   return joined
 }
 
-type KeyRow = { id: string; engine: Engine; run: number }
+/** One run in the key: its blind id, its slot, its batch, and the sha256 of each render the judges saw. */
+type KeyRow = { id: string; engine: Engine; run: number; batch: string; renders: string[] }
+
+/** The renders' hashes, in view order: what ties a judge's score to the images it was given. */
+const renderSet = (r: BakeoffRecord) => VIEWS.map((v) => r.renders.find((x) => x.view === v)?.sha256 ?? 'none')
 
 function packets(records: BakeoffRecord[], out: string) {
   const byPrompt = new Map<string, BakeoffRecord[]>()
@@ -65,17 +70,24 @@ function packets(records: BakeoffRecord[], out: string) {
     const lines = [`# ${p.title}`, '', p.text, '', '## Rubric', '', RUBRIC, '', '## Runs, in this order', '']
     for (const { id, run } of shown) {
       if (run.renders.length !== VIEWS.length) throw new Error(`${run.engine} ${prompt} r${run.run} has no renders: run render.ts first`)
-      for (const render of run.renders) writeFileSync(join(folder, `${id}-${render.view}.png`), stripPng(readFileSync(render.path)))
+      for (const render of run.renders) {
+        const bytes = readFileSync(render.path)
+        // A render replaced since it was recorded would be judged under this run's id. Refuse it.
+        if (createHash('sha256').update(bytes).digest('hex') !== render.sha256) {
+          throw new Error(`${render.path} is not the render ${run.engine} ${prompt} r${run.run} recorded: run render.ts again`)
+        }
+        writeFileSync(join(folder, `${id}-${render.view}.png`), stripPng(bytes))
+      }
       lines.push(`- ${id}: ${VIEWS.map((v) => `${id}-${v}.png`).join(', ')}`)
     }
     lines.push('', 'Answer with JSON only: {"<run id>": <score 1 to 10>, ...}, one score per run above.')
     writeFileSync(join(folder, 'packet.md'), `${lines.join('\n')}\n`)
-    key[prompt] = shown.map(({ id, run }) => ({ id, engine: run.engine, run: run.run }))
+    key[prompt] = shown.map(({ id, run }) => ({ id, engine: run.engine, run: run.run, batch: run.batch, renders: renderSet(run) }))
   }
   writeFileSync(join(out, 'key.json'), `${JSON.stringify(key, null, 2)}\n`)
 }
 
-const keyFile = compile(map(arr(obj({ id: str(), engine: oneOf(ENGINES), run: int() }))))
+const keyFile = compile(map(arr(obj({ id: str(), engine: oneOf(ENGINES), run: int(), batch: str(), renders: arr(str()) }))))
 /** The three seats of the arena cross-judge pool (rules section 8): GPT-6.2 Sol, Gemini 4 Neon, Kimi K3.1 Pro. */
 export const JUDGE_SEATS = ['sol', 'neon', 'kimi'] as const
 const scoresFile = compile(map(map(union([num({ minimum: 1, maximum: 10 }), oneOf(['refused', 'error_after_retry'])]))))
@@ -85,10 +97,11 @@ function importScores(dir: string, records: BakeoffRecord[], keyPath: string, sc
   if (!keyFile.check(key)) throw new Error(`${keyPath} is not a key file`)
   // The key must name exactly the gate-passing runs as they are now. A run that passed after a rescore never reached a
   // judge, so its packet must be built again first.
-  const slot = (engine: string, prompt: string, run: number) => `${engine} ${prompt} r${run}`
-  const keyed = new Set(Object.entries(key).flatMap(([prompt, rows]) => rows.map((row) => slot(row.engine, prompt, row.run))))
-  const passing = new Set(records.filter((r) => r.gate.pass).map((r) => slot(r.engine, r.prompt, r.run)))
-  const stale = [...[...passing].filter((s) => !keyed.has(s)).map((s) => `${s} is not in the key`), ...[...keyed].filter((s) => !passing.has(s)).map((s) => `${s} no longer passes the gate`)]
+  // A key row matches a record only with the same batch and the same renders, so scores never move to other images.
+  const slot = (batch: string, engine: string, prompt: string, run: number, renders: readonly string[]) => `${batch} ${engine} ${prompt} r${run} ${renders.join(',')}`
+  const keyed = new Set(Object.entries(key).flatMap(([prompt, rows]) => rows.map((row) => slot(row.batch, row.engine, prompt, row.run, row.renders))))
+  const passing = new Set(records.filter((r) => r.gate.pass).map((r) => slot(r.batch, r.engine, r.prompt, r.run, renderSet(r))))
+  const stale = [...[...passing].filter((s) => !keyed.has(s)).map((s) => `${s} is not in the key`), ...[...keyed].filter((s) => !passing.has(s)).map((s) => `${s} is not a passing run with these renders in this batch`)]
   if (stale.length > 0) throw new Error(`the key does not match the records: ${stale.join('; ')}. Build the packets again.`)
   const judges = readdirSync(scoresDir).filter((n) => n.endsWith('.json')).sort()
   const seats = JUDGE_SEATS.map((seat) => `${seat}.json`)
