@@ -262,7 +262,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
 
 test('a server that cannot start fails its start at once instead of waiting', async () => {
   const startedAt = Date.now()
-  await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow(/^rust-blender-mcp (exited|closed its output): .*No such file/)
+  await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow(/^rust-blender-mcp (exited|closed its output): .*no-such-dir\/rust-blender-mcp/)
   expect(Date.now() - startedAt).toBeLessThan(5000)
 })
 
