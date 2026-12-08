@@ -877,6 +877,10 @@ pre {
 }
 
 .composer-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--s-muted);
   font-size: 12px;
 }
@@ -920,7 +924,8 @@ pre {
   right: 0;
 }
 
-@container (max-width: 640px) {
+/* The Engine switch, Lead, and Helper need about 760px beside Attach and Send. */
+@container (max-width: 760px) {
   .composer-bar {
     flex-wrap: wrap;
   }
