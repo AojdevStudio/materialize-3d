@@ -29,12 +29,14 @@ The slicer binary needs `scripts/build-sidecar.sh` once, then this build:
 Bambu Studio 02.08.02.61 comes from `scripts/ci/install-bambu-linux.sh`, with `RUNNER_TOOL_CACHE=~/scratch/20261207-blender-bakeoff/tools` and `GITHUB_ENV` pointing at `tools/bambu.env`. Alternatively, set `BAMBU_STUDIO_CLI`.
 
 ```bash
-bun bakeoff/src/batch.ts --batch phase0 --engine manifold --records bakeoff/baseline   # resumes where it stopped
-bun bakeoff/src/render.ts --records bakeoff/baseline                                   # Blender 5.2.3, shared renderer
-bun bakeoff/src/scorecard.ts --records bakeoff/baseline                                # summary from the records alone
+bun bakeoff/src/batch.ts --batch <name> --engine manifold --records <new folder>     # a fresh batch, resumes where it stopped
+bun bakeoff/src/render.ts --records <folder>                                          # Blender 5.2.3, shared renderer
+bun bakeoff/src/scorecard.ts --records bakeoff/baseline                               # the checked-in baseline, from its records alone
 bun bakeoff/src/judge.ts packets --records <phase2 records> --out <packets>            # Phase 2: blind packets
 bun bakeoff/src/judge.ts import --records <phase2 records> --key <packets>/key.json --scores <scores folder>   # each score file names key.sha256
 ```
+
+A batch runs on one app commit. The records in `bakeoff/baseline` are the phase0 batch on 100e0ce, so a new run takes a new batch name and records folder, and a batch refuses records or slot folders from another commit.
 
 Each run's project folder, exported STL files, transcript, logs, scorer slice, and renders stay in `~/scratch/20261207-blender-bakeoff/<batch>/<engine>/<prompt>/<run>/attempt-<n>/`, outside the repo. A record stores each STL's sha256.
 
