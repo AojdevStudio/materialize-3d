@@ -76,7 +76,7 @@ it('ignores a chat state older than the one it has, so a late start cannot undo 
 })
 
 it.each(['returns', 'fails'] as const)('lands a turn that ends while the read for its start is still out, when that read %s', async (outcome) => {
-  const { status, reads, running, failed } = harness()
+  const { status, reads, shown, running, failed } = harness()
   status.refresh()
   await reads[0].answer({ clip: row(false) })
   status.heard({ project: 'clip', running: true, seq: 2 })
@@ -87,7 +87,8 @@ it.each(['returns', 'fails'] as const)('lands a turn that ends while the read fo
   else await reads[1].refuse('status read failed')
   expect(running('clip')).toBe(false)
   await reads[2].answer({ clip: row(false, { printFiles: 1 }) })
-  expect(running('clip')).toBe(false)
+  // The read after the end brings the print file the turn wrote, so the project moves to Ready to print.
+  expect(shown[shown.length - 1]).toEqual({ clip: row(false, { printFiles: 1 }) })
   expect(failed).toEqual(outcome === 'returns' ? [] : ['status read failed'])
 })
 
@@ -119,16 +120,14 @@ it('keeps a turn that starts while the read after an engine restart is still out
   expect(running('clip')).toBe(true)
 })
 
-it('takes no answer after close, whether the read returns or fails', async () => {
+it.each(['returns', 'fails'] as const)('takes no answer after close, when the read %s', async (outcome) => {
   const { status, reads, shown, failed } = harness()
   status.refresh()
-  status.refresh()
   status.close()
-  await reads[0].refuse('the engine restarted')
-  await reads[0].answer({ clip: row(false) })
+  if (outcome === 'returns') await reads[0].answer({ clip: row(false) })
+  else await reads[0].refuse('the engine restarted')
   expect(shown).toEqual([])
   expect(failed).toEqual([])
-  expect(reads).toHaveLength(1)
 })
 
 /** The same seed every run, so a failure here fails the same way on every machine and in CI. */
@@ -158,30 +157,48 @@ it('shows the newest chat state of this engine run over any read, in any order, 
       let answered = 0
       let landed: Statuses | null = null
       let runs: Record<string, { running: boolean; seq: number }> = {}
+      /** Whether a read was asked for while one was out, so one more must start when it ends. */
+      let queued = false
+      const ask = () => {
+        if (reads.length - answered === 1) queued = true
+      }
+      // The out read ends. A read asked for meanwhile starts at once, and none starts otherwise.
+      const ended = () => {
+        expect(reads.length - answered).toBe(queued ? 1 : 0)
+        queued = false
+      }
+      ask()
       status.refresh()
       for (const s of steps) {
         switch (s.kind) {
           case 'event': {
             const before = runs[s.project]
-            if (before === undefined || s.seq > before.seq) runs = { ...runs, [s.project]: { running: s.running, seq: s.seq } }
+            if (before === undefined || s.seq > before.seq) {
+              runs = { ...runs, [s.project]: { running: s.running, seq: s.seq } }
+              if (before?.running !== s.running) ask()
+            }
             status.heard(s)
             break
           }
           case 'restart':
             runs = {}
+            ask()
             status.engineStarted()
             break
           case 'refresh':
+            ask()
             status.refresh()
             break
           case 'answer':
             if (answered === reads.length) break
             landed = s.read
             await reads[answered++].answer(s.read)
+            ended()
             break
           case 'refuse':
             if (answered === reads.length) break
             await reads[answered++].refuse('status read failed')
+            ended()
             break
         }
         // Reads run one at a time.

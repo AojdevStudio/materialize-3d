@@ -18,8 +18,8 @@ export interface StatusLink {
  * runs as this engine run's chat events said.
  *
  * - One read at a time. A read asked for meanwhile runs once, after that one ends.
- * - Chat events come in order, so they are newer than any read. A read that comes back late cannot move a project out
- *   of Working or into it.
+ * - The newest chat event of this engine run, by `seq`, says whether a project's turn runs, over any read. A read that
+ *   comes back late cannot move a project out of Working or into it. A project shows once a read lists it.
  * - A chat event older than the newest one heard for its project changes nothing. A turn that starts or ends moves its
  *   row at once and reads again, for the files it wrote and its last activity. A change that leaves `running` as it was
  *   reads nothing.
@@ -50,8 +50,7 @@ export function projectStatus(link: StatusLink) {
           read = answer
           show()
         } catch (err) {
-          if (closed) return
-          link.fail(String(err))
+          if (!closed) link.fail(String(err))
         }
       }
       busy = false
