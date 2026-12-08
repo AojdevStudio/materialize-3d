@@ -103,7 +103,7 @@ function importScores(dir: string, records: BakeoffRecord[], keyPath: string, sc
       for (const row of rows) {
         const given = scores[prompt]?.[row.id]
         if (given === undefined) throw new Error(`${name} has no answer for ${prompt} ${row.id}: every run gets a score, a refusal, or an error after its retry`)
-        const entry = { judge: name.replace(/\.json$/, ''), score: typeof given === 'number' ? given : null, status: given === undefined ? 'missing' : typeof given === 'number' ? 'scored' : given }
+        const entry = { judge: name.replace(/\.json$/, ''), score: typeof given === 'number' ? given : null, status: typeof given === 'number' ? 'scored' : given }
         const k = `${row.engine}/${prompt}/${row.run}`
         byRun.set(k, [...(byRun.get(k) ?? []), entry])
       }
