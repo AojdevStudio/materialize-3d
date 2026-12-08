@@ -1,0 +1,153 @@
+/**
+ * The Blender workflow's done check, with no model: a fixed sequence of the calls `workflow-blender.md` asks for, run
+ * through the agent's own Blender tools against a real headless Blender. It runs when `M3D_TEST_BLENDER` names a
+ * Blender executable (4.2 or newer), with the server installed as in `blender-engine.test.ts`.
+ *
+ * It stops at export. The slice step waits for the bake-off's slice binary.
+ */
+import { afterAll, describe, expect, test } from 'bun:test'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import { ProjectEnv } from '../src/agent'
+import { installBlenderMcp } from '../src/blender/install'
+import { BlenderSessions } from '../src/blender/session'
+import { blenderTools } from '../src/blender/tools'
+
+const blender = process.env.M3D_TEST_BLENDER
+const fixtures = join(import.meta.dir, 'fixtures', 'blender-smoke')
+
+type Size = [number, number, number]
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
+    throw error
+  }
+}
+
+/**
+ * A binary STL's bounding box size and lowest z, and whether it is closed: once corners at the same position are
+ * merged, every edge belongs to exactly two triangles, once in each direction.
+ */
+function readStl(path: string): { size: Size; floor: number; closed: boolean } {
+  const data = new DataView(readFileSync(path).buffer)
+  const count = data.getUint32(80, true)
+  const low = [Infinity, Infinity, Infinity]
+  const high = [-Infinity, -Infinity, -Infinity]
+  const ids = new Map<string, number>()
+  const edges = new Map<string, number>()
+  for (let face = 0; face < count; face++) {
+    const corners = [0, 1, 2].map((corner) => {
+      const at = [0, 1, 2].map((axis) => data.getFloat32(84 + face * 50 + 12 + corner * 12 + axis * 4, true))
+      at.forEach((value, axis) => {
+        low[axis] = Math.min(low[axis]!, value)
+        high[axis] = Math.max(high[axis]!, value)
+      })
+      const key = at.join(',')
+      if (!ids.has(key)) ids.set(key, ids.size)
+      return ids.get(key)!
+    })
+    for (let side = 0; side < 3; side++) {
+      const key = `${corners[side]}>${corners[(side + 1) % 3]}`
+      edges.set(key, (edges.get(key) ?? 0) + 1)
+    }
+  }
+  const closed = [...edges].every(([key, uses]) => {
+    const [from, to] = key.split('>')
+    return uses === 1 && edges.get(`${to}>${from}`) === 1
+  })
+  const mm = (value: number) => Math.round(value * 1000) / 1000
+  return { size: [0, 1, 2].map((axis) => mm(high[axis]! - low[axis]!)) as Size, floor: mm(low[2]!), closed }
+}
+
+describe.skipIf(blender === undefined)('the Blender workflow, in a real headless Blender', () => {
+  const root = mkdtempSync(join(tmpdir(), 'm3d-blender-smoke-'))
+  const project = join(root, 'project')
+  mkdirSync(join(project, 'build'), { recursive: true })
+  let sessions: BlenderSessions
+
+  afterAll(async () => {
+    await sessions?.closeAll()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  test(
+    'builds named parts from params.json in mm, exports one closed STL per part and the assembly, rebuilds after a crash, and follows a changed param',
+    async () => {
+      const mcp = await installBlenderMcp(process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp'))
+      sessions = await BlenderSessions.open({ ...mcp, blender: blender!, userResources: join(root, 'blender-user') })
+      const tools = new Map(blenderTools(sessions).map((tool) => [tool.name, tool]))
+      const api = { env: new ProjectEnv({ cwd: project }) } as unknown as ToolExecutionApi
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const result = await (tools.get(name) as ToolRegistration).execute(args, api, undefined!)
+        const text = (result.output ?? []).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
+        return { isError: result.isError === true, text }
+      }
+      const ok = async (name: string, args: Record<string, unknown>) => {
+        const result = await call(name, args)
+        expect({ name, ...result }).toMatchObject({ name, isError: false })
+        return result.text
+      }
+
+      // 1. The agent writes params.json and build/scene.py, then runs the script as the workflow says: `exec` with
+      // `PARAMS` parsed from params.json, then the saved script, the code the adapter runs after a crash.
+      copyFileSync(join(fixtures, 'params.json'), join(project, 'params.json'))
+      copyFileSync(join(fixtures, 'scene.py'), join(project, 'build', 'scene.py'))
+      const runScene = () => {
+        const params = readFileSync(join(project, 'params.json'), 'utf8')
+        const script = readFileSync(join(project, 'build', 'scene.py'), 'utf8')
+        return ok('exec', { code: `import json\nPARAMS = json.loads(${JSON.stringify(params)})\n${script}` })
+      }
+      await runScene()
+      // A second run replaces the scene, so a rebuild never leaves copies behind.
+      await runScene()
+      const names = (text: string) => [...text.matchAll(/^(\S+): min /gm)].map((match) => match[1]).sort()
+      expect(names(await ok('measure', { action: 'bounds' }))).toEqual(['asm.base', 'asm.pin', 'base', 'pin'])
+
+      // 2. Each part is a closed solid of its params' size in mm. Every file comes from one `batch` of `file` exports.
+      const checkAndExport = async (want: { base: Size; pin: Size; assembly: Size }) => {
+        const checked = await ok('measure', { action: 'check', profile: 'print', objects: ['base', 'pin'] })
+        expect(checked).toContain('2 object(s)')
+        expect(checked).toContain('0 error(s), 0 warning(s)')
+        expect(checked.match(/\| watertight$/gm)).toHaveLength(2)
+        const exported = (path: string, objects: string[]) => ({ op: 'file', args: { action: 'export', path, preset: 'print', objects } })
+        await ok('batch', {
+          steps: [
+            exported('base.stl', ['base']),
+            exported('pin.stl', ['pin']),
+            exported('build/asm/base.stl', ['asm.base']),
+            exported('build/asm/pin.stl', ['asm.pin']),
+            exported('assembly.stl', ['asm.*']),
+          ],
+        })
+        // Parts rest on z = 0 for the slicer. The assembly keeps the pin in its bore.
+        for (const part of ['base', 'pin'] as const) expect({ part, ...readStl(join(project, `${part}.stl`)) }).toEqual({ part, size: want[part], floor: 0, closed: true })
+        expect(readStl(join(project, 'assembly.stl')).size).toEqual(want.assembly)
+        expect(readStl(join(project, 'build', 'asm', 'pin.stl')).floor).toBe(2)
+      }
+      await checkAndExport({ base: [40, 30, 12], pin: [8, 8, 20], assembly: [40, 30, 22] })
+
+      // 3. Blender is killed. The next call starts a new one, which rebuilds the same scene from build/scene.py.
+      const crashed = sessions.of(project).pids!
+      process.kill(crashed.blender, 'SIGKILL')
+      while (alive(crashed.blender)) await Bun.sleep(50)
+      const after = await ok('measure', { action: 'bounds' })
+      expect(after).toContain('Blender stopped, so a new Blender was started. The scene was rebuilt with build/scene.py from params.json.')
+      expect(names(after)).toEqual(['asm.base', 'asm.pin', 'base', 'pin'])
+      expect(sessions.of(project).pids!.blender).not.toBe(crashed.blender)
+      await checkAndExport({ base: [40, 30, 12], pin: [8, 8, 20], assembly: [40, 30, 22] })
+
+      // 4. One value changes in params.json. The agent runs the script again, and the files follow it in mm.
+      const params = JSON.parse(readFileSync(join(project, 'params.json'), 'utf8')) as Record<string, number>
+      writeFileSync(join(project, 'params.json'), JSON.stringify({ ...params, pin_h: 26 }))
+      await runScene()
+      await checkAndExport({ base: [40, 30, 12], pin: [8, 8, 26], assembly: [40, 30, 28] })
+    },
+    240_000,
+  )
+})
