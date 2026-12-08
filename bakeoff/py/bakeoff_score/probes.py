@@ -236,7 +236,8 @@ def holes(part: Part, spec: Spec) -> dict:
         ends = np.array([h.centroid for h in other.of_kind(hole=True)]).reshape(-1, 2)
         for i, c in enumerate(centers):
             nearest = float(np.min(np.linalg.norm(ends - c, axis=1))) if len(ends) else None
-            values.append(value(f"ends_by[{i}]", nearest, 1.5, unit=None, passed=nearest is None or nearest > 1.5))
+            # A section with no hole at all is a hole that ended: it passes, and its measured value says so.
+            values.append(value(f"ends_by[{i}]", "none" if nearest is None else nearest, 1.5, unit=None, passed=nearest is None or nearest > 1.5))
     if "centers" in spec:
         for i, expect in enumerate(spec["centers"]):
             d = np.linalg.norm(centers - np.asarray(expect, dtype=float), axis=1)

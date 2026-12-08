@@ -25,7 +25,7 @@ const CONCURRENCY = 3
 /** The run tool's packages, as the workflow names them, for warming the uv cache. */
 const RUN_PACKAGES = ['manifold3d', 'numpy', 'pillow']
 
-function bambuCli(): string {
+export function bambuCli(): string {
   const fromEnv = process.env.BAMBU_STUDIO_CLI
   if (fromEnv !== undefined) return fromEnv
   const file = join(SCRATCH, 'tools', 'bambu.env')

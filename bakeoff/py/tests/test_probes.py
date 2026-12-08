@@ -156,3 +156,27 @@ def test_a_slot_gives_its_line_gap_and_the_line_first_finds_the_roof():
     assert gap["pass"], gap
     first = run_probe(body, {"probe": "line_first", "xys": [[0, 0], [5, 1]], "from": 6, "min": 14.99, "max": 15.01})
     assert first["pass"], first
+
+
+@settings(max_examples=20, deadline=None)
+@given(depth=st.floats(min_value=4.0, max_value=20.0), spacing=st.floats(min_value=20.0, max_value=120.0))
+def test_blind_holes_that_end_at_their_depth_pass_ends_by(depth, spacing):
+    # Two flat-bottomed 3.4 mm pilot holes from the bottom, `depth` deep, in a 30 mm tall bar.
+    bar = m.Manifold.cube([spacing + 20, 14, 30]).translate([-(spacing + 20) / 2, -7, 0])
+    hole = m.Manifold.cylinder(depth + 1, 1.7, 1.7, SEGMENTS).translate([0, 0, -1])
+    bar = bar - hole.translate([-spacing / 2, 0, 0]) - hole.translate([spacing / 2, 0, 0])
+    spec = {
+        "probe": "holes",
+        "section": {"z": 1.0},
+        "diameter_range": [2.5, 5.0],
+        "count": 2,
+        "diameter": 3.4,
+        "spacing": [spacing, 0.0],
+        "open_at": depth - 0.5,
+        "ends_by": depth + 0.5,
+        "tol": {"diameter": 0.05, "spacing": 0.01},
+    }
+    found = run_probe(part(bar), spec)
+    assert found["pass"], [v for v in found["values"] if not v["pass"]]
+    deeper = run_probe(part(bar), {**spec, "ends_by": depth - 0.5})
+    assert not deeper["pass"]
