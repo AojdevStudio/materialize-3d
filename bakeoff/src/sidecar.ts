@@ -13,7 +13,8 @@ import { REPO_DIR } from './frozen'
 /** The only variables Rust gives the sidecar (sidecar/src/protocol.ts `KEPT_ENV`). */
 const KEPT_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'TMPDIR'] as const
 
-export const SLICER = join(REPO_DIR, 'src-tauri', 'target', 'release', 'bakeoff-slice')
+/** The release build, or the binary `BAKEOFF_SLICER` names, as CI's debug build. */
+export const SLICER = process.env.BAKEOFF_SLICER ?? join(REPO_DIR, 'src-tauri', 'target', 'release', 'bakeoff-slice')
 const HEADLESS = join(REPO_DIR, 'sidecar', 'src', 'headless.ts')
 
 const outbound = compile(

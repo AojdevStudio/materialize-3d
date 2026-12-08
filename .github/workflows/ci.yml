@@ -80,6 +80,10 @@ jobs:
       - name: The agent's slice step with real Bambu Studio (P2S presets and plate, staged output)
         working-directory: src-tauri
         run: cargo test --lib --locked studio::slice -- --ignored --nocapture
+      - name: The bake-off slicer slices a cube through the app's slice code (real Bambu Studio)
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --bin bakeoff-slice
+          BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts
 
   # The iPhone and iPad app's crate builds Tauri on its own, so its tests run beside the Linux job, not inside its hour.
   mobile:
