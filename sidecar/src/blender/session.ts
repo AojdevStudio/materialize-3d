@@ -12,9 +12,9 @@
  *
  * The lifecycle is modelled in `flow/BlenderSession.tla`.
  */
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { KEPT_ENV, META_DIR } from '../protocol'
 import type { BlenderMcp } from './install'
 import { type Called, McpClient, ServerGone, type ServerToolInfo } from './mcp'
@@ -72,36 +72,52 @@ async function end(pair: Pair) {
   rmSync(pair.dir, { recursive: true, force: true })
 }
 
-/** Where a project records the private folder of its running pair, so the next start removes one a crash left. */
-const PRIVATE_RECORD = 'blender-private'
+/** Each private folder's name holds the pid of the sidecar it belongs to, so a sweep can tell one a killed sidecar left. */
 const PRIVATE_PREFIX = 'm3d-blender-'
 
 /**
  * A new private folder for a pair, readable by this user only, as the home and temp folder of its Blender and server.
  * The server's copy of the bridge, which background renders load, is made afresh from the checked one in it, and the
- * scene copies a background render writes stay in it. The folder a killed sidecar left goes first.
+ * scene copies a background render writes stay in it.
  */
-function privateFolder(project: string): string {
-  const record = join(project, META_DIR, PRIVATE_RECORD)
-  if (existsSync(record)) {
-    const left = readFileSync(record, 'utf8').trim()
-    if (dirname(left) === tmpdir() && basename(left).startsWith(PRIVATE_PREFIX)) rmSync(left, { recursive: true, force: true })
-  }
-  const dir = mkdtempSync(join(tmpdir(), PRIVATE_PREFIX))
+function privateFolder(): string {
+  const dir = mkdtempSync(join(tmpdir(), `${PRIVATE_PREFIX}${process.pid}-`))
   mkdirSync(join(dir, 'home'))
   mkdirSync(join(dir, 'tmp'))
-  writeFileSync(record, dir)
   return dir
 }
 
+/** Whether a process with this pid runs. One of another user's counts, as it cannot be signalled to tell. */
+function runs(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH'
+  }
+}
+
 /**
- * Starts a headless Blender with the bridge, and a server bound to it, both ready for calls. `own` gets each process
- * the moment it starts, so a close can end a start still under way.
+ * Removes the private folders of sidecars that are gone, which only a sidecar killed outright leaves. A folder whose
+ * sidecar still runs is never touched, so another running sidecar's sessions keep theirs.
  */
-async function startPair(install: BlenderInstall, project: string, own: (process: Owned) => void): Promise<Pair> {
+export function sweepPrivateFolders() {
+  const uid = process.getuid?.()
+  for (const name of readdirSync(tmpdir())) {
+    const pid = Number(new RegExp(`^${PRIVATE_PREFIX}(\\d+)-`).exec(name)?.[1])
+    if (!Number.isInteger(pid) || pid === process.pid || runs(pid)) continue
+    const dir = join(tmpdir(), name)
+    if (statSync(dir).uid === uid) rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Starts a headless Blender with the bridge, and a server bound to it, both ready for calls, with `dir` as their private
+ * folder. `own` gets each process the moment it starts, so a close can end a start still under way.
+ */
+async function startPair(install: BlenderInstall, project: string, dir: string, own: (process: Owned) => void): Promise<Pair> {
   mkdirSync(install.userResources, { recursive: true })
   mkdirSync(join(project, META_DIR), { recursive: true })
-  const dir = privateFolder(project)
   const env = { ...keptEnv(), HOME: join(dir, 'home'), TMPDIR: join(dir, 'tmp'), BLENDER_USER_RESOURCES: install.userResources }
   const log = openSync(join(project, META_DIR, 'blender.log'), 'a')
   const blender = spawnWatched([install.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)], {
@@ -146,6 +162,8 @@ export class BlenderSession {
   private pair: Pair | undefined
   /** Every process of the session that runs or is starting, for a close to end at once. */
   private readonly live = new Set<Owned>()
+  /** The private folders of the session's pairs, from the moment each is made, for an exit to remove. */
+  private readonly folders = new Set<string>()
   private queue: Promise<unknown> = Promise.resolve()
   private crashed = false
   /** The rebuild script failed in the last Blender, so the next one starts empty without it. */
@@ -189,7 +207,7 @@ export class BlenderSession {
   endNow() {
     this.closed = true
     for (const process of this.live) process.stop()
-    if (this.pair !== undefined) rmSync(this.pair.dir, { recursive: true, force: true })
+    for (const dir of this.folders) rmSync(dir, { recursive: true, force: true })
   }
 
   private own(process: Owned) {
@@ -198,8 +216,14 @@ export class BlenderSession {
     if (this.closed) process.stop()
   }
 
-  private async drop(pair: Pair) {
+  /** Ends a pair and forgets its private folder, which `end` removed. */
+  private async finish(pair: Pair) {
     await end(pair)
+    this.folders.delete(pair.dir)
+  }
+
+  private async drop(pair: Pair) {
+    await this.finish(pair)
     if (this.pair === pair) this.pair = undefined
   }
 
@@ -214,25 +238,28 @@ export class BlenderSession {
     if (this.pair === undefined) {
       // The pair is the session's only once its scene is rebuilt, so a start or a rebuild that fails leaves none.
       let pair: Pair
+      const dir = privateFolder()
+      this.folders.add(dir)
       try {
-        pair = await startPair(this.install, this.project, (process) => this.own(process))
+        pair = await startPair(this.install, this.project, dir, (process) => this.own(process))
       } catch (error) {
+        this.folders.delete(dir)
         return failed(this.closed ? CLOSED : `Blender could not start: ${messageOf(error)}`)
       }
       let rebuilt: { ok: true; note: string | null } | { ok: false; text: string }
       try {
         rebuilt = await this.rebuild(pair, this.crashed ? 'crashed' : 'first')
       } catch (error) {
-        await end(pair)
+        await this.finish(pair)
         return failed(this.closed ? CLOSED : `Blender started, but the scene could not be rebuilt, so the next call starts again: ${messageOf(error)}`)
       }
       if (this.closed) {
-        await end(pair)
+        await this.finish(pair)
         return failed(CLOSED)
       }
       if (!rebuilt.ok) {
         // What a failed script did is not trusted either: its Blender goes, and the next call gets an empty one.
-        await end(pair)
+        await this.finish(pair)
         this.scriptFailed = true
         this.crashed = false
         return failed(rebuilt.text)
@@ -300,8 +327,12 @@ export class BlenderSessions {
     process.once('exit', this.onExit)
   }
 
-  /** Lists the pinned server's tools once, from a server bound to no Blender, and makes the sessions that run them. */
+  /**
+   * Lists the pinned server's tools once, from a server bound to no Blender, and makes the sessions that run them. The
+   * private folders killed sidecars left are removed first.
+   */
   static async open(install: BlenderInstall): Promise<BlenderSessions> {
+    sweepPrivateFolders()
     // A pid no process has: the server lists its tools without looking for a Blender.
     const { client, instructions } = await McpClient.start([install.server, '--exec', 'guarded', '--pid', '0', 'serve'], { cwd: process.cwd(), env: keptEnv() })
     try {

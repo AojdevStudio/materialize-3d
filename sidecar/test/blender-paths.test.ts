@@ -19,6 +19,7 @@ const links = new Map<string, string>([
   [join(project, 'danglein'), 'a/new'],
   [join(project, 'a', 'back'), '../..'],
   [join(root, 'outside', 'toproj'), '../project'],
+  [join(project, 'linked.stl'), 'backing.obj'],
 ])
 for (const dir of dirs) mkdirSync(dir, { recursive: true })
 for (const [path, to] of links) symlinkSync(to, path)
@@ -138,6 +139,11 @@ describe('a Blender call', () => {
     expect(refusal('file', { action: 'export', path: '~/part.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'part\0.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'build/part.stl' }, project)).toBeNull()
+    expect(refusal('file', { action: 'export', path: 'export/part.STL' }, project)).toBeNull()
+    // A link that leads to a file of another type would change the export's format.
+    expect(refusal('file', { action: 'export', path: 'linked.stl' }, project)?.reason).toBe('it is a link to a file of another type; give the real path')
+    expect(refusal('batch', { steps: [{ op: 'file', args: { action: 'export', path: 'linked.stl' } }] }, project)?.path).toBe('linked.stl')
+    expect(refusal('object', { name: 'linked.stl' }, project)).toBeNull()
     // An exporter option that names its own destination would write somewhere other than `path`.
     expect(refusal('file', { action: 'export', path: 'a.stl', options: { filepath: 'b.stl' } }, project)?.path).toBe('options.filepath')
     expect(refusal('batch', { steps: [{ op: 'file', args: { action: 'export', path: 'a.stl', options: { directory: 'a' } } }] }, project)?.path).toBe('options.directory')

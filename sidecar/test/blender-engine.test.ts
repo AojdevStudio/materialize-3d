@@ -11,7 +11,7 @@ import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import { ProjectEnv } from '../src/agent'
 import { installBlenderMcp } from '../src/blender/install'
 import { type Called, McpClient } from '../src/blender/mcp'
-import { BlenderSessions } from '../src/blender/session'
+import { BlenderSessions, sweepPrivateFolders } from '../src/blender/session'
 import { blenderTools } from '../src/blender/tools'
 
 const blender = process.env.M3D_TEST_BLENDER
@@ -108,6 +108,18 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const size = stlSize(join(project, 'export', 'part.stl'))
       expect(size.map((mm) => Math.round(mm * 1000) / 1000)).toEqual([20, 30, 10])
 
+      // A second project, a copy of this one's files included, gets its own Blender and private folder, and starting
+      // it leaves this project's Blender and folder as they were.
+      const copy = join(root, 'copy')
+      mkdirSync(join(copy, '.m3d'), { recursive: true })
+      const copied = sessions.of(copy)
+      expect((await copied.call('scene', {})).isError).toBe(false)
+      const folders = readdirSync(tmpdir()).filter((name) => name.startsWith(`m3d-blender-${process.pid}-`))
+      expect(folders).toHaveLength(2)
+      expect((await session.call('scene', {})).isError).toBe(false)
+      await sessions.close(copy)
+      expect(gone(started.blender)).toBe(false)
+
       // A path out of the project is refused before it reaches Blender, in a call and in a batch step alike.
       const out = join(root, 'outside.stl')
       const direct = await file.execute({ action: 'export', path: out, preset: 'print' }, api, undefined!)
@@ -168,25 +180,29 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       expect([gone(last.blender), gone(last.server)]).toEqual([true, true])
 
       // Each pair's private home and temp folder, where render scene copies go, is gone once the pair is.
-      const record = join(project, '.m3d', 'blender-private')
-      expect(existsSync(readFileSync(record, 'utf8'))).toBe(false)
+      const mine = () => readdirSync(tmpdir()).filter((name) => name.startsWith(`m3d-blender-${process.pid}-`))
+      expect(mine()).toEqual([])
 
-      // A private folder a killed sidecar left is removed at the project's next start.
-      const left = mkdtempSync(join(tmpdir(), 'm3d-blender-'))
-      writeFileSync(record, left)
+      // Opening the engine removes the private folder a killed sidecar left, and never one of a sidecar that runs.
+      const dead = Bun.spawn(['true'])
+      await dead.exited
+      const left = mkdtempSync(join(tmpdir(), `m3d-blender-${dead.pid}-`))
+      const running = mkdtempSync(join(tmpdir(), `m3d-blender-${process.ppid}-`))
+      await BlenderSessions.open({ ...mcp, blender: blender!, userResources: join(root, 'blender-user') })
+      expect([existsSync(left), existsSync(running)]).toEqual([false, true])
+      rmSync(running, { recursive: true })
 
       // A close also ends a Blender that is still rebuilding its scene, without waiting for the script.
       writeFileSync(join(project, 'build', 'scene.py'), 'import time\ntime.sleep(60)\n')
       const slow = sessions.of(project)
       const rebuilding = slow.call('scene', {})
       // The rebuild starts once the bridge is up, which its instance file in the pair's private home shows.
-      const instances = () => {
-        const dir = readFileSync(record, 'utf8')
-        const found = join(dir, 'home', '.local', 'share', 'rust-blender-mcp', 'instances')
-        return dir !== left && existsSync(found) && readdirSync(found).length > 0
-      }
+      const instances = () =>
+        mine().some((name) => {
+          const found = join(tmpdir(), name, 'home', '.local', 'share', 'rust-blender-mcp', 'instances')
+          return existsSync(found) && readdirSync(found).length > 0
+        })
       while (!instances()) await Bun.sleep(50)
-      expect(existsSync(left)).toBe(false)
       await Bun.sleep(1000)
       const slowAt = Date.now()
       await sessions.close(project)
@@ -220,7 +236,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
           const sessions = await BlenderSessions.open({ ...mcp, blender: ${JSON.stringify(blender)}, userResources: ${JSON.stringify(join(root, 'blender-user'))} })
           const session = sessions.of(${JSON.stringify(owner)})
           await session.call('scene', {})
-          console.log(JSON.stringify(session.pids))
+          console.log(JSON.stringify({ ...session.pids, sidecar: process.pid }))
           // A call still running, as a long render would be, when the sidecar ends.
           void session.call('exec', { code: 'import time\\ntime.sleep(60)' })
           await Bun.sleep(500)
@@ -229,14 +245,15 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
         const sidecar = Bun.spawn(['bun', '-e', script], { stdout: 'pipe', stderr: 'inherit' })
         const said = await new Response(sidecar.stdout).text()
         await sidecar.exited
-        const pids = JSON.parse(said.trim()) as { blender: number; server: number }
+        const pids = JSON.parse(said.trim()) as { blender: number; server: number; sidecar: number }
         // A killed sidecar ends nothing itself: its server reads the end of its input, and the watch in Blender's
         // group ends Blender within a second, though Blender is busy and never looks for its client.
         expect([how, await ended(pids.server, 3000), await ended(pids.blender, 3000)]).toEqual([how, true, true])
-        // An exit removes the pair's private folder at once. A kill cannot, and the project's next start removes it.
-        const left = readFileSync(join(owner, '.m3d', 'blender-private'), 'utf8')
-        expect([how, existsSync(left)]).toEqual([how, how === 'is killed'])
-        rmSync(left, { recursive: true, force: true })
+        // An exit removes the pair's private folder at once. A kill cannot, and the next sidecar's sweep removes it.
+        const theirs = () => readdirSync(tmpdir()).filter((name) => name.startsWith(`m3d-blender-${pids.sidecar}-`))
+        expect([how, theirs().length]).toEqual([how, how === 'is killed' ? 1 : 0])
+        sweepPrivateFolders()
+        expect(theirs()).toEqual([])
       }
     },
     120_000,

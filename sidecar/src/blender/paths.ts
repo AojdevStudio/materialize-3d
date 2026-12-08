@@ -9,7 +9,7 @@
  */
 import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { leaves } from '../agent'
 
 /** A string of a call that leads out of the project folder. */
@@ -111,6 +111,34 @@ function overridden(tool: string, args: Record<string, unknown>): Refusal | null
   return null
 }
 
+/** The path strings of a call's file fields that always name a file, a `batch`'s steps included. */
+function filePaths(tool: string, args: Record<string, unknown>): string[] {
+  const of = (name: string, given: Record<string, unknown>): string[] =>
+    (FILE_FIELDS[name] ?? []).flatMap(({ field, existing }) => (existing === true ? [] : strings(given[field])))
+  if (tool === 'batch' && Array.isArray(args.steps)) {
+    return args.steps.flatMap((step: unknown) => (isRecord(step) && typeof step.op === 'string' && isRecord(step.args) ? of(step.op, step.args) : []))
+  }
+  return of(tool, args)
+}
+
+const strings = (value: unknown): string[] =>
+  typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(strings) : isRecord(value) ? Object.values(value).flatMap(strings) : []
+
+/**
+ * A file path whose links lead to a file of another type. Blender picks an export's format from the path it gets, which
+ * is where the links lead, so `part.stl` linked to `backing.obj` would be written as OBJ.
+ */
+function retyped(tool: string, args: Record<string, unknown>, project: string): Refusal | null {
+  for (const value of filePaths(tool, args)) {
+    if (/[/\\]$/.test(value)) continue
+    const path = target(value, project)
+    if (extname(resolve(path)).toLowerCase() !== extname(opened(path, { count: 0 })).toLowerCase()) {
+      return { path: value, reason: 'it is a link to a file of another type; give the real path' }
+    }
+  }
+  return null
+}
+
 /** The first string in a call to `tool` that leads out of `project`, or null when every one stays in. */
 export function refusal(tool: string, args: Record<string, unknown>, project: string): Refusal | null {
   const override = overridden(tool, args)
@@ -128,7 +156,8 @@ export function refusal(tool: string, args: Record<string, unknown>, project: st
     }
     return null
   }
-  return walk(withoutCode(tool, args))
+  // A path out of the folder is refused first, so the type check only follows links that stay in.
+  return walk(withoutCode(tool, args)) ?? retyped(tool, args, project)
 }
 
 /**
