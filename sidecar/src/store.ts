@@ -390,6 +390,11 @@ export class Store {
     }, context)
   }
 
+  /** Whether the start screen draft saved as `rev` already made its project. */
+  async madeFor(rev: number): Promise<boolean> {
+    return (await this.harness.snapshot(ProjectsDoc, this.root.id, context))?.madeFor[rev] !== undefined
+  }
+
   /** A copy of the draft saved as `rev` under `key`, a project id or a device's key, while no newer save took its place. */
   async draftIn(tx: Tx, key: string, rev: number): Promise<SavedDraft> {
     const draft = (await tx.doc(DraftsDoc, this.root.id)).drafts[key]

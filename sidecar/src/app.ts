@@ -2,8 +2,9 @@ import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import type { MutableModels } from '@earendil-works/pi-ai'
 import { createRegistry, type ToolRegistration } from '@earendil-works/pi-durable'
-import { type AgentHost, agentExtension, agentTools, NoProjectFolder, ProjectEnv } from './agent'
+import { type AgentHost, agentExtension, agentTools, engineNeeds, NoProjectFolder, ProjectEnv } from './agent'
 import { blenderMcpIn, findBlender } from './blender/found'
+import { releaseWhenIdle } from './blender/idle'
 import { BlenderSessions } from './blender/session'
 import { blenderTools } from './blender/tools'
 import { Busy } from './busy'
@@ -113,12 +114,18 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
 
   // Every event reaches the window, and a chat's changes also reach each paired device's open stream.
   const phones = new PhoneEvents()
+  // A project's Blender ends once its chat sits idle. The chat event names the project, whose folder is the session's.
+  const idle = releaseWhenIdle((project) => {
+    blender?.close(join(projects, project)).catch((error: unknown) => console.error(`ending the Blender of ${project} failed: ${String(error)}`))
+  })
   const emit = (event: SidecarEvent) => {
     host.emit(event)
     phones.send(event)
+    if (blender !== null && event.type === 'chat') idle.seen(event.project, event.running)
   }
   const busy = new Busy(host)
-  const chats = new Chats({ store, models, extension, tools, version, busy, emit })
+  const blenderState = { folder: blenderMcp, listed: blender !== null }
+  const chats = new Chats({ store, models, extension, tools, engineNeeds: (engine) => engineNeeds(engine, blenderState), version, busy, emit })
   opened.resolve({ store, chats })
   observe?.opened(store)
   const logins = new Logins(models, credentials, emit, (provider) => {
@@ -151,7 +158,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // The pipe opens before the pass is asked for and before the reconcile, which asks Rust's Keychain whether a
   // waited-on login is there now.
   const mobile = new Mobile({ store, chats, logins, version, pictures, events: phones, emit, port: mobilePort, pairingTtlMs })
-  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, blender: { folder: blenderMcp, listed: blender !== null }, emit }), process.stdin)
+  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, blender: blenderState, emit }), process.stdin)
   // Work a crash cut off resumes only with the pass. Without it an update is installing, and the work resumes after
   // the restart.
   const resumable = await busy.watch(store.harness)
@@ -169,6 +176,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   mobile.stop()
   busy.close()
   await chats.close()
+  idle.stop()
   await blender?.closeAll()
   await store.close()
   process.exit(EXIT.done)

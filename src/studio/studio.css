@@ -2060,3 +2060,19 @@ fieldset.setup-group {
 .engine-hint.fix {
   color: var(--s-error);
 }
+
+.engine-hint.fix {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.engine-check {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--s-text);
+  font-size: 12px;
+  text-decoration: underline;
+}

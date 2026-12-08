@@ -26,21 +26,29 @@ function bannerText(cause: SetupCause): string {
   }
 }
 
-/** The causes setup's check cannot fix: a model, fixed in the model picker, and the Blender engine, fixed outside the app. */
-const FIXED_ELSEWHERE: readonly SetupCause['kind'][] = ['model', 'blender', 'blender-server', 'blender-bridge']
+/** The Blender engine's causes, fixed outside the app, after which the person checks again here. */
+const BLENDER_CAUSES: readonly SetupCause['kind'][] = ['blender', 'blender-server', 'blender-bridge']
 
 /**
- * Setup is needed again: what is missing, and Fix in setup, which opens setup's check. A cause setup's check cannot fix
- * says its own fix and has no button.
+ * Setup is needed again: what is missing, and Fix in setup, which opens setup's check. A model the app does not offer is
+ * fixed in the model picker instead, so it has no button. The Blender engine's causes say their own fix, with Check
+ * again, which runs the send check again for this chat.
  */
-export function SetupBanner({ cause, onFix }: { cause: SetupCause; onFix: () => void }) {
+export function SetupBanner({ cause, onFix, onCheck }: { cause: SetupCause; onFix: () => void; onCheck: () => void }) {
+  const blender = BLENDER_CAUSES.includes(cause.kind)
   return (
     <div className="setup-needed" role="status" data-testid="setup-needed">
       <span>{bannerText(cause)}</span>
-      {!FIXED_ELSEWHERE.includes(cause.kind) && (
-        <button type="button" onClick={onFix}>
-          Fix in setup
+      {blender ? (
+        <button type="button" onClick={onCheck}>
+          Check again
         </button>
+      ) : (
+        cause.kind !== 'model' && (
+          <button type="button" onClick={onFix}>
+            Fix in setup
+          </button>
+        )
       )}
     </div>
   )

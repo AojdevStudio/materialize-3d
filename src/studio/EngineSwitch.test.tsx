@@ -41,7 +41,7 @@ describe('the Engine switch', () => {
     await waitFor(() => expect(within(engine('Blender')).getByLabelText('needs setup')).toBeTruthy())
 
     fireEvent.click(engine('Blender'))
-    await waitFor(() => expect(screen.getByTestId('engine-hint').textContent).toBe(FIX))
+    await waitFor(() => expect(screen.getByTestId('engine-hint').textContent).toContain(FIX))
     expect(prompt().placeholder).toBe('Install Blender to send')
     expect(send().disabled).toBe(true)
     // The engine's need asks for no setup: picking the other engine is a fix too.
@@ -89,6 +89,21 @@ describe('the Engine switch', () => {
     fireEvent.click(engine('Blender'))
     await waitFor(() => expect(hung).toBeGreaterThan(0))
     expect(send().disabled).toBe(true)
+  })
+
+  it('unlocks the same draft once Check again finds Blender, without another pick', async () => {
+    let missing = true
+    mockSidecar(blenderCheck(() => missing))
+    render(<StudioApp />)
+    await screen.findByTestId('engine-switch')
+    fireEvent.change(prompt(), { target: { value: 'A vase' } })
+    fireEvent.click(engine('Blender'))
+    await waitFor(() => expect(screen.getByTestId('engine-hint').textContent).toContain(FIX))
+    expect(send().disabled).toBe(true)
+    missing = false
+    fireEvent.click(screen.getByTestId('engine-check'))
+    await waitFor(() => expect(send().disabled).toBe(false))
+    expect(screen.getByTestId('engine-hint').textContent).toBe('Blender: organic shapes')
   })
 
   it('shows a chat from before engines as Manifold, locked', async () => {

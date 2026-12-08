@@ -14,6 +14,7 @@ import Start from './Start'
 import {
   afterSetup,
   answerSignIn,
+  checkReady,
   importAgain,
   openFile,
   setError,
@@ -109,7 +110,7 @@ export default function StudioApp() {
   const startComposer = (
     <>
       {composer}
-      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.needs?.[0] : undefined} />
+      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.needs?.[0] : undefined} onCheck={start.recheck} />
     </>
   )
 
@@ -184,7 +185,7 @@ export default function StudioApp() {
         {errorBar}
         {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
         {signInAsk}
-        {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} />}
+        {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
         {current ? (
           <>
             {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}

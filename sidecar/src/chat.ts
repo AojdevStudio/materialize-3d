@@ -41,6 +41,7 @@ import {
   type Handoff,
   type HandoffProgress,
   HELPER,
+  type Need,
   type ModelChoice,
   type Project,
   type SentRoles,
@@ -125,6 +126,8 @@ export interface ChatsOptions {
   store: Store
   models: Models
   extension: Extension
+  /** What an engine needs on this machine now, beyond the `run` tool. A send on it waits until this is empty. */
+  engineNeeds(engine: Engine): Promise<Need[]>
   /**
    * The tools a turn on each engine is offered, in order. The Blender engine's are null when the app's server could not
    * list them, and a chat on it then sends nothing.
@@ -211,13 +214,13 @@ const view = (project: string, entries: ChatEntry[], { running, waiting, turn, h
 })
 
 /**
- * A send refused before it committed: the agent still works on the last message, or the role it would run with is
- * retired, as `message` says. Nothing is sent.
+ * A send refused before it committed: the agent still works on the last message, the role it would run with is
+ * retired, or this machine cannot run the chat's engine now, as `message` says. Nothing is sent.
  */
 class SendRefused extends Error {
   constructor(
     message: string,
-    readonly reason: 'working' | 'retired',
+    readonly reason: 'working' | 'retired' | 'engine',
   ) {
     super(message)
   }
@@ -225,10 +228,10 @@ class SendRefused extends Error {
 
 /**
  * What a paired device's send came to: the project its message is in, or why the revision never goes out, with the words
- * the device shows. `changed` is a draft saved again or settled since `rev`. `working` and `retired` also retire `rev`,
+ * the device shows. `changed` is a draft saved again or settled since `rev`. `working`, `retired`, and `engine` also retire `rev`,
  * so a later send of it is `changed`.
  */
-type DeviceSend = { sent: Project } | { refused: 'changed' | 'working' | 'retired'; message: string }
+type DeviceSend = { sent: Project } | { refused: 'changed' | 'working' | 'retired' | 'engine'; message: string }
 
 export class Chats {
   readonly #o: ChatsOptions
@@ -488,6 +491,12 @@ export class Chats {
     return project
   }
 
+  /** Refuses a send on `engine` while this machine cannot run it, with its first fix. */
+  async #refuseUnready(engine: Engine): Promise<void> {
+    const [need] = await this.#o.engineNeeds(engine)
+    if (need !== undefined) throw new SendRefused(need.fix, 'engine')
+  }
+
   /** Refuses roles naming a model pi-ai cannot run, before anything is saved. */
   #refuseUnrunnable({ lead, helper }: SentRoles): void {
     for (const role of [lead, helper]) {
@@ -512,8 +521,10 @@ export class Chats {
     // A start screen send fills a role it leaves out with the default as saved when the send's commit accepts the turn,
     // so a retry of a first try that never went out takes the defaults saved since. The Astra a new chat can run is
     // found here, as it reads a sign-in, and the commit takes it only while the Astra setting is on then.
-    // An engine the app cannot run makes no project and moves no draft.
-    if (key === START && tools[engine] === null) throw new Error(BLENDER_OFF)
+    // An engine this machine cannot run now makes no project and moves no draft. A revision that already made its
+    // project goes on as a replay, and the check below decides whether its message still goes out.
+    const checked = key === START && !(await store.madeFor(rev))
+    if (checked) await this.#refuseUnready(engine)
     const astra = key === START && pair?.helper === undefined ? await this.#newHelper() : null
     const started = key === START ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine) : undefined
     const project = started?.project ?? (await store.project(to))
@@ -533,6 +544,8 @@ export class Chats {
       await this.#watch(project.id, conversation)
       return store.project(project.id)
     }
+    // A message not yet committed goes out only while this machine can run the chat's engine, so the draft stays.
+    if (!checked) await this.#refuseUnready(project.engine)
     const folder = store.projectFolder(project.id)
     const attachments = await copyAttachments(folder, rev, draft.attachments)
     // The chat entry keeps the split the model got: a picture it could not read is shown as a file, by its path.

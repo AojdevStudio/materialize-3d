@@ -20,11 +20,13 @@ export function spawnSidecar(
     version?: string
     hold?: (request: Message, answer: () => void) => void
     rust?: Record<string, (params: unknown) => unknown>
+    /** Flags after the ones Rust passes, such as `--blender-mcp <folder>`. */
+    args?: string[]
   } = {},
 ) {
   const entry = options.script === undefined ? 'src/main.ts' : 'test/fixtures/scripted-sidecar.ts'
   // The bun running the tests, as a test may give the sidecar a PATH without one.
-  const child = Bun.spawn([process.execPath, entry, `--${FLAGS.appVersion}`, options.version ?? '9.9.9', `--${FLAGS.data}`, dataDir, `--${FLAGS.projects}`, projectsDir], {
+  const child = Bun.spawn([process.execPath, entry, `--${FLAGS.appVersion}`, options.version ?? '9.9.9', `--${FLAGS.data}`, dataDir, `--${FLAGS.projects}`, projectsDir, ...(options.args ?? [])], {
     cwd: `${import.meta.dir}/..`,
     env: { ...process.env, ...options.env, ...(options.script === undefined ? {} : { M3D_SCRIPT: options.script }) },
     stdin: 'pipe',

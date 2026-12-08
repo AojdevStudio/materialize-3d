@@ -12,14 +12,21 @@ const ENGINE_HINTS: Record<Engine, string> = { manifold: 'precise fit parts', bl
 
 /**
  * The engine the start screen's next chat builds with, and what the Blender engine still needs on this machine. Each
- * start screen showing, each pick, and each change of `sidecar`, the sidecar's state, checks Blender again, so a
- * Blender installed or removed meanwhile is found. Each check forgets the last answer first, so Send waits for the new
- * one, and a check that a newer one overtook is dropped. `needs` is null until a check answers.
+ * start screen showing, each pick, each change of `sidecar`, the sidecar's state, each `recheck`, and each return to
+ * the window, as after installing Blender, checks Blender again. Each check forgets the last answer first, so Send
+ * waits for the new one, and a check that a newer one overtook is dropped. `needs` is null until a check answers.
  */
 export function useStartEngine(onStart: boolean, sidecar: string, onError: (message: string) => void) {
   const [engine, setEngine] = useState<Engine>('manifold')
   const [needs, setNeeds] = useState<EngineNeed[] | null>(null)
   const checks = useRef(0)
+  const [asked, setAsked] = useState(0)
+  const recheck = () => setAsked((n) => n + 1)
+  useEffect(() => {
+    if (!onStart) return
+    window.addEventListener('focus', recheck)
+    return () => window.removeEventListener('focus', recheck)
+  }, [onStart])
   useEffect(() => {
     if (!onStart) return
     const check = ++checks.current
@@ -28,8 +35,8 @@ export function useStartEngine(onStart: boolean, sidecar: string, onError: (mess
       (found) => check === checks.current && setNeeds(found.filter(isEngineNeed)),
       (err: unknown) => check === checks.current && onError(String(err)),
     )
-  }, [onStart, engine, sidecar, onError])
-  return { engine, pick: setEngine, needs }
+  }, [onStart, engine, sidecar, asked, onError])
+  return { engine, pick: setEngine, needs, recheck }
 }
 
 const Lock = () => (
@@ -74,10 +81,20 @@ export function EngineSwitch(props: Props) {
 }
 
 /** The line under a new chat's prompt box: what the picked engine is for, or the one fix it still needs. */
-export function EngineHint({ engine, need }: { engine: Engine; need: EngineNeed | undefined }) {
+export function EngineHint({ engine, need, onCheck }: { engine: Engine; need: EngineNeed | undefined; onCheck: () => void }) {
+  if (need === undefined) {
+    return (
+      <p className="engine-hint" data-testid="engine-hint">
+        {`${ENGINE_NAMES[engine]}: ${ENGINE_HINTS[engine]}`}
+      </p>
+    )
+  }
   return (
-    <p className={need === undefined ? 'engine-hint' : 'engine-hint fix'} data-testid="engine-hint">
-      {need === undefined ? `${ENGINE_NAMES[engine]}: ${ENGINE_HINTS[engine]}` : need.fix}
+    <p className="engine-hint fix" data-testid="engine-hint">
+      <span>{need.fix}</span>
+      <button type="button" className="engine-check" onClick={onCheck} data-testid="engine-check">
+        Check again
+      </button>
     </p>
   )
 }

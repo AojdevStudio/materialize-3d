@@ -1,13 +1,15 @@
-import { expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { describe, expect, test } from 'bun:test'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { createRegistry, defineDoc } from '@earendil-works/pi-durable'
 import fc from 'fast-check'
 import { atLeast } from '../src/blender/found'
-import { type AppState, ENGINES, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
+import { releaseWhenIdle } from '../src/blender/idle'
+import { installBlenderMcp } from '../src/blender/install'
+import { type AppState, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { Store } from '../src/store'
 import { spawnSidecar } from './sidecar'
 
@@ -100,7 +102,9 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
     expect((await app.call('setup.check', {})) as Need[]).not.toContainEqual(expect.objectContaining({ kind: 'blender-server' }))
 
     const { rev } = (await app.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
-    await expect(app.call('chat.send', { key: 'new', rev, engine: 'blender' })).rejects.toThrow('The Blender engine is not ready')
+    // The refusal says the engine's first fix, the one the toolchain check names.
+    const first = needs.find((need) => need.kind.startsWith('blender'))!
+    await expect(app.call('chat.send', { key: 'new', rev, engine: 'blender' })).rejects.toThrow(first.fix)
     const state = (await app.call('state.get')) as AppState
     expect(state.projects).toEqual([])
     expect(state.drafts.new?.text).toBe('A vase')
@@ -112,3 +116,62 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
     rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)
+
+const blender = process.env.M3D_TEST_BLENDER
+
+describe.skipIf(blender === undefined)('a send on the Blender engine, with the pinned server in place', () => {
+  test('waits on Blender itself: a start send and a chat send are refused with the fix while Blender is gone, and keep their drafts', async () => {
+    const mcp = await installBlenderMcp(process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp'))
+    const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-gone-'))
+    const withBlender = [dirname(blender!), ...(process.env.PATH ?? '').split(':')].join(':')
+    const withoutBlender = withBlender
+      .split(':')
+      .filter((folder) => folder !== '' && !existsSync(join(folder, 'blender')))
+      .join(':')
+    const open = (path: string) => spawnSidecar(join(dir, 'state'), join(dir, 'projects'), undefined, { env: { PATH: path }, args: [`--${FLAGS.blenderMcp}`, mcp.bridgeDir] })
+    try {
+      // With Blender, a start send on Blender makes its chat.
+      const first = open(withBlender)
+      await first.next()
+      expect(((await first.call('setup.check', { engine: 'blender' })) as Need[]).filter((need) => need.kind.startsWith('blender'))).toEqual([])
+      const { rev: made } = (await first.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
+      const { project } = (await first.call('chat.send', { key: 'new', rev: made, engine: 'blender' })) as { project: Project }
+      expect(project.engine).toBe('blender')
+      await first.quit()
+
+      // Blender is gone. The server still lists its tools, so only Blender itself is missing.
+      const second = open(withoutBlender)
+      await second.next()
+      const needs = (await second.call('setup.check', { engine: 'blender' })) as Need[]
+      expect(needs.filter((need) => need.kind.startsWith('blender')).map((need) => need.kind)).toEqual(['blender'])
+      const { rev: start } = (await second.call('drafts.set', { key: 'new', text: 'A figurine', attachments: [] })) as { rev: number }
+      await expect(second.call('chat.send', { key: 'new', rev: start, engine: 'blender' })).rejects.toThrow('Blender not found')
+      const { rev: reply } = (await second.call('drafts.set', { key: project.id, text: 'Taller', attachments: [] })) as { rev: number }
+      await expect(second.call('chat.send', { key: project.id, rev: reply })).rejects.toThrow('Blender not found')
+      const state = (await second.call('state.get')) as AppState
+      expect(state.projects.map((p) => p.id)).toEqual([project.id])
+      expect([state.drafts.new?.text, state.drafts[project.id]?.text]).toEqual(['A figurine', 'Taller'])
+      // The message that already went out is a replay, and answers its chat.
+      expect(((await second.call('chat.send', { key: 'new', rev: made, engine: 'blender' })) as { project: Project }).project.id).toBe(project.id)
+      await second.quit()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+})
+
+test("a project's Blender ends once its chat sits idle, and a turn that starts again keeps it", async () => {
+  const released: string[] = []
+  const idle = releaseWhenIdle((project) => released.push(project), 30)
+  idle.seen('a', true)
+  idle.seen('a', false)
+  idle.seen('b', false)
+  await Bun.sleep(10)
+  idle.seen('b', true)
+  await Bun.sleep(60)
+  expect(released).toEqual(['a'])
+  idle.seen('b', false)
+  idle.stop()
+  await Bun.sleep(60)
+  expect(released).toEqual(['a'])
+})

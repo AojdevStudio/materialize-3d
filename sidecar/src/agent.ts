@@ -101,8 +101,13 @@ export async function toolchain(): Promise<Toolchain> {
  * Blender it starts.
  */
 export async function toolchainNeeds(engine: Engine, blender: { folder: string; listed: boolean }): Promise<Need[]> {
-  const [run, engineNeeds] = await Promise.all([runNeeds(), engine === 'blender' ? blenderNeeds(blender) : []])
-  return [...run, ...engineNeeds]
+  const [run, own] = await Promise.all([runNeeds(), engineNeeds(engine, blender)])
+  return [...run, ...own]
+}
+
+/** What `engine` needs beyond the `run` tool, which a send on it checks before it takes the message. */
+export async function engineNeeds(engine: Engine, blender: { folder: string; listed: boolean }): Promise<Need[]> {
+  return engine === 'blender' ? blenderNeeds(blender) : []
 }
 
 /** What the `run` tool lacks. */

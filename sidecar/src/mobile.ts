@@ -303,7 +303,7 @@ export class Mobile {
           // settles the send.
           const outcome = await chats.sendFromDevice(device.id, id, rev)
           if ('sent' in outcome) return json({ project: outcome.sent })
-          throw new Refused(({ changed: 409, retired: 422, working: 423 } as const)[outcome.refused], outcome.message)
+          throw new Refused(({ changed: 409, retired: 422, engine: 422, working: 423 } as const)[outcome.refused], outcome.message)
         },
       },
       {

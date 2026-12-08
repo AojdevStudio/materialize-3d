@@ -96,9 +96,9 @@ jobs:
           key: blender-engine-${{ runner.os }}-${{ hashFiles('scripts/ci/install-blender-linux.sh', 'sidecar/src/blender/pins.ts') }}
       - name: Install the pinned Blender
         run: BLENDER_DOWNLOADS="$HOME/.cache/m3d-ci/blender" scripts/ci/install-blender-linux.sh
-      - name: The Blender engine in a real headless Blender (pinned server and bridge, export in mm, crash recovery)
+      - name: The Blender engine in a real headless Blender (pinned server and bridge, export in mm, crash recovery, sends while Blender is gone)
         working-directory: sidecar
-        run: bun test test/blender-engine.test.ts
+        run: bun test test/blender-engine.test.ts test/engine.test.ts
       - name: Save the pinned Blender and rust-blender-mcp downloads
         if: github.ref == 'refs/heads/main' && steps.blender-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
