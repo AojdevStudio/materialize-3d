@@ -68,6 +68,29 @@ describe('the Engine switch', () => {
     expect(screen.queryByTestId('engine-hint')).toBeNull()
   })
 
+  it('keeps Start off while a new Blender check runs, instead of trusting the last answer', async () => {
+    // Blender checks answer until `hang` is set. From then on they never answer, as a slow check after Blender was removed.
+    let hang = false
+    let hung = 0
+    mockSidecar({
+      'setup.check': (params) => {
+        if (params.engine !== 'blender' || !hang) return Promise.resolve([])
+        hung++
+        return new Promise(() => {})
+      },
+    })
+    render(<StudioApp />)
+    await screen.findByTestId('engine-switch')
+    fireEvent.change(prompt(), { target: { value: 'A vase' } })
+    fireEvent.click(engine('Blender'))
+    await waitFor(() => expect(send().disabled).toBe(false))
+    hang = true
+    fireEvent.click(engine('Manifold'))
+    fireEvent.click(engine('Blender'))
+    await waitFor(() => expect(hung).toBeGreaterThan(0))
+    expect(send().disabled).toBe(true)
+  })
+
   it('shows a chat from before engines as Manifold, locked', async () => {
     mockSidecar(blenderCheck(() => true), [projectB])
     render(<StudioApp />)
