@@ -25,7 +25,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ConversationView } from '@earendil-works/pi-durable'
 import { nullable, obj, opt, str } from '@earendil-works/pi-schema'
-import { leaves, WORKFLOW, WORKFLOW_VERSION } from './agent'
+import { leaves } from './agent'
 import type { Busy } from './busy'
 import { type SentMessage, UserMessage } from './entries'
 import { folderSummary } from './folder'
@@ -54,17 +54,12 @@ import {
 import { isLoginFailure, isRetired } from './inference'
 import { deviceDraft, DraftChanged, RoleRetired, sendName, type Store } from './store'
 import { chatEntry } from './transcript'
+import { workflowFor } from './workflows'
 
 const context: Context = BACKGROUND_CONTEXT
 
-/**
- * The instructions a turn on `engine` runs with, and the version the turn records. A stand-in until the per-engine
- * workflows land in `workflows.ts`, whose `workflowFor` takes its place: both engines get today's workflow.
- */
 /** Why a send on the Blender engine is refused while the app's Blender server did not list its tools. */
 const BLENDER_OFF = "The Blender engine is not ready: the app's Blender server did not start. Quit Materialize 3D and open it again."
-
-const workflowFor = (_engine: Engine): { text: string; version: string } => ({ text: WORKFLOW, version: WORKFLOW_VERSION })
 
 /** A model as the window or a paired device names it, before `Chats` checks that pi-ai can run it. */
 export const model = obj({ provider: str(), modelId: str() })

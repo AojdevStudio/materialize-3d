@@ -8,8 +8,9 @@ import { createRegistry, defineDoc } from '@earendil-works/pi-durable'
 import fc from 'fast-check'
 import { atLeast } from '../src/blender/found'
 import { installBlenderMcp } from '../src/blender/install'
-import { type AppState, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
+import { type AppState, type ChatView, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { Store } from '../src/store'
+import { workflowFor } from '../src/workflows'
 import { spawnSidecar } from './sidecar'
 
 const open = (dir: string) =>
@@ -110,6 +111,9 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
     // The same revision still goes out on manifold, as a chat on that engine.
     const { project } = (await app.call('chat.send', { key: 'new', rev, engine: 'manifold' })) as { project: Project }
     expect(project.engine).toBe('manifold')
+    // Its turn runs the manifold engine's own workflow.
+    const { turn } = (await app.call('chat.open', { project: project.id })) as ChatView
+    expect([turn?.engine, turn?.instructions]).toEqual(['manifold', workflowFor('manifold').version])
   } finally {
     await app.quit()
     rmSync(dir, { recursive: true, force: true })
@@ -137,6 +141,11 @@ describe.skipIf(blender === undefined || process.platform === 'darwin')('a send 
       const { rev: made } = (await first.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
       const { project } = (await first.call('chat.send', { key: 'new', rev: made, engine: 'blender' })) as { project: Project }
       expect(project.engine).toBe('blender')
+      // Its turn runs the Blender engine's own workflow and offers Blender's tools.
+      const { turn } = (await first.call('chat.open', { project: project.id })) as ChatView
+      expect([turn?.engine, turn?.instructions]).toEqual(['blender', workflowFor('blender').version])
+      expect(workflowFor('blender').version).not.toBe(workflowFor('manifold').version)
+      expect(turn?.tools).toEqual(expect.arrayContaining(['batch', 'measure', 'look', 'file']))
       await first.quit()
 
       // Blender is gone. The server still lists its tools, so only Blender itself is missing.
