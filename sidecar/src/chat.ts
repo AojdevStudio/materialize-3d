@@ -523,14 +523,11 @@ export class Chats {
     // found here, as it reads a sign-in, and the commit takes it only while the Astra setting is on then.
     // An engine this machine cannot run now makes no project and moves no draft. A revision that already made its
     // project goes on as a replay, and the check below decides whether its message still goes out.
-    const checked = key === START && !(await store.madeFor(rev))
-    if (checked) await this.#refuseUnready(engine)
+    const checked = key === START && !(await store.madeFor(rev)) ? engine : null
+    if (checked !== null) await this.#refuseUnready(checked)
     const astra = key === START && pair?.helper === undefined ? await this.#newHelper() : null
     const started = key === START ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine) : undefined
     const project = started?.project ?? (await store.project(to))
-    const engineTools = tools[project.engine]
-    if (engineTools === null) throw new Error(BLENDER_OFF)
-    const workflow = workflowFor(project.engine)
     const saved = started === undefined ? key : project.id
     const conversation = await this.#conversation(project.id)
     const requestId = sendName(rev)
@@ -544,8 +541,13 @@ export class Chats {
       await this.#watch(project.id, conversation)
       return store.project(project.id)
     }
-    // A message not yet committed goes out only while this machine can run the chat's engine, so the draft stays.
-    if (!checked) await this.#refuseUnready(project.engine)
+    // A message not yet committed goes out only while this machine can run the chat's engine, so the draft stays. A
+    // start screen send checked above is checked again when an overlapping send of its revision made a project on
+    // another engine.
+    if (checked !== project.engine) await this.#refuseUnready(project.engine)
+    const engineTools = tools[project.engine]
+    if (engineTools === null) throw new SendRefused(BLENDER_OFF, 'engine')
+    const workflow = workflowFor(project.engine)
     const folder = store.projectFolder(project.id)
     const attachments = await copyAttachments(folder, rev, draft.attachments)
     // The chat entry keeps the split the model got: a picture it could not read is shown as a file, by its path.

@@ -160,18 +160,41 @@ describe.skipIf(blender === undefined)('a send on the Blender engine, with the p
   }, 120_000)
 })
 
-test("a project's Blender ends once its chat sits idle, and a turn that starts again keeps it", async () => {
-  const released: string[] = []
-  const idle = releaseWhenIdle((project) => released.push(project), 30)
-  idle.seen('a', true)
-  idle.seen('a', false)
-  idle.seen('b', false)
+test("a project's Blender ends once no call runs in it, never during a call, and a call that comes meanwhile waits", async () => {
+  const log: string[] = []
+  let closed = Promise.withResolvers<void>()
+  const idle = releaseWhenIdle(async (folder) => {
+    log.push(`close ${folder}`)
+    await closed.promise
+    log.push(`closed ${folder}`)
+  }, 20)
+  const call = (folder: string, ms: number) =>
+    idle.during(folder, async () => {
+      log.push(`call ${folder}`)
+      await Bun.sleep(ms)
+      log.push(`done ${folder}`)
+    })
+
+  // A call longer than the wait holds the release off until it ends.
+  await call('a', 60)
+  expect(log).toEqual(['call a', 'done a'])
+  await Bun.sleep(40)
+  expect(log).toEqual(['call a', 'done a', 'close a'])
+  // A call during the release waits for it, then runs.
+  const late = call('a', 1)
   await Bun.sleep(10)
-  idle.seen('b', true)
-  await Bun.sleep(60)
-  expect(released).toEqual(['a'])
-  idle.seen('b', false)
+  expect(log.at(-1)).toBe('close a')
+  closed.resolve()
+  await late
+  expect(log.slice(2)).toEqual(['close a', 'closed a', 'call a', 'done a'])
+
+  // A new call before the wait ends keeps the Blender, and stop cancels the last wait.
+  closed = Promise.withResolvers<void>()
+  log.length = 0
+  await call('b', 1)
+  await Bun.sleep(10)
+  await call('b', 1)
   idle.stop()
-  await Bun.sleep(60)
-  expect(released).toEqual(['a'])
+  await Bun.sleep(40)
+  expect(log).toEqual(['call b', 'done b', 'call b', 'done b'])
 })

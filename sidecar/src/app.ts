@@ -78,8 +78,10 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
     retired: async (conversation, model) => (await opened.promise).chats.retired(conversation, model),
   }
   const blender = await openBlender(blenderMcp, join(data, 'blender'))
+  // A project's Blender ends once no Blender call has run in it for a while.
+  const idle = releaseWhenIdle((folder) => blender?.close(folder) ?? Promise.resolve())
   // The Blender engine offers the manifold engine's tools and then Blender's, so its list holds every tool the app has.
-  const blenderOnly = blender === null ? [] : blenderTools(blender)
+  const blenderOnly = blender === null ? [] : blenderTools(blender).map((tool) => idle.wrap(tool))
   const made = blender === null ? agentTools(deps) : agentTools(deps, { engine: 'blender', tools: blenderOnly })
   const all = observe?.tools(made) ?? made
   const extension = agentExtension(all)
@@ -114,14 +116,9 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
 
   // Every event reaches the window, and a chat's changes also reach each paired device's open stream.
   const phones = new PhoneEvents()
-  // A project's Blender ends once its chat sits idle. The chat event names the project, whose folder is the session's.
-  const idle = releaseWhenIdle((project) => {
-    blender?.close(join(projects, project)).catch((error: unknown) => console.error(`ending the Blender of ${project} failed: ${String(error)}`))
-  })
   const emit = (event: SidecarEvent) => {
     host.emit(event)
     phones.send(event)
-    if (blender !== null && event.type === 'chat') idle.seen(event.project, event.running)
   }
   const busy = new Busy(host)
   const blenderState = { folder: blenderMcp, listed: blender !== null }

@@ -99,7 +99,7 @@ export default function StudioApp() {
           {current !== null ? (
             <EngineSwitch engine={current.engine} fixed />
           ) : (
-            <EngineSwitch engine={start.engine} fixed={false} missing={(start.needs?.length ?? 0) > 0} onPick={start.pick} />
+            <EngineSwitch engine={start.engine} fixed={false} missing={(start.shown?.length ?? 0) > 0} onPick={start.pick} />
           )}
           {gate.offerLead && <ModelPicker role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
           <ModelPicker role="Helper" models={models} chosen={chosenHelper} onPick={rolePicks.pickHelper} />
@@ -110,7 +110,7 @@ export default function StudioApp() {
   const startComposer = (
     <>
       {composer}
-      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.needs?.[0] : undefined} onCheck={start.recheck} />
+      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} onCheck={start.recheck} />
     </>
   )
 

@@ -13,12 +13,14 @@ const ENGINE_HINTS: Record<Engine, string> = { manifold: 'precise fit parts', bl
 /**
  * The engine the start screen's next chat builds with, and what the Blender engine still needs on this machine. Each
  * start screen showing, each pick, each change of `sidecar`, the sidecar's state, each `recheck`, and each return to
- * the window, as after installing Blender, checks Blender again. Each check forgets the last answer first, so Send
- * waits for the new one, and a check that a newer one overtook is dropped. `needs` is null until a check answers.
+ * the window, as after installing Blender, checks Blender again. `needs` is null while a check runs, so Send waits for
+ * its answer, and a check that a newer one overtook is dropped. `shown` keeps the last answer meanwhile, and after a
+ * check that fails, so the fix line and its Check again stay on screen.
  */
 export function useStartEngine(onStart: boolean, sidecar: string, onError: (message: string) => void) {
   const [engine, setEngine] = useState<Engine>('manifold')
-  const [needs, setNeeds] = useState<EngineNeed[] | null>(null)
+  const [shown, setShown] = useState<EngineNeed[] | null>(null)
+  const [checking, setChecking] = useState(true)
   const checks = useRef(0)
   const [asked, setAsked] = useState(0)
   const recheck = () => setAsked((n) => n + 1)
@@ -30,13 +32,17 @@ export function useStartEngine(onStart: boolean, sidecar: string, onError: (mess
   useEffect(() => {
     if (!onStart) return
     const check = ++checks.current
-    setNeeds(null)
+    setChecking(true)
     void ask('setup.check', { engine: 'blender' }).then(
-      (found) => check === checks.current && setNeeds(found.filter(isEngineNeed)),
+      (found) => {
+        if (check !== checks.current) return
+        setShown(found.filter(isEngineNeed))
+        setChecking(false)
+      },
       (err: unknown) => check === checks.current && onError(String(err)),
     )
   }, [onStart, engine, sidecar, asked, onError])
-  return { engine, pick: setEngine, needs, recheck }
+  return { engine, pick: setEngine, needs: checking ? null : shown, shown, recheck }
 }
 
 const Lock = () => (
