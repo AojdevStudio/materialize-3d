@@ -128,8 +128,8 @@ Spec == Init /\ [][Next]_vars
 \* Never two Blenders on one project's files.
 OneBlender == Cardinality({i \in Ids : Alive(i)}) <= 1
 
-\* A call reaches only a Blender whose scene was rebuilt after it started.
-CallsOnRebuilt == \A s \in Sessions : published[s] /= NoOne /\ life[published[s]] = "ready" => published[s] \in settled
+\* A session publishes only a Blender whose scene was rebuilt after it started, so a call reaches no other.
+CallsOnRebuilt == \A s \in Sessions : published[s] /= NoOne => published[s] \in settled
 
 \* A closing session waits for no start: its Blenders end at once.
 CloseEndsStarts == \A i \in Ids : owner[i] /= NoOne /\ status[owner[i]] = "closing" => life[i] /= "starting"

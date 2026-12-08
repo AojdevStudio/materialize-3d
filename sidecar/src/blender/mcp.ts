@@ -124,8 +124,9 @@ export class McpClient {
     return result.tools
   }
 
-  async call(name: string, args: Record<string, unknown>): Promise<Called> {
-    const result = await this.request('tools/call', { name, arguments: args })
+  /** Runs one tool. A `timeoutMs` bounds it, and a call that outlives it ends the server, as a hung one is never used again. */
+  async call(name: string, args: Record<string, unknown>, timeoutMs?: number): Promise<Called> {
+    const result = await this.request('tools/call', { name, arguments: args }, timeoutMs)
     if (!called.check(result)) throw new Error(`${name} gave ${describe(result, called.errors(result))}`)
     const content = result.content.map((item) => {
       if (item.type === 'text' && 'text' in item) return { type: 'text' as const, text: item.text }

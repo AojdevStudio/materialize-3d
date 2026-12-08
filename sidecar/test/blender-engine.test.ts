@@ -4,9 +4,10 @@
  * into `M3D_TEST_BLENDER_MCP_DIR`, or a cache folder outside the repo.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import { ProjectEnv } from '../src/agent'
 import { installBlenderMcp } from '../src/blender/install'
@@ -76,8 +77,9 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const mcp = await installBlenderMcp(process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp'))
       sessions = await BlenderSessions.open({ ...mcp, blender: blender!, userResources: join(root, 'blender-user') })
       const tools = blenderTools(sessions)
-      expect(tools.map((tool) => tool.name)).not.toContain('session')
-      expect(tools).toHaveLength(20)
+      // `session` and `assets` stay with the adapter: it owns the Blender, and prints need no downloaded textures.
+      expect(tools.map((tool) => tool.name).filter((name) => name === 'session' || name === 'assets')).toEqual([])
+      expect(tools).toHaveLength(19)
       const session = sessions.of(project)
 
       // A new project has no rebuild script: Blender starts on an empty scene, and the call says nothing of it.
@@ -101,7 +103,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const file = tools.find((tool) => tool.name === 'file')!
       const batch = tools.find((tool) => tool.name === 'batch')!
       const api = { env: new ProjectEnv({ cwd: project }) } as unknown as ToolExecutionApi
-      const exported = await file.execute({ action: 'export', path: 'export/part.stl', preset: 'print', objects: ['Part'] }, api, undefined!)
+      const exported = await file.execute({ action: 'export', path: 'export/part.stl', preset: 'print', objects: ['Part'] }, api, BACKGROUND_CONTEXT)
       expect(exported.isError).toBe(false)
       const said = exported.output!.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
       expect(said).toContain(`Paths sent to Blender:\nexport/part.stl -> ${join(realpathSync(project), 'export', 'part.stl')}`)
@@ -122,8 +124,8 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
 
       // A path out of the project is refused before it reaches Blender, in a call and in a batch step alike.
       const out = join(root, 'outside.stl')
-      const direct = await file.execute({ action: 'export', path: out, preset: 'print' }, api, undefined!)
-      const nested = await batch.execute({ steps: [{ op: 'file', args: { action: 'export', path: '../outside.stl', preset: 'print' } }] }, api, undefined!)
+      const direct = await file.execute({ action: 'export', path: out, preset: 'print' }, api, BACKGROUND_CONTEXT)
+      const nested = await batch.execute({ steps: [{ op: 'file', args: { action: 'export', path: '../outside.stl', preset: 'print' } }] }, api, BACKGROUND_CONTEXT)
       expect([direct.isError, nested.isError]).toEqual([true, true])
       expect(existsSync(out)).toBe(false)
 
@@ -197,12 +199,18 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const slow = sessions.of(project)
       const rebuilding = slow.call('scene', {})
       // The rebuild starts once the bridge is up, which its instance file in the pair's private home shows.
+      // The bridge keeps its instance files in the platform's data folder under the pair's private home.
+      const data = process.platform === 'darwin' ? ['Library', 'Application Support'] : ['.local', 'share']
       const instances = () =>
         mine().some((name) => {
-          const found = join(tmpdir(), name, 'home', '.local', 'share', 'rust-blender-mcp', 'instances')
+          const found = join(tmpdir(), name, 'home', ...data, 'rust-blender-mcp', 'instances')
           return existsSync(found) && readdirSync(found).length > 0
         })
-      while (!instances()) await Bun.sleep(50)
+      const bridgeBy = Date.now() + 30_000
+      while (!instances()) {
+        expect(Date.now()).toBeLessThan(bridgeBy)
+        await Bun.sleep(50)
+      }
       await Bun.sleep(1000)
       const slowAt = Date.now()
       await sessions.close(project)
@@ -214,6 +222,39 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       const reopened = await sessions.of(project).call('scene', {})
       expect(reopened.isError).toBe(false)
       expect(sessions.of(project).pids!.blender).not.toBe(last.blender)
+
+      // A call whose turn stopped before it ran never runs.
+      const stops = new AbortController()
+      stops.abort()
+      await expect(sessions.of(project).call('object', { action: 'create', kind: 'cube', name: 'Unwanted' }, stops.signal)).rejects.toThrow('stopped')
+      expect(textOf(await sessions.of(project).call('scene', {}))).not.toContain('Unwanted')
+
+      // A stop during a call ends that Blender at once, and the next call starts a new one.
+      const busy = sessions.of(project).pids!
+      const stopping = new AbortController()
+      const cut = sessions.of(project).call('exec', { code: 'import time\ntime.sleep(60)' }, stopping.signal)
+      await Bun.sleep(500)
+      const stoppedAt = Date.now()
+      stopping.abort()
+      await expect(cut).rejects.toThrow('stopped')
+      expect(Date.now() - stoppedAt).toBeLessThan(5000)
+      expect([await ended(busy.blender), await ended(busy.server)]).toEqual([true, true])
+      expect(textOf(await sessions.of(project).call('scene', {}))).toContain('Blender stopped, so a new Blender was started.')
+
+      // The sidecar's own files in a project follow the folder rule: a linked rebuild script is not read, and a linked
+      // `.m3d` starts no Blender.
+      const elsewhere = join(root, 'elsewhere')
+      mkdirSync(elsewhere)
+      writeFileSync(join(elsewhere, 'scene.py'), 'import bpy\nbpy.ops.mesh.primitive_cube_add()\n')
+      symlinkSync(join(elsewhere, 'scene.py'), join(project, 'build', 'scene.py'))
+      const linked = sessions.of(project).pids!
+      process.kill(linked.blender, 'SIGKILL')
+      expect(await ended(linked.blender)).toBe(true)
+      expect(textOf(await sessions.of(project).call('scene', {}))).toContain('The scene is empty: build/scene.py was not read, as it is outside the project folder.')
+      const away = join(root, 'away')
+      mkdirSync(join(away, 'build'), { recursive: true })
+      symlinkSync(elsewhere, join(away, '.m3d'))
+      expect(textOf(await sessions.of(away).call('scene', {}))).toBe('Blender could not start: .m3d: it is outside the project folder')
     },
     240_000,
   )

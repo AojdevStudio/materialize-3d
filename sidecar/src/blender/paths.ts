@@ -82,7 +82,41 @@ function outside(value: string, project: string, root: string): string | null {
   return null
 }
 
+/** Why `path` of the sidecar's own, such as a project's rebuild script, leads out of `project`, or null when it stays in. */
+export function outsideProject(path: string, project: string): string | null {
+  return outside(path, project, opened(realpathSync.native(project), { count: 0 }))
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * The step names the pinned server still takes for tools merged into others, as `RENAMED_STEPS` in its
+ * `crates/proto/src/args.rs` lists them: the old name, the tool that took it over, and the argument that tells them apart.
+ */
+const RENAMED_STEPS: readonly (readonly [string, string, string, string])[] = [
+  ['docs', 'inspect', 'action', 'docs'],
+  ['mesh_get', 'inspect', 'action', 'mesh'],
+  ['check', 'measure', 'action', 'check'],
+  ['export', 'file', 'action', 'export'],
+  ['import', 'file', 'action', 'import'],
+  ['mesh_set', 'mesh_edit', 'op', 'set_geometry'],
+]
+
+/**
+ * A call with each `batch` step under the name of the tool that runs it, as the server reads it, so the checks here and
+ * Blender see the same call: an `export` step gets the file checks a `file` step gets.
+ */
+export function canonical(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (tool !== 'batch' || !Array.isArray(args.steps)) return args
+  const steps = args.steps.map((step: unknown) => {
+    if (!isRecord(step)) return step
+    const renamed = RENAMED_STEPS.find(([from]) => from === step.op)
+    if (renamed === undefined) return step
+    const [, op, key, value] = renamed
+    return { ...step, op, args: { ...(isRecord(step.args) ? step.args : {}), [key]: value } }
+  })
+  return { ...args, steps }
+}
 
 /** The args of a call to `tool` without the Python it runs: an `exec`'s `code`, and that of each `batch` step that runs `exec`. */
 function withoutCode(tool: string, args: Record<string, unknown>): Record<string, unknown> {
@@ -114,7 +148,7 @@ function overridden(tool: string, args: Record<string, unknown>): Refusal | null
 /** The path strings of a call's file fields that always name a file, a `batch`'s steps included. */
 function filePaths(tool: string, args: Record<string, unknown>): string[] {
   const of = (name: string, given: Record<string, unknown>): string[] =>
-    (FILE_FIELDS[name] ?? []).flatMap(({ field, existing }) => (existing === true ? [] : strings(given[field])))
+    (FILE_FIELDS[name] ?? []).flatMap(({ field, existing }) => (existing?.(given) === true ? [] : strings(given[field])))
   if (tool === 'batch' && Array.isArray(args.steps)) {
     return args.steps.flatMap((step: unknown) => (isRecord(step) && typeof step.op === 'string' && isRecord(step.args) ? of(step.op, step.args) : []))
   }
@@ -162,15 +196,17 @@ export function refusal(tool: string, args: Record<string, unknown>, project: st
 
 /**
  * The fields that name a file, by tool. Their paths go to Blender as the absolute path they lead to, so where a file
- * really went shows in the call. A field marked `existing` can also name an image in the scene, so its path is
- * placed only when it names a file in the project.
+ * really went shows in the call. A field whose `existing` holds for a call can also name an image in the scene, so its
+ * path is placed only when it names a file in the project.
  */
-const FILE_FIELDS: Record<string, readonly { field: string; existing?: true }[]> = {
+const always = () => true
+const FILE_FIELDS: Record<string, readonly { field: string; existing?: (args: Record<string, unknown>) => boolean }[]> = {
   file: [{ field: 'path' }, { field: 'roots' }],
   bake: [{ field: 'output' }],
   render: [{ field: 'output' }],
-  stage: [{ field: 'hdri', existing: true }],
-  material: [{ field: 'path', existing: true }, { field: 'textures', existing: true }],
+  stage: [{ field: 'hdri', existing: always }],
+  // A manifest's `path` is the file it writes. For `replace` it is the new image, which can be a scene image's name.
+  material: [{ field: 'path', existing: (args) => args.action !== 'manifest' }, { field: 'textures', existing: always }],
 }
 
 /** A path of a call and the absolute path it went to Blender as. */
@@ -202,7 +238,7 @@ export function placed(tool: string, args: Record<string, unknown>, project: str
   const ofTool = (name: string, given: Record<string, unknown>) => {
     const fields = FILE_FIELDS[name] ?? []
     const next = { ...given }
-    for (const { field, existing } of fields) if (field in next) next[field] = placeAll(next[field], existing === true)
+    for (const { field, existing } of fields) if (field in next) next[field] = placeAll(next[field], existing?.(given) === true)
     return next
   }
   if (tool === 'batch' && Array.isArray(args.steps)) {

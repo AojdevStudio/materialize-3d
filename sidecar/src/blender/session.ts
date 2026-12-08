@@ -14,11 +14,13 @@
  */
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
+import { ExecutionError } from '@earendil-works/pi-durable/env'
 import { KEPT_ENV, META_DIR } from '../protocol'
 import type { BlenderMcp } from './install'
 import { type Called, McpClient, ServerGone, type ServerToolInfo } from './mcp'
 import { type Owned, spawnWatched } from './owned'
+import { outsideProject } from './paths'
 
 /** What runs the Blender engine on this machine. */
 export interface BlenderInstall extends BlenderMcp {
@@ -107,7 +109,12 @@ export function sweepPrivateFolders() {
     const pid = Number(new RegExp(`^${PRIVATE_PREFIX}(\\d+)-`).exec(name)?.[1])
     if (!Number.isInteger(pid) || pid === process.pid || runs(pid)) continue
     const dir = join(tmpdir(), name)
-    if (statSync(dir).uid === uid) rmSync(dir, { recursive: true, force: true })
+    try {
+      if (statSync(dir).uid === uid) rmSync(dir, { recursive: true, force: true })
+    } catch (error) {
+      // Another sidecar's sweep removed it first.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
   }
 }
 
@@ -116,6 +123,11 @@ export function sweepPrivateFolders() {
  * folder. `own` gets each process the moment it starts, so a close can end a start still under way.
  */
 async function startPair(install: BlenderInstall, project: string, dir: string, own: (process: Owned) => void): Promise<Pair> {
+  // The project folder rule holds for the sidecar's own files in it too, as a linked `.m3d` could lead anywhere.
+  for (const path of [join(project, META_DIR), join(project, META_DIR, 'blender.log')]) {
+    const reason = outsideProject(path, project)
+    if (reason !== null) throw new Error(`${relative(project, path)}: ${reason}`)
+  }
   mkdirSync(install.userResources, { recursive: true })
   mkdirSync(join(project, META_DIR), { recursive: true })
   const env = { ...keptEnv(), HOME: join(dir, 'home'), TMPDIR: join(dir, 'tmp'), BLENDER_USER_RESOURCES: install.userResources }
@@ -138,7 +150,7 @@ async function startPair(install: BlenderInstall, project: string, dir: string, 
     const deadline = Date.now() + START_MS
     for (;;) {
       if (!blender.running) throw new Error(`Blender exited while it started: see ${join(META_DIR, 'blender.log')} in the project`)
-      if (!(await server.call('scene', { limit: 1 })).isError) return { blender, server, dir }
+      if (!(await server.call('scene', { limit: 1 }, Math.max(1, deadline - Date.now()))).isError) return { blender, server, dir }
       if (Date.now() > deadline) throw new Error(`Blender did not load its bridge within ${START_MS / 1000} s`)
       await Bun.sleep(100)
     }
@@ -151,6 +163,9 @@ async function startPair(install: BlenderInstall, project: string, dir: string, 
 }
 
 const failed = (text: string): Called => ({ content: [{ type: 'text', text }], isError: true })
+const stopped = () => new ExecutionError('aborted', 'the turn was stopped')
+/** Whether a turn's stop has come. A function, as the flag changes while a call waits. */
+const stopCame = (signal: AbortSignal | undefined) => signal?.aborted === true
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const CLOSED = "This project's Blender was closed with its chat."
 
@@ -182,11 +197,33 @@ export class BlenderSession {
     return blender === undefined || server === undefined ? undefined : { blender, server }
   }
 
-  /** Runs one call, starting Blender first when none runs for the project. A note says when the scene was rebuilt. */
-  call(tool: string, args: Record<string, unknown>): Promise<Called> {
-    const next = this.queue.then(() => this.callNow(tool, args))
+  /**
+   * Runs one call, starting Blender first when none runs for the project. A note says when the scene was rebuilt. A
+   * call whose turn stops before it runs never runs. One that is running ends the session's Blender, as the bridge
+   * cannot cut an operation off, so the next call starts afresh and rebuilds the scene. Either way the call throws
+   * the stop, as a stopped `run` command does.
+   */
+  call(tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Called> {
+    const next = this.queue.then(() => this.callStoppable(tool, args, signal))
     this.queue = next.catch(() => {})
     return next
+  }
+
+  private async callStoppable(tool: string, args: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Called> {
+    if (stopCame(signal)) throw stopped()
+    const stop = () => {
+      for (const process of this.live) process.stop()
+    }
+    signal?.addEventListener('abort', stop, { once: true })
+    try {
+      const result = await this.callNow(tool, args)
+      if (!stopCame(signal)) return result
+      if (this.pair !== undefined) await this.drop(this.pair)
+      this.crashed = true
+      throw stopped()
+    } finally {
+      signal?.removeEventListener('abort', stop)
+    }
   }
 
   /**
@@ -243,6 +280,7 @@ export class BlenderSession {
       try {
         pair = await startPair(this.install, this.project, dir, (process) => this.own(process))
       } catch (error) {
+        rmSync(dir, { recursive: true, force: true })
         this.folders.delete(dir)
         return failed(this.closed ? CLOSED : `Blender could not start: ${messageOf(error)}`)
       }
@@ -295,11 +333,15 @@ export class BlenderSession {
       return { ok: true, note: `A new Blender was started with an empty scene. ${SCENE_SCRIPT} failed in the last one, so it was not run again.` }
     }
     const script = join(this.project, SCENE_SCRIPT)
+    const params = join(this.project, PARAMS_FILE)
     const lead = fresh === 'crashed' ? 'Blender stopped, so a new Blender was started.' : 'A new Blender was started for this project.'
+    for (const [name, path] of [[SCENE_SCRIPT, script], [PARAMS_FILE, params]] as const) {
+      const reason = outsideProject(path, this.project)
+      if (reason !== null) return { ok: false, text: `${lead} The scene is empty: ${name} was not read, as ${reason}.` }
+    }
     if (!existsSync(script)) {
       return { ok: true, note: fresh === 'crashed' ? `${lead} The scene is empty and must be rebuilt: ${SCENE_SCRIPT} does not exist.` : null }
     }
-    const params = join(this.project, PARAMS_FILE)
     const paramsLine = existsSync(params) ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
     const code = ['import json', paramsLine, readFileSync(script, 'utf8')].join('\n')
     const ran = await pair.server.call('exec', { code, label: `rebuild from ${SCENE_SCRIPT}` })

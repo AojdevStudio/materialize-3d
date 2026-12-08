@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import fc from 'fast-check'
-import { placed, refusal } from '../src/blender/paths'
+import { canonical, placed, refusal } from '../src/blender/paths'
 
 // A project folder beside an outside one, with links that stay in, lead out, climb out, and point at nothing yet.
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'm3d-blender-paths-')))
@@ -127,6 +127,19 @@ describe('a Blender call', () => {
       }),
       { numRuns: 300 },
     )
+  })
+
+  test("reads a batch step under the server's old tool names as the tool that runs it, so it gets the same checks", () => {
+    const step = canonical('batch', { steps: [{ op: 'export', args: { path: 'a.stl', options: { filepath: 'b.stl' } } }] })
+    expect(step).toEqual({ steps: [{ op: 'file', args: { path: 'a.stl', options: { filepath: 'b.stl' }, action: 'export' } }] })
+    expect(refusal('batch', step, project)?.path).toBe('options.filepath')
+    const placedStep = placed('batch', canonical('batch', { steps: [{ op: 'export', args: { path: 'a.stl' } }] }), project)
+    expect(placedStep.moved).toEqual([{ from: 'a.stl', to: join(project, 'a.stl') }])
+  })
+
+  test('places a material manifest, which writes its path, though the file is not there yet', () => {
+    expect(placed('material', { action: 'manifest', path: 'manifest.json' }, project).args).toEqual({ action: 'manifest', path: join(project, 'manifest.json') })
+    expect(placed('material', { action: 'replace', path: 'Sky' }, project).args).toEqual({ action: 'replace', path: 'Sky' })
   })
 
   test('places an image field only when it names a file in the project, as it can also name an image in the scene', () => {

@@ -9,7 +9,7 @@
  * never deleted: the install fails and names it.
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { BLENDER_MCP_VERSION, type Pinned, PINS, platform } from './pins'
 
 /** Where an installed server and its bridge are. */
@@ -39,12 +39,18 @@ export async function installBlenderMcp(folder: string): Promise<BlenderMcp> {
   const where = platform()
   if (where === null) throw new Error(`rust-blender-mcp is not pinned for ${process.platform}-${process.arch}`)
   const pins = PINS[where]
-  const root = join(folder, `v${BLENDER_MCP_VERSION}`)
+  // Absolute, as the server and Blender run from the project folder, not from here.
+  const root = join(resolve(folder), `v${BLENDER_MCP_VERSION}`)
   // Blender imports the bridge by its module name. It sits beside the server, where the server's background render
   // workers look for it, so they load this checked file and never fetch one of their own.
   const installed = { server: join(root, 'rust-blender-mcp'), bridgeDir: root }
   const sound = async () => (await holds(installed.server, pins.server.binary)) && (await holds(join(root, 'bmcp_bridge.so'), pins.bridge.sha256))
-  if (await sound()) return installed
+  // A cache restored without its modes keeps the pinned bytes but can lose the execute bit.
+  const ready = () => {
+    chmodSync(installed.server, 0o755)
+    return installed
+  }
+  if (await sound()) return ready()
 
   mkdirSync(folder, { recursive: true })
   const stage = mkdtempSync(join(folder, `.v${BLENDER_MCP_VERSION}-`))
@@ -57,7 +63,6 @@ export async function installBlenderMcp(folder: string): Promise<BlenderMcp> {
     if (untar.exitCode !== 0) throw new Error(`unpacking ${pins.server.url} failed: ${untar.stderr.toString()}`)
     renameSync(join(stage, pins.server.folder, 'rust-blender-mcp'), join(built, 'rust-blender-mcp'))
     if (!(await holds(join(built, 'rust-blender-mcp'), pins.server.binary))) throw new Error(`the server in ${pins.server.url} is not the pinned binary`)
-    chmodSync(join(built, 'rust-blender-mcp'), 0o755)
     await download(pins.bridge, join(built, 'bmcp_bridge.so'))
     try {
       renameSync(built, root)
@@ -69,7 +74,7 @@ export async function installBlenderMcp(folder: string): Promise<BlenderMcp> {
     rmSync(stage, { recursive: true, force: true })
   }
   if (!(await sound())) throw new Error(`${root} holds files that are not the pinned rust-blender-mcp ${BLENDER_MCP_VERSION}: delete that folder and install again`)
-  return installed
+  return ready()
 }
 
 if (import.meta.main) {
