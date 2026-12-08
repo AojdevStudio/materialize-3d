@@ -3,7 +3,7 @@
  * Python scorer (sections 5 and 6), and F and E (section 7). V and the run score come with the judges in Phase 2.
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { join, normalize } from 'node:path'
+import { join, normalize, resolve } from 'node:path'
 import { boundary, ENGINE_TOOLS } from './boundary'
 import { BAKEOFF_DIR, MODEL_CALL_CAP, PRINTER, type Prompt, printPath, TOKEN_CAP, WALL_CAP_MS } from './frozen'
 import { type CallStart, firstCrossing, modelCalls, readObserve, tokenTotals } from './observe'
@@ -133,9 +133,11 @@ async function pythonVersions(starts: readonly CallStart[], projectDir: string):
     if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) continue
     const program = programIndex(args)
     // A `--` before the program ends uv's own flags, so the replay drops it to add its own after them.
-    const flags = (program === -1 ? args : args.slice(0, program)).filter((a, i, all) => !(a === '--' && i === all.length - 1))
+    // `--script` makes uv read its program as a script file, which the replay's `python` is not, so the replay drops it.
+    const flags = (program === -1 ? args : args.slice(0, program)).filter((a, i, all) => !(a === '--' && i === all.length - 1) && a !== '--script' && a !== '-s')
     const script = program === -1 ? undefined : args[program]
-    const inline = script !== undefined && script.endsWith('.py') && existsSync(join(projectDir, script)) && /^# \/\/\/ script$/m.test(readFileSync(join(projectDir, script), 'utf8'))
+    const path = script === undefined ? undefined : resolve(projectDir, script)
+    const inline = path !== undefined && script?.endsWith('.py') === true && existsSync(path) && /^# \/\/\/ script$/m.test(readFileSync(path, 'utf8'))
     const why = program === -1 ? 'not a `uv run` call with a program' : inline ? `${script} declares its own packages (PEP 723)` : null
     const key = JSON.stringify(inline ? args.slice(0, program + 1) : flags)
     // A replayable entry is never replaced by a later call with the same flags.

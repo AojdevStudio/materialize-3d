@@ -160,6 +160,7 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
       return sent.project.id
     })
     const projectDir = () => join(paths.projects, project)
+    // Every return below awaits its result, so `finally` closes the sidecar only after the run is recorded.
     for (;;) {
       if (end.kind === 'exited') return { kind: 'infrastructure', cause: `the sidecar exited with ${end.code} during a turn` }
       if (sidecar.programMissing !== null) return { kind: 'infrastructure', cause: sidecar.programMissing }
@@ -168,19 +169,19 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
       await caughtUp(lastTurnEndedAt)
       if (end.kind === 'cap') {
         lastTurnEndedAt = Date.now()
-        return stop(end.ended)
+        return await stop(end.ended)
       }
       const cap = crossed(lastTurnEndedAt)
-      if (cap !== null) return stop(cap)
+      if (cap !== null) return await stop(cap)
       const { waiting } = end.state
       if (waiting !== null) {
         const detail = `${waiting.kind}: ${waiting.detail ?? waiting.fix ?? ''}`
         if (waiting.kind === 'login' || INFRA.test(detail)) return { kind: 'infrastructure', cause: `provider: ${detail}` }
         log(`the turn stopped: ${detail}`)
-        return finish('agent_error', detail)
+        return await finish('agent_error', detail)
       }
-      if (await env.delivered(projectDir(), sidecar.receipts)) return finish('finished', null)
-      if (continuations === MAX_CONTINUATIONS) return finish('finished', null)
+      if (await env.delivered(projectDir(), sidecar.receipts)) return await finish('finished', null)
+      if (continuations === MAX_CONTINUATIONS) return await finish('finished', null)
       continuations++
       log(`continuation ${continuations}`)
       end = await turn(async () => {
