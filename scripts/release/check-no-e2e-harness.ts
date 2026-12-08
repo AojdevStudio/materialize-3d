@@ -47,7 +47,7 @@ if (app !== undefined) {
   const conf = readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8");
   const cargo = readFileSync(join(root, "src-tauri/Cargo.toml"), "utf8");
   const mainBinary = /^\[package\]\nname = "([^"]+)"/m.exec(cargo)?.[1];
-  const sidecar = /"externalBin": \["([^"]+)"\]/.exec(conf)?.[1];
+  const sidecar: string | undefined = JSON.parse(conf).bundle?.externalBin?.[0];
   if (mainBinary === undefined || sidecar === undefined) throw new Error("cannot read the binary names from Cargo.toml and tauri.conf.json");
   for (const exe of [mainBinary, basename(sidecar)]) {
     const path = join(app, "Contents/MacOS", exe);

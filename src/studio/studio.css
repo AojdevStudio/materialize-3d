@@ -2002,3 +2002,56 @@ fieldset.setup-group {
   grid-column: 3 / -1;
   justify-self: end;
 }
+
+/* The Engine choice: a two-way switch on a new chat, and locked text once the chat exists. */
+.engine-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--s-line);
+  border-radius: 7px;
+}
+
+.engine-switch button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--s-muted);
+}
+
+.engine-switch button[aria-checked='true'] {
+  background: var(--s-soft);
+  color: var(--s-text);
+  font-weight: 500;
+}
+
+.engine-warn {
+  color: var(--s-error);
+  font-weight: 600;
+}
+
+.engine-fixed {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+}
+
+.engine-fixed svg {
+  color: var(--s-muted);
+}
+
+.engine-hint {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--s-muted);
+  text-align: right;
+}
+
+.engine-hint.fix {
+  color: var(--s-error);
+}

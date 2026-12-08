@@ -6,7 +6,7 @@ import type { Logins } from './inference'
 import type { Mobile } from './mobile'
 import { offered } from './offered'
 import { savePicture } from './pictures'
-import { type AppState, type Need, PLATES, PROVIDERS, SETUP_STEPS, type SidecarEvent, THINKING } from './protocol'
+import { type AppState, ENGINES, type Need, PLATES, PROVIDERS, SETUP_STEPS, type SidecarEvent, THINKING } from './protocol'
 import type { Store } from './store'
 
 export interface Services {
@@ -20,6 +20,8 @@ export interface Services {
   /** The folder pasted pictures are kept in until they are sent, outside every project. */
   pictures: string
   mobile: Mobile
+  /** The folder the app's pinned rust-blender-mcp server and bridge ship in. */
+  blenderMcp: string
   /** Tells the window and every paired device's open stream. */
   emit(event: SidecarEvent): void
 }
@@ -29,13 +31,14 @@ const thinking = union(THINKING.map((value) => lit(value)))
 const plate = union(PLATES.map((value) => lit(value)))
 const printer = obj({ machine: str({ minLength: 1 }), process: str({ minLength: 1 }), filament: str({ minLength: 1 }), plate: opt(plate) })
 const provider = union(PROVIDERS.map((value) => lit(value)))
+const engine = union(ENGINES.map((value) => lit(value)))
 
 /**
  * Every method the window can call, each parsed at the pipe before it runs. `sidecar/test/protocol.test.ts` checks that
  * each params schema takes exactly what `Methods` names.
  */
 export function handlers(services: Services) {
-  const { host, store, logins, chats, version, legacy, pictures, mobile } = services
+  const { host, store, logins, chats, version, legacy, pictures, mobile, blenderMcp } = services
   const state = async (): Promise<AppState> => ({ ...(await store.state()), importBlocked: legacy.blocked() })
   return {
     'app.ping': { params: compile(obj({})), run: async () => ({ version }) },
@@ -63,11 +66,12 @@ export function handlers(services: Services) {
       },
     },
     'setup.check': {
-      params: compile(obj({ project: opt(str()) })),
-      run: async ({ project }) => {
+      params: compile(obj({ project: opt(str()), engine: opt(engine) })),
+      run: async ({ project, engine }) => {
         const retired = project === undefined ? [] : await store.retiredFor(project)
         const replace = retired.map((r): Need => ({ kind: 'model', fix: store.retiredFix(r), retired: r }))
-        return [...replace, ...(await logins.needsFor((await store.pairFor(project)).lead)), ...(await toolchainNeeds())]
+        const building = project === undefined ? (engine ?? 'manifold') : (await store.project(project)).engine
+        return [...replace, ...(await logins.needsFor((await store.pairFor(project)).lead)), ...(await toolchainNeeds(building, blenderMcp))]
       },
     },
     'setup.tools': { params: compile(obj({})), run: () => toolchain() },
@@ -111,8 +115,8 @@ export function handlers(services: Services) {
     },
     'chat.open': { params: compile(obj({ project: str() })), run: ({ project }) => chats.open(project) },
     'chat.send': {
-      params: compile(obj({ key: str({ minLength: 1 }), rev: int(), pair: opt(roles) })),
-      run: async ({ key, rev, pair }) => ({ project: await chats.send(key, rev, pair) }),
+      params: compile(obj({ key: str({ minLength: 1 }), rev: int(), pair: opt(roles), engine: opt(engine) })),
+      run: async ({ key, rev, pair, engine }) => ({ project: await chats.send(key, rev, pair, engine ?? 'manifold') }),
     },
     'chat.stop': {
       params: compile(obj({ project: str() })),

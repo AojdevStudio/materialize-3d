@@ -57,6 +57,8 @@ product="$(conf productName)"
 identifier="$(conf identifier)"
 main_binary="$(sed -n '/^\[package\]$/{n;s/^name = "\(.*\)"$/\1/p;}' src-tauri/Cargo.toml)"
 sidecar_binary="$(basename "$(conf 'bundle.externalBin[0]')")"
+# The Blender engine's server and bridge, which ship beside the sidecar.
+read -r -a helpers <<<"$(conf "bundle.externalBin.slice(1).map((p) => p.split('/').pop()).join(' ')")"
 [[ -n "$main_binary" ]] || die "cannot read the package name from src-tauri/Cargo.toml"
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean"
 if [[ "${ALLOW_UNTAGGED:-}" != 1 ]]; then
@@ -146,10 +148,14 @@ bin="$app/Contents/MacOS/$main_binary"
 sidecar="$app/Contents/MacOS/$sidecar_binary"
 
 echo "release: signing and notarizing the app"
-# Inside out: the sidecar gets its own signature with the JIT entitlement, then
-# the app's signature seals it with the rest of the bundle. One notarization
-# covers both, and the staple on the app covers the sidecar, which as a bare
-# executable could not carry its own.
+# Inside out: the sidecar gets its own signature with the JIT entitlement, and
+# the Blender engine's server and bridge their own with no entitlement, then the
+# app's signature seals them with the rest of the bundle. One notarization covers
+# all, and the staple on the app covers them, which as bare files could not carry
+# their own.
+for helper in "${helpers[@]}"; do
+  sign --options runtime "$app/Contents/MacOS/$helper"
+done
 sign --options runtime --identifier "$identifier.sidecar" \
   --entitlements sidecar/entitlements.plist "$sidecar"
 sign --options runtime "$app"

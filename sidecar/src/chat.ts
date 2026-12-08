@@ -37,6 +37,7 @@ import {
   type ChatEntry,
   type ChatView,
   DEFAULT_PROVIDER,
+  type Engine,
   type Handoff,
   type HandoffProgress,
   HELPER,
@@ -54,6 +55,12 @@ import { deviceDraft, DraftChanged, RoleRetired, sendName, type Store } from './
 import { chatEntry } from './transcript'
 
 const context: Context = BACKGROUND_CONTEXT
+
+/**
+ * The instructions a turn on `engine` runs with, and the version the turn records. A stand-in until the per-engine
+ * workflows land in `workflows.ts`, whose `workflowFor` takes its place: both engines get today's workflow.
+ */
+const workflowFor = (_engine: Engine): { text: string; version: string } => ({ text: WORKFLOW, version: WORKFLOW_VERSION })
 
 /** A model as the window or a paired device names it, before `Chats` checks that pi-ai can run it. */
 export const model = obj({ provider: str(), modelId: str() })
@@ -115,7 +122,11 @@ export interface ChatsOptions {
   store: Store
   models: Models
   extension: Extension
-  tools: readonly ToolRegistration[]
+  /**
+   * The tools a turn on each engine is offered, in order. The Blender engine's are null when the app's server could not
+   * list them, and a chat on it then sends nothing.
+   */
+  tools: { manifold: readonly ToolRegistration[]; blender: readonly ToolRegistration[] | null }
   version: string
   busy: Busy
   emit(event: SidecarEvent): void
@@ -456,10 +467,11 @@ export class Chats {
 
   /**
    * Sends the draft saved as revision `rev` under `key`, a project id or `START`, and answers the project it went to.
+   * A project the start screen makes builds with `engine`. A send in a chat runs the chat's own.
    */
-  async send(key: string, rev: number, pair?: SentRoles): Promise<Project> {
+  async send(key: string, rev: number, pair: SentRoles | undefined, engine: Engine): Promise<Project> {
     if (pair !== undefined) this.#refuseUnrunnable(pair)
-    return this.#send(key, rev, key, pair)
+    return this.#send(key, rev, key, pair, engine)
   }
 
   /**
@@ -487,9 +499,10 @@ export class Chats {
    * not made again, a message already committed as `draft-<rev>` is not sent again, and the files are copied once.
    * The message, the settings its turn runs with, and the removal of the draft commit together. Only that revision's
    * content goes out. A draft saved after it is the next message and stays, even one that reads the same. A project
-   * the start screen makes gets the roles the send carries, and the default lead and helper for a role it leaves out.
+   * the start screen makes gets the roles the send carries, and the default lead and helper for a role it leaves out,
+   * and builds with `engine`. Every turn runs the engine its project builds with.
    */
-  async #send(key: string, rev: number, to: string, pair?: SentRoles): Promise<Project> {
+  async #send(key: string, rev: number, to: string, pair?: SentRoles, engine: Engine = 'manifold'): Promise<Project> {
     const { store, extension, tools, version, busy } = this.#o
     // A start screen send goes out as the draft its project took, even if the project's draft changed since, as after a
     // crash before the message. Any other send goes out as its draft, only while that is still this revision.
@@ -497,8 +510,11 @@ export class Chats {
     // so a retry of a first try that never went out takes the defaults saved since. The Astra a new chat can run is
     // found here, as it reads a sign-in, and the commit takes it only while the Astra setting is on then.
     const astra = key === START && pair?.helper === undefined ? await this.#newHelper() : null
-    const started = key === START ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper) : undefined
+    const started = key === START ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine) : undefined
     const project = started?.project ?? (await store.project(to))
+    const engineTools = tools[project.engine]
+    if (engineTools === null) throw new Error('The Blender engine is not ready: the app could not start its Blender server. Install Materialize 3D again.')
+    const workflow = workflowFor(project.engine)
     const saved = started === undefined ? key : project.id
     const conversation = await this.#conversation(project.id)
     const requestId = sendName(rev)
@@ -522,7 +538,7 @@ export class Chats {
         // Both roles freeze here, the carried ones as carried and the rest as saved now: the lead in the conversation's
         // model, and the helper in the turn the helper call reads. A start screen send also keeps them as its project's.
         const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, started === undefined ? undefined : { astra })
-        const offered = frozen === null ? tools.filter((tool) => tool.name !== HELPER) : tools
+        const offered = frozen === null ? engineTools.filter((tool) => tool.name !== HELPER) : engineTools
         await conversation.submit(tx, {
           type: 'input',
           content,
@@ -530,8 +546,18 @@ export class Chats {
           whenBusy: 'reject',
           entry: { kind: UserMessage.kind, data: { text: draft.text, images: shown, files: named } satisfies SentMessage },
         })
-        await configure(tx, conversation.id, { model: lead, thinkingLevel: thinking, extensions: [extension], tools: offered, instructions: WORKFLOW, cwd: folder })
-        const turn: Turn = { requestId, model: lead, helper: frozen, thinking, tools: offered.map((t) => t.name), instructions: WORKFLOW_VERSION, app: version, startedMs: Date.now() }
+        await configure(tx, conversation.id, { model: lead, thinkingLevel: thinking, extensions: [extension], tools: offered, instructions: workflow.text, cwd: folder })
+        const turn: Turn = {
+          requestId,
+          model: lead,
+          helper: frozen,
+          engine: project.engine,
+          thinking,
+          tools: offered.map((t) => t.name),
+          instructions: workflow.version,
+          app: version,
+          startedMs: Date.now(),
+        }
         ;(await tx.doc(TurnDoc, conversation.id)).turn = turn
         await wait(tx, conversation.id, null, { saves })
       }, context))
@@ -570,7 +596,7 @@ export class Chats {
           if (turn.helper !== null) {
             const names = turn.tools.map((name) => (name === ASTRA ? HELPER : name))
             turn.tools = names
-            await configure(tx, conversation.id, { tools: this.#o.tools.filter((tool) => names.includes(tool.name)) })
+            await configure(tx, conversation.id, { tools: this.#o.tools.manifold.filter((tool) => names.includes(tool.name)) })
           }
         }
         // A lead this chat found retired goes on with the lead the person chose since, and waits until they choose one.

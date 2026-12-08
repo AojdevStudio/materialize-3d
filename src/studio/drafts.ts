@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { type AppState, type Draft, type Project, type SentRoles, START } from '../../sidecar/src/protocol'
+import { type AppState, type Draft, type Engine, type Project, type SentRoles, START } from '../../sidecar/src/protocol'
 import { onFileDrop, onQuitFlush, sidecar } from './api'
 import { releaseAttachment, savedAttachment, type Attachment, type PastedPicture } from './Composer'
 import { checkReady, onNextReady, reopen, setError, show as showProject, start, takeProject, useStudio } from './store'
@@ -163,9 +163,10 @@ export function createDrafts(clock: Clock) {
    * Sends the open screen's draft by its revision: saved first if it changed, and a save that fails ends the send. The
    * sidecar makes the project for a first message, copies the pictures, and removes the draft it sent. `pair` is the
    * roles shown when Send was pressed, which the turn runs with, and which a project made from the start screen keeps.
-   * Answers the project the message went to, or undefined when it did not go.
+   * `engine` is the engine that project builds with. Answers the project the message went to, or undefined when it did
+   * not go.
    */
-  const send = async (pair?: SentRoles): Promise<Project | undefined> => {
+  const send = async (pair?: SentRoles, engine?: Engine): Promise<Project | undefined> => {
     const key = openKey()
     const screen = screens[key]
     if (screen === undefined || (screen.draft.text.trim() === '' && screen.draft.attachments.length === 0) || state.getState().sending) return undefined
@@ -177,7 +178,7 @@ export function createDrafts(clock: Clock) {
       screen.sendingPictures = new Set(screen.draft.attachments)
       const sent = await flush(key, screen.draft)
       if (sent === undefined) return undefined
-      const { project } = await sidecar('chat.send', { key, rev: sent.rev, ...(pair === undefined ? {} : { pair }) })
+      const { project } = await sidecar('chat.send', { key, rev: sent.rev, ...(pair === undefined ? {} : { pair }), ...(engine === undefined ? {} : { engine }) })
       state.setState(({ sendErrors: { [project.id]: _, ...rest } }) => ({ sendErrors: rest }))
       takeProject(project)
       // What changed since the save that went out is the next message. The pictures that went out leave it, but for one

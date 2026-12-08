@@ -13,6 +13,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 conf() { (cd "$root" && bun -p "require('./src-tauri/tauri.conf.json').$1"); }
 main_binary="$(sed -n '/^\[package\]$/{n;s/^name = "\(.*\)"$/\1/p;}' "$root/src-tauri/Cargo.toml")"
 sidecar_binary="$(basename "$(conf 'bundle.externalBin[0]')")"
+# The Blender engine's server and bridge, which ship beside the sidecar.
+read -r -a helpers <<<"$(conf "bundle.externalBin.slice(1).map((p) => p.split('/').pop()).join(' ')")"
 minimum_macos="$(conf bundle.macOS.minimumSystemVersion)"
 identifier="$(conf identifier)"
 [[ -n "$main_binary" ]] || die "cannot read the package name from src-tauri/Cargo.toml"
@@ -23,12 +25,12 @@ newline=$'\n'
 odd="$(cd "$app" && find . -name "*$newline*" -print -quit)"
 [[ -z "$odd" ]] || die "a path in the app bundle contains a newline: $(printf '%q' "$odd")"
 
-# The app binary, the sidecar, the icons (Assets.car for macOS 26,
+# The app binary, the sidecar and the files beside it, the icons (Assets.car for macOS 26,
 # icon.icns as the CFBundleIconFile), the license notices, the signature, and the stapled ticket
 # (Contents/CodeResources). Every entry that is not a directory counts, symlinks included.
 expected="$(printf '%s\n' \
   Contents/CodeResources Contents/Info.plist \
-  "Contents/MacOS/$main_binary" "Contents/MacOS/$sidecar_binary" \
+  "Contents/MacOS/$main_binary" "Contents/MacOS/$sidecar_binary" "${helpers[@]/#/Contents/MacOS/}" \
   Contents/Resources/Assets.car Contents/Resources/LICENSE \
   Contents/Resources/THIRD_PARTY_NOTICES.md Contents/Resources/icon.icns \
   Contents/_CodeSignature/CodeResources | sort)"
@@ -54,4 +56,13 @@ grep -q "flags=.*runtime" <<<"$details" || die "the sidecar's hardened runtime i
 codesign -d --entitlements - --xml "$sidecar" > "$entitlements" 2>/dev/null
 [[ "$(plutil -convert json -o - "$entitlements")" == '{"com.apple.security.cs.allow-jit":true}' ]] \
   || die "the sidecar must hold exactly the JIT entitlement"
-echo "bundle: $app holds exactly the release files, and the sidecar checks out"
+# The Blender engine's server and bridge are signed by the team under the hardened runtime, with no entitlement.
+for helper in "${helpers[@]}"; do
+  path="$app/Contents/MacOS/$helper"
+  codesign --verify --strict "$path" || die "$helper's signature does not verify"
+  details="$(codesign -dv --verbose=4 "$path" 2>&1)"
+  grep -q "^TeamIdentifier=$team$" <<<"$details" || die "$helper is not signed by team $team"
+  grep -q "flags=.*runtime" <<<"$details" || die "$helper's hardened runtime is off"
+  [[ -z "$(codesign -d --entitlements - --xml "$path" 2>/dev/null)" ]] || die "$helper must hold no entitlement"
+done
+echo "bundle: $app holds exactly the release files, and the sidecar and the files beside it check out"

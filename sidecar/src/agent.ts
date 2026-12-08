@@ -27,6 +27,8 @@ import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import type { Host } from './host'
 import { modelName } from './offered'
 import { type Engine, type Handoff, HELPER, KEPT_ENV, META_DIR, type ModelChoice, type Need, type Plate, type Printer, RUN_PROGRAM, type Toolchain } from './protocol'
+import { atLeast, bundledMcp, findBlender } from './blender/found'
+import { BLENDER_MCP_VERSION, MIN_BLENDER } from './blender/pins'
 import { isLoginFailure, isRetired } from './inference'
 import { textOf } from './transcript'
 import workflow from './workflow.md' with { type: 'text' }
@@ -91,8 +93,18 @@ export async function toolchain(): Promise<Toolchain> {
   return { uv: versionIn(uv), python: version === null ? null : versionIn(version) }
 }
 
-/** What the `run` tool lacks, and the one thing that gives it. */
-export async function toolchainNeeds(): Promise<Need[]> {
+/**
+ * What a chat on `engine` lacks, and the one thing that gives each. Every engine runs the `run` tool. The Blender engine
+ * also needs a Blender it can start, and the app's own pinned server and bridge in `blenderMcp`, the folder they ship
+ * in. It never installs an add-on into the person's Blender: the adapter loads the bridge into a Blender it starts.
+ */
+export async function toolchainNeeds(engine: Engine, blenderMcp: string): Promise<Need[]> {
+  const [run, blender] = await Promise.all([runNeeds(), engine === 'blender' ? blenderNeeds(blenderMcp) : []])
+  return [...run, ...blender]
+}
+
+/** What the `run` tool lacks. */
+async function runNeeds(): Promise<Need[]> {
   const found = await toolchain()
   if (found.uv === null) {
     return [{ kind: 'uv', fix: 'Install uv, the tool the agent runs its build scripts with (docs.astral.sh/uv), then check again.' }]
@@ -101,6 +113,22 @@ export async function toolchainNeeds(): Promise<Need[]> {
     return [{ kind: 'python', fix: 'Install a Python for uv: run "uv python install" in Terminal, then check again.' }]
   }
   return []
+}
+
+/** What the Blender engine lacks: Blender itself, or the app's server or bridge. */
+async function blenderNeeds(blenderMcp: string): Promise<Need[]> {
+  const path = findBlender()
+  const version = path === null ? null : await outputOf([path, '--version'])
+  const found = version === null ? null : versionIn(version)
+  const install = `Install Blender ${MIN_BLENDER} or newer from blender.org, then check again.`
+  const needs: Need[] = []
+  if (found === null) needs.push({ kind: 'blender', fix: `Blender not found. ${install}` })
+  else if (!atLeast(found, MIN_BLENDER)) needs.push({ kind: 'blender', fix: `Blender ${found} is too old. ${install}` })
+  const { server, bridge } = await bundledMcp(blenderMcp)
+  const reinstall = 'Install Materialize 3D again, then check again.'
+  if (server === null) needs.push({ kind: 'blender-server', fix: `The app's Blender server (rust-blender-mcp ${BLENDER_MCP_VERSION}) is missing or changed. ${reinstall}` })
+  if (bridge === null) needs.push({ kind: 'blender-bridge', fix: `The app's Blender bridge (rust-blender-mcp ${BLENDER_MCP_VERSION}) is missing or changed. ${reinstall}` })
+  return needs
 }
 
 /**

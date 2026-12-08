@@ -139,7 +139,7 @@ describe('a new chat', () => {
     const store = await openStore(where)
     await store.setSettings({ model: FAUX_A })
     const rev = await store.setDraft('new', { text: 'a clip', attachments: [] })
-    const { project } = await store.startProject(rev, undefined, FAUX_B)
+    const { project } = await store.startProject(rev, undefined, FAUX_B, 'manifold')
     await store.harness.commit((tx) => store.retire(tx, project.id, 'helper', FAUX_B), BACKGROUND_CONTEXT)
     const sent = await store.harness.commit((tx) => store.send(tx, project.id, project.id, rev, { lead: FAUX_A, helper: null }, { astra: null }), BACKGROUND_CONTEXT)
     expect(sent).toMatchObject({ lead: FAUX_A, helper: null })
@@ -501,7 +501,7 @@ describe('chats from before pairs', () => {
   /** A store whose settings and one project are as an app before pairs left them. */
   async function before(where: Where, astra: boolean, model: ModelChoice | undefined, helper?: ModelChoice | null) {
     const old = await openStore(where)
-    const ProjectsBeforePairs = defineDoc<{ projects: (Omit<Project, 'model' | 'helper' | 'roles'> & { model?: ModelChoice; helper?: ModelChoice | null })[] }>({
+    const ProjectsBeforePairs = defineDoc<{ projects: (Omit<Project, 'model' | 'helper' | 'roles' | 'engine'> & { model?: ModelChoice; helper?: ModelChoice | null })[] }>({
       kind: 'm3d.projects',
       version: 1,
       scope: 'conversation',
@@ -677,7 +677,7 @@ describe('the catalog', () => {
     const before = await openStore(where)
     await before.setSettings({ model: opus })
     const rev = await before.setDraft('new', { text: 'a clip', attachments: [] })
-    const { project } = await before.startProject(rev, undefined, null)
+    const { project } = await before.startProject(rev, undefined, null, 'manifold')
     await before.harness.commit((tx) => before.retire(tx, project.id, 'lead', opus), BACKGROUND_CONTEXT)
     expect(await before.retiredFor(project.id)).toEqual([{ role: 'lead', model: opus, replacement: null }])
     await before.close()

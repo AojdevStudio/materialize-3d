@@ -37,8 +37,8 @@ export function resetSidecar() {
   listeners.flush.length = 0
 }
 
-export const projectA = { id: '2026-11-06-a', conversation: 2, title: 'Project A', createdMs: 2, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
-export const projectB = { id: '2026-11-06-b', conversation: 3, title: 'Project B', createdMs: 1, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
+export const projectA = { id: '2026-11-06-a', conversation: 2, title: 'Project A', createdMs: 2, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
+export const projectB = { id: '2026-11-06-b', conversation: 3, title: 'Project B', createdMs: 1, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
 export const view = (project: string, more: object = {}) => ({ project, entries: [], running: false, waiting: null, turn: null, handoffs: [], seq: 1, ...more })
 export const settings = { model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, thinking: 'high', printer: { machine: 'Bambu Lab P2S 0.4 nozzle', process: '0.20mm Standard @BBL P2S', filament: 'Bambu PETG Basic @BBL P2S' } }
 export const models = [
@@ -68,7 +68,7 @@ export function held() {
 }
 
 /** The project a send from the start screen makes. */
-export const made = { id: '2026-11-06-a-clip', conversation: 10, title: 'A clip', createdMs: 10, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
+export const made = { id: '2026-11-06-a-clip', conversation: 10, title: 'A clip', createdMs: 10, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
 
 /**
  * The sidecar as the window sees it: one `sidecar` command, by method. A save answers a new revision, and a send
@@ -123,8 +123,9 @@ export function mockSidecar(overrides: Calls = {}, projects: Project[] = [projec
         // A start screen send makes its project with the pair it carries, which the store then holds, as the sidecar's
         // does.
         const pair = params.pair as { lead?: typeof settings.model; helper?: typeof settings.model | null } | undefined
+        const engine = (params.engine as Project['engine'] | undefined) ?? 'manifold'
         if (params.key === 'new' && !store.projects.some((p) => p.id === made.id)) {
-          store.projects = [pair === undefined ? made : { ...made, model: pair.lead ?? store.model, helper: pair.helper ?? null, roles: 1 }, ...store.projects]
+          store.projects = [pair === undefined ? { ...made, engine } : { ...made, model: pair.lead ?? store.model, helper: pair.helper ?? null, roles: 1, engine }, ...store.projects]
         }
         return Promise.resolve({ project: store.projects.find((p) => p.id === (params.key === 'new' ? made.id : params.key)) })
       }

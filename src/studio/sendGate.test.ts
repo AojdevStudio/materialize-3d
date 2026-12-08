@@ -11,9 +11,12 @@ const waitsForClaude: Waiting = { kind: 'login', provider: 'anthropic', name: 'A
 const waitsForChatGpt: Waiting = { kind: 'login', provider: 'openai-codex', name: 'OpenAI Codex', fix: 'Sign in again.' }
 const turnLogin = (provider: string, name: string) => ({ kind: 'turn-login', provider, name }) as const
 
+const blender: Need = { kind: 'blender', fix: 'Blender not found. Install Blender 4.2 or newer from blender.org, then check again.' }
+
 const fine: GateState = {
   setup: { step: 'ready', done: true },
   needs: [],
+  engineNeeds: [],
   waiting: null,
   lead: claude,
   slicerFound: true,
@@ -63,6 +66,9 @@ const cases: [string, Partial<GateState>, Partial<SendGate>][] = [
     { ready: false, locked: 'Choose a model to send', banner: model, offerLead: false },
   ],
   ['offers the Lead picker when nothing blocks, even with no model listed', { modelsListed: false }, {}],
+  ["waits for the start screen engine's check, with no banner", { engineNeeds: null }, { ready: false }],
+  ["locks on the start screen engine's need, and asks for no setup", { engineNeeds: [blender] }, { ready: false, locked: 'Install Blender to send' }],
+  ["puts the check's finding before the engine's need", { needs: [uv], engineNeeds: [blender] }, { ready: false, locked: 'Install uv to send', banner: uv }],
 ]
 
 describe('sendGate', () => {

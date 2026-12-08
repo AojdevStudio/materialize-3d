@@ -17,21 +17,27 @@ function bannerText(cause: SetupCause): string {
     case 'python':
       return 'Python is missing. Your chats are saved. Install it to keep working.'
     case 'model':
+    case 'blender':
+    case 'blender-server':
+    case 'blender-bridge':
       return cause.fix
     case 'slicer':
       return 'No slicer found. You can still design parts, but you won’t get print-ready 3MF files.'
   }
 }
 
+/** The causes setup's check cannot fix: a model, fixed in the model picker, and the Blender engine, fixed outside the app. */
+const FIXED_ELSEWHERE: readonly SetupCause['kind'][] = ['model', 'blender', 'blender-server', 'blender-bridge']
+
 /**
- * Setup is needed again: what is missing, and Fix in setup, which opens setup's check. A model the app does not offer is
- * fixed in the model picker instead, so it has no button.
+ * Setup is needed again: what is missing, and Fix in setup, which opens setup's check. A cause setup's check cannot fix
+ * says its own fix and has no button.
  */
 export function SetupBanner({ cause, onFix }: { cause: SetupCause; onFix: () => void }) {
   return (
     <div className="setup-needed" role="status" data-testid="setup-needed">
       <span>{bannerText(cause)}</span>
-      {cause.kind !== 'model' && (
+      {!FIXED_ELSEWHERE.includes(cause.kind) && (
         <button type="button" onClick={onFix}>
           Fix in setup
         </button>
