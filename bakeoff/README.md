@@ -33,7 +33,7 @@ bun bakeoff/src/batch.ts --batch phase0 --engine manifold --records bakeoff/base
 bun bakeoff/src/render.ts --records bakeoff/baseline                                   # Blender 5.2.3, shared renderer
 bun bakeoff/src/scorecard.ts --records bakeoff/baseline                                # summary from the records alone
 bun bakeoff/src/judge.ts packets --records <phase2 records> --out <packets>            # Phase 2: blind packets
-bun bakeoff/src/judge.ts import --records <phase2 records> --key <packets>/key.json --scores <scores folder>
+bun bakeoff/src/judge.ts import --records <phase2 records> --key <packets>/key.json --scores <scores folder>   # each score file names key.sha256
 ```
 
 Each run's project folder, exported STL files, transcript, logs, scorer slice, and renders stay in `~/scratch/20261207-blender-bakeoff/<batch>/<engine>/<prompt>/<run>/attempt-<n>/`, outside the repo. A record stores each STL's sha256.

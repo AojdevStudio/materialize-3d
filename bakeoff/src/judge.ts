@@ -9,8 +9,9 @@
  * outside the prompt folders and never goes to a judge.
  *
  * The scores folder holds one file per seat of the arena cross-judge pool, `sol.json`, `neon.json`, and `kimi.json`, and
- * no other. Each is `{"<prompt id>": {"<run id>": <1 to 10> | "refused" | "error_after_retry"}}`, with an answer for
- * every run in the key. A judge that errors gets one retry before the dispatcher writes `error_after_retry`. A refusal
+ * no other. Each is `{"key": "<sha256 of key.json>", "scores": {"<prompt id>": {"<run id>": <1 to 10> | "refused" |
+ * "error_after_retry"}}}`, with an answer for every run in the key. The key digest ties each file to the packets its
+ * judge saw, so scores never land on another batch or render set. The packets folder holds it as `key.sha256`. A judge that errors gets one retry before the dispatcher writes `error_after_retry`. A refusal
  * gets none. A run's V is the median of the judges that scored it, from at least 2. A prompt with a gate-passing run
  * short of 2 scores drops V for every run of that prompt.
  */
@@ -84,16 +85,20 @@ function packets(records: BakeoffRecord[], out: string) {
     writeFileSync(join(folder, 'packet.md'), `${lines.join('\n')}\n`)
     key[prompt] = shown.map(({ id, run }) => ({ id, engine: run.engine, run: run.run, batch: run.batch, renders: renderSet(run) }))
   }
-  writeFileSync(join(out, 'key.json'), `${JSON.stringify(key, null, 2)}\n`)
+  const text = `${JSON.stringify(key, null, 2)}\n`
+  writeFileSync(join(out, 'key.json'), text)
+  writeFileSync(join(out, 'key.sha256'), `${createHash('sha256').update(text).digest('hex')}\n`)
 }
 
 const keyFile = compile(map(arr(obj({ id: str(), engine: oneOf(ENGINES), run: int(), batch: str(), renders: arr(str()) }))))
 /** The three seats of the arena cross-judge pool (rules section 8): GPT-6.2 Sol, Gemini 4 Neon, Kimi K3.1 Pro. */
 export const JUDGE_SEATS = ['sol', 'neon', 'kimi'] as const
-const scoresFile = compile(map(map(union([num({ minimum: 1, maximum: 10 }), oneOf(['refused', 'error_after_retry'])]))))
+const scoresFile = compile(obj({ key: str(), scores: map(map(union([num({ minimum: 1, maximum: 10 }), oneOf(['refused', 'error_after_retry'])]))) }))
 
 function importScores(dir: string, records: BakeoffRecord[], keyPath: string, scoresDir: string) {
-  const key: unknown = JSON.parse(readFileSync(keyPath, 'utf8'))
+  const keyText = readFileSync(keyPath, 'utf8')
+  const keyDigest = createHash('sha256').update(keyText).digest('hex')
+  const key: unknown = JSON.parse(keyText)
   if (!keyFile.check(key)) throw new Error(`${keyPath} is not a key file`)
   // The key must name exactly the gate-passing runs as they are now. A run that passed after a rescore never reached a
   // judge, so its packet must be built again first.
@@ -112,9 +117,10 @@ function importScores(dir: string, records: BakeoffRecord[], keyPath: string, sc
   for (const name of judges) {
     const scores: unknown = JSON.parse(readFileSync(join(scoresDir, name), 'utf8'))
     if (!scoresFile.check(scores)) throw new Error(`${name} is not a scores file`)
+    if (scores.key !== keyDigest) throw new Error(`${name} scored the packets of key ${scores.key.slice(0, 12)}, not this key ${keyDigest.slice(0, 12)}`)
     for (const [prompt, rows] of Object.entries(key)) {
       for (const row of rows) {
-        const given = scores[prompt]?.[row.id]
+        const given = scores.scores[prompt]?.[row.id]
         if (given === undefined) throw new Error(`${name} has no answer for ${prompt} ${row.id}: every run gets a score, a refusal, or an error after its retry`)
         const entry = { judge: name.replace(/\.json$/, ''), score: typeof given === 'number' ? given : null, status: typeof given === 'number' ? 'scored' : given }
         const k = `${row.engine}/${prompt}/${row.run}`
