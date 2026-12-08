@@ -7,6 +7,7 @@ const line = compile(
     obj({ t: lit('start'), callId: str(), operation: str(), name: str(), args: unknown(), meshes: map(str()), at: num() }),
     obj({ t: lit('end'), callId: str(), operation: str(), name: str(), isError: bool(), meshes: map(str()), at: num() }),
     obj({ t: lit('entry'), entry: obj({ id: int(), kind: str(), model: opt(unknown()) }, { open: true }), at: num() }),
+    obj({ t: lit('read'), began: num(), at: num() }),
   ]),
 )
 
@@ -33,7 +34,13 @@ export interface EntryLine {
   entry: { id: number; kind: string; model?: unknown } & Record<string, unknown>
   at: number
 }
-export type ObserveLine = CallStart | CallEnd | EntryLine
+/** One read of the transcript ended. Every entry committed before `began` is in the log. */
+export interface ReadLine {
+  t: 'read'
+  began: number
+  at: number
+}
+export type ObserveLine = CallStart | CallEnd | EntryLine | ReadLine
 
 export function parseObserve(text: string): ObserveLine[] {
   const out: ObserveLine[] = []

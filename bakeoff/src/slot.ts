@@ -163,7 +163,9 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
     for (;;) {
       if (end.kind === 'exited') return { kind: 'infrastructure', cause: `the sidecar exited with ${end.code} during a turn` }
       if (sidecar.programMissing !== null) return { kind: 'infrastructure', cause: sidecar.programMissing }
-      // A run past a cap fails on it, whatever its last turn did: the caps are read before a stop reason or a continuation.
+      // A run past a cap fails on it, whatever its last turn did: the caps are read before a stop reason or a continuation,
+      // from a transcript copied after the turn ended, so a model call the turn ended on is counted.
+      await caughtUp(lastTurnEndedAt)
       if (end.kind === 'cap') {
         lastTurnEndedAt = Date.now()
         return stop(end.ended)
@@ -194,15 +196,18 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
       return finish(cap, null)
     }
 
-    async function finish(ended: Ended, error: string | null): Promise<Attempt> {
-      const endedAt = lastTurnEndedAt
-      // The observer reads the transcript every half second. Wait for it to hold the last entry the chat showed.
-      const last = Math.max(0, ...(latest?.entries.map((e) => e.id) ?? [0]))
-      for (let i = 0; i < 40; i++) {
-        const lines = readObserve(paths.observe)
-        if (lines.some((l) => l.t === 'entry' && l.entry.id >= last)) break
+    /** Resolves once the observer finished a read of the transcript that began after `moment`. */
+    async function caughtUp(moment: number): Promise<void> {
+      for (let i = 0; i < 80; i++) {
+        if (readObserve(paths.observe).some((l) => l.t === 'read' && l.began > moment)) return
         await Bun.sleep(250)
       }
+      throw new Error('the observer did not read the transcript within 20 s')
+    }
+
+    async function finish(ended: Ended, error: string | null): Promise<Attempt> {
+      const endedAt = lastTurnEndedAt
+      await caughtUp(Math.max(endedAt, Date.now() - 1))
       const transcript = readObserve(paths.observe).filter((l) => l.t === 'entry')
       writeFileSync(join(paths.dir, 'transcript.json'), JSON.stringify(transcript.map((l) => l.t === 'entry' && l.entry), null, 1))
       return { kind: 'run', ended, error, project, projectDir: projectDir(), firstMessageAt, endedAt, turns, continuations, receipts: [...sidecar.receipts] }

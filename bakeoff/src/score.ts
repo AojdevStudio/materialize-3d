@@ -2,7 +2,7 @@
  * Scores one run into its record: the gate (rules section 3), the engine boundary (section 1), the probes through the
  * Python scorer (sections 5 and 6), and F and E (section 7). V and the run score come with the judges in Phase 2.
  */
-import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join, normalize } from 'node:path'
 import { boundary, ENGINE_TOOLS } from './boundary'
 import { BAKEOFF_DIR, MODEL_CALL_CAP, PRINTER, type Prompt, printPath, TOKEN_CAP, WALL_CAP_MS } from './frozen'
@@ -124,7 +124,9 @@ const PRINT_VERSIONS = 'import importlib.metadata as m, json; print(json.dumps({
  * recorded with the reason it could not be replayed.
  */
 async function pythonVersions(starts: readonly CallStart[], projectDir: string): Promise<BakeoffRecord['settings']['python']> {
-  const environments = new Map<string, string[]>()
+  // One entry per set of uv flags. A program `uv run` starts, `python` or a script, runs in the environment its flags
+  // resolve, so any call replays it. A script with inline metadata (PEP 723) resolves its own, and cannot be replayed.
+  const environments = new Map<string, { flags: string[]; why: string | null }>()
   for (const call of starts) {
     if (call.name !== 'run') continue
     const args = (call.args as { args?: unknown }).args
@@ -132,12 +134,18 @@ async function pythonVersions(starts: readonly CallStart[], projectDir: string):
     const program = programIndex(args)
     // A `--` before the program ends uv's own flags, so the replay drops it to add its own after them.
     const flags = (program === -1 ? args : args.slice(0, program)).filter((a, i, all) => !(a === '--' && i === all.length - 1))
-    environments.set(JSON.stringify(flags), program === -1 || !/^python(3(\.\d+)?)?$/.test(args[program] as string) ? [] : flags)
+    const script = program === -1 ? undefined : args[program]
+    const inline = script !== undefined && script.endsWith('.py') && existsSync(join(projectDir, script)) && /^# \/\/\/ script$/m.test(readFileSync(join(projectDir, script), 'utf8'))
+    const why = program === -1 ? 'not a `uv run` call with a program' : inline ? `${script} declares its own packages (PEP 723)` : null
+    const key = JSON.stringify(inline ? args.slice(0, program + 1) : flags)
+    // A replayable entry is never replaced by a later call with the same flags.
+    if (environments.get(key)?.why === null) continue
+    environments.set(key, { flags: inline ? args.slice(0, program + 1) : flags, why })
   }
   const out: BakeoffRecord['settings']['python'] = []
-  for (const [key, flags] of environments) {
-    if (flags[0] !== 'run') {
-      out.push({ args: JSON.parse(key) as string[], resolved: {}, error: 'not a `uv run ... python` call, so its environment was not replayed' })
+  for (const { flags, why } of environments.values()) {
+    if (why !== null) {
+      out.push({ args: flags, resolved: {}, error: `not replayed: ${why}` })
       continue
     }
     const child = Bun.spawn(['uv', ...flags, '--offline', '--quiet', 'python', '-c', PRINT_VERSIONS], { cwd: projectDir, stdout: 'pipe', stderr: 'pipe' })

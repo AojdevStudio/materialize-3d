@@ -7,6 +7,7 @@
  * - `{t: "start", ...}` and `{t: "end", ...}` around each tool call, with the sha256 of every mesh file in the
  *   project folder when the call starts and when it ends, for the engine boundary (bake-off rules section 1).
  * - `{t: "entry", entry}` for each committed transcript entry, in order, for the caps and the usage totals.
+ * - `{t: "read", began}` after each read of the transcript, with the time it began.
  *
  * The phone service listens on a free loopback port, so runs side by side do not fight over the app's port.
  */
@@ -87,11 +88,15 @@ function observer(log: string) {
         cursor = page.next
       } while (cursor !== undefined)
     }
+    // Each read that ends writes when it began, so the harness can wait for a read that began after a moment it saw:
+    // every entry committed before then is in the log.
     const tick = async () => {
+      const began = Date.now()
       for (const project of await store.projects()) {
         const conversation = await store.harness.conversation(project.conversation as ConversationId, context)
         if (conversation !== undefined) await read(conversation)
       }
+      write({ t: 'read', began })
     }
     // One read at a time: the next starts once the last one ended.
     const loop = () => {
