@@ -130,7 +130,9 @@ test('the verdict table is symmetric between the engines and holds its threshold
   )
   // Pinned: a d one ulp under 5 settles to 5, a win, and the strict interval bounds still hold.
   expect(kindVerdict(4.999999999999999, [1, 2], { manifold: 0, blender: 0 })).toBe('Blender better')
-  expect(kindVerdict(5, [0, 2], { manifold: 0, blender: 0 })).toBe('Inconclusive')
+  // d = 5 with a low end of exactly 0 is no win (the low end must be above 0), and the interval inside (-5, 5) is Even.
+  expect(kindVerdict(5, [0, 2], { manifold: 0, blender: 0 })).toBe('Even')
+  // A low end of exactly -5 is outside the open interval, so the result is not Even.
   expect(kindVerdict(0, [-5, 4.9], { manifold: 0, blender: 0 })).toBe('Inconclusive')
 })
 
