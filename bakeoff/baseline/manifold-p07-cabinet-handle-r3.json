@@ -143,12 +143,12 @@
             "output": "scorer.3mf",
             "parts": 1,
             "plate": "Textured PEI Plate",
-            "printSeconds": 3277
+            "printSeconds": 3274
           },
           "studio": "02.08.02.61"
         },
         "threemf": {
-          "sha256": "8a63a25a93d915a7ef40243ea50460cffa11dc4bd064714ebec726ac9a43a691",
+          "sha256": "5e82e7a3e51a1d9ba12901219bc195114f14286f44844d102a4b58079b30f931",
           "error": null,
           "gcodePlates": [
             "Metadata/plate_1.gcode"
@@ -491,7 +491,38 @@
     "judges": [],
     "score": null
   },
-  "renders": [],
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/3/attempt-1/renders/front.png",
+      "sha256": "1b9d90d91269db811715f9b1295022d07c940e3048abfa33132b163ba1a2e7ab"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/3/attempt-1/renders/right.png",
+      "sha256": "85fa54e0ac9b2121da3e7b85d264c3a84012977260a71a441b0ccecc1347ff78"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/3/attempt-1/renders/top.png",
+      "sha256": "ac541e586327eb886d19fb72d3bd3e00033dfa4dd5352914fcf00a2f4cbdd2fa"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/3/attempt-1/renders/underside.png",
+      "sha256": "67cc14bcb392d19665c6fb023d57050292ffeb5eb690f2c22d77ed3cb5cd32da"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/3/attempt-1/renders/isometric.png",
+      "sha256": "b77a68f83f9467882a3c6105626f2234f438a4319be1a685826fa66d5a292b33"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/3/attempt-1/renders/three_quarter.png",
+      "sha256": "25c9aba461be2c28506903f759fe270129759cb4e2213358f3123f76ed481126"
+    }
+  ],
   "scorer": {
     "python": "3.13.15",
     "manifold3d": "3.5.5",

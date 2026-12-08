@@ -1,0 +1,670 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p08-phone-stand",
+  "category": "mixed",
+  "run": 3,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1",
+      "startedAt": 1796704866017,
+      "endedAt": 1796705022303,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796704866677,
+    "endedAt": 1796705022303,
+    "wallMinutes": 2.5937666666666668,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 7,
+    "tokens": {
+      "input": 14,
+      "output": 12831,
+      "cacheRead": 95002,
+      "cacheWrite": 16550,
+      "total": 124397
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.4080764,
+    "toolCalls": {
+      "run": 3,
+      "write": 2,
+      "read": 1,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1",
+    "project": "2026-12-07-make-a-desk-phone-stand-with-flowing-cur",
+    "stl": {
+      "stand.stl": "835a3592fff1784e60ec81daf43a528e5d3849eb20dd489bab73c17575278dd6"
+    },
+    "print": "c961790e67977ff8b809bba3980d585c21cf41becb4b72829a492919f850d8ca",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 2.5937666666666668,
+        "modelCalls": 7,
+        "tokens": 124397
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "stand.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 219009.26849226851,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            219009.26849226851
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 84.95,
+            "output": "scorer.3mf",
+            "parts": 1,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 9774
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "1360c80862cf12344dbed2200f785713ffb3a19eeb7351cfdf8a293a31c52355",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "09d209a9ecebb6b1762b6388e111489b",
+        "inputs": [
+          "stand.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "c961790e67977ff8b809bba3980d585c21cf41becb4b72829a492919f850d8ca",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "stand.stl",
+            "tool": "run",
+            "operation": "f00b2fb634b94c9c716ead03a47b07de",
+            "at": 1796705005435,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p08-phone-stand.3mf",
+            "tool": "slice",
+            "operation": "09d209a9ecebb6b1762b6388e111489b",
+            "at": 1796705013269,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "stand.stl",
+      "probe": "bbox",
+      "spec": {
+        "probe": "bbox",
+        "expect": [
+          80,
+          95,
+          110
+        ],
+        "tol": 1
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 80,
+          "expect": 80,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 95,
+          "expect": 95,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "z",
+          "measured": 109.99362182617188,
+          "expect": 110,
+          "error": -0.006378173828125,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "holes",
+      "spec": {
+        "probe": "holes",
+        "section": {
+          "z": 1
+        },
+        "diameter_range": [
+          8,
+          13
+        ],
+        "count": 4,
+        "diameter": 10.2,
+        "centers": [
+          [
+            -30,
+            -37.5
+          ],
+          [
+            30,
+            -37.5
+          ],
+          [
+            -30,
+            37.5
+          ],
+          [
+            30,
+            37.5
+          ]
+        ],
+        "tol": {
+          "diameter": 0.15,
+          "centers": 0.3
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "count",
+          "measured": 4,
+          "expect": 4,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[0]",
+          "measured": 10.192058881724977,
+          "expect": 10.2,
+          "error": -0.007941118275022419,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[1]",
+          "measured": 10.192058882711297,
+          "expect": 10.2,
+          "error": -0.00794111728870206,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[2]",
+          "measured": 10.192058669803046,
+          "expect": 10.2,
+          "error": -0.00794133019695309,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[3]",
+          "measured": 10.192058672591926,
+          "expect": 10.2,
+          "error": -0.007941327408072851,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[0]",
+          "measured": [
+            -29.999998969435275,
+            -37.49999828885406
+          ],
+          "expect": [
+            -30,
+            -37.5
+          ],
+          "error": 0.000001997519483100742,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[1]",
+          "measured": [
+            30.00000133791567,
+            -37.499998288326715
+          ],
+          "expect": [
+            30,
+            -37.5
+          ],
+          "error": 0.0000021725201434544987,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[2]",
+          "measured": [
+            -29.999999506273394,
+            37.50000193774966
+          ],
+          "expect": [
+            -30,
+            37.5
+          ],
+          "error": 0.000001999659896279238,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[3]",
+          "measured": [
+            30.000000799339457,
+            37.50000193926819
+          ],
+          "expect": [
+            30,
+            37.5
+          ],
+          "error": 0.0000020975472989973793,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 2.5
+        },
+        "point": [
+          -30,
+          -37.5
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 2.5
+        },
+        "point": [
+          30,
+          -37.5
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 2.5
+        },
+        "point": [
+          -30,
+          37.5
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 2.5
+        },
+        "point": [
+          30,
+          37.5
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "line_gap",
+      "spec": {
+        "probe": "line_gap",
+        "section": {
+          "z": 15.5
+        },
+        "along": "y",
+        "at": 0,
+        "near": -21.4,
+        "expect": 12.23,
+        "tol": 0.3
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "gap",
+          "measured": 12.233153813307457,
+          "expect": 12.23,
+          "error": 0.0031538133074562325,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 14.8
+        },
+        "point": [
+          0,
+          -21.4
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "stand.stl",
+      "probe": "gauge_clear",
+      "spec": {
+        "probe": "gauge_clear",
+        "axis": "y",
+        "center": [
+          0,
+          -2.5,
+          40
+        ],
+        "diameter": 14.6,
+        "length": 15
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "overlap",
+          "measured": 0,
+          "expect": 0.5,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 9,
+    "probes": 9,
+    "missing": 0,
+    "dimension": {
+      "count": 12,
+      "median": 0.0015779929137998434,
+      "worst": 0.00794133019695309
+    },
+    "angle": {
+      "count": 0,
+      "worst": null
+    },
+    "E": 0.9423607407407407,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1/renders/front.png",
+      "sha256": "c53c815178625ddfb1d27c5dad52499899b883459746f0339e2bdf47b544cfdc"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1/renders/right.png",
+      "sha256": "31dbba294c37f53ce18bbafa9bedb49c067d9a41b1739f42c711893696f1fb18"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1/renders/top.png",
+      "sha256": "e0eabbaaa1da85016c33c62b774bd05241126f9f323be372508936bc45dcb104"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1/renders/underside.png",
+      "sha256": "ebb7a77d759f5e3431bd3fab1db4ad10f5510248bff6dde8242355c6bf0d07d6"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1/renders/isometric.png",
+      "sha256": "0abb32a8f9bcee1980d7260d2a4947ea48349f40149a1b38e9311e161826192f"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p08-phone-stand/3/attempt-1/renders/three_quarter.png",
+      "sha256": "bda596d6618ebc101f0355fe8e43feb724eec83108e050c5a65100b04aadf687"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}

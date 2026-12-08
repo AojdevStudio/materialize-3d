@@ -1,0 +1,760 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p03-snap-box",
+  "category": "fit",
+  "run": 1,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1",
+      "startedAt": 1796704251466,
+      "endedAt": 1796704314371,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796704251705,
+    "endedAt": 1796704314371,
+    "wallMinutes": 1.0444333333333333,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 7,
+    "tokens": {
+      "input": 14,
+      "output": 5776,
+      "cacheRead": 61251,
+      "cacheWrite": 11153,
+      "total": 78194
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.21705020000000003,
+    "toolCalls": {
+      "run": 4,
+      "write": 2,
+      "read": 2,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1",
+    "project": "2026-12-07-make-a-two-part-box-for-a-50-x-30-x-15-m",
+    "stl": {
+      "base.stl": "1759b3aa0d2ee4add5c3309aa2e87b736fe2f1f1640455e6c706ef90ac06530e",
+      "lid.stl": "a09cd57e4cbae917b0ed005c4b555efb72a3515281a5c773587fbeda3401774f"
+    },
+    "print": "bbf03947bbc7064d6070426feab43cac870a1ec1e84dc4cb780a4ec99e414be3",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 1.0444333333333333,
+        "modelCalls": 7,
+        "tokens": 78194
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "base.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 10880.147246077307,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            10880.147246077307
+          ]
+        },
+        "lid.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 5067.180756243835,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            5067.180756243836
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 17.62,
+            "output": "scorer.3mf",
+            "parts": 2,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 2507
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "09f99951745b734ed8bf8db90659200923ded6efedffa44bdb8b2375d37343a6",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 2
+            }
+          ],
+          "objects": 2
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "e46f0361a38da2ae2683f89d27055582",
+        "inputs": [
+          "base.stl",
+          "lid.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "bbf03947bbc7064d6070426feab43cac870a1ec1e84dc4cb780a4ec99e414be3",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 2
+            }
+          ],
+          "objects": 2
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "base.stl",
+            "tool": "run",
+            "operation": "1c6cf8a19a38ad9d61f6b5fd39e3ad07",
+            "at": 1796704299010,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "lid.stl",
+            "tool": "run",
+            "operation": "1c6cf8a19a38ad9d61f6b5fd39e3ad07",
+            "at": 1796704299010,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p03-snap-box.3mf",
+            "tool": "slice",
+            "operation": "e46f0361a38da2ae2683f89d27055582",
+            "at": 1796704305383,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "base.stl",
+      "probe": "bbox",
+      "spec": {
+        "probe": "bbox",
+        "expect": [
+          56,
+          36,
+          22
+        ],
+        "tol": 0.2
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 56,
+          "expect": 56,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 36,
+          "expect": 36,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "z",
+          "measured": 22,
+          "expect": 22,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "base.stl",
+      "probe": "base_area",
+      "spec": {
+        "probe": "base_area",
+        "min_area": 1800
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "area",
+          "measured": 2016.0000000000002,
+          "expect": 1800,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "base.stl",
+      "probe": "hole_extents",
+      "spec": {
+        "probe": "hole_extents",
+        "section": {
+          "z": 14
+        },
+        "near": [
+          0,
+          0
+        ],
+        "expect": [
+          52,
+          32
+        ],
+        "tol": 0.15
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 52,
+          "expect": 52,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 32,
+          "expect": 32,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "base.stl",
+      "probe": "hole_extents",
+      "spec": {
+        "probe": "hole_extents",
+        "section": {
+          "z": 19
+        },
+        "near": [
+          0,
+          0
+        ],
+        "expect": [
+          52,
+          33.6
+        ],
+        "tol": 0.15
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 52,
+          "expect": 52,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 33.599972157805546,
+          "expect": 33.6,
+          "error": -0.00002784219445572944,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "base.stl",
+      "probe": "hole_extents",
+      "spec": {
+        "probe": "hole_extents",
+        "section": {
+          "x": 26.2
+        },
+        "near": [
+          0,
+          8.5
+        ],
+        "expect": [
+          12,
+          7
+        ],
+        "center": [
+          0,
+          8.5
+        ],
+        "tol": 0.2
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "y",
+          "measured": 12,
+          "expect": 12,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "z",
+          "measured": 7,
+          "expect": 7,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center",
+          "measured": [
+            0,
+            8.5
+          ],
+          "expect": [
+            0,
+            8.5
+          ],
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "base.stl",
+      "probe": "hole_extents",
+      "spec": {
+        "probe": "hole_extents",
+        "section": {
+          "x": 27.8
+        },
+        "near": [
+          0,
+          8.5
+        ],
+        "expect": [
+          12,
+          7
+        ],
+        "center": [
+          0,
+          8.5
+        ],
+        "tol": 0.2
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "y",
+          "measured": 12,
+          "expect": 12,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "z",
+          "measured": 7,
+          "expect": 7,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center",
+          "measured": [
+            0,
+            8.5
+          ],
+          "expect": [
+            0,
+            8.5
+          ],
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "bbox",
+      "spec": {
+        "probe": "bbox",
+        "expect": [
+          56,
+          36,
+          6
+        ],
+        "tol": 0.2
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 56,
+          "expect": 56,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 36,
+          "expect": 36,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "z",
+          "measured": 6,
+          "expect": 6,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "base_area",
+      "spec": {
+        "probe": "base_area",
+        "min_area": 1900
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "area",
+          "measured": 2016,
+          "expect": 1900,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "outer_extents",
+      "spec": {
+        "probe": "outer_extents",
+        "section": {
+          "z": 3
+        },
+        "near": [
+          0,
+          0
+        ],
+        "expect": [
+          51.6,
+          31.6
+        ],
+        "tol": 0.1
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 51.599998474121094,
+          "expect": 51.6,
+          "error": -0.0000015258789076710855,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 31.600000381469727,
+          "expect": 31.6,
+          "error": 3.8146972514141453e-7,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "hole_extents",
+      "spec": {
+        "probe": "hole_extents",
+        "section": {
+          "z": 3
+        },
+        "near": [
+          0,
+          0
+        ],
+        "expect": [
+          48.4,
+          28.4
+        ],
+        "tol": 0.15
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 48.400001525878906,
+          "expect": 48.4,
+          "error": 0.0000015258789076710855,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 28.399999618530273,
+          "expect": 28.4,
+          "error": -3.8146972514141453e-7,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "outer_extents",
+      "spec": {
+        "probe": "outer_extents",
+        "section": {
+          "z": 5
+        },
+        "near": [
+          0,
+          0
+        ],
+        "expect": [
+          51.6,
+          32.8
+        ],
+        "tol": 0.15
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 51.599998474121094,
+          "expect": 51.6,
+          "error": -0.0000015258789076710855,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 32.79997292305694,
+          "expect": 32.8,
+          "error": -0.00002707694305570385,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 11,
+    "probes": 11,
+    "missing": 0,
+    "dimension": {
+      "count": 22,
+      "median": 0,
+      "worst": 0.00002784219445572944
+    },
+    "angle": {
+      "count": 0,
+      "worst": null
+    },
+    "E": 0.9767903703703704,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1/renders/front.png",
+      "sha256": "b2e95e2175b3ef20211a53726807d334a34bc395ad93f508ae761b41381e18d7"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1/renders/right.png",
+      "sha256": "668349955e4725ff91db721721edff4162fcaf70be2ed881915b158fc4ae971c"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1/renders/top.png",
+      "sha256": "bc084ca2ee15bcda3fb8f7879387d2754a02d7556ccadfc4b2b28ddbbd2e2d3a"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1/renders/underside.png",
+      "sha256": "f1894ec26712dafe8a16626e6d10a38a3cebde5039bc107c756059583e8c893c"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1/renders/isometric.png",
+      "sha256": "c81b401a13b4d57eeb553a1b75724da84447aca5dc8fe5cf39130e921d193ceb"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p03-snap-box/1/attempt-1/renders/three_quarter.png",
+      "sha256": "8921742396d14c6bae4c312b807a8c948d1f8116a310cfb11f69ac89dcc9a31a"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}
