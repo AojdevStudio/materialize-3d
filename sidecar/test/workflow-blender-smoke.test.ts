@@ -16,7 +16,7 @@ import { BlenderSessions } from '../src/blender/session'
 import { blenderTools } from '../src/blender/tools'
 
 const blender = process.env.M3D_TEST_BLENDER
-const fixtures = join(import.meta.dir, 'fixtures', 'blender-smoke')
+const fixtures = join(import.meta.dir, 'fixtures', 'workflow-blender-smoke')
 const shared = readFileSync(join(fixtures, 'shared.py'), 'utf8')
 /** An 8 mm pin inside a solid 8.2 mm block with no bore, away from the parts. */
 const buried = `
@@ -117,6 +117,10 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
       await runScene()
       const names = (text: string) => [...text.matchAll(/^(\S+): min /gm)].map((match) => match[1]).sort()
       expect(names(await ok('measure', { action: 'bounds' }))).toEqual(['asm.base', 'asm.pin', 'base', 'pin'])
+      // The preview the workflow asks for: one labelled sheet of angles of the parts.
+      const preview = await call('look', { targets: ['base', 'pin'] })
+      expect({ isError: preview.isError, images: preview.images }).toEqual({ isError: false, images: 1 })
+      expect(preview.text).toContain('Orthographic views (iso, front, right, top) of 2 object(s)')
 
       // 2. Each part is a closed solid of its params' size in mm. Every file comes from one `batch` of `file` exports.
       const checkAndExport = async (want: { base: Size; pin: Size; assembly: Size }) => {
