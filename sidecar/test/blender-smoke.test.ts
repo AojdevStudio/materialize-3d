@@ -114,17 +114,14 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
         const checked = await ok('measure', { action: 'check', profile: 'print', objects: ['base', 'pin'] })
         expect(checked).toContain('2 object(s)')
         expect(checked).toContain('0 error(s), 0 warning(s)')
-        expect(checked.match(/\| watertight$/gm)).toHaveLength(2)
-        const exported = (path: string, objects: string[]) => ({ op: 'file', args: { action: 'export', path, preset: 'print', objects } })
-        await ok('batch', {
-          steps: [
-            exported('base.stl', ['base']),
-            exported('pin.stl', ['pin']),
-            exported('build/asm/base.stl', ['asm.base']),
-            exported('build/asm/pin.stl', ['asm.pin']),
-            exported('assembly.stl', ['asm.*']),
-          ],
-        })
+        expect(checked.match(/\| 1 shell\(s\) \| watertight$/gm)).toHaveLength(2)
+        // The pin's fit: the gap between the surfaces is the bore's designed clearance, (8.2 - 8) / 2 mm.
+        expect(await ok('measure', { action: 'distance', objects: ['asm.base', 'asm.pin'] })).toMatch(/^surfaces: 0\.1 apart/m)
+        const files = ['base.stl', 'pin.stl', 'build/asm/base.stl', 'build/asm/pin.stl', 'assembly.stl']
+        // Each round writes every file anew, so a file an earlier round left can never pass for this one.
+        for (const file of files) rmSync(join(project, file), { force: true })
+        const objects = [['base'], ['pin'], ['asm.base'], ['asm.pin'], ['asm.*']]
+        await ok('batch', { steps: files.map((path, i) => ({ op: 'file', args: { action: 'export', path, preset: 'print', objects: objects[i] } })) })
         // Parts rest on z = 0 for the slicer. The assembly keeps the pin in its bore.
         for (const part of ['base', 'pin'] as const) expect({ part, ...readStl(join(project, `${part}.stl`)) }).toEqual({ part, size: want[part], floor: 0, closed: true })
         expect(readStl(join(project, 'assembly.stl')).size).toEqual(want.assembly)
