@@ -43,7 +43,7 @@ async function sh(command: string[], cwd = REPO_DIR): Promise<{ code: number; ou
 /** Rules section 1, host conditions: every required program is there, and the uv cache is warm. */
 async function preflight(engine: Engine, cli: string, presetCache: string): Promise<string> {
   if (engine === 'blender') throw new Error('the Blender engine lands in Phase 1; its preflight (Blender, rust-blender-mcp) comes with it')
-  if (!existsSync(SLICER)) throw new Error(`no ${SLICER}: build it with cargo build --release --bin bakeoff-slice in src-tauri`)
+  if (!existsSync(SLICER)) throw new Error(`no ${SLICER}: build it with cargo build --release --features bakeoff --bin bakeoff-slice in src-tauri`)
   const check = await runSlicer(cli, ['--check'], { cache: presetCache, printer: PRINTER })
   if (!check.ok) throw new Error(`the slicer check failed: ${check.error}`)
   if (check.studio !== BAMBU_VERSION) throw new Error(`Bambu Studio ${check.studio} is not ${BAMBU_VERSION}`)

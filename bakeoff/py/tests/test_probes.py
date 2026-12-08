@@ -219,3 +219,18 @@ def test_a_textured_lid_reads_its_thread_and_not_its_grip():
     spec = {"probe": "thread", "kind": "internal", "z_range": [5.0, 14.0], "radius_band": [32.8, 36.4], "minor": 2 * (radius - depth), "major": 2 * (radius + depth), "pitch": pitch, "phase": pitch / 8, "tol": {"minor": 0.1, "major": 0.1, "pitch": 0.05, "phase": 0.1}}
     found = run_probe(part(lid - screw), spec)
     assert found["pass"], (found["values"], found["detail"])
+
+
+def test_an_stl_with_a_non_finite_vertex_is_an_unreadable_part(tmp_path):
+    import json, struct, subprocess, sys
+    tris = triangles(m.Manifold.cube([10, 10, 10]))
+    tris[0, 0, 0] = float("nan")
+    with open(tmp_path / "cap.stl", "wb") as f:
+        f.write(b"\0" * 80 + struct.pack("<I", len(tris)))
+        for tri in tris:
+            f.write(struct.pack("<12fH", 0, 0, 0, *tri.flatten(), 0))
+    request = {"dir": str(tmp_path), "parts": ["cap.stl"], "probes": {"cap.stl": [{"probe": "extent", "axis": "z", "expect": 10.0, "tol": 0.2}]}}
+    out = subprocess.run([sys.executable, "-m", "bakeoff_score", "parts"], input=json.dumps(request), capture_output=True, text=True, check=True)
+    part = json.loads(out.stdout)["parts"]["cap.stl"]
+    assert part["closed"]["pass"] is False and "finite" in part["closed"]["status"]
+    assert part["probes"][0]["pass"] is False and part["probes"][0]["missing"] == 1

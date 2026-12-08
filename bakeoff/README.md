@@ -23,7 +23,7 @@ bakeoff/src/batch.ts ── spawns ──> sidecar/src/headless.ts   (the app's 
 The slicer binary needs `scripts/build-sidecar.sh` once, then this build:
 
 ```bash
-(cd src-tauri && cargo build --release --locked --bin bakeoff-slice)
+(cd src-tauri && cargo build --release --locked --features bakeoff --bin bakeoff-slice)
 ```
 
 Bambu Studio 02.08.02.61 comes from `scripts/ci/install-bambu-linux.sh`, with `RUNNER_TOOL_CACHE=~/scratch/20261207-blender-bakeoff/tools` and `GITHUB_ENV` pointing at `tools/bambu.env`. Alternatively, set `BAMBU_STUDIO_CLI`.

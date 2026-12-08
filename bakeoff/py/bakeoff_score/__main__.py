@@ -74,7 +74,8 @@ COMMANDS = {"parts": parts, "threemf": threemf, "versions": lambda _: versions()
 def main() -> None:
     command = sys.argv[1]
     request = json.load(sys.stdin) if command != "versions" else {}
-    json.dump(COMMANDS[command](request), sys.stdout)
+    # JSON has no NaN or infinity: a value like that is a scorer bug, so it fails here instead of reaching the harness.
+    json.dump(COMMANDS[command](request), sys.stdout, allow_nan=False)
 
 
 if __name__ == "__main__":

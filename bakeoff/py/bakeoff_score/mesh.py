@@ -12,7 +12,15 @@ import numpy as np
 
 
 def read_stl(path: Path) -> np.ndarray:
-    """The triangles of a binary or ASCII STL, as an (n, 3, 3) float64 array of the float32 values in the file."""
+    """The triangles of a binary or ASCII STL, as an (n, 3, 3) float64 array of the float32 values in the file. A file
+    with a non-finite coordinate is not a mesh the probes can measure, so it is refused as unreadable."""
+    triangles = _read_stl(path)
+    if not np.all(np.isfinite(triangles)):
+        raise ValueError(f"{path.name}: a vertex coordinate is not a finite number")
+    return triangles
+
+
+def _read_stl(path: Path) -> np.ndarray:
     data = path.read_bytes()
     if len(data) >= 84:
         (count,) = struct.unpack_from("<I", data, 80)

@@ -22,7 +22,7 @@ scripts/build-sidecar.sh
 cd src-tauri && cargo test --lib --locked
 test -x "${BAMBU_STUDIO_CLI:?Export BAMBU_STUDIO_CLI for the validated Bambu Studio build.}"
 cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture
-cargo build --locked --manifest-path src-tauri/Cargo.toml --bin bakeoff-slice && BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts
+cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice && BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts
 
 # Mobile app checks. The crate embeds the mobile window build.
 bun run build:mobile
