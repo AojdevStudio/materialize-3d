@@ -93,8 +93,9 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
       const api = { env: new ProjectEnv({ cwd: project }) } as unknown as ToolExecutionApi
       const call = async (name: string, args: Record<string, unknown>) => {
         const result = await (tools.get(name) as ToolRegistration).execute(args, api, undefined!)
-        const text = (result.output ?? []).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
-        return { isError: result.isError === true, text }
+        const output = result.output ?? []
+        const text = output.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
+        return { isError: result.isError === true, text, images: output.filter((item) => item.type === 'image').length }
       }
       const ok = async (name: string, args: Record<string, unknown>) => {
         const result = await call(name, args)
@@ -128,6 +129,13 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
         const fit = await ok('exec', { code: `${shared}\n${buried}\nresult = [shared("asm.base", "asm.pin"), shared("solid", "buried")]\nfor name in ("solid", "buried"):\n    mesh = D.objects[name].data\n    D.objects.remove(D.objects[name])\n    D.meshes.remove(mesh)\nresult` })
         expect(fit).toMatch(/^=> \[0\.0, 50[0-2]\.\d+\]$/m)
         expect(fit).not.toMatch(/^[+-] /m)
+        // A loose fit shares nothing too, so the clearance is measured on the built parts: a ray out from the axis
+        // hits the bore at 4.1 mm and the pin at 4 mm, the designed (8.2 - 8) / 2 mm. The section picture shows the fit.
+        const ray = (copy: string) => ok('measure', { action: 'raycast', objects: [copy], origin: [0, 0, 6], direction: [1, 0, 0] })
+        expect(await ray('asm.base')).toContain('4.1 from the origin')
+        expect(await ray('asm.pin')).toContain('4 from the origin')
+        const section = await call('look', { view: 'section', section: { point: [0, 0, 6], normal: [0, -1, 0] }, targets: ['asm.base', 'asm.pin'] })
+        expect({ isError: section.isError, images: section.images }).toEqual({ isError: false, images: 1 })
         const files = ['base.stl', 'pin.stl', 'build/asm/base.stl', 'build/asm/pin.stl', 'assembly.stl']
         // Each round writes every file anew, so a file an earlier round left can never pass for this one.
         for (const file of files) rmSync(join(project, file), { force: true })
