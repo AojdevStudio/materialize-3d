@@ -367,9 +367,9 @@ export class BlenderSession {
       return { ok: false, failed: failed(CLOSED) }
     }
     if (!rebuilt.ok) {
-      // What a failed script did is not trusted either: its Blender goes, and the next call gets an empty one.
+      // What a failed script did is not trusted either: its Blender goes. After a script error the next call gets an
+      // empty one, while a refused read ran nothing, so the next call tries the files again.
       await this.finish(pair)
-      this.scriptFailed = true
       this.crashed = false
       return { ok: false, failed: failed(rebuilt.text) }
     }
@@ -382,7 +382,8 @@ export class BlenderSession {
    * Runs the project's rebuild script in a new Blender, with its params, and says what happened. Guarded Python
    * cannot open files, so the params go in as `PARAMS`, parsed from `params.json`, or None when there is none. The
    * script runs once per Blender that needs it. After it fails, the next Blender starts empty without it, until the
-   * model calls `rebuild` or a later crash runs it again.
+   * model calls `rebuild` or a later crash runs it again. A file refused by the project folder rule runs nothing, so
+   * it sets no failure.
    */
   private async rebuildScene(pair: Pair, fresh: Fresh): Promise<Rebuilt> {
     // An asked rebuild runs the script whatever the last Blender did with it. The failure is settled only once the script
@@ -406,8 +407,8 @@ export class BlenderSession {
     const paramsLine = hasParams ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
     const code = ['import json', paramsLine, readFileSync(script, 'utf8')].join('\n')
     const ran = await pair.server.call('exec', { code, label: `rebuild from ${SCENE_SCRIPT}` })
-    // The script answered. A failure sets the flag again where the caller ends this Blender.
-    this.scriptFailed = false
+    // The script answered, and only its own error makes the next Blender skip it.
+    this.scriptFailed = ran.isError
     const from = hasParams ? `from ${PARAMS_FILE}` : `with PARAMS = None, as there is no ${PARAMS_FILE}`
     if (!ran.isError) return { ok: true, script: 'ran', note: `${lead} The scene was rebuilt with ${SCENE_SCRIPT} ${from}.` }
     const output = ran.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')

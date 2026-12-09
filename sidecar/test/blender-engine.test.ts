@@ -383,6 +383,17 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       expect([fixed.isError, said(fixed)]).toEqual([false, 'A new Blender was started for the rebuild. The scene was rebuilt with build/scene.py from params.json.'])
       expect(await exportedSize('fixed.stl')).toEqual([24, 30, 12])
 
+      // A rebuild refused by the folder rule ran nothing, so once the link is gone the next call runs the script again.
+      const outsideParams = join(root, 'outside-params.json')
+      writeFileSync(outsideParams, paramsText)
+      rmSync(join(own, 'params.json'))
+      symlinkSync(outsideParams, join(own, 'params.json'))
+      const refused = await rebuild()
+      expect([refused.isError, said(refused)]).toEqual([true, 'A new Blender was started for the rebuild. The scene is empty: params.json was not read, as it is outside the project folder.'])
+      rmSync(join(own, 'params.json'))
+      writeFileSync(join(own, 'params.json'), paramsText)
+      expect(said(await tool('scene').execute({}, api, BACKGROUND_CONTEXT))).toContain('A new Blender was started for this project. The scene was rebuilt with build/scene.py from params.json.')
+
       // Without params.json the script gets PARAMS = None, and the note says so.
       rmSync(join(own, 'params.json'))
       writeFileSync(join(own, 'build', 'scene.py'), 'assert PARAMS is None\n')
