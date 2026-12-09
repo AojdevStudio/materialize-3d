@@ -9,6 +9,8 @@ cd sidecar && bun install --frozen-lockfile && bunx tsc --noEmit && bun test
 
 # Linux build and checks. These frontend checks also run on a Mac gate host.
 uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
+cd bakeoff && bun install --frozen-lockfile && bunx tsc --noEmit && bun test
+cd bakeoff/py && uv run --frozen pytest -q tests
 bun scripts/release/release-facts.ts && bun test scripts/release
 bun test scripts/ci
 bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts
@@ -20,6 +22,7 @@ scripts/build-sidecar.sh
 cd src-tauri && cargo test --lib --locked
 test -x "${BAMBU_STUDIO_CLI:?Export BAMBU_STUDIO_CLI for the validated Bambu Studio build.}"
 cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture
+cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice && BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts
 
 # Mobile app checks. The crate embeds the mobile window build.
 bun run build:mobile

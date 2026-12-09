@@ -51,6 +51,12 @@ jobs:
         run: pipx install uv==0.13.7 && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Modeling helper tests (.m3d/m3d.py), on the oldest Python the app accepts
         run: uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
+      - name: Bake-off harness typecheck and tests (seeds, verdicts, engine boundary, frozen rules)
+        working-directory: bakeoff
+        run: bun install --frozen-lockfile && bunx tsc --noEmit && bun test
+      - name: Bake-off scorer property tests (probes on meshes of known size)
+        working-directory: bakeoff/py
+        run: uv run --frozen pytest -q tests
       - name: Release facts match their sources
         run: bun scripts/release/release-facts.ts && bun test scripts/release
       - name: Every CI package install goes through scripts/ci/install-tauri-libs.sh
@@ -74,6 +80,10 @@ jobs:
       - name: The agent's slice step with real Bambu Studio (P2S presets and plate, staged output)
         working-directory: src-tauri
         run: cargo test --lib --locked studio::slice -- --ignored --nocapture
+      - name: The bake-off slicer slices a cube through the app's slice code (real Bambu Studio)
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice
+          BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts
 
   # The iPhone and iPad app's crate builds Tauri on its own, so its tests run beside the Linux job, not inside its hour.
   mobile:

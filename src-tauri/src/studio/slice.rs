@@ -97,7 +97,7 @@ fn resolve(dir: &Path, inputs: &[String], output: &str) -> Result<(Vec<PathBuf>,
     Ok((inputs, folder.join(target.file_name().expect("a name that ends in .3mf"))))
 }
 
-fn slice_in(studio: &BambuStudio, dir: &Path, inputs: &[String], output: &str, printer: &Printer, cache_root: &Path) -> Result<Sliced, String> {
+pub fn slice_in(studio: &BambuStudio, dir: &Path, inputs: &[String], output: &str, printer: &Printer, cache_root: &Path) -> Result<Sliced, String> {
     let (inputs, target) = resolve(dir, inputs, output)?;
     let parent = target.parent().expect("the output has a folder");
     let (presets, plate) = presets_for(studio, printer, cache_root)?;

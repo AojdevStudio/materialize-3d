@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import type { MutableModels } from '@earendil-works/pi-ai'
-import { createRegistry } from '@earendil-works/pi-durable'
+import { createRegistry, type ToolRegistration } from '@earendil-works/pi-durable'
 import { agentExtension, agentTools, NoProjectFolder, ProjectEnv } from './agent'
 import { Busy } from './busy'
 import { Chats } from './chat'
@@ -25,10 +25,15 @@ export interface SidecarOptions {
   mobilePort?: number
   /** Tests only: how long a pairing code works, in place of five minutes. */
   pairingTtlMs?: number
+  /**
+   * The bake-off harness only (`headless.ts`): the agent's tools as the chats offer them, each wrapped to watch its
+   * calls, and the store once it is open, to read the transcript. The tools keep their names, order, and behavior.
+   */
+  observe?: { tools(tools: readonly ToolRegistration[]): readonly ToolRegistration[]; opened(store: Store): void }
 }
 
 /** The sidecar from start to quit: open the store, serve the pipe until stdin closes, then close the store. */
-export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOBILE_PORT, pairingTtlMs = 5 * 60_000 }: SidecarOptions): Promise<never> {
+export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOBILE_PORT, pairingTtlMs = 5 * 60_000, observe }: SidecarOptions): Promise<never> {
   // Stdout carries protocol lines only, so a library that logs cannot corrupt the pipe.
   console.log = console.error
   console.info = console.error
@@ -52,7 +57,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   addProviders?.(models)
 
   const registry = createRegistry()
-  const tools = agentTools({
+  const made = agentTools({
     host,
     projectOf: async (conversation) => (await opened.promise).store.projectOf(conversation),
     signedIn: async (conversation, task, provider, context, after) => (await opened.promise).chats.loginFor(conversation, task, provider, context, after),
@@ -61,6 +66,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
     helperOf: async (conversation) => (await opened.promise).chats.helperOf(conversation),
     retired: async (conversation, model) => (await opened.promise).chats.retired(conversation, model),
   })
+  const tools = observe?.tools(made) ?? made
   const extension = agentExtension(tools)
   registry.install(extension)
 
@@ -98,6 +104,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   const busy = new Busy(host)
   const chats = new Chats({ store, models, extension, tools, version, busy, emit })
   opened.resolve({ store, chats })
+  observe?.opened(store)
   const logins = new Logins(models, credentials, emit, (provider) => {
     chats.signedIn(provider).catch((error: unknown) => console.error(`resuming turns after a sign-in failed: ${String(error)}`))
   })

@@ -3,8 +3,17 @@ name = "materialize-3d"
 version = "0.3.3"
 license = "MIT"
 description = "Materialize 3D desktop app"
+# `cargo run` and `tauri dev` run the app, not the bake-off harness's slicer in `src/bin/bakeoff-slice.rs`.
+default-run = "materialize-3d"
 authors = ["AOJ Dev Studio"]
 edition = "2021"
+
+# Built only with `--features bakeoff`. Tauri skips a binary whose required features are off, so the app bundle holds
+# the app alone.
+[[bin]]
+name = "bakeoff-slice"
+path = "src/bin/bakeoff-slice.rs"
+required-features = ["bakeoff"]
 
 [lib]
 name = "materialize_3d_lib"
@@ -19,6 +28,8 @@ tauri-build = { version = "~2.7.4", features = [] }
 [features]
 # Verification harness for driving the app on macOS; never enabled in release builds.
 e2e = ["dep:axum", "dep:objc2", "dep:objc2-web-kit", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:block2"]
+# The bake-off harness's slicer (`src/bin/bakeoff-slice.rs`). Off by default, so `tauri build` never bundles it.
+bakeoff = []
 
 [dependencies]
 log = "0.4"

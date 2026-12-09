@@ -34,8 +34,10 @@ app_facts() {
   [[ $dev_url =~ :([0-9]+)/?$ ]] || die "cannot read the port from devUrl $dev_url in $conf"
   VITE_PORT=${BASH_REMATCH[1]}
   IDENTIFIER=$(jq -r .identifier "$conf")
+  # The app is the package's default-run binary. The crate also builds the bake-off's slicer, so the first binary is
+  # not always the app.
   name=$(cargo metadata --no-deps --format-version 1 --manifest-path "$ROOT/src-tauri/Cargo.toml" \
-    | jq -r '[.packages[].targets[] | select(.kind == ["bin"]) | .name] | first // empty')
+    | jq -r '.packages[0] as $p | ($p.default_run // ([$p.targets[] | select(.kind == ["bin"]) | .name] | first)) // empty')
   [[ -n $name ]] || die "cargo metadata names no binary in $ROOT/src-tauri/Cargo.toml"
   BINARY=$ROOT/src-tauri/target/debug/$name
 }

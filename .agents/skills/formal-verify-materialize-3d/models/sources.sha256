@@ -3,4 +3,4 @@
 b153acda66a3e3732dabb90351785efdfcbfeeb9fa1f06685aa2f57c04c21e47  src-tauri/src/sidecar.rs
 8457fa660347432c3b20185682abc8e6a42f541e836714d0031d987174a6ebc1  sidecar/src/busy.ts
 99cbd136e06bd79d29cacaef4ebe0ed2ee979ef1dca624bc3ef7ecfd7e52eb4e  sidecar/src/chat.ts
-4bb884de2c13d24e76ef9b0ed1da272d3b0e7c5b408bc0e5e38d4978fa7f4ccd  sidecar/src/app.ts
+a698b3957bff438a0934670a5b2e01727059511bbcf6c989b2bf99263fcf3c01  sidecar/src/app.ts
