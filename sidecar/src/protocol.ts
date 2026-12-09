@@ -212,6 +212,9 @@ export type AppState = StoredState & { importBlocked: string | null }
  */
 export type Toolchain = { uv: null } | { uv: string; python: string | null }
 
+/** The modeling engine a chat builds with: Python over manifold3d, or Blender through rust-blender-mcp. */
+export type Engine = 'manifold' | 'blender'
+
 /** Something the agent needs before a message can go out, and the one thing that gives it. */
 export type Need =
   | { kind: 'login'; provider: ProviderId; name: string; fix: string }

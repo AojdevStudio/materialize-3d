@@ -28,6 +28,11 @@ A task the lead model gives the helper model. One entry in the main chat shows t
 **Handoff entry**:
 The one live entry a handoff has in the main chat. It names both roles and their models, and shows the task, its current status, and the result or failure.
 
+### Projects
+
+**Project status**:
+What the sidebar and the start screen show for a project: whether its turn is working, whether the person marked it printed, how many print files it has, and its last activity. It puts the project in one sidebar group: Working, Ready to print, Printed, or Drafts. While the app runs, a turn that starts or ends moves the project at once, before the status is read again.
+
 ### Model versions
 
 **Saved version**:

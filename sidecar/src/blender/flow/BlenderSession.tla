@@ -1,0 +1,144 @@
+--------------------------- MODULE BlenderSession ---------------------------
+(***************************************************************************)
+(* One project's Blender sessions, as sidecar/src/blender/session.ts keeps *)
+(* them, and the manager that hands each call to the project's session.    *)
+(*                                                                         *)
+(* Each action is one step of the module:                                  *)
+(*   Open    BlenderSessions.of(project) makes a session when none is the  *)
+(*           project's.                                                    *)
+(*   Start   a call finds no pair and starts a Blender with its server.    *)
+(*   Settle  the new pair's rebuild settles. The pair becomes the          *)
+(*           session's, or is ended when the session closed meanwhile.     *)
+(*   Throw   the rebuild throws or its script fails: the pair is ended.   *)
+(*   Crash   a Blender or its server dies, at any time.                    *)
+(*   Detect  the next call finds its pair dead and ends it.                *)
+(*   Close   the chat closes: every Blender of the session is signalled at *)
+(*           once, one still starting or rebuilding included.              *)
+(*   Die     a signalled Blender is gone. It runs until then.              *)
+(*   Done    every Blender of a closing session is gone: the manager lets  *)
+(*           go of the session.                                            *)
+(* A pair is one Blender and the server bound to it, which live and die    *)
+(* together.                                                               *)
+(***************************************************************************)
+EXTENDS Integers, FiniteSets
+
+CONSTANTS
+  MaxSessions,  \* sessions the project can have over time
+  MaxStarts,    \* Blenders that can be started over time
+  Mutant        \* "none" is the code. The others are broken variants.
+
+Mutants == {"none", "early-unregister", "publish-before-rebuild", "close-spares-start"}
+ASSUME Mutant \in Mutants
+
+Sessions == 1..MaxSessions
+Ids == 1..MaxStarts
+NoOne == 0
+
+VARIABLES
+  status,      \* session -> "none", "open", "closing", or "closed"
+  registered,  \* the session the manager hands calls to, or NoOne
+  owner,       \* Blender -> the session that started it, or NoOne
+  life,        \* Blender -> "none", "starting", "ready", "stopping", or "dead"
+  published,   \* session -> the Blender its calls go to, or NoOne
+  settled,     \* the Blenders whose scene was rebuilt from the script
+  next         \* the next Blender id
+
+vars == <<status, registered, owner, life, published, settled, next>>
+
+Alive(i) == life[i] \in {"starting", "ready", "stopping"}
+
+Init ==
+  /\ status = [s \in Sessions |-> "none"]
+  /\ registered = NoOne
+  /\ owner = [i \in Ids |-> NoOne]
+  /\ life = [i \in Ids |-> "none"]
+  /\ published = [s \in Sessions |-> NoOne]
+  /\ settled = {}
+  /\ next = 1
+
+Open(s) ==
+  /\ registered = NoOne /\ status[s] = "none"
+  /\ status' = [status EXCEPT ![s] = "open"]
+  /\ registered' = s
+  /\ UNCHANGED <<owner, life, published, settled, next>>
+
+\* Calls go to the registered session one at a time, so it starts one pair at most.
+Start(s) ==
+  /\ registered = s /\ status[s] = "open" /\ published[s] = NoOne
+  /\ ~\E i \in Ids : owner[i] = s /\ life[i] = "starting"
+  /\ next <= MaxStarts
+  /\ owner' = [owner EXCEPT ![next] = s]
+  /\ life' = [life EXCEPT ![next] = "starting"]
+  /\ published' = IF Mutant = "publish-before-rebuild" THEN [published EXCEPT ![s] = next] ELSE published
+  /\ next' = next + 1
+  /\ UNCHANGED <<status, registered, settled>>
+
+Settle(i) ==
+  /\ life[i] = "starting"
+  /\ settled' = settled \cup {i}
+  /\ IF status[owner[i]] = "open"
+     THEN /\ life' = [life EXCEPT ![i] = "ready"]
+          /\ published' = [published EXCEPT ![owner[i]] = i]
+     ELSE /\ life' = [life EXCEPT ![i] = "dead"]
+          /\ UNCHANGED published
+  /\ UNCHANGED <<status, registered, owner, next>>
+
+Throw(i) ==
+  /\ life[i] = "starting"
+  /\ life' = [life EXCEPT ![i] = IF Mutant = "publish-before-rebuild" THEN "ready" ELSE "dead"]
+  /\ UNCHANGED <<status, registered, owner, published, settled, next>>
+
+Crash(i) ==
+  /\ Alive(i)
+  /\ life' = [life EXCEPT ![i] = "dead"]
+  /\ UNCHANGED <<status, registered, owner, published, settled, next>>
+
+Detect(s) ==
+  /\ published[s] /= NoOne /\ life[published[s]] = "dead"
+  /\ published' = [published EXCEPT ![s] = NoOne]
+  /\ UNCHANGED <<status, registered, owner, life, settled, next>>
+
+Close(s) ==
+  /\ status[s] = "open"
+  /\ status' = [status EXCEPT ![s] = "closing"]
+  /\ life' = [i \in Ids |->
+       IF owner[i] = s /\ life[i] \in {"starting", "ready"} /\ (Mutant /= "close-spares-start" \/ i = published[s]) THEN "stopping" ELSE life[i]]
+  /\ published' = [published EXCEPT ![s] = NoOne]
+  /\ registered' = IF Mutant = "early-unregister" /\ registered = s THEN NoOne ELSE registered
+  /\ UNCHANGED <<owner, settled, next>>
+
+Die(i) ==
+  /\ life[i] = "stopping"
+  /\ life' = [life EXCEPT ![i] = "dead"]
+  /\ UNCHANGED <<status, registered, owner, published, settled, next>>
+
+Done(s) ==
+  /\ status[s] = "closing"
+  /\ \A i \in Ids : owner[i] = s => ~Alive(i)
+  /\ status' = [status EXCEPT ![s] = "closed"]
+  /\ registered' = IF registered = s THEN NoOne ELSE registered
+  /\ UNCHANGED <<owner, life, published, settled, next>>
+
+Next ==
+  \/ \E s \in Sessions : Open(s) \/ Start(s) \/ Detect(s) \/ Close(s) \/ Done(s)
+  \/ \E i \in Ids : Settle(i) \/ Throw(i) \/ Crash(i) \/ Die(i)
+
+Spec == Init /\ [][Next]_vars
+
+\* Never two Blenders on one project's files.
+OneBlender == Cardinality({i \in Ids : Alive(i)}) <= 1
+
+\* A session publishes only a Blender whose scene was rebuilt after it started, so a call reaches no other.
+CallsOnRebuilt == \A s \in Sessions : published[s] /= NoOne => published[s] \in settled
+
+\* A closing session waits for no start: its Blenders end at once.
+CloseEndsStarts == \A i \in Ids : owner[i] /= NoOne /\ status[owner[i]] = "closing" => life[i] /= "starting"
+
+\* A closed session leaves no Blender running.
+ClosedLeavesNothing == \A i \in Ids : owner[i] /= NoOne /\ status[owner[i]] = "closed" => ~Alive(i)
+
+TypeOK ==
+  /\ registered \in Sessions \cup {NoOne}
+  /\ next \in 1..(MaxStarts + 1)
+  /\ \A i \in Ids : life[i] \in {"none", "starting", "ready", "stopping", "dead"}
+=============================================================================
