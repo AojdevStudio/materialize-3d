@@ -3,8 +3,9 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile } from './api'
-import { firstView, panelFiles, viewOf, type PanelView } from './files'
+import { viewOf, type PanelView } from './files'
 import { openChat, type OpenChat } from './openChat'
+import { projectFiles, type ProjectFiles } from './projectFiles'
 import { projectStatus, type ProjectStatuses } from './projectStatus'
 
 const STATE_RETRY_MS = 3000
@@ -91,11 +92,8 @@ type Kept = {
   status: ProjectStatuses
   /** The open project's chat: its loads and the changes heard for it. */
   chat: OpenChat
-  /**
-   * The newest guide, model, or drawing time the panel has seen, so only a newer one takes the panel over. Null until
-   * the open project's files are first listed, which picks the view it opens on.
-   */
-  lastSeen: number | null
+  /** The open project's files, and the panel view they move. */
+  files: ProjectFiles
   events: Listening | null
   /** Whether an engine event came, so a version ping that answers late never hides it. */
   engineChanged: boolean
@@ -121,7 +119,14 @@ const fresh = (): Kept => ({
     // `setError` is declared below, so it is reached only when a load fails.
     fail: (message) => setError(message),
   }),
-  lastSeen: null,
+  files: projectFiles({
+    list: (project) => studio.files(project),
+    show: (files, move) =>
+      set(({ panelView }) =>
+        move === null ? { files } : 'opensOn' in move ? { files, panelView: panelView ?? move.opensOn } : { files, selected: null, panelView: move.takesOver },
+      ),
+    fail: (message) => setError(message),
+  }),
   events: null,
   engineChanged: false,
   readyWaiters: [],
@@ -136,6 +141,7 @@ let kept = fresh()
 function reset() {
   window.clearTimeout(kept.saved?.retry)
   kept.chat.close()
+  kept.files.close()
   kept.status.close()
   kept = fresh()
 }
@@ -350,9 +356,9 @@ export async function importAgain() {
 
 /** Shows a project and loads its chat, or the start screen with null, from a clean slate. */
 export function show(project: Project | null) {
-  kept.lastSeen = null
   set({ current: project, view: null, files: [], selected: null, panelView: null, error: null })
   kept.chat.open(project?.id ?? null)
+  kept.files.open(project?.id ?? null)
 }
 
 /** The open project was opened again. A chat whose load failed is loaded again, and its error goes. */
@@ -363,22 +369,6 @@ export function reopen() {
 export const openFile = (rel: string | null) => set(rel === null ? { selected: null } : { selected: rel, panelView: viewOf(rel) })
 
 export const setPanelView = (panelView: PanelView) => set({ panelView })
-
-async function refreshFiles(project: string) {
-  const files = await studio.files(project)
-  if (project !== get().current?.id) return
-  const shown = panelFiles(files)
-  const latest = shown.latest?.modifiedMs ?? 0
-  if (kept.lastSeen === null) {
-    kept.lastSeen = latest
-    set(({ panelView }) => ({ files, panelView: panelView ?? firstView(shown) }))
-  } else if (shown.latest && latest > kept.lastSeen) {
-    kept.lastSeen = latest
-    set({ files, selected: null, panelView: viewOf(shown.latest.rel) })
-  } else {
-    set({ files })
-  }
-}
 
 function heardReady(version: string) {
   // An engine that started again holds its own turns, so its status read replaces what the old run's events said. It
@@ -458,7 +448,7 @@ export function useStudioEvents() {
   // While the agent works, new files show up within a couple of seconds.
   useEffect(() => {
     if (current === null) return
-    const refresh = () => void refreshFiles(current.id).catch((err: unknown) => setError(String(err)))
+    const refresh = () => void kept.files.refresh()
     refresh()
     if (!running) return
     const timer = window.setInterval(refresh, 1500)

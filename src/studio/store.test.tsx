@@ -13,6 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }))
 
 import type { AppState, ChatView, ModelOption, Printer, Project } from '../../sidecar/src/protocol'
+import type { ProjectFile } from './api'
 import { loadModels, savePrinter, saveSettings, show, start, takeProject, useStudio, useStudioEvents } from './store'
 
 afterEach(() => {
@@ -95,6 +96,27 @@ it('keeps the newest model list when an older read answers late', async () => {
   await act(async () => newer([opus]))
   await act(async () => older([]))
   expect(useStudio.getState().models).toEqual([opus])
+})
+
+it('keeps the newest file list when an older list answers late', async () => {
+  const lists: ((files: ProjectFile[]) => void)[] = []
+  invokeMock.mockImplementation((command: string, { method }: { method?: string } = {}) => {
+    if (command === 'studio_files') return new Promise((resolve) => lists.push(resolve))
+    if (command === 'sidecar' && method === 'chat.open') return Promise.resolve({ project: project.id, entries: [], running: true, waiting: null, turn: null, handoffs: [], seq: 2 })
+    if (command === 'sidecar' && method === 'projects.status') return Promise.resolve({})
+    return Promise.resolve([])
+  })
+  render(<Window />)
+  // Opening the project lists its files, and the turn it finds running lists them again.
+  await act(async () => show(project))
+  expect(lists).toHaveLength(2)
+  const [older, newer] = lists
+  const guide = { rel: 'guide.html', size: 10, modifiedMs: 1 }
+  const print = { rel: 'print/part.3mf', size: 10, modifiedMs: 2 }
+
+  await act(async () => newer([guide, print]))
+  await act(async () => older([guide]))
+  expect(useStudio.getState().files).toEqual([guide, print])
 })
 
 const saved = (importBlocked: string | null = null): AppState => ({
