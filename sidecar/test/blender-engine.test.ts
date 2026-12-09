@@ -368,11 +368,25 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       expect(said(failing)).toContain('no such part size')
       expect(sessions.of(own).pids).toBeUndefined()
 
+      // A retry that cannot read its files never reaches the script, so the next call still skips the broken one.
+      const paramsText = readFileSync(join(own, 'params.json'), 'utf8')
+      rmSync(join(own, 'params.json'))
+      mkdirSync(join(own, 'params.json'))
+      expect((await rebuild()).isError).toBe(true)
+      rmSync(join(own, 'params.json'), { recursive: true })
+      writeFileSync(join(own, 'params.json'), paramsText)
+      expect(said(await tool('scene').execute({}, api, BACKGROUND_CONTEXT))).toContain('build/scene.py failed in the last one, so it was not run again.')
+
       // Once it is fixed, `rebuild` runs it again, though it failed in the last Blender.
       writeFileSync(join(own, 'build', 'scene.py'), SCENE)
       const fixed = await rebuild()
       expect([fixed.isError, said(fixed)]).toEqual([false, 'A new Blender was started for the rebuild. The scene was rebuilt with build/scene.py from params.json.'])
       expect(await exportedSize('fixed.stl')).toEqual([24, 30, 12])
+
+      // Without params.json the script gets PARAMS = None, and the note says so.
+      rmSync(join(own, 'params.json'))
+      writeFileSync(join(own, 'build', 'scene.py'), 'assert PARAMS is None\n')
+      expect(said(await rebuild())).toBe('A new Blender was started for the rebuild. The scene was rebuilt with build/scene.py with PARAMS = None, as there is no params.json.')
       await sessions.close(own)
     },
     120_000,

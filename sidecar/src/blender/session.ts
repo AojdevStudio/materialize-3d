@@ -313,8 +313,9 @@ export class BlenderSession {
       // A project's first Blender, with no script to run, is no news to the model.
       note = fresh === 'first' && started.script === 'missing' ? null : started.note
     }
-    // A stop that came while the call waited keeps the tool from running. The rebuilt Blender stays for the next call.
+    // A stop that came while the call waited keeps the tool from running, and so does a close.
     if (stopCame(this.current)) throw stopped()
+    if (this.closed) return failed(CLOSED)
     let result: Called
     try {
       result = await pair.server.call(tool, args)
@@ -384,11 +385,10 @@ export class BlenderSession {
    * model calls `rebuild` or a later crash runs it again.
    */
   private async rebuildScene(pair: Pair, fresh: Fresh): Promise<Rebuilt> {
-    // An asked rebuild runs the script whatever the last Blender did with it. Only a Blender that reached the script
-    // settles the failure, so one that could not start keeps it for the next call.
-    const skip = this.scriptFailed && fresh !== 'asked'
-    this.scriptFailed = false
-    if (skip) {
+    // An asked rebuild runs the script whatever the last Blender did with it. The failure is settled only once the script
+    // answers or is gone, so a retry that could not start, read its files, or finish keeps it for the next call.
+    if (this.scriptFailed && fresh !== 'asked') {
+      this.scriptFailed = false
       return { ok: true, script: 'skipped', note: `A new Blender was started with an empty scene. ${SCENE_SCRIPT} failed in the last one, so it was not run again.` }
     }
     const script = join(this.project, SCENE_SCRIPT)
@@ -399,12 +399,17 @@ export class BlenderSession {
       if (reason !== null) return { ok: false, text: `${lead} The scene is empty: ${name} was not read, as ${reason}.` }
     }
     if (!existsSync(script)) {
+      this.scriptFailed = false
       return { ok: true, script: 'missing', note: `${lead} The scene is empty and must be rebuilt: ${SCENE_SCRIPT} does not exist.` }
     }
-    const paramsLine = existsSync(params) ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
+    const hasParams = existsSync(params)
+    const paramsLine = hasParams ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
     const code = ['import json', paramsLine, readFileSync(script, 'utf8')].join('\n')
     const ran = await pair.server.call('exec', { code, label: `rebuild from ${SCENE_SCRIPT}` })
-    if (!ran.isError) return { ok: true, script: 'ran', note: `${lead} The scene was rebuilt with ${SCENE_SCRIPT} from ${PARAMS_FILE}.` }
+    // The script answered. A failure sets the flag again where the caller ends this Blender.
+    this.scriptFailed = false
+    const from = hasParams ? `from ${PARAMS_FILE}` : `with PARAMS = None, as there is no ${PARAMS_FILE}`
+    if (!ran.isError) return { ok: true, script: 'ran', note: `${lead} The scene was rebuilt with ${SCENE_SCRIPT} ${from}.` }
     const output = ran.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
     const failedHow = fresh === 'asked' ? 'failed, and the scene is empty' : 'failed, so this call did not run, and the scene is empty'
     return {

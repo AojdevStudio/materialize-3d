@@ -155,8 +155,9 @@ Die(i) ==
   /\ life' = [life EXCEPT ![i] = "dead"]
   /\ UNCHANGED <<status, registered, owner, published, settled, next, calls>>
 
+\* `close` awaits the queue, so the session is let go only once its call has ended.
 Done(s) ==
-  /\ status[s] = "closing"
+  /\ status[s] = "closing" /\ call[s] = "none"
   /\ \A i \in Ids : owner[i] = s => ~Alive(i)
   /\ status' = [status EXCEPT ![s] = "closed"]
   /\ registered' = IF registered = s THEN NoOne ELSE registered
@@ -170,8 +171,10 @@ Send(s) ==
   /\ call' = [call EXCEPT ![s] = "sent"]
   /\ UNCHANGED <<status, registered, owner, life, published, settled, next, stopped>>
 
+\* A call waits for its start, and for a failed start's Blender to end, so it cannot end while one is starting or dying.
 End(s) ==
   /\ call[s] /= "none" /\ ~stopped[s]
+  /\ \A i \in Ids : owner[i] = s => life[i] \notin {"starting", "stopping"}
   /\ call' = [call EXCEPT ![s] = "none"]
   /\ UNCHANGED <<status, registered, owner, life, published, settled, next, stopped, sentStopped>>
 
