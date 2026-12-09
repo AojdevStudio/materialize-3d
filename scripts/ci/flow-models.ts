@@ -9,7 +9,8 @@
  * after a search that found a state and left none on the queue. TLCSet("exit", TRUE) can stop a search
  * early with exit 0, so a bare exit 0 is not enough. Each Fails config must end in a violation, exit 11,
  * 12, or 13. A parse or config error is no violation, so it fails the entry. The job exits 1 when any
- * entry fails, and prints everystate's last lines for that run.
+ * entry fails, and prints everystate's last lines for that run. A list with no entries also fails, so a
+ * truncated list cannot turn the check green. Retiring every model means removing this job with the list.
  */
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -28,6 +29,8 @@ const EVERYSTATE = {
   } as Record<string, string>,
 };
 const TIMEOUT_MS = 120_000;
+/** The most output one run may write to each stream. A run that writes more is stopped and fails. */
+const OUTPUT_BYTES = 64 * 1024 ** 2;
 const VIOLATION = new Set([11, 12, 13]);
 
 type Entry = { spec: string; passes: string; fails: string[] };
@@ -100,10 +103,10 @@ function resultLine(stdout: string): Record<string, unknown> | undefined {
 
 /** Runs one config and says whether it ended as its line requires, with a short account for the log. */
 function runConfig(binary: string, work: string, spec: string, config: string, mustHold: boolean): { ok: boolean; what: string; tail: string } {
-  const proc = Bun.spawnSync([binary, "-json", "-config", config, spec], { cwd: work, stdout: "pipe", stderr: "pipe", timeout: TIMEOUT_MS, killSignal: "SIGKILL" });
+  const proc = Bun.spawnSync([binary, "-json", "-config", config, spec], { cwd: work, stdout: "pipe", stderr: "pipe", timeout: TIMEOUT_MS, maxBuffer: OUTPUT_BYTES, killSignal: "SIGKILL" });
   const stdout = proc.stdout.toString();
   const tail = `${proc.stderr.toString()}${stdout}`.trimEnd().split("\n").slice(-15).map((l) => `  | ${l}`).join("\n");
-  if (proc.exitCode === null) return { ok: false, what: `was stopped (${proc.signalCode ?? "killed"}, limit ${TIMEOUT_MS / 1000} s)`, tail };
+  if (proc.exitCode === null) return { ok: false, what: `was stopped (${proc.signalCode ?? "killed"}, limits ${TIMEOUT_MS / 1000} s and ${OUTPUT_BYTES / 1024 ** 2} MB of output per stream)`, tail };
   const result = resultLine(stdout);
   const code = proc.exitCode;
   if (mustHold) {
@@ -125,8 +128,8 @@ if (typeof entries === "string") {
   process.exit(1);
 }
 if (entries.length === 0) {
-  console.log(`Flow models: ${listPath} lists no models. Nothing to run.`);
-  process.exit(0);
+  console.error(`::error file=${listPath}::${listPath} lists no models. A truncated list must not pass. To retire every model, remove this job too.`);
+  process.exit(1);
 }
 
 const work = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "flow-models-"));

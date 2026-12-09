@@ -47,4 +47,4 @@ Follow the shared verification skill for `m3d.sh record start`, `m3d.sh record s
 ## Pull requests
 
 - A PR body says what changed and why, and gives the proof: the check that failed before the change and passes after it, plus the media the PR proof policy above asks for.
-- The `Flow models` CI job runs every TLA+ model in `.github/flow-models.txt` on every PR (`scripts/ci/flow-models.ts`). Each Passes config must hold and each Fails config must break. A change to a flow a model covers updates that model and its list entry in the same PR.
+- The `Flow models` CI job runs every TLA+ model in `.github/flow-models.txt` on every PR (`scripts/ci/flow-models.ts`). Each Passes config must hold and each Fails config must break. When a change touches a flow whose steps can run in another order (async work, retries, restarts, two devices, two processes), add or update its model and list entry in the same PR.
