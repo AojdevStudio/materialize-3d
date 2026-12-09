@@ -8,7 +8,7 @@
  * file. An install already in place is used only when every file in it has its pinned sha256, and one that does not is
  * never deleted: the install fails and names it.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { BLENDER_MCP_VERSION, type Pinned, PINS, platform } from './pins'
 
@@ -47,7 +47,7 @@ export async function installBlenderMcp(folder: string): Promise<BlenderMcp> {
   const sound = async () => (await holds(installed.server, pins.server.binary)) && (await holds(join(root, 'bmcp_bridge.so'), pins.bridge.sha256))
   // A cache restored without its modes keeps the pinned bytes but can lose the execute bit.
   const ready = () => {
-    chmodSync(installed.server, 0o755)
+    if ((statSync(installed.server).mode & 0o111) === 0) chmodSync(installed.server, 0o755)
     return installed
   }
   if (await sound()) return ready()

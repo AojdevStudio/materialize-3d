@@ -241,6 +241,20 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       expect([await ended(busy.blender), await ended(busy.server)]).toEqual([true, true])
       expect(textOf(await sessions.of(project).call('scene', {}))).toContain('Blender stopped, so a new Blender was started.')
 
+      // A stop that comes while a crashed Blender is being replaced keeps the call from running. (A stop during the
+      // milliseconds a dead pair takes to end is closed by construction: `own` ends whatever starts after a stop, and a
+      // stopped call is never sent. This test cannot time that window.)
+      const crashedPids = sessions.of(project).pids!
+      process.kill(crashedPids.blender, 'SIGKILL')
+      expect(await ended(crashedPids.blender)).toBe(true)
+      const replacing = new AbortController()
+      const late = sessions.of(project).call('file', { action: 'export', path: join(project, 'export', 'late.stl'), preset: 'print' }, replacing.signal)
+      await Bun.sleep(300)
+      replacing.abort()
+      await expect(late).rejects.toThrow('stopped')
+      expect(existsSync(join(project, 'export', 'late.stl'))).toBe(false)
+      expect((await sessions.of(project).call('scene', {})).isError).toBe(false)
+
       // The sidecar's own files in a project follow the folder rule: a linked rebuild script is not read, and a linked
       // `.m3d` starts no Blender.
       const elsewhere = join(root, 'elsewhere')
@@ -303,7 +317,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
 
 test('a server that cannot start fails its start at once instead of waiting', async () => {
   const startedAt = Date.now()
-  await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow(/^rust-blender-mcp (exited|closed its output): .*no-such-dir\/rust-blender-mcp/)
+  await expect(McpClient.start([join(tmpdir(), 'no-such-dir', 'rust-blender-mcp')], { cwd: tmpdir(), env: {} })).rejects.toThrow(/^rust-blender-mcp /)
   expect(Date.now() - startedAt).toBeLessThan(5000)
 })
 

@@ -8,7 +8,7 @@ import { defineTool, type ToolRegistration } from '@earendil-works/pi-durable'
 import type { Schema } from '@earendil-works/pi-schema'
 import { NoProjectFolder, ProjectEnv } from '../agent'
 import type { ServerTool } from './pins'
-import { canonical, placed, refusal } from './paths'
+import { placed, refusal } from './paths'
 import type { BlenderSessions } from './session'
 
 /** The server tools the adapter keeps from the model. */
@@ -23,10 +23,9 @@ export function blenderTools(sessions: BlenderSessions): ToolRegistration[] {
         description: tool.description,
         // The harness checks each call's args against the server's own schema before it runs.
         parameters: tool.inputSchema as Schema<Record<string, unknown>>,
-        execute: async (given, api, context) => {
+        execute: async (args, api, context) => {
           const env = api.env
           if (!(env instanceof ProjectEnv)) throw new NoProjectFolder()
-          const args = canonical(tool.name, given)
           const refused = refusal(tool.name, args, env.cwd)
           if (refused !== null) return { output: [{ type: 'text', text: `Refused ${JSON.stringify(refused.path)}: ${refused.reason}.` }], isError: true }
           const { args: sent, moved } = placed(tool.name, args, env.cwd)

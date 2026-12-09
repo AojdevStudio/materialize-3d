@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import fc from 'fast-check'
-import { canonical, placed, refusal } from '../src/blender/paths'
+import { outsideProject, placed, refusal } from '../src/blender/paths'
 
 // A project folder beside an outside one, with links that stay in, lead out, climb out, and point at nothing yet.
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'm3d-blender-paths-')))
@@ -129,12 +129,28 @@ describe('a Blender call', () => {
     )
   })
 
-  test("reads a batch step under the server's old tool names as the tool that runs it, so it gets the same checks", () => {
-    const step = canonical('batch', { steps: [{ op: 'export', args: { path: 'a.stl', options: { filepath: 'b.stl' } } }] })
-    expect(step).toEqual({ steps: [{ op: 'file', args: { path: 'a.stl', options: { filepath: 'b.stl' }, action: 'export' } }] })
-    expect(refusal('batch', step, project)?.path).toBe('options.filepath')
-    const placedStep = placed('batch', canonical('batch', { steps: [{ op: 'export', args: { path: 'a.stl' } }] }), project)
-    expect(placedStep.moved).toEqual([{ from: 'a.stl', to: join(project, 'a.stl') }])
+  test("checks a batch step under the server's old tool names as the tool that runs it, and leaves its name to the server", () => {
+    expect(refusal('batch', { steps: [{ op: 'export', args: { path: 'a.stl', options: { filepath: 'b.stl' } } }] }, project)?.path).toBe('options.filepath')
+    const sent = placed('batch', { steps: [{ op: 'export', args: { path: 'a.stl' } }] }, project)
+    expect(sent.args).toEqual({ steps: [{ op: 'export', args: { path: join(project, 'a.stl') } }] })
+  })
+
+  test('sends a batch step that names no file exactly as written, under any of its names', () => {
+    const op = fc.constantFrom('object', 'set', 'modifier', 'mesh_edit', 'nodes', 'uv', 'animate', 'scene', 'inspect', 'measure', 'exec', 'docs', 'mesh_get', 'check', 'mesh_set')
+    fc.assert(
+      fc.property(fc.array(fc.record({ op, args: fc.dictionary(fc.string(), tree, { maxKeys: 4 }) }), { maxLength: 4 }), (steps) => {
+        expect(placed('batch', { steps }, project)).toEqual({ args: { steps }, moved: [] })
+      }),
+      { numRuns: 300 },
+    )
+  })
+
+  test("checks the sidecar's own files by their names in the project, whatever the project folder's name holds", () => {
+    const odd = join(root, 'we\\ird')
+    mkdirSync(join(odd, 'build'), { recursive: true })
+    expect([outsideProject('.m3d', odd), outsideProject('build/scene.py', odd)]).toEqual([null, null])
+    expect(outsideProject('build/scene.py', project)).toBeNull()
+    expect(outsideProject('dangle', project)).toBe('it is outside the project folder')
   })
 
   test('places a material manifest, which writes its path, though the file is not there yet', () => {

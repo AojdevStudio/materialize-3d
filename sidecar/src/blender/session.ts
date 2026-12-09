@@ -14,7 +14,7 @@
  */
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
 import { ExecutionError } from '@earendil-works/pi-durable/env'
 import { KEPT_ENV, META_DIR } from '../protocol'
 import type { BlenderMcp } from './install'
@@ -124,9 +124,9 @@ export function sweepPrivateFolders() {
  */
 async function startPair(install: BlenderInstall, project: string, dir: string, own: (process: Owned) => void): Promise<Pair> {
   // The project folder rule holds for the sidecar's own files in it too, as a linked `.m3d` could lead anywhere.
-  for (const path of [join(project, META_DIR), join(project, META_DIR, 'blender.log')]) {
-    const reason = outsideProject(path, project)
-    if (reason !== null) throw new Error(`${relative(project, path)}: ${reason}`)
+  for (const name of [META_DIR, join(META_DIR, 'blender.log')]) {
+    const reason = outsideProject(name, project)
+    if (reason !== null) throw new Error(`${name}: ${reason}`)
   }
   mkdirSync(install.userResources, { recursive: true })
   mkdirSync(join(project, META_DIR), { recursive: true })
@@ -184,6 +184,8 @@ export class BlenderSession {
   /** The rebuild script failed in the last Blender, so the next one starts empty without it. */
   private scriptFailed = false
   private closed = false
+  /** The stop of the call that runs now, if it has one. */
+  private current: AbortSignal | undefined
 
   constructor(
     private readonly install: BlenderInstall,
@@ -214,6 +216,8 @@ export class BlenderSession {
     const stop = () => {
       for (const process of this.live) process.stop()
     }
+    // While the call runs, a stop ends what runs now, and `own` ends what starts after it, at whatever wait the call is.
+    this.current = signal
     signal?.addEventListener('abort', stop, { once: true })
     try {
       const result = await this.callNow(tool, args)
@@ -223,6 +227,7 @@ export class BlenderSession {
       throw stopped()
     } finally {
       signal?.removeEventListener('abort', stop)
+      this.current = undefined
     }
   }
 
@@ -250,7 +255,7 @@ export class BlenderSession {
   private own(process: Owned) {
     this.live.add(process)
     void process.exited.then(() => this.live.delete(process))
-    if (this.closed) process.stop()
+    if (this.closed || stopCame(this.current)) process.stop()
   }
 
   /** Ends a pair and forgets its private folder, which `end` removed. */
@@ -307,6 +312,8 @@ export class BlenderSession {
       this.crashed = false
     }
     const pair = this.pair
+    // A stop that came while the call waited keeps the tool from running. The rebuilt Blender stays for the next call.
+    if (stopCame(this.current)) throw stopped()
     let result: Called
     try {
       result = await pair.server.call(tool, args)
@@ -335,8 +342,8 @@ export class BlenderSession {
     const script = join(this.project, SCENE_SCRIPT)
     const params = join(this.project, PARAMS_FILE)
     const lead = fresh === 'crashed' ? 'Blender stopped, so a new Blender was started.' : 'A new Blender was started for this project.'
-    for (const [name, path] of [[SCENE_SCRIPT, script], [PARAMS_FILE, params]] as const) {
-      const reason = outsideProject(path, this.project)
+    for (const name of [SCENE_SCRIPT, PARAMS_FILE]) {
+      const reason = outsideProject(name, this.project)
       if (reason !== null) return { ok: false, text: `${lead} The scene is empty: ${name} was not read, as ${reason}.` }
     }
     if (!existsSync(script)) {

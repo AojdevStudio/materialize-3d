@@ -82,41 +82,34 @@ function outside(value: string, project: string, root: string): string | null {
   return null
 }
 
-/** Why `path` of the sidecar's own, such as a project's rebuild script, leads out of `project`, or null when it stays in. */
-export function outsideProject(path: string, project: string): string | null {
-  return outside(path, project, opened(realpathSync.native(project), { count: 0 }))
+/**
+ * Why a file of the sidecar's own in a project, such as its rebuild script, leads out of the project, or null when it
+ * stays in. `name` is relative to the project, so the folder's own path, which may hold any character, is never read
+ * as a path the model wrote.
+ */
+export function outsideProject(name: string, project: string): string | null {
+  return outside(name, project, opened(realpathSync.native(project), { count: 0 }))
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
- * The step names the pinned server still takes for tools merged into others, as `RENAMED_STEPS` in its
- * `crates/proto/src/args.rs` lists them: the old name, the tool that took it over, and the argument that tells them apart.
+ * The step names the pinned server still takes for tools merged into others, and the tool that runs each, as
+ * `RENAMED_STEPS` in its `crates/proto/src/args.rs` lists them. The server turns such a step into the call it means,
+ * so the adapter leaves the step as written and only reads it as that tool for its checks: an `export` step gets the
+ * checks of a `file` call.
  */
-const RENAMED_STEPS: readonly (readonly [string, string, string, string])[] = [
-  ['docs', 'inspect', 'action', 'docs'],
-  ['mesh_get', 'inspect', 'action', 'mesh'],
-  ['check', 'measure', 'action', 'check'],
-  ['export', 'file', 'action', 'export'],
-  ['import', 'file', 'action', 'import'],
-  ['mesh_set', 'mesh_edit', 'op', 'set_geometry'],
-]
-
-/**
- * A call with each `batch` step under the name of the tool that runs it, as the server reads it, so the checks here and
- * Blender see the same call: an `export` step gets the file checks a `file` step gets.
- */
-export function canonical(tool: string, args: Record<string, unknown>): Record<string, unknown> {
-  if (tool !== 'batch' || !Array.isArray(args.steps)) return args
-  const steps = args.steps.map((step: unknown) => {
-    if (!isRecord(step)) return step
-    const renamed = RENAMED_STEPS.find(([from]) => from === step.op)
-    if (renamed === undefined) return step
-    const [, op, key, value] = renamed
-    return { ...step, op, args: { ...(isRecord(step.args) ? step.args : {}), [key]: value } }
-  })
-  return { ...args, steps }
+const RENAMED_STEPS: Readonly<Record<string, string>> = {
+  docs: 'inspect',
+  mesh_get: 'inspect',
+  check: 'measure',
+  export: 'file',
+  import: 'file',
+  mesh_set: 'mesh_edit',
 }
+
+/** The tool a `batch` step runs. */
+const toolOf = (op: string) => RENAMED_STEPS[op] ?? op
 
 /** The args of a call to `tool` without the Python it runs: an `exec`'s `code`, and that of each `batch` step that runs `exec`. */
 function withoutCode(tool: string, args: Record<string, unknown>): Record<string, unknown> {
@@ -136,7 +129,12 @@ const DESTINATIONS = ['filepath', 'filename', 'directory']
 
 /** A `file` call, or a `batch` step of one, whose exporter options name their own destination. */
 function overridden(tool: string, args: Record<string, unknown>): Refusal | null {
-  const calls = tool === 'batch' && Array.isArray(args.steps) ? args.steps.flatMap((step: unknown) => (isRecord(step) && step.op === 'file' && isRecord(step.args) ? [step.args] : [])) : tool === 'file' ? [args] : []
+  const calls =
+    tool === 'batch' && Array.isArray(args.steps)
+      ? args.steps.flatMap((step: unknown) => (isRecord(step) && typeof step.op === 'string' && toolOf(step.op) === 'file' && isRecord(step.args) ? [step.args] : []))
+      : tool === 'file'
+        ? [args]
+        : []
   for (const call of calls) {
     const options = call.options
     const key = isRecord(options) ? DESTINATIONS.find((name) => name in options) : undefined
@@ -150,7 +148,7 @@ function filePaths(tool: string, args: Record<string, unknown>): string[] {
   const of = (name: string, given: Record<string, unknown>): string[] =>
     (FILE_FIELDS[name] ?? []).flatMap(({ field, existing }) => (existing?.(given) === true ? [] : strings(given[field])))
   if (tool === 'batch' && Array.isArray(args.steps)) {
-    return args.steps.flatMap((step: unknown) => (isRecord(step) && typeof step.op === 'string' && isRecord(step.args) ? of(step.op, step.args) : []))
+    return args.steps.flatMap((step: unknown) => (isRecord(step) && typeof step.op === 'string' && isRecord(step.args) ? of(toolOf(step.op), step.args) : []))
   }
   return of(tool, args)
 }
@@ -243,7 +241,7 @@ export function placed(tool: string, args: Record<string, unknown>, project: str
   }
   if (tool === 'batch' && Array.isArray(args.steps)) {
     const steps = args.steps.map((step: unknown) =>
-      isRecord(step) && typeof step.op === 'string' && isRecord(step.args) ? { ...step, args: ofTool(step.op, step.args) } : step,
+      isRecord(step) && typeof step.op === 'string' && isRecord(step.args) ? { ...step, args: ofTool(toolOf(step.op), step.args) } : step,
     )
     return { args: { ...args, steps }, moved }
   }
