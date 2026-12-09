@@ -28,11 +28,11 @@ function harness() {
 }
 
 it('shows a list only when it is newer than every list shown for the project still open, and fails out loud only then, whatever order switches, lists, and answers come in', async () => {
-  type Step = { k: 'refresh' } | { k: 'open'; project: string | null } | { k: 'close' } | { k: 'settle'; pick: number; fail: boolean }
+  type Step = { k: 'refresh' } | { k: 'open'; project: string | null } | { k: 'close' } | { k: 'settle'; pick: number; fail: boolean; ms: number }
   // Lists and answers come often, and switches seldom, so most runs hold overlapping lists for one project.
   const step: fc.Arbitrary<Step> = fc.oneof(
     { arbitrary: fc.constant({ k: 'refresh' as const }), weight: 4 },
-    { arbitrary: fc.record({ k: fc.constant('settle' as const), pick: fc.nat(), fail: fc.boolean() }), weight: 4 },
+    { arbitrary: fc.record({ k: fc.constant('settle' as const), pick: fc.nat(), fail: fc.boolean(), ms: fc.nat(3) }), weight: 4 },
     { arbitrary: fc.constantFrom('clip', 'knob', null).map((project) => ({ k: 'open' as const, project })), weight: 1 },
     { arbitrary: fc.constant({ k: 'close' as const }), weight: 1 },
   )
@@ -61,11 +61,15 @@ it('shows a list only when it is newer than every list shown for the project sti
           }
         } else if (pending.length > 0) {
           const [i] = pending.splice(s.pick % pending.length, 1)
-          const before = shown.length + failed.length
-          await (s.fail ? lists[i].refuse(`list ${i}`) : lists[i].answer([file(`guide-${i}.html`, i)]))
+          const [shows, fails] = [shown.length, failed.length]
+          // List i names itself, and its guide's time picks whether it opens the panel, takes it over, or keeps its view.
+          const listed = [file(`guide-${i}.html`, s.ms)]
+          await (s.fail ? lists[i].refuse(`list ${i}`) : lists[i].answer(listed))
           const lands = madeIn[i] === switches && i > newest
-          expect(shown.length + failed.length - before).toBe(lands ? 1 : 0)
-          if (lands) expect(lists[i].project).toBe(open)
+          expect(lists[i].project).toBe(madeIn[i] === switches ? open : lists[i].project)
+          expect([shown.length - shows, failed.length - fails]).toEqual(lands ? (s.fail ? [0, 1] : [1, 0]) : [0, 0])
+          if (lands && s.fail) expect(failed[failed.length - 1].message).toBe(`list ${i}`)
+          if (lands && !s.fail) expect(shown[shown.length - 1].files).toEqual(listed)
           if (lands && !s.fail) newest = i
         }
       }
