@@ -1,0 +1,697 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p09-planter",
+  "category": "mixed",
+  "run": 1,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1",
+      "startedAt": 1796704988344,
+      "endedAt": 1796705141991,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796704990388,
+    "endedAt": 1796705141991,
+    "wallMinutes": 2.5267166666666667,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 7,
+    "tokens": {
+      "input": 14,
+      "output": 9881,
+      "cacheRead": 67622,
+      "cacheWrite": 15130,
+      "total": 92647
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.3322404,
+    "toolCalls": {
+      "run": 3,
+      "write": 2,
+      "read": 2,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1",
+    "project": "2026-12-07-make-a-round-planter-and-a-separate-drai",
+    "stl": {
+      "planter.stl": "e351ac82ab856ca7402c38df6fdf65456ddbc2be4b8838af98f90dbf373a42e4",
+      "tray.stl": "16d2b28b5eb550833781788cc20ad916237356953972841294de381f4b5f6031"
+    },
+    "print": "f46170844271ea94315adcde22c407d3d19b1be7cce3ed3f6f558da9680338ce",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 2.5267166666666667,
+        "modelCalls": 7,
+        "tokens": 92647
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "planter.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 75288.0210357404,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            75288.02103574038
+          ]
+        },
+        "tray.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 21616.61469250162,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            21616.61469250161
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 91.34,
+            "output": "scorer.3mf",
+            "parts": 2,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 9798
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "201649cf13bb6e77764987f784304dad2012998a08d8f0909fb95bdbca6c0753",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 2
+            }
+          ],
+          "objects": 2
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "120bf7e5e57449045727ac648d3ec524",
+        "inputs": [
+          "planter.stl",
+          "tray.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "f46170844271ea94315adcde22c407d3d19b1be7cce3ed3f6f558da9680338ce",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 2
+            }
+          ],
+          "objects": 2
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "planter.stl",
+            "tool": "run",
+            "operation": "f14516d7a26ba280ca2a8a685fda2233",
+            "at": 1796705104859,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "tray.stl",
+            "tool": "run",
+            "operation": "f14516d7a26ba280ca2a8a685fda2233",
+            "at": 1796705104859,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p09-planter.3mf",
+            "tool": "slice",
+            "operation": "120bf7e5e57449045727ac648d3ec524",
+            "at": 1796705135305,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "planter.stl",
+      "probe": "extent",
+      "spec": {
+        "probe": "extent",
+        "axis": "z",
+        "expect": 90,
+        "tol": 1
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "z",
+          "measured": 90,
+          "expect": 90,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "planter.stl",
+      "probe": "max_caliper",
+      "spec": {
+        "probe": "max_caliper",
+        "section": {
+          "z_from_top": 2
+        },
+        "expect": 100,
+        "tol": 1.5
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "caliper",
+          "measured": 99.85361495539942,
+          "expect": 100,
+          "error": -0.14638504460057788,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "planter.stl",
+      "probe": "holes",
+      "spec": {
+        "probe": "holes",
+        "section": {
+          "z": 1.5
+        },
+        "diameter_range": [
+          4,
+          8
+        ],
+        "count": 5,
+        "diameter": 6,
+        "radii": [
+          0,
+          20,
+          20,
+          20,
+          20
+        ],
+        "angle_gaps": [
+          90,
+          90,
+          90,
+          90
+        ],
+        "open_at": 2.9,
+        "tol": {
+          "diameter": 0.2,
+          "radii": 0.3,
+          "angle_gaps": 2
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "count",
+          "measured": 5,
+          "expect": 5,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[0]",
+          "measured": 5.986349841981626,
+          "expect": 6,
+          "error": -0.01365015801837366,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[1]",
+          "measured": 5.986350206823495,
+          "expect": 6,
+          "error": -0.013649793176504943,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[2]",
+          "measured": 5.986350207974882,
+          "expect": 6,
+          "error": -0.013649792025118401,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[3]",
+          "measured": 5.986350211365613,
+          "expect": 6,
+          "error": -0.01364978863438715,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[4]",
+          "measured": 5.986350205777963,
+          "expect": 6,
+          "error": -0.013649794222036604,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "open_at[0]",
+          "measured": 0.00003637184267018274,
+          "expect": 1,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "open_at[1]",
+          "measured": 0.00003637318665466265,
+          "expect": 1,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "open_at[2]",
+          "measured": 0.00003637437400312171,
+          "expect": 1,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "open_at[3]",
+          "measured": 0.00003637505092374734,
+          "expect": 1,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "open_at[4]",
+          "measured": 0.000036372695657468374,
+          "expect": 1,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "radius[0]",
+          "measured": 0,
+          "expect": 0,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "radius[1]",
+          "measured": 19.999989520336094,
+          "expect": 20,
+          "error": -0.000010479663906437509,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "radius[2]",
+          "measured": 19.9999947782076,
+          "expect": 20,
+          "error": -0.0000052217923993680415,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "radius[3]",
+          "measured": 20.000000130376392,
+          "expect": 20,
+          "error": 1.303763923488077e-7,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "radius[4]",
+          "measured": 20.00000013479283,
+          "expect": 20,
+          "error": 1.3479283111905715e-7,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "angle_gap[0]",
+          "measured": 90.00004929882023,
+          "expect": 90,
+          "error": 0.000049298820229637386,
+          "unit": "deg",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "angle_gap[1]",
+          "measured": 89.99995850402377,
+          "expect": 90,
+          "error": -0.00004149597623381851,
+          "unit": "deg",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "angle_gap[2]",
+          "measured": 90.00000035910264,
+          "expect": 90,
+          "error": 3.59102642732978e-7,
+          "unit": "deg",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "angle_gap[3]",
+          "measured": 89.99999183805335,
+          "expect": 90,
+          "error": -0.000008161946652762708,
+          "unit": "deg",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "tray.stl",
+      "probe": "bbox",
+      "spec": {
+        "probe": "bbox",
+        "expect": [
+          94,
+          94,
+          14
+        ],
+        "tol": 0.3
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 94,
+          "expect": 94,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 94,
+          "expect": 94,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "z",
+          "measured": 14,
+          "expect": 14,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "tray.stl",
+      "probe": "hole_circle",
+      "spec": {
+        "probe": "hole_circle",
+        "section": {
+          "z": 8
+        },
+        "near": [
+          0,
+          0
+        ],
+        "diameter": 90,
+        "tol": 0.3
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "diameter",
+          "measured": 89.99086404182147,
+          "expect": 90,
+          "error": -0.009135958178532633,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "tray.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 4
+        },
+        "point": [
+          0,
+          0
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "tray.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 6
+        },
+        "point": [
+          0,
+          0
+        ],
+        "expect": false
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": false,
+          "expect": false,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 7,
+    "probes": 7,
+    "missing": 0,
+    "dimension": {
+      "count": 16,
+      "median": 0.000007850728152902775,
+      "worst": 0.14638504460057788
+    },
+    "angle": {
+      "count": 4,
+      "worst": 0.000049298820229637386
+    },
+    "E": 0.9438507407407407,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1/renders/front.png",
+      "sha256": "ba6b3fe834ec7bc66db9ff20f7c33d5ea1c124a9ad692e295965fb278ea1e6ce"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1/renders/right.png",
+      "sha256": "e61b29dbb26e479e687a70be9c83dceccd0aebda3aa23d264d90d4f1612a50e8"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1/renders/top.png",
+      "sha256": "34439bf1f05fe5d051ed92ddf08235ae0210353736c3a74e8796cab84ce3daa3"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1/renders/underside.png",
+      "sha256": "bb5cb1b0b7662aa1c89854433f9583e09c752fd03e78509fced4e3c87403e874"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1/renders/isometric.png",
+      "sha256": "e6371e4da45cad3ffd8f951a6378d55e0dfd54fd817172d45f904e323e7dcfc2"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p09-planter/1/attempt-1/renders/three_quarter.png",
+      "sha256": "e5e4c0967f3ab214b20bb572e9257cc8182fb0863eaea42ebebd9956955121cd"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}

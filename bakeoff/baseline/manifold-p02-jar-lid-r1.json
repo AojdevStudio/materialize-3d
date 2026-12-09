@@ -1,0 +1,433 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p02-jar-lid",
+  "category": "fit",
+  "run": 1,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1",
+      "startedAt": 1796704322850,
+      "endedAt": 1796704965438,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796704323672,
+    "endedAt": 1796704965438,
+    "wallMinutes": 10.6961,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 13,
+    "tokens": {
+      "input": 26,
+      "output": 14256,
+      "cacheRead": 223924,
+      "cacheWrite": 23208,
+      "total": 261414
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.5156728,
+    "toolCalls": {
+      "run": 8,
+      "write": 2,
+      "edit": 4,
+      "read": 1,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1",
+    "project": "2026-12-07-make-a-screw-on-lid-for-a-jar-the-jar-s",
+    "stl": {
+      "lid.stl": "fa8b15544d0cfc4a911d20f89325b1c4edb2ff822adf122af41a50d4f7241320"
+    },
+    "print": "c31308c1c429d04cb29a152d222a4c92df5b1160452c9c4e952f896c82437979",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 10.6961,
+        "modelCalls": 13,
+        "tokens": 261414
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "lid.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 19334.88967177177,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            19334.889671771765
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 18.67,
+            "output": "scorer.3mf",
+            "parts": 1,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 3598
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "3e7f2da86fcceb945a942d1106227daafc4cf4ca56993e33e1242e942321ec76",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "420b1f713fe2073e99b010e007acd68c",
+        "inputs": [
+          "lid.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "c31308c1c429d04cb29a152d222a4c92df5b1160452c9c4e952f896c82437979",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "lid.stl",
+            "tool": "run",
+            "operation": "d92b265d8ea9090600e1f37686635644",
+            "at": 1796704932086,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p02-jar-lid.3mf",
+            "tool": "slice",
+            "operation": "420b1f713fe2073e99b010e007acd68c",
+            "at": 1796704956875,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "lid.stl",
+      "probe": "extent",
+      "spec": {
+        "probe": "extent",
+        "axis": "z",
+        "expect": 16,
+        "tol": 0.4
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "z",
+          "measured": 16,
+          "expect": 16,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "max_caliper",
+      "spec": {
+        "probe": "max_caliper",
+        "expect": 76,
+        "tol": 0.4
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "caliper",
+          "measured": 76.00000175487068,
+          "expect": 76,
+          "error": 0.000001754870680770182,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "no_hole",
+      "spec": {
+        "probe": "no_hole",
+        "section": {
+          "z": 1.25
+        },
+        "near": [
+          0,
+          0
+        ],
+        "radius": 10
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "nearest_hole",
+          "measured": "none",
+          "expect": 10,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "lid.stl",
+      "probe": "thread",
+      "spec": {
+        "probe": "thread",
+        "kind": "internal",
+        "z_range": [
+          5,
+          14
+        ],
+        "radius_band": [
+          32.8,
+          36.4
+        ],
+        "minor": 67.6,
+        "major": 70.8,
+        "pitch": 4,
+        "phase": 0.5,
+        "tol": {
+          "minor": 0.2,
+          "major": 0.2,
+          "pitch": 0.1,
+          "phase": 0.15
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "minor",
+          "measured": 67.58970196337432,
+          "expect": 67.6,
+          "error": -0.010298036625670193,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "major",
+          "measured": 70.79989225489729,
+          "expect": 70.8,
+          "error": -0.00010774510271005511,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "pitch",
+          "measured": 4.007499999999913,
+          "expect": 4,
+          "error": 0.007499999999913243,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "phase",
+          "measured": 0.49749999999998895,
+          "expect": 0.5,
+          "error": -0.002500000000011049,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": "crests per section: [2, 2, 2, 2, 3, 3, 2, 2]"
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 4,
+    "probes": 4,
+    "missing": 0,
+    "dimension": {
+      "count": 6,
+      "median": 0.001303872551360552,
+      "worst": 0.010298036625670193
+    },
+    "angle": {
+      "count": 0,
+      "worst": null
+    },
+    "E": 0.7623088888888889,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1/renders/front.png",
+      "sha256": "75c82e8e76b4eecfa0fd8ebb31a76bb05832178d6f86700dc541094473e5e03f"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1/renders/right.png",
+      "sha256": "f3f6c37ba76f26fe4ad2dee871a0729989735c3fd00088d93cd0a06767e1c861"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1/renders/top.png",
+      "sha256": "98f55f77a5ec667a2cc5d3b690a7134db0d5a8eb8ccc7272141e4b45e41bbac7"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1/renders/underside.png",
+      "sha256": "41c6aeb4828fc4307ca39b68cd8b0cfbf7bd991fc68a46ed01571cc13a83455d"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1/renders/isometric.png",
+      "sha256": "32adaec62c2084a4c352e990d00c2306ed5724a581685846b54c31225a525a56"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p02-jar-lid/1/attempt-1/renders/three_quarter.png",
+      "sha256": "4f5cf4882fcccc93ded9f485217a33f6a8c21e6db9bcfe56354e8110a7f89528"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}

@@ -1,0 +1,379 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p06-fox",
+  "category": "organic",
+  "run": 1,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1",
+      "startedAt": 1796703828033,
+      "endedAt": 1796703997070,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796703828798,
+    "endedAt": 1796703997070,
+    "wallMinutes": 2.8045333333333335,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 13,
+    "tokens": {
+      "input": 26,
+      "output": 10816,
+      "cacheRead": 183117,
+      "cacheWrite": 21044,
+      "total": 215003
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.42139940000000004,
+    "toolCalls": {
+      "run": 6,
+      "write": 2,
+      "read": 4,
+      "edit": 3,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1",
+    "project": "2026-12-07-make-a-small-figurine-of-a-fox-sitting-u",
+    "stl": {
+      "fox.stl": "ca7f86917291a2bca371bc7d3fa0a9a68c395e3b802d2da6ec0f242f23dab823"
+    },
+    "print": "f0b7f7ad95b736c9f220244a0c8b1b51b1f4b5bdf894ba99d18d1f70f654b542",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 2.8045333333333335,
+        "modelCalls": 13,
+        "tokens": 215003
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "fox.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 29284.448610380136,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            29284.448610380136
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 10.99,
+            "output": "scorer.3mf",
+            "parts": 1,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 4646
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "a04b5b8fbe6487060e3fd00db9301853d46688638aeb0641b026450c767cc68a",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "dfadf52f4910ce8936c9153cf89a0b29",
+        "inputs": [
+          "fox.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "f0b7f7ad95b736c9f220244a0c8b1b51b1f4b5bdf894ba99d18d1f70f654b542",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "fox.stl",
+            "tool": "run",
+            "operation": "19636446ef31cc43d642ec8b6e680c58",
+            "at": 1796703897413,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "fox.stl",
+            "tool": "run",
+            "operation": "b5fac495526dd0bc9a029b6946745e6c",
+            "at": 1796703912304,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "fox.stl",
+            "tool": "run",
+            "operation": "99b0888abf97481ac5a33d5b411a4c9d",
+            "at": 1796703933797,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "fox.stl",
+            "tool": "run",
+            "operation": "1d202044271348096a69cd355d787860",
+            "at": 1796703957107,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p06-fox.3mf",
+            "tool": "slice",
+            "operation": "dfadf52f4910ce8936c9153cf89a0b29",
+            "at": 1796703979670,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "fox.stl",
+      "probe": "extent",
+      "spec": {
+        "probe": "extent",
+        "axis": "z",
+        "expect": 70,
+        "tol": 2.1
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "z",
+          "measured": 70,
+          "expect": 70,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "fox.stl",
+      "probe": "footprint_within",
+      "spec": {
+        "probe": "footprint_within",
+        "max": [
+          50,
+          40
+        ]
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "fits",
+          "measured": {
+            "angle": 71,
+            "extents": [
+              36.97624187496497,
+              38.918438757669236
+            ]
+          },
+          "expect": [
+            50,
+            40
+          ],
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "fox.stl",
+      "probe": "base_area",
+      "spec": {
+        "probe": "base_area",
+        "min_area": 580
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "area",
+          "measured": 689.4625660950765,
+          "expect": 580,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 3,
+    "probes": 3,
+    "missing": 0,
+    "dimension": {
+      "count": 1,
+      "median": 0,
+      "worst": 0
+    },
+    "angle": {
+      "count": 0,
+      "worst": null
+    },
+    "E": 0.9376770370370371,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1/renders/front.png",
+      "sha256": "1024cd6812b2fc869c1fb938cc1a985578f4400436c1868365fed9ec331ef817"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1/renders/right.png",
+      "sha256": "f183d1a7beb3959ab4bd3c1a03470e1cd55cc5b2537be5f6daf6cb75df6eeab0"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1/renders/top.png",
+      "sha256": "07ad28003b830404893380024288a9d8e0e1662515a1dc24d43bcff500564de7"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1/renders/underside.png",
+      "sha256": "97bec426d349af1f7fae5deb34006cde8d306d9802439d653ea7d1ed76b5ab69"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1/renders/isometric.png",
+      "sha256": "2f88fa9618c01982b80f77c592c14f72657581d3be0331282825be718c2845bb"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p06-fox/1/attempt-1/renders/three_quarter.png",
+      "sha256": "256e3fe06f13e7cdf7c7560e0c008c7257cd2c06ea7a8f42d645c150b641eaf7"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}

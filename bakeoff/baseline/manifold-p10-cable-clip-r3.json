@@ -1,0 +1,535 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p10-cable-clip",
+  "category": "mixed",
+  "run": 3,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1",
+      "startedAt": 1796704670383,
+      "endedAt": 1796704853110,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796704670904,
+    "endedAt": 1796704853110,
+    "wallMinutes": 3.036766666666667,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 9,
+    "tokens": {
+      "input": 18,
+      "output": 16337,
+      "cacheRead": 155178,
+      "cacheWrite": 21392,
+      "total": 192925
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.5289836,
+    "toolCalls": {
+      "run": 6,
+      "write": 2,
+      "edit": 2,
+      "read": 1,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1",
+    "project": "2026-12-07-make-a-cable-clip-that-screws-to-the-und",
+    "stl": {
+      "clip.stl": "8f0e293106c0b5a5d1e04c6ac9d80601039cc33c1f19786f8e18e573b538e011"
+    },
+    "print": "3b61f05d42df8c5d880189a6ca7693bd539ab5ccbdd0f822c5559fba90b319a0",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 3.036766666666667,
+        "modelCalls": 9,
+        "tokens": 192925
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "clip.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 3322.1295478260436,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            3322.129547826044
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 3,
+            "output": "scorer.3mf",
+            "parts": 1,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 1527
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "a122eb3d0807b9792b41c19a8c735cc5d3f84d1425a6a6ff08359ea6ef8ac153",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "5a2bf460dbfb9ddc8c741e69d62aa917",
+        "inputs": [
+          "clip.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "3b61f05d42df8c5d880189a6ca7693bd539ab5ccbdd0f822c5559fba90b319a0",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "clip.stl",
+            "tool": "run",
+            "operation": "038c0b4abca9c59f773172e0f840b0c2",
+            "at": 1796704840147,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p10-cable-clip.3mf",
+            "tool": "slice",
+            "operation": "5a2bf460dbfb9ddc8c741e69d62aa917",
+            "at": 1796704844047,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "clip.stl",
+      "probe": "extent",
+      "spec": {
+        "probe": "extent",
+        "axis": "x",
+        "expect": 40,
+        "tol": 0.5
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 40,
+          "expect": 40,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "clip.stl",
+      "probe": "extent",
+      "spec": {
+        "probe": "extent",
+        "axis": "y",
+        "expect": 24,
+        "tol": 0.5
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "y",
+          "measured": 24,
+          "expect": 24,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "clip.stl",
+      "probe": "holes",
+      "spec": {
+        "probe": "holes",
+        "section": {
+          "z": 1.5
+        },
+        "diameter_range": [
+          3.5,
+          6
+        ],
+        "count": 2,
+        "diameter": 4.5,
+        "centers": [
+          [
+            -14,
+            0
+          ],
+          [
+            14,
+            0
+          ]
+        ],
+        "tol": {
+          "diameter": 0.15,
+          "centers": 0.2
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "count",
+          "measured": 2,
+          "expect": 2,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[0]",
+          "measured": 4.482530028625278,
+          "expect": 4.5,
+          "error": -0.01746997137472217,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[1]",
+          "measured": 4.482530021473466,
+          "expect": 4.5,
+          "error": -0.017469978526533758,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[0]",
+          "measured": [
+            -14.000057864543603,
+            -0.00008046165959285645
+          ],
+          "expect": [
+            -14,
+            0
+          ],
+          "error": 0.00009910794151231791,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[1]",
+          "measured": [
+            13.999926173889685,
+            -0.00006613945295441681
+          ],
+          "expect": [
+            14,
+            0
+          ],
+          "error": 0.00009911973467137758,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "clip.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 2.5
+        },
+        "point": [
+          -18.5,
+          0
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "clip.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 3.5
+        },
+        "point": [
+          -18.5,
+          0
+        ],
+        "expect": false
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": false,
+          "expect": false,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "clip.stl",
+      "probe": "gauge_clear",
+      "spec": {
+        "probe": "gauge_clear",
+        "axis": "y",
+        "center": [
+          0,
+          0,
+          9.5
+        ],
+        "diameter": 11.8,
+        "length": 30
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "overlap",
+          "measured": 0,
+          "expect": 0.5,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "clip.stl",
+      "probe": "line_first",
+      "spec": {
+        "probe": "line_first",
+        "xys": [
+          [
+            0,
+            0
+          ]
+        ],
+        "from": 3.5,
+        "min": 15.3,
+        "max": 20
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "first[0]",
+          "measured": 15.499998037281644,
+          "expect": [
+            15.3,
+            20
+          ],
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 7,
+    "probes": 7,
+    "missing": 0,
+    "dimension": {
+      "count": 6,
+      "median": 0.00009911383809184775,
+      "worst": 0.017469978526533758
+    },
+    "angle": {
+      "count": 0,
+      "worst": null
+    },
+    "E": 0.9325162962962963,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1/renders/front.png",
+      "sha256": "d8b424126cb90b3b9edeeaae76a270f1cd3b0ae91ec96672d6a929efb3563cc1"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1/renders/right.png",
+      "sha256": "16a8b6151a8012b16dcbbea6217935b75a398c0f7f7445b07642909f315abffe"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1/renders/top.png",
+      "sha256": "4b231ce3c6d878e666426a0fdd5b167971aa30cad2e91b1701449a805875be06"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1/renders/underside.png",
+      "sha256": "11c619d53d6a1d31cef6d6826afb2f8c08b9c28efaf2ff9145137484b4b05d37"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1/renders/isometric.png",
+      "sha256": "fbba0343d52502c29da8e3c85bf66171e83f64f95a87b66ceffdc97b6ffe95b3"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p10-cable-clip/3/attempt-1/renders/three_quarter.png",
+      "sha256": "3ec8379631b0887cbcdabff84a5196526ae0d3a3d0af5e3ce7734b54b0a0c35e"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}

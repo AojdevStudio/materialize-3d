@@ -1,0 +1,531 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p07-cabinet-handle",
+  "category": "organic",
+  "run": 2,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1",
+      "startedAt": 1796704587237,
+      "endedAt": 1796704663417,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796704587558,
+    "endedAt": 1796704663417,
+    "wallMinutes": 1.2643166666666668,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 7,
+    "tokens": {
+      "input": 14,
+      "output": 6411,
+      "cacheRead": 58751,
+      "cacheWrite": 8725,
+      "total": 73901
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.20982620000000002,
+    "toolCalls": {
+      "run": 2,
+      "write": 2,
+      "read": 1,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1",
+    "project": "2026-12-07-make-a-cabinet-pull-handle-with-a-smooth",
+    "stl": {
+      "handle.stl": "c73d7e90833fdfc4d4daa40256ed5c1e3f6acc5d36ada9737feff08d51c4ff41"
+    },
+    "print": "38776aa2a4b84312af8d8df7bca63bfc35d96ce930a63a23a68dfb8de612f181",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 1.2643166666666668,
+        "modelCalls": 7,
+        "tokens": 73901
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "handle.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 25717.925130252577,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            25717.925130252577
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 12.37,
+            "output": "scorer.3mf",
+            "parts": 1,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 3274
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "4443628dd7a61525790bde01fc6cf2b4d75bd58af1e602775f78d485704bde42",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "0ff60e7053b4583e607ee1d8dc42fef8",
+        "inputs": [
+          "handle.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "38776aa2a4b84312af8d8df7bca63bfc35d96ce930a63a23a68dfb8de612f181",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "handle.stl",
+            "tool": "run",
+            "operation": "6c3219ff1cfc27efd288715ab437cf8a",
+            "at": 1796704644627,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p07-cabinet-handle.3mf",
+            "tool": "slice",
+            "operation": "0ff60e7053b4583e607ee1d8dc42fef8",
+            "at": 1796704654910,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "handle.stl",
+      "probe": "extent",
+      "spec": {
+        "probe": "extent",
+        "axis": "x",
+        "expect": 150,
+        "tol": 1
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 150,
+          "expect": 150,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "handle.stl",
+      "probe": "extent",
+      "spec": {
+        "probe": "extent",
+        "axis": "z",
+        "expect": 36,
+        "tol": 0.5
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "z",
+          "measured": 36,
+          "expect": 36,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "handle.stl",
+      "probe": "holes",
+      "spec": {
+        "probe": "holes",
+        "section": {
+          "z": 3
+        },
+        "diameter_range": [
+          2.5,
+          5
+        ],
+        "count": 2,
+        "diameter": 3.4,
+        "spacing": [
+          128,
+          0
+        ],
+        "open_at": 11.5,
+        "ends_by": 12.5,
+        "tol": {
+          "diameter": 0.15,
+          "spacing": 0.2
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "count",
+          "measured": 2,
+          "expect": 2,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[0]",
+          "measured": 3.380624044243818,
+          "expect": 3.4,
+          "error": -0.019375955756181895,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[1]",
+          "measured": 3.380624033978648,
+          "expect": 3.4,
+          "error": -0.019375966021351942,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "open_at[0]",
+          "measured": 0.000012137471764678994,
+          "expect": 1,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "open_at[1]",
+          "measured": 0.000012150071399685095,
+          "expect": 1,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "ends_by[0]",
+          "measured": "none",
+          "expect": 1.5,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "ends_by[1]",
+          "measured": "none",
+          "expect": 1.5,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "spacing.x",
+          "measured": 127.99999027567208,
+          "expect": 128,
+          "error": -0.000009724327924232057,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "spacing.y",
+          "measured": 0.000011594842817430617,
+          "expect": 0,
+          "error": 0.000011594842817430617,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "handle.stl",
+      "probe": "line_first",
+      "spec": {
+        "probe": "line_first",
+        "xys": [
+          [
+            -30,
+            0
+          ],
+          [
+            -15,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            15,
+            0
+          ],
+          [
+            30,
+            0
+          ]
+        ],
+        "from": 0,
+        "min": 22,
+        "max": 36
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "first[0]",
+          "measured": 24.45099234686894,
+          "expect": [
+            22,
+            36
+          ],
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "first[1]",
+          "measured": 24.12960603788521,
+          "expect": [
+            22,
+            36
+          ],
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "first[2]",
+          "measured": 24.000000051673375,
+          "expect": [
+            22,
+            36
+          ],
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "first[3]",
+          "measured": 24.12960603788521,
+          "expect": [
+            22,
+            36
+          ],
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "first[4]",
+          "measured": 24.45099234686894,
+          "expect": [
+            22,
+            36
+          ],
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 4,
+    "probes": 4,
+    "missing": 0,
+    "dimension": {
+      "count": 6,
+      "median": 0.000010659585370831337,
+      "worst": 0.019375966021351942
+    },
+    "angle": {
+      "count": 0,
+      "worst": null
+    },
+    "E": 0.9719040740740741,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1/renders/front.png",
+      "sha256": "423ae575c76a1587602cae9a65ff31c506e9d6870729eea451a8ae072c758feb"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1/renders/right.png",
+      "sha256": "bd4a99a00f2d6717b6574c1a4d8d1dea3978a2fb1927b4c62b0f331c5297d821"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1/renders/top.png",
+      "sha256": "888bd93e4f61bc611db70afa30445625800df59b679a0e4419fb198f248722cb"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1/renders/underside.png",
+      "sha256": "63615f7a8429b5202ec57d48503151d6d3027e1def941fbdf8aecf36ee2dcbc4"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1/renders/isometric.png",
+      "sha256": "785777baa790453584256c5af0dfb597408693e1319310ae35c009a3e10e36d9"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p07-cabinet-handle/2/attempt-1/renders/three_quarter.png",
+      "sha256": "5bedfdaf21d3e944af585c287e89cf3b259621d9fa7666799ac1f17e3000391d"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}
