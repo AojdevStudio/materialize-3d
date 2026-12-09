@@ -21,7 +21,7 @@ CONSTANTS
   MaxWrites,  \* files the agent writes per project
   Mutant      \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "stale-answer", "failure-lands", "switch-keeps-lists"}
+Mutants == {"none", "stale-answer", "failure-lands", "switch-keeps-lists", "stale-error"}
 None == "none"
 NoScreen == [of |-> None, seen |-> -1]
 ASSUME Mutant \in Mutants /\ None \notin Projects
@@ -32,11 +32,12 @@ VARIABLES
   landed,    \* the newest list that showed its files, or the switch or close after it
   reads,     \* studio.files lists still out: [of, at, seen]
   screen,    \* the store's files: [of, seen], NoScreen until a list shows
+  error,     \* the project whose failed list the error banner names, or None. show() clears it on a switch.
   written,   \* project -> files the agent wrote so far
   since,     \* the counter at the newest switch, so a list after it is this project's
   answered   \* the newest folder any list since the switch answered with, -1 for none
 
-vars == <<open, lists, landed, reads, screen, written, since, answered>>
+vars == <<open, lists, landed, reads, screen, error, written, since, answered>>
 
 Max(a, b) == IF a > b THEN a ELSE b
 
@@ -46,6 +47,7 @@ Init ==
   /\ landed = 0
   /\ reads = {}
   /\ screen = NoScreen
+  /\ error = None
   /\ written = [p \in Projects |-> 0]
   /\ since = 0
   /\ answered = -1
@@ -57,6 +59,7 @@ Switch(p) ==
   /\ open' = p
   /\ since' = lists + 1
   /\ screen' = NoScreen
+  /\ error' = None
   /\ answered' = -1
   /\ UNCHANGED <<reads, written>>
 
@@ -68,12 +71,12 @@ Refresh ==
   /\ open /= None /\ lists < MaxLists
   /\ lists' = lists + 1
   /\ reads' = reads \cup {[of |-> open, at |-> lists + 1, seen |-> written[open]]}
-  /\ UNCHANGED <<open, landed, screen, written, since, answered>>
+  /\ UNCHANGED <<open, landed, screen, error, written, since, answered>>
 
 Write(p) ==
   /\ written[p] < MaxWrites
   /\ written' = [written EXCEPT ![p] = @ + 1]
-  /\ UNCHANGED <<open, lists, landed, reads, screen, since, answered>>
+  /\ UNCHANGED <<open, lists, landed, reads, screen, error, since, answered>>
 
 Answer(r) ==
   /\ reads' = reads \ {r}
@@ -81,12 +84,13 @@ Answer(r) ==
   /\ IF r.at > landed \/ Mutant = "stale-answer"
      THEN landed' = r.at /\ screen' = [of |-> r.of, seen |-> r.seen]
      ELSE UNCHANGED <<landed, screen>>
-  /\ UNCHANGED <<open, lists, written, since>>
+  /\ UNCHANGED <<open, lists, error, written, since>>
 
-\* A failure shows no files. The code raises an error when r.at > landed, and the screen keeps its files.
+\* A failure shows no files, and the screen keeps its files. The code raises an error only when r.at > landed.
 Fail(r) ==
   /\ reads' = reads \ {r}
   /\ landed' = IF Mutant = "failure-lands" /\ r.at > landed THEN r.at ELSE landed
+  /\ error' = IF r.at > landed \/ Mutant = "stale-error" THEN r.of ELSE error
   /\ UNCHANGED <<open, lists, screen, written, since, answered>>
 
 Next ==
@@ -100,6 +104,9 @@ Spec == Init /\ [][Next]_vars
 
 \* The screen shows only the open project's files.
 FilesOfOpenProject == screen.of \in {None, open}
+
+\* An error banner from a failed list names only the open project's files.
+ErrorOfOpenProject == error \in {None, open}
 
 \* Once a list for the open project answered, the screen shows the newest folder any of its lists answered with. An
 \* older list never puts back files a newer one showed, and a failure never hides an older list's answer.

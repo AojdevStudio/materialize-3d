@@ -44,6 +44,7 @@ it('shows a list only when it is newer than every list shown for the project sti
       let switches = 0
       files.open(open)
       const madeIn: number[] = []
+      const madeFor: string[] = []
       const pending: number[] = []
       /** The newest list shown since the last switch. A failure shows nothing, so it never hides an older list's answer. */
       let newest = -1
@@ -57,6 +58,7 @@ it('shows a list only when it is newer than every list shown for the project sti
           void files.refresh()
           if (open !== null) {
             madeIn.push(switches)
+            madeFor.push(open)
             pending.push(lists.length - 1)
           }
         } else if (pending.length > 0) {
@@ -66,7 +68,7 @@ it('shows a list only when it is newer than every list shown for the project sti
           const listed = [file(`guide-${i}.html`, s.ms)]
           await (s.fail ? lists[i].refuse(`list ${i}`) : lists[i].answer(listed))
           const lands = madeIn[i] === switches && i > newest
-          expect(lists[i].project).toBe(madeIn[i] === switches ? open : lists[i].project)
+          expect(lists[i].project).toBe(madeFor[i])
           expect([shown.length - shows, failed.length - fails]).toEqual(lands ? (s.fail ? [0, 1] : [1, 0]) : [0, 0])
           if (lands && s.fail) expect(failed[failed.length - 1].message).toBe(`list ${i}`)
           if (lands && !s.fail) expect(shown[shown.length - 1].files).toEqual(listed)

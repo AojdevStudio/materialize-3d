@@ -28,3 +28,4 @@ Passes: src/studio/flow/ProjectFilesHolds.cfg
 Fails: src/studio/flow/ProjectFilesStaleAnswer.cfg
 Fails: src/studio/flow/ProjectFilesFailureLands.cfg
 Fails: src/studio/flow/ProjectFilesSwitchKeepsLists.cfg
+Fails: src/studio/flow/ProjectFilesStaleError.cfg
