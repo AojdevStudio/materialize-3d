@@ -1,14 +1,16 @@
 /**
  * The Blender engine against a real headless Blender and the pinned rust-blender-mcp. It runs when
  * `M3D_TEST_BLENDER` names a Blender executable (4.2 or newer). The server and bridge are installed, sha256-checked,
- * into `M3D_TEST_BLENDER_MCP_DIR`, or a cache folder outside the repo.
+ * into `M3D_TEST_BLENDER_MCP_DIR`, or a cache folder outside the repo. The slice of an exported part also needs
+ * `BAKEOFF_SLICER`, the app's slice step as a binary (`cargo build --features bakeoff --bin bakeoff-slice` in
+ * src-tauri), and `BAMBU_STUDIO_CLI`, the validated Bambu Studio it slices with.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import type { ToolExecutionApi } from '@earendil-works/pi-durable'
+import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { ProjectEnv } from '../src/agent'
 import { installBlenderMcp } from '../src/blender/install'
 import { type Called, McpClient } from '../src/blender/mcp'
@@ -16,6 +18,15 @@ import { BlenderSessions, sweepPrivateFolders } from '../src/blender/session'
 import { blenderTools } from '../src/blender/tools'
 
 const blender = process.env.M3D_TEST_BLENDER
+const slicer = process.env.BAKEOFF_SLICER
+const mcpDir = process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp')
+/** The app's default printer for a new chat, as `src/store.ts` sets it. */
+const DEFAULT_PRINTER = {
+  machine: 'Bambu Lab P2S 0.4 nozzle',
+  process: '0.20mm Standard @BBL P2S',
+  filament: 'Bambu PETG Basic @BBL P2S 0.4 nozzle',
+  plate: null,
+}
 const textOf = (called: Called) => called.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
 const gone = (pid: number) => {
   try {
@@ -50,6 +61,34 @@ function stlSize(path: string): [number, number, number] {
   return [0, 1, 2].map((axis) => high[axis]! - low[axis]!) as [number, number, number]
 }
 
+/** Slices STLs in `dir` to `output` with the app's own slice code and the app's default printer. */
+async function slice(dir: string, inputs: string[], output: string, cache: string) {
+  const child = Bun.spawn([slicer!], {
+    stdin: new TextEncoder().encode(JSON.stringify({ dir, cache, inputs, output, printer: DEFAULT_PRINTER })),
+    stdout: 'pipe',
+    stderr: 'inherit',
+  })
+  const [said] = await Promise.all([new Response(child.stdout).text(), child.exited])
+  return JSON.parse(said) as { ok: true; studio: string; sliced: { parts: number } } | { ok: false; error: string }
+}
+
+/** The plates of a 3MF that carry G-code, and the objects each plate of `slice_info.config` slices. */
+async function platesOf(path: string): Promise<{ gcode: string[]; objects: number[] }> {
+  const read = [
+    'import json, re, sys, zipfile',
+    'from xml.etree import ElementTree',
+    'with zipfile.ZipFile(sys.argv[1]) as z:',
+    '    gcode = sorted(n for n in z.namelist() if re.fullmatch(r"Metadata/plate_\\d+\\.gcode", n))',
+    '    info = ElementTree.fromstring(z.read("Metadata/slice_info.config"))',
+    'objects = [sum(1 for o in p.iter("object") if o.get("skipped") != "true") for p in info.iter("plate")]',
+    'print(json.dumps({"gcode": gcode, "objects": objects}))',
+  ].join('\n')
+  const child = Bun.spawn(['python3', '-I', '-c', read, path], { stdout: 'pipe', stderr: 'inherit' })
+  const [said, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
+  expect(code).toBe(0)
+  return JSON.parse(said) as { gcode: string[]; objects: number[] }
+}
+
 /** The rebuild script a project keeps: one part, sized in mm by its params. */
 const SCENE = `
 import bpy
@@ -74,12 +113,14 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
   test(
     'builds and exports a part in mm, refuses a path out of the project, comes back after a crash, and leaves no process behind',
     async () => {
-      const mcp = await installBlenderMcp(process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp'))
+      const mcp = await installBlenderMcp(mcpDir)
       sessions = await BlenderSessions.open({ ...mcp, blender: blender!, userResources: join(root, 'blender-user') })
       const tools = blenderTools(sessions)
-      // `session` and `assets` stay with the adapter: it owns the Blender, and prints need no downloaded textures.
+      // `session` and `assets` stay with the adapter: it owns the Blender, and prints need no downloaded textures. The
+      // adapter adds its own `rebuild`.
       expect(tools.map((tool) => tool.name).filter((name) => name === 'session' || name === 'assets')).toEqual([])
-      expect(tools).toHaveLength(19)
+      expect(tools.map((tool) => tool.name)).toContain('rebuild')
+      expect(tools).toHaveLength(20)
       const session = sessions.of(project)
 
       // A new project has no rebuild script: Blender starts on an empty scene, and the call says nothing of it.
@@ -274,9 +315,85 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
   )
 
   test(
+    '`rebuild` runs the saved script and params in a new Blender, and returns the error of a script that fails',
+    async () => {
+      const own = join(root, 'rebuilds')
+      mkdirSync(join(own, 'build'), { recursive: true })
+      const tools = blenderTools(sessions)
+      const tool = (name: string) => tools.find((found) => found.name === name)!
+      const api = { env: new ProjectEnv({ cwd: own }) } as unknown as ToolExecutionApi
+      const said = (result: Awaited<ReturnType<ToolRegistration['execute']>>) => result.output!.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
+      const rebuild = () => tool('rebuild').execute({}, api, BACKGROUND_CONTEXT)
+      const exportedSize = async (name: string) => {
+        const exported = await tool('file').execute({ action: 'export', path: `export/${name}`, preset: 'print', objects: ['Part'] }, api, BACKGROUND_CONTEXT)
+        expect(exported.isError).toBe(false)
+        return stlSize(join(own, 'export', name)).map((mm) => Math.round(mm * 1000) / 1000)
+      }
+
+      // With no script there is nothing to rebuild, and `rebuild` says so as an error.
+      const none = await rebuild()
+      expect([none.isError, said(none)]).toEqual([true, 'A new Blender was started for the rebuild. The scene is empty and must be rebuilt: build/scene.py does not exist.'])
+
+      writeFileSync(join(own, 'params.json'), JSON.stringify({ width: 20, depth: 30, height: 10 }))
+      writeFileSync(join(own, 'build', 'scene.py'), SCENE)
+      const first = await rebuild()
+      expect([first.isError, said(first)]).toEqual([false, 'A new Blender was started for the rebuild. The scene was rebuilt with build/scene.py from params.json.'])
+      expect(await exportedSize('first.stl')).toEqual([20, 30, 10])
+
+      // A param change and a rebuild: a new Blender, and only what the script makes, as after a crash. An object made
+      // by a direct call is not carried over.
+      const before = sessions.of(own).pids!
+      expect((await tool('object').execute({ action: 'create', kind: 'cube', name: 'Stray' }, api, BACKGROUND_CONTEXT)).isError).toBe(false)
+      writeFileSync(join(own, 'params.json'), JSON.stringify({ width: 24, depth: 30, height: 12 }))
+      expect((await rebuild()).isError).toBe(false)
+      expect(sessions.of(own).pids!.blender).not.toBe(before.blender)
+      expect(await ended(before.blender)).toBe(true)
+      expect(await ended(before.server)).toBe(true)
+      expect(await exportedSize('changed.stl')).toEqual([24, 30, 12])
+      expect(said(await tool('scene').execute({}, api, BACKGROUND_CONTEXT))).not.toContain('Stray')
+
+      // A script that fails: `rebuild` returns its error, and no Blender stays with what it half made.
+      writeFileSync(join(own, 'build', 'scene.py'), 'import bpy\nbpy.ops.mesh.primitive_cube_add()\nraise ValueError("no such part size")\n')
+      const failing = await rebuild()
+      expect(failing.isError).toBe(true)
+      expect(said(failing)).toContain('A new Blender was started for the rebuild. Rebuilding the scene with build/scene.py failed, and the scene is empty.')
+      expect(said(failing)).toContain('no such part size')
+      expect(sessions.of(own).pids).toBeUndefined()
+
+      // Once it is fixed, `rebuild` runs it again, though it failed in the last Blender.
+      writeFileSync(join(own, 'build', 'scene.py'), SCENE)
+      const fixed = await rebuild()
+      expect([fixed.isError, said(fixed)]).toEqual([false, 'A new Blender was started for the rebuild. The scene was rebuilt with build/scene.py from params.json.'])
+      expect(await exportedSize('fixed.stl')).toEqual([24, 30, 12])
+      await sessions.close(own)
+    },
+    120_000,
+  )
+
+  test.skipIf(slicer === undefined)(
+    'an exported part slices with the app\'s slice step and default printer to a 3MF of one plate with one object',
+    async () => {
+      const own = join(root, 'slices')
+      mkdirSync(join(own, 'build'), { recursive: true })
+      writeFileSync(join(own, 'params.json'), JSON.stringify({ width: 20, depth: 30, height: 10 }))
+      writeFileSync(join(own, 'build', 'scene.py'), SCENE)
+      const session = sessions.of(own)
+      expect((await session.rebuild()).isError).toBe(false)
+      expect((await session.call('file', { action: 'export', path: join(own, 'export', 'part.stl'), preset: 'print', objects: ['Part'] })).isError).toBe(false)
+      const answer = await slice(own, ['export/part.stl'], 'print/part.3mf', join(root, 'presets'))
+      if (!answer.ok) throw new Error(`the slice failed: ${answer.error}`)
+      expect(answer.sliced.parts).toBe(1)
+      const plates = await platesOf(join(own, 'print', 'part.3mf'))
+      expect(plates.gcode).toEqual(['Metadata/plate_1.gcode'])
+      expect(plates.objects).toEqual([1])
+      await sessions.close(own)
+    },
+    300_000,
+  )
+
+  test(
     'ends its Blender and server when the sidecar exits, and when the sidecar is killed outright mid-call',
     async () => {
-      const mcpDir = process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp')
       for (const [how, end] of [
         ['exits', 'process.exit(0)'],
         ['is killed', "process.kill(process.pid, 'SIGKILL')"],

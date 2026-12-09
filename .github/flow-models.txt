@@ -30,9 +30,12 @@ Fails: src/studio/flow/ProjectFilesFailureLands.cfg
 Fails: src/studio/flow/ProjectFilesSwitchKeepsLists.cfg
 Fails: src/studio/flow/ProjectFilesStaleError.cfg
 
-# The Blender engine: one Blender per project through crashes, rebuilds, and a chat close (sidecar/src/blender/session.ts).
+# The Blender engine: one Blender per project through crashes, rebuilds, a stopped turn, and a chat close (sidecar/src/blender/session.ts).
 Model: sidecar/src/blender/flow/BlenderSession.tla
 Passes: sidecar/src/blender/flow/BlenderSessionHolds.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionEarlyUnregister.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionPublishBeforeRebuild.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionCloseSparesStart.cfg
+Fails: sidecar/src/blender/flow/BlenderSessionStopSparesStart.cfg
+Fails: sidecar/src/blender/flow/BlenderSessionSendAfterStop.cfg
+Fails: sidecar/src/blender/flow/BlenderSessionRebuildKeepsOld.cfg

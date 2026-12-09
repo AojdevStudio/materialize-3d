@@ -8,7 +8,9 @@
  * group within a second, mid-render too (see `owned.ts`).
  *
  * A scene that outlived a crash is never trusted: when either process dies, both are ended, and the next call starts
- * a fresh pair and rebuilds the scene with the project's `build/scene.py`.
+ * a fresh pair and rebuilds the scene with the project's `build/scene.py`. The model's `rebuild` takes the same path on
+ * purpose: it ends the running pair and starts one that rebuilds from the saved files, so the scene it checks is the
+ * one a crash would leave.
  *
  * The lifecycle is modelled in `flow/BlenderSession.tla`.
  */
@@ -169,8 +171,14 @@ const stopCame = (signal: AbortSignal | undefined) => signal?.aborted === true
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const CLOSED = "This project's Blender was closed with its chat."
 
-/** Why a new Blender was started: the project's first call, or one after a Blender stopped. */
-export type Fresh = 'first' | 'crashed'
+/** Why a new Blender was started: the project's first call, one after a Blender stopped, or the model's `rebuild`. */
+export type Fresh = 'first' | 'crashed' | 'asked'
+
+/**
+ * How the rebuild script went in a new Blender: it ran, there is none, or it was skipped as it failed in the last one.
+ * Only a script that ran rebuilt the scene, though the others are no failure of the call.
+ */
+type Rebuilt = { ok: true; script: 'ran' | 'missing' | 'skipped'; note: string } | { ok: false; text: string }
 
 /** One project's Blender session. Calls run one at a time, in the order they came. */
 export class BlenderSession {
@@ -206,12 +214,25 @@ export class BlenderSession {
    * the stop, as a stopped `run` command does.
    */
   call(tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Called> {
-    const next = this.queue.then(() => this.callStoppable(tool, args, signal))
+    return this.enqueue(() => this.callNow(tool, args), signal)
+  }
+
+  /**
+   * Ends the project's Blender and starts a new one that rebuilds the scene from the saved `build/scene.py` and
+   * `params.json`, as after a crash, so the scene the model checks is the one a crash rebuild makes. It runs the script
+   * even when it failed in the last Blender. A stop works as it does for a call.
+   */
+  rebuild(signal?: AbortSignal): Promise<Called> {
+    return this.enqueue(() => this.rebuildNow(), signal)
+  }
+
+  private enqueue(work: () => Promise<Called>, signal: AbortSignal | undefined): Promise<Called> {
+    const next = this.queue.then(() => this.stoppable(work, signal))
     this.queue = next.catch(() => {})
     return next
   }
 
-  private async callStoppable(tool: string, args: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Called> {
+  private async stoppable(work: () => Promise<Called>, signal: AbortSignal | undefined): Promise<Called> {
     if (stopCame(signal)) throw stopped()
     const stop = () => {
       for (const process of this.live) process.stop()
@@ -220,7 +241,7 @@ export class BlenderSession {
     this.current = signal
     signal?.addEventListener('abort', stop, { once: true })
     try {
-      const result = await this.callNow(tool, args)
+      const result = await work()
       if (!stopCame(signal)) return result
       if (this.pair !== undefined) await this.drop(this.pair)
       this.crashed = true
@@ -277,41 +298,15 @@ export class BlenderSession {
       if (this.closed) return failed(CLOSED)
     }
     let note: string | null = null
-    if (this.pair === undefined) {
-      // The pair is the session's only once its scene is rebuilt, so a start or a rebuild that fails leaves none.
-      let pair: Pair
-      const dir = privateFolder()
-      this.folders.add(dir)
-      try {
-        pair = await startPair(this.install, this.project, dir, (process) => this.own(process))
-      } catch (error) {
-        rmSync(dir, { recursive: true, force: true })
-        this.folders.delete(dir)
-        return failed(this.closed ? CLOSED : `Blender could not start: ${messageOf(error)}`)
-      }
-      let rebuilt: { ok: true; note: string | null } | { ok: false; text: string }
-      try {
-        rebuilt = await this.rebuild(pair, this.crashed ? 'crashed' : 'first')
-      } catch (error) {
-        await this.finish(pair)
-        return failed(this.closed ? CLOSED : `Blender started, but the scene could not be rebuilt, so the next call starts again: ${messageOf(error)}`)
-      }
-      if (this.closed) {
-        await this.finish(pair)
-        return failed(CLOSED)
-      }
-      if (!rebuilt.ok) {
-        // What a failed script did is not trusted either: its Blender goes, and the next call gets an empty one.
-        await this.finish(pair)
-        this.scriptFailed = true
-        this.crashed = false
-        return failed(rebuilt.text)
-      }
-      note = rebuilt.note
-      this.pair = pair
-      this.crashed = false
+    let pair = this.pair
+    if (pair === undefined) {
+      const fresh = this.crashed ? 'crashed' : 'first'
+      const started = await this.start(fresh)
+      if (!started.ok) return started.failed
+      pair = started.pair
+      // A project's first Blender, with no script to run, is no news to the model.
+      note = fresh === 'first' && started.script === 'missing' ? null : started.note
     }
-    const pair = this.pair
     // A stop that came while the call waited keeps the tool from running. The rebuilt Blender stays for the next call.
     if (stopCame(this.current)) throw stopped()
     let result: Called
@@ -328,35 +323,84 @@ export class BlenderSession {
     return note === null ? result : { ...result, content: [{ type: 'text', text: note }, ...result.content] }
   }
 
+  private async rebuildNow(): Promise<Called> {
+    if (this.closed) return failed(CLOSED)
+    if (this.pair !== undefined) await this.drop(this.pair)
+    // An asked rebuild runs the script whatever the last Blender did with it.
+    this.scriptFailed = false
+    const started = await this.start('asked')
+    if (!started.ok) return started.failed
+    return { content: [{ type: 'text', text: started.note }], isError: started.script !== 'ran' }
+  }
+
+  /**
+   * Starts a new Blender and rebuilds its scene. The pair is the session's only once its scene is rebuilt, so a start or
+   * a rebuild that fails leaves none.
+   */
+  private async start(fresh: Fresh): Promise<(Extract<Rebuilt, { ok: true }> & { pair: Pair }) | { ok: false; failed: Called }> {
+    let pair: Pair
+    const dir = privateFolder()
+    this.folders.add(dir)
+    try {
+      pair = await startPair(this.install, this.project, dir, (process) => this.own(process))
+    } catch (error) {
+      rmSync(dir, { recursive: true, force: true })
+      this.folders.delete(dir)
+      return { ok: false, failed: failed(this.closed ? CLOSED : `Blender could not start: ${messageOf(error)}`) }
+    }
+    let rebuilt: Rebuilt
+    try {
+      rebuilt = await this.rebuildScene(pair, fresh)
+    } catch (error) {
+      await this.finish(pair)
+      return { ok: false, failed: failed(this.closed ? CLOSED : `Blender started, but the scene could not be rebuilt, so the next call starts again: ${messageOf(error)}`) }
+    }
+    if (this.closed) {
+      await this.finish(pair)
+      return { ok: false, failed: failed(CLOSED) }
+    }
+    if (!rebuilt.ok) {
+      // What a failed script did is not trusted either: its Blender goes, and the next call gets an empty one.
+      await this.finish(pair)
+      this.scriptFailed = true
+      this.crashed = false
+      return { ok: false, failed: failed(rebuilt.text) }
+    }
+    this.pair = pair
+    this.crashed = false
+    return { ...rebuilt, pair }
+  }
+
   /**
    * Runs the project's rebuild script in a new Blender, with its params, and says what happened. Guarded Python
    * cannot open files, so the params go in as `PARAMS`, parsed from `params.json`, or None when there is none. The
    * script runs once per Blender that needs it. After it fails, the next Blender starts empty without it, until the
-   * model has fixed it and a later crash runs it again.
+   * model calls `rebuild` or a later crash runs it again.
    */
-  private async rebuild(pair: Pair, fresh: Fresh): Promise<{ ok: true; note: string | null } | { ok: false; text: string }> {
+  private async rebuildScene(pair: Pair, fresh: Fresh): Promise<Rebuilt> {
     if (this.scriptFailed) {
       this.scriptFailed = false
-      return { ok: true, note: `A new Blender was started with an empty scene. ${SCENE_SCRIPT} failed in the last one, so it was not run again.` }
+      return { ok: true, script: 'skipped', note: `A new Blender was started with an empty scene. ${SCENE_SCRIPT} failed in the last one, so it was not run again.` }
     }
     const script = join(this.project, SCENE_SCRIPT)
     const params = join(this.project, PARAMS_FILE)
-    const lead = fresh === 'crashed' ? 'Blender stopped, so a new Blender was started.' : 'A new Blender was started for this project.'
+    const lead = { first: 'A new Blender was started for this project.', crashed: 'Blender stopped, so a new Blender was started.', asked: 'A new Blender was started for the rebuild.' }[fresh]
     for (const name of [SCENE_SCRIPT, PARAMS_FILE]) {
       const reason = outsideProject(name, this.project)
       if (reason !== null) return { ok: false, text: `${lead} The scene is empty: ${name} was not read, as ${reason}.` }
     }
     if (!existsSync(script)) {
-      return { ok: true, note: fresh === 'crashed' ? `${lead} The scene is empty and must be rebuilt: ${SCENE_SCRIPT} does not exist.` : null }
+      return { ok: true, script: 'missing', note: `${lead} The scene is empty and must be rebuilt: ${SCENE_SCRIPT} does not exist.` }
     }
     const paramsLine = existsSync(params) ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
     const code = ['import json', paramsLine, readFileSync(script, 'utf8')].join('\n')
     const ran = await pair.server.call('exec', { code, label: `rebuild from ${SCENE_SCRIPT}` })
-    if (!ran.isError) return { ok: true, note: `${lead} The scene was rebuilt with ${SCENE_SCRIPT} from ${PARAMS_FILE}.` }
+    if (!ran.isError) return { ok: true, script: 'ran', note: `${lead} The scene was rebuilt with ${SCENE_SCRIPT} from ${PARAMS_FILE}.` }
     const output = ran.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
+    const failedHow = fresh === 'asked' ? 'failed, and the scene is empty' : 'failed, so this call did not run, and the scene is empty'
     return {
       ok: false,
-      text: `${lead} Rebuilding the scene with ${SCENE_SCRIPT} failed, so this call did not run, and the scene is empty. The next Blender call starts a new Blender with an empty scene and does not run ${SCENE_SCRIPT} again on its own.\n${output}`,
+      text: `${lead} Rebuilding the scene with ${SCENE_SCRIPT} ${failedHow}. The next Blender call starts a new Blender with an empty scene and does not run ${SCENE_SCRIPT} again on its own.\n${output}`,
     }
   }
 }
