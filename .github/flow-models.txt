@@ -21,3 +21,10 @@ Fails: src/studio/flow/OpenChatStaleAnswer.cfg
 Fails: src/studio/flow/OpenChatCloseKeepsLoad.cfg
 Fails: src/studio/flow/OpenChatEarlyDropped.cfg
 Fails: src/studio/flow/OpenChatReloadMergesStale.cfg
+
+# The open project's file list: overlapping lists, failures, and project switches can land in any order (src/studio/projectFiles.ts).
+Model: src/studio/flow/ProjectFiles.tla
+Passes: src/studio/flow/ProjectFilesHolds.cfg
+Fails: src/studio/flow/ProjectFilesStaleAnswer.cfg
+Fails: src/studio/flow/ProjectFilesFailureLands.cfg
+Fails: src/studio/flow/ProjectFilesSwitchKeepsLists.cfg

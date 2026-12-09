@@ -27,23 +27,50 @@ function harness() {
   return { files, lists, shown, failed }
 }
 
-it('lands overlapping lists only from older to newer, whatever order they answer or fail in', async () => {
+it('shows a list only when it is newer than every list shown for the project still open, and fails out loud only then, whatever order switches, lists, and answers come in', async () => {
+  type Step = { k: 'refresh' } | { k: 'open'; project: string | null } | { k: 'close' } | { k: 'settle'; pick: number; fail: boolean }
+  // Lists and answers come often, and switches seldom, so most runs hold overlapping lists for one project.
+  const step: fc.Arbitrary<Step> = fc.oneof(
+    { arbitrary: fc.constant({ k: 'refresh' as const }), weight: 4 },
+    { arbitrary: fc.record({ k: fc.constant('settle' as const), pick: fc.nat(), fail: fc.boolean() }), weight: 4 },
+    { arbitrary: fc.constantFrom('clip', 'knob', null).map((project) => ({ k: 'open' as const, project })), weight: 1 },
+    { arbitrary: fc.constant({ k: 'close' as const }), weight: 1 },
+  )
   await fc.assert(
-    fc.asyncProperty(
-      fc.integer({ min: 1, max: 6 }).chain((n) => fc.tuple(fc.shuffledSubarray([...Array(n).keys()], { minLength: n }), fc.array(fc.boolean(), { minLength: n, maxLength: n }))),
-      async ([order, fails]) => {
-        const { files, lists, shown, failed } = harness()
-        files.open('clip')
-        for (let i = 0; i < order.length; i++) void files.refresh()
-        // List i holds one file, made at time i, so the list it shows names it.
-        for (const i of order) await (fails[i] ? lists[i].refuse(`list ${i}`) : lists[i].answer([file(`guide-${i}.html`, i)]))
-        // What landed, in order: the number of each list shown or failed.
-        const landed = [...shown.map((s) => ({ at: s.at, list: s.files[0].modifiedMs })), ...failed.map((f) => ({ at: f.at, list: Number(f.message.split(' ')[1]) }))]
-          .sort((a, b) => a.at - b.at)
-          .map((l) => l.list)
-        expect(landed).toEqual([...new Set(landed)].sort((a, b) => a - b))
-      },
-    ),
+    fc.asyncProperty(fc.array(step, { maxLength: 30 }), async (steps) => {
+      const { files, lists, shown, failed } = harness()
+      // What the test knows: the open project, and a number bumped by every switch and the close.
+      let open: string | null = 'clip'
+      let switches = 0
+      files.open(open)
+      const madeIn: number[] = []
+      const pending: number[] = []
+      /** The newest list shown since the last switch. A failure shows nothing, so it never hides an older list's answer. */
+      let newest = -1
+      for (const s of steps) {
+        if (s.k === 'open' || s.k === 'close') {
+          s.k === 'open' ? files.open(s.project) : files.close()
+          open = s.k === 'open' ? s.project : null
+          switches += 1
+          newest = -1
+        } else if (s.k === 'refresh') {
+          void files.refresh()
+          if (open !== null) {
+            madeIn.push(switches)
+            pending.push(lists.length - 1)
+          }
+        } else if (pending.length > 0) {
+          const [i] = pending.splice(s.pick % pending.length, 1)
+          const before = shown.length + failed.length
+          await (s.fail ? lists[i].refuse(`list ${i}`) : lists[i].answer([file(`guide-${i}.html`, i)]))
+          const lands = madeIn[i] === switches && i > newest
+          expect(shown.length + failed.length - before).toBe(lands ? 1 : 0)
+          if (lands) expect(lists[i].project).toBe(open)
+          if (lands && !s.fail) newest = i
+        }
+      }
+      expect(lists.length).toBe(madeIn.length)
+    }),
     { numRuns: 300 },
   )
 })
@@ -61,15 +88,13 @@ it('opens on the first view, lets a newer guide, model, or drawing take the pane
   expect(shown.map((s) => s.move)).toEqual([{ opensOn: 'guide' }, null, { takesOver: 'model' }])
 })
 
-it.each(['answers', 'fails'] as const)('drops a list for a project left, or after the close, when it %s', async (outcome) => {
+it('shows an older list that answers after a newer list failed, as the failure showed no files', async () => {
   const { files, lists, shown, failed } = harness()
   files.open('clip')
   void files.refresh()
-  files.open('knob')
   void files.refresh()
-  files.close()
-  for (const list of lists) await (outcome === 'answers' ? list.answer([file('guide.html', 1)]) : list.refuse('The engine stopped.'))
-  expect(lists.map((l) => l.project)).toEqual(['clip', 'knob'])
-  expect(shown).toEqual([])
-  expect(failed).toEqual([])
+  await lists[1].refuse('The engine stopped.')
+  await lists[0].answer([file('part.stl', 1)])
+  expect(failed.map((f) => f.message)).toEqual(['The engine stopped.'])
+  expect(shown.map((s) => s.files)).toEqual([[file('part.stl', 1)]])
 })

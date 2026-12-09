@@ -23,8 +23,8 @@ export interface FilesLink {
  * - The first list picks the view the panel opens on. After it, only a guide, model, or drawing newer than any the
  *   panel has seen takes the panel over. A new print file does not.
  * - Lists can overlap, as one runs every few seconds while the agent works. A list that answers or fails after a newer
- *   one answered or failed is dropped, so an older list never puts back files a newer one showed. A list for a project
- *   left is dropped too.
+ *   one showed its files is dropped, so an older list never puts back files a newer one showed. A failure shows no
+ *   files, so an older list that answers after it still shows. A list for a project left is dropped too.
  */
 export function projectFiles(link: FilesLink) {
   let project: string | null = null
@@ -32,7 +32,7 @@ export function projectFiles(link: FilesLink) {
   let lastSeen: number | null = null
   /** Bumped by every list, every switch, and the close. */
   let lists = 0
-  /** The newest list that answered or failed, or the switch or close after it. An older list's answer is dropped. */
+  /** The newest list that showed its files, or the switch or close after it. An older list's answer is dropped. */
   let landed = 0
 
   return {
@@ -60,9 +60,7 @@ export function projectFiles(link: FilesLink) {
           link.show(files, { takesOver: viewOf(shown.latest.rel) })
         } else link.show(files, null)
       } catch (err) {
-        if (at <= landed) return
-        landed = at
-        link.fail(String(err))
+        if (at > landed) link.fail(String(err))
       }
     },
     /** Takes no answer from here on, as when the window closes. */
