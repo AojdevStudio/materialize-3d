@@ -1,0 +1,39 @@
+# Runs every TLA+ model in .github/flow-models.txt with the pinned everystate
+# (scripts/ci/flow-models.ts). Each Passes config must hold and each Fails config
+# must break. It runs on every pull request and every push to main, with no path
+# filter, so a code change can never skip it.
+#
+# It runs the PR's own models with a read-only token and no secrets, like ci.yml,
+# and carries ci.yml's guard against forks and Dependabot (docs/ci-runners.md).
+name: Flow models
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: flow-models-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  flow:
+    name: Flow models
+    if: >-
+      github.actor != 'dependabot[bot]' && (
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    # The whole list runs in a few seconds. Each config has its own 120 s limit in the runner.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Run the listed Flow models
+        run: bun scripts/ci/flow-models.ts

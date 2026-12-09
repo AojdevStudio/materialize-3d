@@ -1,4 +1,4 @@
-# Every TLA+ model the pr-kit check runs on every PR, read at the PR head (open-pr SKILL.md, Flow).
+# Every TLA+ model the `Flow models` CI job runs on every PR (scripts/ci/flow-models.ts).
 # The update-restart model: what an in-app update's restart can cut off (formal-verify-materialize-3d).
 Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/FlowHolds.cfg
