@@ -394,6 +394,15 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       writeFileSync(join(own, 'params.json'), paramsText)
       expect(said(await tool('scene').execute({}, api, BACKGROUND_CONTEXT))).toContain('A new Blender was started for this project. The scene was rebuilt with build/scene.py from params.json.')
 
+      // A params.json that is not JSON stops the rebuild before the script runs, so it sets no script failure either.
+      writeFileSync(join(own, 'params.json'), '{')
+      const broken = await rebuild()
+      expect(broken.isError).toBe(true)
+      expect(said(broken)).toContain('A new Blender was started for the rebuild. The scene is empty: params.json is not valid JSON (')
+      expect(said(broken)).toContain('so build/scene.py did not run.')
+      writeFileSync(join(own, 'params.json'), paramsText)
+      expect(said(await tool('scene').execute({}, api, BACKGROUND_CONTEXT))).toContain('A new Blender was started for this project. The scene was rebuilt with build/scene.py from params.json.')
+
       // Without params.json the script gets PARAMS = None, and the note says so.
       rmSync(join(own, 'params.json'))
       writeFileSync(join(own, 'build', 'scene.py'), 'assert PARAMS is None\n')

@@ -404,7 +404,18 @@ export class BlenderSession {
       return { ok: true, script: 'missing', note: `${lead} The scene is empty and must be rebuilt: ${SCENE_SCRIPT} does not exist.` }
     }
     const hasParams = existsSync(params)
-    const paramsLine = hasParams ? `PARAMS = json.loads(${JSON.stringify(readFileSync(params, 'utf8'))})` : 'PARAMS = None'
+    let paramsLine = 'PARAMS = None'
+    if (hasParams) {
+      // The params are checked here, so a broken params.json never reaches the script's exec, where its error would
+      // count as the script's own. Anything JSON.parse takes, Python's json.loads takes too, so the text goes in as is.
+      const text = readFileSync(params, 'utf8')
+      try {
+        JSON.parse(text)
+      } catch (error) {
+        return { ok: false, text: `${lead} The scene is empty: ${PARAMS_FILE} is not valid JSON (${messageOf(error)}), so ${SCENE_SCRIPT} did not run.` }
+      }
+      paramsLine = `PARAMS = json.loads(${JSON.stringify(text)})`
+    }
     const code = ['import json', paramsLine, readFileSync(script, 'utf8')].join('\n')
     const ran = await pair.server.call('exec', { code, label: `rebuild from ${SCENE_SCRIPT}` })
     // The script answered, and only its own error makes the next Blender skip it.
