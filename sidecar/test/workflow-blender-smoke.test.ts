@@ -9,6 +9,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { ProjectEnv } from '../src/agent'
 import { installBlenderMcp } from '../src/blender/install'
@@ -92,7 +93,7 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
       const tools = new Map(blenderTools(sessions).map((tool) => [tool.name, tool]))
       const api = { env: new ProjectEnv({ cwd: project }) } as unknown as ToolExecutionApi
       const call = async (name: string, args: Record<string, unknown>) => {
-        const result = await (tools.get(name) as ToolRegistration).execute(args, api, undefined!)
+        const result = await (tools.get(name) as ToolRegistration).execute(args, api, BACKGROUND_CONTEXT)
         const output = result.output ?? []
         const text = output.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n')
         return { isError: result.isError === true, text, images: output.filter((item) => item.type === 'image').length }
