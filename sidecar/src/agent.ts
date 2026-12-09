@@ -26,7 +26,7 @@ import { createEditTool, createReadTool, createWriteTool } from '@earendil-works
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import type { Host } from './host'
 import { modelName } from './offered'
-import { type Handoff, HELPER, KEPT_ENV, META_DIR, type ModelChoice, type Need, type Plate, type Printer, RUN_PROGRAM, type Toolchain } from './protocol'
+import { type Engine, type Handoff, HELPER, KEPT_ENV, META_DIR, type ModelChoice, type Need, type Plate, type Printer, RUN_PROGRAM, type Toolchain } from './protocol'
 import { isLoginFailure, isRetired } from './inference'
 import { textOf } from './transcript'
 import workflow from './workflow.md' with { type: 'text' }
@@ -285,8 +285,22 @@ function operation<T extends JsonValue>(api: ToolExecutionApi, context: Context)
   return { env, id, memo, receipt: join(env.cwd, META_DIR, 'ops', `${id}.json`) }
 }
 
-/** The agent's tools, in the order the model is offered them, with the args `ToolArgs` names. */
-export function agentTools({ host, projectOf, signedIn, loginSaves, printer, helperOf, retired }: AgentHost) {
+/** A chat's modeling engine, with the tools of the Blender engine when it is that one (`blenderTools`). */
+export type EngineTools = { engine: Extract<Engine, 'manifold'> } | { engine: Extract<Engine, 'blender'>; tools: readonly ToolRegistration[] }
+
+/**
+ * The agent's tools, in the order the model is offered them. The manifold engine's are exactly the ones `ToolArgs`
+ * names. The Blender engine offers those, then Blender's.
+ */
+export function agentTools(deps: AgentHost, engine: EngineTools & { engine: 'blender' }): readonly ToolRegistration[]
+export function agentTools(deps: AgentHost, engine?: EngineTools & { engine: 'manifold' }): ReturnType<typeof manifoldTools>
+export function agentTools(deps: AgentHost, engine: EngineTools = { engine: 'manifold' }): readonly ToolRegistration[] {
+  const tools = manifoldTools(deps)
+  return engine.engine === 'manifold' ? tools : [...tools, ...engine.tools]
+}
+
+/** The file tools, `run`, `slice`, and the helper, with the args `ToolArgs` names. */
+function manifoldTools({ host, projectOf, signedIn, loginSaves, printer, helperOf, retired }: AgentHost) {
   const read = createReadTool()
   const write = { ...createWriteTool(), replay: 'safe' as const }
   const edit = createEditTool()
