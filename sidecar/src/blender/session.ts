@@ -241,8 +241,14 @@ export class BlenderSession {
     this.current = signal
     signal?.addEventListener('abort', stop, { once: true })
     try {
-      const result = await work()
-      if (!stopCame(signal)) return result
+      try {
+        const result = await work()
+        if (!stopCame(signal)) return result
+      } catch (error) {
+        if (!stopCame(signal)) throw error
+      }
+      // Whether the work returned or threw, a stopped call leaves no Blender of its own: one it rebuilt and published
+      // before it saw the stop is signalled already, and is ended here as well.
       if (this.pair !== undefined) await this.drop(this.pair)
       this.crashed = true
       throw stopped()
@@ -326,8 +332,6 @@ export class BlenderSession {
   private async rebuildNow(): Promise<Called> {
     if (this.closed) return failed(CLOSED)
     if (this.pair !== undefined) await this.drop(this.pair)
-    // An asked rebuild runs the script whatever the last Blender did with it.
-    this.scriptFailed = false
     const started = await this.start('asked')
     if (!started.ok) return started.failed
     return { content: [{ type: 'text', text: started.note }], isError: started.script !== 'ran' }
@@ -338,6 +342,8 @@ export class BlenderSession {
    * a rebuild that fails leaves none.
    */
   private async start(fresh: Fresh): Promise<(Extract<Rebuilt, { ok: true }> & { pair: Pair }) | { ok: false; failed: Called }> {
+    // A close can come while the caller waits, as `rebuild` does for the old pair to end, and nothing starts after it.
+    if (this.closed) return { ok: false, failed: failed(CLOSED) }
     let pair: Pair
     const dir = privateFolder()
     this.folders.add(dir)
@@ -378,8 +384,11 @@ export class BlenderSession {
    * model calls `rebuild` or a later crash runs it again.
    */
   private async rebuildScene(pair: Pair, fresh: Fresh): Promise<Rebuilt> {
-    if (this.scriptFailed) {
-      this.scriptFailed = false
+    // An asked rebuild runs the script whatever the last Blender did with it. Only a Blender that reached the script
+    // settles the failure, so one that could not start keeps it for the next call.
+    const skip = this.scriptFailed && fresh !== 'asked'
+    this.scriptFailed = false
+    if (skip) {
       return { ok: true, script: 'skipped', note: `A new Blender was started with an empty scene. ${SCENE_SCRIPT} failed in the last one, so it was not run again.` }
     }
     const script = join(this.project, SCENE_SCRIPT)

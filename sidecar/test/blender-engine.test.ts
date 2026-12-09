@@ -72,21 +72,25 @@ async function slice(dir: string, inputs: string[], output: string, cache: strin
   return JSON.parse(said) as { ok: true; studio: string; sliced: { parts: number } } | { ok: false; error: string }
 }
 
-/** The plates of a 3MF that carry G-code, and the objects each plate of `slice_info.config` slices. */
-async function platesOf(path: string): Promise<{ gcode: string[]; objects: number[] }> {
+/**
+ * What a 3MF holds for printing: each G-code plate with its size in bytes, and each plate of `slice_info.config` with its
+ * index and the objects it slices.
+ */
+async function platesOf(path: string): Promise<{ gcode: { plate: string; bytes: number }[]; plates: { index: string | null; objects: number }[] }> {
   const read = [
     'import json, re, sys, zipfile',
     'from xml.etree import ElementTree',
     'with zipfile.ZipFile(sys.argv[1]) as z:',
-    '    gcode = sorted(n for n in z.namelist() if re.fullmatch(r"Metadata/plate_\\d+\\.gcode", n))',
+    '    gcode = [{"plate": m.group(1), "bytes": i.file_size} for i in z.infolist() for m in [re.fullmatch(r"Metadata/plate_(\\d+)\\.gcode", i.filename)] if m]',
     '    info = ElementTree.fromstring(z.read("Metadata/slice_info.config"))',
-    'objects = [sum(1 for o in p.iter("object") if o.get("skipped") != "true") for p in info.iter("plate")]',
-    'print(json.dumps({"gcode": gcode, "objects": objects}))',
+    'plates = [{"index": next((m.get("value") for m in p.iter("metadata") if m.get("key") == "index"), None),',
+    '           "objects": sum(1 for o in p.iter("object") if o.get("skipped") != "true")} for p in info.iter("plate")]',
+    'print(json.dumps({"gcode": gcode, "plates": plates}))',
   ].join('\n')
   const child = Bun.spawn(['python3', '-I', '-c', read, path], { stdout: 'pipe', stderr: 'inherit' })
   const [said, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
   expect(code).toBe(0)
-  return JSON.parse(said) as { gcode: string[]; objects: number[] }
+  return JSON.parse(said)
 }
 
 /** The rebuild script a project keeps: one part, sized in mm by its params. */
@@ -103,7 +107,9 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
   const root = mkdtempSync(join(tmpdir(), 'm3d-blender-engine-'))
   const project = join(root, 'project')
   mkdirSync(join(project, 'build'), { recursive: true })
-  let sessions: BlenderSessions
+  let sessions: BlenderSessions | undefined
+  /** The engine's sessions, opened by whichever test runs first, so each test also runs on its own. */
+  const engine = async () => (sessions ??= await BlenderSessions.open({ ...(await installBlenderMcp(mcpDir)), blender: blender!, userResources: join(root, 'blender-user') }))
 
   afterAll(async () => {
     await sessions?.closeAll()
@@ -114,7 +120,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
     'builds and exports a part in mm, refuses a path out of the project, comes back after a crash, and leaves no process behind',
     async () => {
       const mcp = await installBlenderMcp(mcpDir)
-      sessions = await BlenderSessions.open({ ...mcp, blender: blender!, userResources: join(root, 'blender-user') })
+      const sessions = await engine()
       const tools = blenderTools(sessions)
       // `session` and `assets` stay with the adapter: it owns the Blender, and prints need no downloaded textures. The
       // adapter adds its own `rebuild`.
@@ -319,6 +325,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
     async () => {
       const own = join(root, 'rebuilds')
       mkdirSync(join(own, 'build'), { recursive: true })
+      const sessions = await engine()
       const tools = blenderTools(sessions)
       const tool = (name: string) => tools.find((found) => found.name === name)!
       const api = { env: new ProjectEnv({ cwd: own }) } as unknown as ToolExecutionApi
@@ -350,7 +357,8 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       expect(await ended(before.blender)).toBe(true)
       expect(await ended(before.server)).toBe(true)
       expect(await exportedSize('changed.stl')).toEqual([24, 30, 12])
-      expect(said(await tool('scene').execute({}, api, BACKGROUND_CONTEXT))).not.toContain('Stray')
+      const scene = await tool('scene').execute({}, api, BACKGROUND_CONTEXT)
+      expect([scene.isError, said(scene).includes('Part'), said(scene).includes('Stray')]).toEqual([false, true, false])
 
       // A script that fails: `rebuild` returns its error, and no Blender stays with what it half made.
       writeFileSync(join(own, 'build', 'scene.py'), 'import bpy\nbpy.ops.mesh.primitive_cube_add()\nraise ValueError("no such part size")\n')
@@ -377,15 +385,18 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       mkdirSync(join(own, 'build'), { recursive: true })
       writeFileSync(join(own, 'params.json'), JSON.stringify({ width: 20, depth: 30, height: 10 }))
       writeFileSync(join(own, 'build', 'scene.py'), SCENE)
+      const sessions = await engine()
       const session = sessions.of(own)
       expect((await session.rebuild()).isError).toBe(false)
       expect((await session.call('file', { action: 'export', path: join(own, 'export', 'part.stl'), preset: 'print', objects: ['Part'] })).isError).toBe(false)
       const answer = await slice(own, ['export/part.stl'], 'print/part.3mf', join(root, 'presets'))
       if (!answer.ok) throw new Error(`the slice failed: ${answer.error}`)
       expect(answer.sliced.parts).toBe(1)
-      const plates = await platesOf(join(own, 'print', 'part.3mf'))
-      expect(plates.gcode).toEqual(['Metadata/plate_1.gcode'])
-      expect(plates.objects).toEqual([1])
+      // One plate carries G-code, it is not empty, and that same plate slices the one part.
+      const { gcode, plates } = await platesOf(join(own, 'print', 'part.3mf'))
+      expect(gcode).toHaveLength(1)
+      expect(gcode[0]!.bytes).toBeGreaterThan(1000)
+      expect(plates.find((plate) => plate.index === gcode[0]!.plate)?.objects).toBe(1)
       await sessions.close(own)
     },
     300_000,

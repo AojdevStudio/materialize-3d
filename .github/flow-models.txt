@@ -39,3 +39,4 @@ Fails: sidecar/src/blender/flow/BlenderSessionCloseSparesStart.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionStopSparesStart.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionSendAfterStop.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionRebuildKeepsOld.cfg
+Fails: sidecar/src/blender/flow/BlenderSessionRebuildAfterClose.cfg
