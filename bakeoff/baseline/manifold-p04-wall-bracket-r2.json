@@ -1,0 +1,773 @@
+{
+  "schema": 1,
+  "batch": "phase0",
+  "engine": "manifold",
+  "prompt": "p04-wall-bracket",
+  "category": "fit",
+  "run": 2,
+  "settings": {
+    "appCommit": "100e0ce9bde87798f9ddc2b797af81267a9c906f",
+    "model": {
+      "provider": "anthropic",
+      "modelId": "claude-opus-5-5"
+    },
+    "thinking": "high",
+    "helper": null,
+    "printer": {
+      "machine": "Bambu Lab P2S 0.4 nozzle",
+      "process": "0.20mm Standard @BBL P2S",
+      "filament": "Bambu PETG Basic @BBL P2S 0.4 nozzle",
+      "plate": null
+    },
+    "bambuStudio": "02.08.02.61",
+    "python": [
+      {
+        "args": [
+          "run"
+        ],
+        "resolved": {
+          "pip": "26.2.1"
+        },
+        "error": null
+      },
+      {
+        "args": [
+          "run",
+          "--with",
+          "manifold3d",
+          "--with",
+          "numpy",
+          "--with",
+          "pillow"
+        ],
+        "resolved": {
+          "manifold3d": "3.5.5",
+          "pillow": "13.0.0",
+          "numpy": "2.5.5",
+          "pip": "26.2.1"
+        },
+        "error": null
+      }
+    ],
+    "blender": null,
+    "blenderMcp": null
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1",
+      "startedAt": 1796704001923,
+      "endedAt": 1796704064976,
+      "outcome": "scored",
+      "cause": null
+    }
+  ],
+  "outcome": {
+    "ended": "finished",
+    "error": null,
+    "firstMessageAt": 1796704002290,
+    "endedAt": 1796704064976,
+    "wallMinutes": 1.0447666666666666,
+    "turns": 1,
+    "continuations": 0,
+    "modelCalls": 8,
+    "tokens": {
+      "input": 16,
+      "output": 4042,
+      "cacheRead": 57378,
+      "cacheWrite": 6585,
+      "total": 68021
+    },
+    "usageFields": [
+      "input",
+      "output",
+      "cacheRead",
+      "cacheWrite"
+    ],
+    "costUsd": 0.1450596,
+    "toolCalls": {
+      "run": 2,
+      "write": 2,
+      "read": 1,
+      "slice": 1
+    }
+  },
+  "artifacts": {
+    "dir": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1",
+    "project": "2026-12-07-make-an-l-shaped-shelf-bracket-the-wall",
+    "stl": {
+      "bracket.stl": "45942f2964cb6394f5cbad90728319ebb46d303c486c1f25c128204c56e158f1"
+    },
+    "print": "d92796f6d02e3cc594b774c8b1c7dae162d8cb658f372dcc3b6560fd852aa880",
+    "transcript": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1/transcript.json"
+  },
+  "gate": {
+    "pass": true,
+    "caps": {
+      "pass": true,
+      "detail": {
+        "ended": "finished",
+        "wallMinutes": 1.0447666666666666,
+        "modelCalls": 8,
+        "tokens": 68021
+      }
+    },
+    "files": {
+      "pass": true,
+      "detail": {
+        "missing": []
+      }
+    },
+    "closed": {
+      "pass": true,
+      "detail": {
+        "bracket.stl": {
+          "pass": true,
+          "status": "NoError",
+          "volume": 24715.19028525968,
+          "components": 1,
+          "positive_components": 1,
+          "component_volumes": [
+            24715.190285259683
+          ]
+        }
+      }
+    },
+    "printable": {
+      "pass": true,
+      "detail": {
+        "slicer": {
+          "ok": true,
+          "sliced": {
+            "filamentGrams": 15.44,
+            "output": "scorer.3mf",
+            "parts": 1,
+            "plate": "Textured PEI Plate",
+            "printSeconds": 4593
+          },
+          "studio": "02.08.02.61"
+        },
+        "threemf": {
+          "sha256": "047999ddf0a6b0bd2294fccad8728aad6555038e7a4510586ed8b7f554688163",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "delivered": {
+      "pass": true,
+      "detail": {
+        "operation": "9d88d4755b6f64fd150c94498a5685e0",
+        "inputs": [
+          "bracket.stl"
+        ],
+        "sameInputs": true,
+        "inputsUnchanged": true,
+        "outputUnchanged": true,
+        "threemf": {
+          "sha256": "d92796f6d02e3cc594b774c8b1c7dae162d8cb658f372dcc3b6560fd852aa880",
+          "error": null,
+          "gcodePlates": [
+            "Metadata/plate_1.gcode"
+          ],
+          "plates": [
+            {
+              "index": "1",
+              "objects": 1
+            }
+          ],
+          "objects": 1
+        }
+      }
+    },
+    "boundary": {
+      "pass": true,
+      "detail": {
+        "changes": [
+          {
+            "path": "bracket.stl",
+            "tool": "run",
+            "operation": "cc287d4c038eeb3a6bbfb6491c2f2972",
+            "at": 1796704048673,
+            "exempt": false,
+            "allowed": true
+          },
+          {
+            "path": "print/p04-wall-bracket.3mf",
+            "tool": "slice",
+            "operation": "9d88d4755b6f64fd150c94498a5685e0",
+            "at": 1796704058100,
+            "exempt": true,
+            "allowed": true
+          }
+        ]
+      }
+    }
+  },
+  "probes": [
+    {
+      "part": "bracket.stl",
+      "probe": "bbox",
+      "spec": {
+        "probe": "bbox",
+        "expect": [
+          30,
+          80,
+          60
+        ],
+        "tol": 0.3
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "x",
+          "measured": 30,
+          "expect": 30,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "y",
+          "measured": 80,
+          "expect": 80,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "z",
+          "measured": 60,
+          "expect": 60,
+          "error": 0,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "base_area",
+      "spec": {
+        "probe": "base_area",
+        "min_area": 2000
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "area",
+          "measured": 2275.783392204033,
+          "expect": 2000,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "holes",
+      "spec": {
+        "probe": "holes",
+        "section": {
+          "z": 2.5
+        },
+        "diameter_range": [
+          3.5,
+          6
+        ],
+        "count": 2,
+        "diameter": 4.5,
+        "centers": [
+          [
+            0,
+            15
+          ],
+          [
+            0,
+            -35
+          ]
+        ],
+        "tol": {
+          "diameter": 0.15,
+          "centers": 0.2
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "count",
+          "measured": 2,
+          "expect": 2,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[0]",
+          "measured": 4.482529673247713,
+          "expect": 4.5,
+          "error": -0.01747032675228688,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[1]",
+          "measured": 4.4825300772143,
+          "expect": 4.5,
+          "error": -0.017469922785699588,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[0]",
+          "measured": [
+            -0.00009478492158010573,
+            14.999970919632148
+          ],
+          "expect": [
+            0,
+            15
+          ],
+          "error": 0.00009914559573364533,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[1]",
+          "measured": [
+            -0.00009474706028661724,
+            -35.00002900308982
+          ],
+          "expect": [
+            0,
+            -35
+          ],
+          "error": 0.00009908675316176658,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "holes",
+      "spec": {
+        "probe": "holes",
+        "section": {
+          "z": 0.5
+        },
+        "diameter_range": [
+          6,
+          10
+        ],
+        "count": 2,
+        "diameter": 8,
+        "centers": [
+          [
+            0,
+            15
+          ],
+          [
+            0,
+            -35
+          ]
+        ],
+        "tol": {
+          "diameter": 0.3,
+          "centers": 0.3
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "count",
+          "measured": 2,
+          "expect": 2,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[0]",
+          "measured": 7.993429708789622,
+          "expect": 8,
+          "error": -0.006570291210378443,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[1]",
+          "measured": 7.9934300746931894,
+          "expect": 8,
+          "error": -0.006569925306810553,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[0]",
+          "measured": [
+            0.00010582008904981558,
+            14.999942725304185
+          ],
+          "expect": [
+            0,
+            15
+          ],
+          "error": 0.00012032573302147762,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[1]",
+          "measured": [
+            0.00010594836574262593,
+            -35.0000572865475
+          ],
+          "expect": [
+            0,
+            -35
+          ],
+          "error": 0.00012044419756986505,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "holes",
+      "spec": {
+        "probe": "holes",
+        "section": {
+          "z": 1.5
+        },
+        "diameter_range": [
+          5,
+          7.5
+        ],
+        "count": 2,
+        "diameter": 6,
+        "centers": [
+          [
+            0,
+            15
+          ],
+          [
+            0,
+            -35
+          ]
+        ],
+        "tol": {
+          "diameter": 0.3,
+          "centers": 0.3
+        }
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "count",
+          "measured": 2,
+          "expect": 2,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[0]",
+          "measured": 5.995080936319387,
+          "expect": 6,
+          "error": -0.004919063680612901,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "diameter[1]",
+          "measured": 5.995081001320243,
+          "expect": 6,
+          "error": -0.004918998679756648,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[0]",
+          "measured": [
+            0.00005329655289894836,
+            14.999839915360091
+          ],
+          "expect": [
+            0,
+            15
+          ],
+          "error": 0.0001687234852815951,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center[1]",
+          "measured": [
+            0.00005332699346521599,
+            -35.00016007659284
+          ],
+          "expect": [
+            0,
+            -35
+          ],
+          "error": 0.00016872546875858015,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "hole_circle",
+      "spec": {
+        "probe": "hole_circle",
+        "section": {
+          "y": 35.3
+        },
+        "near": [
+          0,
+          40
+        ],
+        "diameter": 4.5,
+        "center": [
+          0,
+          40
+        ],
+        "tol": 0.2
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "diameter",
+          "measured": 4.4825135390627855,
+          "expect": 4.5,
+          "error": -0.01748646093721451,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center",
+          "measured": [
+            -0.00007789090269849168,
+            39.999971585098834
+          ],
+          "expect": [
+            0,
+            40
+          ],
+          "error": 0.00008291199751225682,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "hole_circle",
+      "spec": {
+        "probe": "hole_circle",
+        "section": {
+          "y": 39.7
+        },
+        "near": [
+          0,
+          40
+        ],
+        "diameter": 4.5,
+        "center": [
+          0,
+          40
+        ],
+        "tol": 0.2
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "diameter",
+          "measured": 4.482507129370181,
+          "expect": 4.5,
+          "error": -0.017492870629818746,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        },
+        {
+          "name": "center",
+          "measured": [
+            -0.00006568372975486098,
+            39.999966189426445
+          ],
+          "expect": [
+            0,
+            40
+          ],
+          "error": 0.00007387494323947377,
+          "unit": "mm",
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 10
+        },
+        "point": [
+          -13.5,
+          25
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    },
+    {
+      "part": "bracket.stl",
+      "probe": "point_inside",
+      "spec": {
+        "probe": "point_inside",
+        "section": {
+          "z": 10
+        },
+        "point": [
+          13.5,
+          25
+        ],
+        "expect": true
+      },
+      "pass": true,
+      "missing": 0,
+      "values": [
+        {
+          "name": "inside",
+          "measured": true,
+          "expect": true,
+          "error": null,
+          "unit": null,
+          "pass": true,
+          "missing": false
+        }
+      ],
+      "detail": null
+    }
+  ],
+  "scores": {
+    "F": 1,
+    "passed": 9,
+    "probes": 9,
+    "missing": 0,
+    "dimension": {
+      "count": 19,
+      "median": 0.0001687234852815951,
+      "worst": 0.017492870629818746
+    },
+    "angle": {
+      "count": 0,
+      "worst": null
+    },
+    "E": 0.976782962962963,
+    "V": null,
+    "judges": [],
+    "score": null
+  },
+  "renders": [
+    {
+      "view": "front",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1/renders/front.png",
+      "sha256": "773fef3f2b756068c49f8b4b9fecdf5dbea892ecf9eeb5ac06d750becf8c56ab"
+    },
+    {
+      "view": "right",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1/renders/right.png",
+      "sha256": "2d52368ec22c5245447a2aa52c174e8af59be44847910c9c9f9d0a45f40c782b"
+    },
+    {
+      "view": "top",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1/renders/top.png",
+      "sha256": "0e16bc1152d968eec8c9d09a47a4c7390036ccb245d02b2686a922bfe21389de"
+    },
+    {
+      "view": "underside",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1/renders/underside.png",
+      "sha256": "a56d82e94b3f4dfb5d85ac3378607032c923527ecf0c512a3c62bdf92831091c"
+    },
+    {
+      "view": "isometric",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1/renders/isometric.png",
+      "sha256": "10925241eca23a7eea9d024fbfa37b8ec474001a287e3e625104bbfed8bd0064"
+    },
+    {
+      "view": "three_quarter",
+      "path": "/home/aojlinuxdev/scratch/20261207-blender-bakeoff/phase0/manifold/p04-wall-bracket/2/attempt-1/renders/three_quarter.png",
+      "sha256": "654b98763078d5651efe7b3a6fd7fed9f27912d183f3a8278dcd7da349f5e450"
+    }
+  ],
+  "scorer": {
+    "python": "3.13.15",
+    "manifold3d": "3.5.5",
+    "numpy": "2.5.5"
+  }
+}
