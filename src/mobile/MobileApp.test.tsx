@@ -1477,11 +1477,13 @@ describe('a draft and the link to the computer', () => {
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     const answer = { id: 2, kind: 'assistant', text: 'Here is the clip.', calls: [], model: { provider: 'faux', modelId: 'faux-a' } }
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 6 } })
-    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
-    // The held read answers with the chat as it was before the turn ended.
+    // The ends wait for the first read, since an event holds only the entries new since the last one.
+    expect(screen.queryByText('Here is the clip.')).toBeNull()
+    // The held read answers with the chat as it was before the turn ended, and the ends join it.
     release()
     expect(await screen.findByText('Draw it')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
   })

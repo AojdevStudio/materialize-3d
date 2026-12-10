@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ChatEntry, ChatView, MobileChat, ModelChoice } from '../../sidecar/src/protocol'
@@ -30,10 +31,19 @@ const handedOff = (at: number, lead: ModelChoice, helper: ModelChoice): ChatEntr
 const saved: ChatView = { project: 'bracket', entries: [...handedOff(1, ASTRA, SOL), ...handedOff(10, SOL, ASTRA)], running: false, waiting: null, turn: null, handoffs: [], seq: 1 }
 const chat: MobileChat = { id: 'bracket', title: 'Shelf bracket', createdMs: 0, lead: SOL, helper: ASTRA, status: { running: false, printed: false, printFiles: 0, lastMs: 0 } }
 
+/** The computer's answer to each read of the whole chat. A test can hold it or change it. */
+let readChat = async () => Response.json(saved)
+/** Counts the reads of the chat's model files. */
+let fileReads = 0
+afterEach(() => {
+  readChat = async () => Response.json(saved)
+  fileReads = 0
+})
+
 vi.stubGlobal('fetch', async (url: string) => {
   const path = url.replace('m3dremote://localhost', '')
-  if (path === '/api/v1/chats/bracket') return Response.json(saved)
-  if (path === '/api/v1/chats/bracket/files') return Response.json([])
+  if (path === '/api/v1/chats/bracket') return readChat()
+  if (path === '/api/v1/chats/bracket/files') return (fileReads += 1), Response.json([])
   if (path === '/api/v1/models') return Response.json([{ ...ASTRA, name: 'GPT 6 Astra', description: '' }, { ...SOL, name: 'GPT 6.1 Sol', description: '' }])
   return new Response('Not found', { status: 404 })
 })
@@ -100,6 +110,56 @@ describe('ChatScreen', () => {
     await screen.findAllByTestId('handoff')
     fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false))
+  })
+
+  it('holds a change heard while the chat loads, so the change alone never shows as the whole chat', async () => {
+    // A chat event carries only the entries that are new since the last one, so on its own it is not the chat.
+    let answer = (_: Response) => {}
+    readChat = () => new Promise((resolve) => (answer = resolve))
+    const heard: ((change: ChatView) => void)[] = []
+    const sender = new Sender('bracket', 'connected', () => {})
+    const live: Session = { link: 'connected', sends: 0, reconnects: 0, listen: (hear) => (heard.push(hear), () => {}), sender: () => sender }
+    // As the phone app runs it, so each effect runs, cleans up, and runs again.
+    render(
+      <StrictMode>
+        <SessionContext.Provider value={live}>
+          <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+        </SessionContext.Provider>
+      </StrictMode>,
+    )
+    const asked = { id: 40, kind: 'user' as const, text: 'Make it thicker', images: [], files: [] }
+    await waitFor(() => expect(heard).not.toHaveLength(0))
+    act(() => heard.forEach((hear) => hear({ ...saved, entries: [asked], seq: 5 })))
+    expect(screen.queryByText('Make it thicker')).toBeNull()
+
+    // The read lands, and the change joins it.
+    await act(async () => answer(Response.json(saved)))
+    await screen.findByText('Make it thicker')
+    expect(screen.getAllByText('Check the fit')).not.toHaveLength(0)
+  })
+
+  it('takes a whole read of the chat over the view it shows, so a turn that ended reads the model files again', async () => {
+    // A computer whose clock went back across a restart can number a fresh read like the view on screen.
+    readChat = async () => Response.json({ ...saved, running: true, seq: 100 })
+    const sender = new Sender('bracket', 'connected', () => {})
+    const live = (reconnects: number): Session => ({ link: 'connected', sends: 0, reconnects, listen: () => () => {}, sender: () => sender })
+    const { rerender } = render(
+      <SessionContext.Provider value={live(0)}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    await screen.findAllByTestId('handoff')
+    await waitFor(() => expect(fileReads).toBe(1))
+
+    // The link comes back, and the chat's read says the turn ended, with the same seq.
+    readChat = async () => Response.json({ ...saved, running: false, seq: 100 })
+    rerender(
+      <SessionContext.Provider value={live(1)}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    // One read for the link that came back, and one for the turn that ended.
+    await waitFor(() => expect(fileReads).toBe(3))
   })
 
   it('brings a reply that came on the Model tab into view on the way back, and keeps the place when nothing came', async () => {

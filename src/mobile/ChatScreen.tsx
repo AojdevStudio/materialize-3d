@@ -4,7 +4,7 @@ import { ChatView } from '../studio/Chat'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
 import { Handoff } from '../studio/Trace'
-import { merge } from '../studio/chatView'
+import { openChat } from '../studio/openChat'
 import { buildChat, type HandoffItem } from '../studio/transcript'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
@@ -133,7 +133,31 @@ export default function ChatScreen({
     }
   }, [sender])
 
-  useEffect(() => listen((change) => change.project === chat.id && setView((shown) => merge(shown, change))), [listen, chat.id])
+  // The desktop's open chat owns the chat's reads and the changes heard for it: a change heard while a read is out
+  // waits for it, and a whole read takes the place of the view on screen. A read's words show as the error.
+  const chatReads = useMemo(
+    () =>
+      openChat({
+        read: (project) => remoteJson<SavedChat>(chatPath(project)).catch((err: unknown) => Promise.reject(errorText(err))),
+        show: (shown, recovered) => {
+          setView(shown)
+          sender.setRunning(shown.running, shown.seq)
+          setError((error) => (recovered !== null && error === recovered ? null : error))
+        },
+        fail: setError,
+      }),
+    [sender],
+  )
+  /** The chat `chatReads` opened. A closed one opens again on the next read, as when React runs the effects twice. */
+  const opened = useRef<string | null>(null)
+  useEffect(
+    () => () => {
+      chatReads.close()
+      opened.current = null
+    },
+    [chatReads],
+  )
+  useEffect(() => listen(chatReads.heard), [listen, chatReads])
 
   // The sender holds whether the turn runs, from the chat's events and whole reads, so Send and the send agree.
   const running = useSyncExternalStore(sender.subscribe, sender.running)
@@ -145,20 +169,17 @@ export default function ChatScreen({
   const [tries, setTries] = useState(0)
 
   // The chat is read whole each time the link comes up, since its changes while the link was down were not heard, and
-  // after each message the computer took from this device. The transcript and the models both roles offer load apart
-  // from the model files, so one failing leaves the others on screen.
+  // after each message the computer took from this device. The first read opens it. The transcript and the models both
+  // roles offer load apart from the model files, so one failing leaves the others on screen.
+  useEffect(() => {
+    if (link !== 'connected') return
+    if (opened.current === chat.id) chatReads.reload()
+    else chatReads.open((opened.current = chat.id))
+  }, [chatReads, chat.id, link, sends, reconnects, tries])
+
   useEffect(() => {
     if (link !== 'connected') return
     let current = true
-    remoteJson<SavedChat>(chatPath(chat.id)).then(
-      (opened) => {
-        if (!current) return
-        setView((shown) => merge(shown, opened))
-        sender.setRunning(opened.running, opened.seq)
-        setError(null)
-      },
-      (err) => current && setError(errorText(err)),
-    )
     remoteJson<ModelOption[]>('/api/v1/models').then(
       (offered) => {
         if (!current) return
