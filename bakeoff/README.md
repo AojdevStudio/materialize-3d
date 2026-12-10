@@ -14,7 +14,7 @@ bakeoff/src/batch.ts ── spawns ──> sidecar/src/headless.ts   (the app's 
                        ──> bakeoff-slice again: the scorer's own printable check
 ```
 
-- **Observer.** `headless.ts` wraps each tool. It writes the sha256 of every mesh file when each call starts and when it ends, which is how the engine boundary is checked. It also copies every committed transcript entry into `observe.jsonl`.
+- **Observer.** `headless.ts` runs tool calls in order for both engines so each mesh change has one writer. It hashes every mesh file when a call starts and ends. It also copies each committed transcript entry into `observe.jsonl`. The desktop app allows parallel calls, so its run times can differ.
 - **Host log.** The harness records every slice it answered, with each input's and the output's sha256 at slice time, in `host.jsonl`. Gate item 5 reads it.
 - **Login.** The machine's own Anthropic login comes from `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`. It is set with the app's `auth.setKey` in each run's fresh app data. Its keychain lives in the harness's memory only.
 
@@ -38,7 +38,7 @@ bun bakeoff/src/judge.ts packets --records <phase2 records> --out <packets>     
 bun bakeoff/src/judge.ts import --records <phase2 records> --key <packets>/key.json --scores <scores folder>   # each score file names key.sha256
 ```
 
-`--engine both` shuffles both engines' slots into one list (rules section 11), and they share the 3 running slots and the reruns. A Blender run uses Blender 5.2.3 at `~/.local/bin/blender` (or `BAKEOFF_BLENDER`), which must also be the `blender` on PATH, as the sidecar starts that one. The pinned rust-blender-mcp is installed and checked in `~/.cache/materialize-3d/blender-mcp` (or `BAKEOFF_BLENDER_MCP`). The preflight starts Blender once with the pinned bridge, and the app's sidecar must report nothing the Blender engine lacks. Each Blender record carries the Blender and rust-blender-mcp versions.
+`--engine both` shuffles the slots into one list and runs at most three at once. Both engines follow the same rerun rules. Blender 5.2.3 at `~/.local/bin/blender` (or `BAKEOFF_BLENDER`) must match the `blender` on PATH. The preflight checks the pinned rust-blender-mcp in `~/.cache/materialize-3d/blender-mcp` (or `BAKEOFF_BLENDER_MCP`). It starts Blender and makes a scene call through the app's bridge. Each Blender record carries both version numbers.
 
 A batch runs on one app commit. The records in `bakeoff/baseline` are the phase0 batch on 100e0ce, so a new run takes a new batch name and records folder, and a batch refuses records or slot folders from another commit.
 
