@@ -44,10 +44,7 @@ Follow the shared verification skill for `m3d.sh record start`, `m3d.sh record s
   - Kill a whole process group (`kill -- -<pgid>` or `pkill -g <pgid>`) only for a group you created yourself, for example with `setsid`, so that every member is a descendant of your own command. Kill a parent's children (`pkill -P <ppid>`) only when you started that parent and it runs only your work.
   - Never kill the group or children of a shared parent, such as a terminal server, an agent runtime, or a CI runner. A process from another worktree can join it after you check and before the kill runs. When you are not sure, kill each checked PID on its own.
 
-<!-- pr-kit:start -->
 ## Pull requests
 
-- Open every PR with `.claude/skills/open-pr/SKILL.md` and land it with `.claude/skills/land-pr/SKILL.md`. Read the full skill before use.
-- The PR body has six fixed sections: Problem, Change, Flow, Proof, Review, Merge danger. CI runs every TLA+ model in `.github/flow-models.txt` at the head. Flow names the entries the PR adds or changes, or says `None: <reason>`. Merge danger names the door and the blast radius.
-- The open-pr gate and the `pr-kit` CI check refuse a body that breaks the contract. Fix the body. Never route around either.
-<!-- pr-kit:end -->
+- A PR body says what changed and why, and gives the proof: the check that failed before the change and passes after it, plus the media the PR proof policy above asks for.
+- The `Flow models` CI job runs every TLA+ model in `.github/flow-models.txt` on every PR (`scripts/ci/flow-models.ts`). Each Passes config must hold and each Fails config must break. When a change touches a flow whose steps can run in another order (async work, retries, restarts, two devices, two processes), add or update its model and list entry in the same PR.
