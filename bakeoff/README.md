@@ -30,11 +30,15 @@ Bambu Studio 02.08.02.61 comes from `scripts/ci/install-bambu-linux.sh`, with `R
 
 ```bash
 bun bakeoff/src/batch.ts --batch phase0-rerun --engine manifold --records ~/scratch/phase0-rerun-records   # a fresh batch, resumes where it stopped
+bun bakeoff/src/batch.ts --batch phase2 --engine both --records ~/scratch/phase2-records   # Phase 2: both engines' slots in one seeded order
+bun bakeoff/src/batch.ts --batch phase2 --engine both --records ~/scratch/phase2-records --limit 0   # the preflight alone, no login, no run
 bun bakeoff/src/render.ts --records ~/scratch/phase0-rerun-records                     # Blender 5.2.3, shared renderer
 bun bakeoff/src/scorecard.ts --records bakeoff/baseline                               # the checked-in baseline, from its records alone
 bun bakeoff/src/judge.ts packets --records <phase2 records> --out <packets>            # Phase 2: blind packets
 bun bakeoff/src/judge.ts import --records <phase2 records> --key <packets>/key.json --scores <scores folder>   # each score file names key.sha256
 ```
+
+`--engine both` shuffles both engines' slots into one list (rules section 11), and they share the 3 running slots and the reruns. A Blender run uses Blender 5.2.3 at `~/.local/bin/blender` (or `BAKEOFF_BLENDER`), which must also be the `blender` on PATH, as the sidecar starts that one. The pinned rust-blender-mcp is installed and checked in `~/.cache/materialize-3d/blender-mcp` (or `BAKEOFF_BLENDER_MCP`). The preflight starts Blender once with the pinned bridge, and the app's sidecar must report nothing the Blender engine lacks. Each Blender record carries the Blender and rust-blender-mcp versions.
 
 A batch runs on one app commit. The records in `bakeoff/baseline` are the phase0 batch on 100e0ce, so a new run takes a new batch name and records folder, and a batch refuses records or slot folders from another commit.
 

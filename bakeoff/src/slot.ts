@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CONTINUE, firstMessage, LEAD, MAX_CONTINUATIONS, MODEL_CALL_CAP, PRINTER, type Prompt, THINKING, TOKEN_CAP, WALL_CAP_MS } from './frozen'
 import { firstCrossing, modelCalls, readObserve } from './observe'
+import type { Engine } from './seed'
 import { type ChatState, Sidecar, type SliceReceipt } from './sidecar'
 
 /** A fault of the harness's own setup. It stops the batch instead of using up a slot's reruns. */
@@ -52,13 +53,15 @@ export interface SlotEnv {
   bambuCli: string
   presetCache: string
   appVersion: string
+  /** The pinned rust-blender-mcp folder the sidecar gets, or null when the batch runs no Blender slot. */
+  blenderMcp: string | null
   /** Checks gate items 2 and 5 between turns, for the continuation rule. */
   delivered(projectDir: string, receipts: readonly SliceReceipt[]): Promise<boolean>
 }
 
 type TurnEnd = { kind: 'idle'; state: ChatState } | { kind: 'cap'; ended: Ended } | { kind: 'exited'; code: number }
 
-export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotEnv, log: (line: string) => void): Promise<Attempt> {
+export async function runAttempt(prompt: Prompt, engine: Engine, paths: AttemptPaths, env: SlotEnv, log: (line: string) => void): Promise<Attempt> {
   mkdirSync(paths.data, { recursive: true })
   mkdirSync(paths.projects, { recursive: true })
   const sidecar = new Sidecar({
@@ -69,6 +72,7 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
     presetCache: env.presetCache,
     bambuCli: env.bambuCli,
     appVersion: env.appVersion,
+    blenderMcp: env.blenderMcp,
   })
   try {
     await Promise.race([sidecar.ready(), Bun.sleep(60_000).then(() => Promise.reject(new Error('the sidecar was not ready in 60 s')))])
@@ -155,8 +159,10 @@ export async function runAttempt(prompt: Prompt, paths: AttemptPaths, env: SlotE
       const { rev } = await sidecar.call<{ rev: number }>('drafts.set', { key: 'new', text: firstMessage(prompt), attachments: [] })
       // The wall time starts with the send of the first message.
       firstMessageAt = Date.now()
-      const sent = await sidecar.call<{ project: { id: string } }>('chat.send', { key: 'new', rev, pair: { lead: LEAD, helper: null } })
-      log(`sent the first message to project ${sent.project.id}`)
+      // The start screen's send carries the engine the new chat builds with, as the window's does.
+      const sent = await sidecar.call<{ project: { id: string; engine: Engine } }>('chat.send', { key: 'new', rev, pair: { lead: LEAD, helper: null }, engine })
+      if (sent.project.engine !== engine) throw new StopBatch(`the chat builds with ${sent.project.engine}, not the slot's ${engine}`)
+      log(`sent the first message to project ${sent.project.id} on ${engine}`)
       return sent.project.id
     })
     const projectDir = () => join(paths.projects, project)

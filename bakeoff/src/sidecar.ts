@@ -70,6 +70,9 @@ export interface SidecarOptions {
   presetCache: string
   bambuCli: string
   appVersion: string
+  /** The folder of the pinned rust-blender-mcp server and bridge, as the app bundles them beside its sidecar. Null
+   * leaves the Blender engine off. */
+  blenderMcp: string | null
 }
 
 type Waiter = { resolve(value: unknown): void; reject(error: Error): void }
@@ -97,7 +100,10 @@ export class Sidecar {
       if (value !== undefined) env[name] = value
     }
     this.#process = Bun.spawn(
-      ['bun', HEADLESS, '--observe', options.observe, '--data', options.data, '--projects', options.projects, '--app-version', options.appVersion],
+      [
+        'bun', HEADLESS, '--observe', options.observe, '--data', options.data, '--projects', options.projects, '--app-version', options.appVersion,
+        ...(options.blenderMcp === null ? [] : ['--blender-mcp', options.blenderMcp]),
+      ],
       { cwd: join(REPO_DIR, 'sidecar'), env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
     )
     this.exited = this.#process.exited
