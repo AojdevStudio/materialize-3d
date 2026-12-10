@@ -46,3 +46,4 @@ Model: sidecar/src/flow/StartEngine.tla
 Passes: sidecar/src/flow/StartEngineHolds.cfg
 Fails: sidecar/src/flow/StartEngineTrustRead.cfg
 Fails: sidecar/src/flow/StartEngineAlwaysFirst.cfg
+Fails: sidecar/src/flow/StartEngineCheckBeforeFirst.cfg

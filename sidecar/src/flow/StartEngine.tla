@@ -23,7 +23,7 @@ CONSTANTS
   Engines,  \* the engines a chat can build with
   Mutant    \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "trust-read", "always-first"}
+Mutants == {"none", "trust-read", "always-first", "check-before-first"}
 ASSUME Mutant \in Mutants
 
 VARIABLES
@@ -57,7 +57,9 @@ DeskCommit ==
   /\ desk' = "done"
   /\ LET first == IF Mutant = "always-first" THEN TRUE ELSE turns = <<>>
          now == IF first \/ Mutant = "trust-read" THEN deskRuns ELSE engine
-     IN IF Mutant = "trust-read" \/ now = deskRuns
+         \* "check-before-first" checks the read engine against the project's before the first message changes it.
+         checkedOn == IF Mutant = "check-before-first" THEN engine ELSE now
+     IN IF Mutant = "trust-read" \/ checkedOn = deskRuns
         THEN /\ engine' = now
              /\ turns' = Append(turns, deskRuns)
         ELSE UNCHANGED <<engine, turns>>
@@ -90,7 +92,7 @@ TypeOK ==
 \* Every message in the chat ran on the engine the project builds with, so the engine never changes after the first.
 TurnsOnEngine == \A i \in 1..Len(turns) : turns[i] = engine
 
-\* A retry that goes out first runs the engine it carries.
-FirstRunsPick == (Len(turns) > 0 /\ desk = "done" /\ phone /= "done") => turns[1] = pick
+\* A retry that commits before the phone's send goes out, and runs the engine it carries.
+FirstRunsPick == (desk = "done" /\ phone /= "done") => (Len(turns) > 0 /\ turns[1] = pick)
 
 =============================================================================
