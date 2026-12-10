@@ -121,28 +121,36 @@ export async function runAttempt(prompt: Prompt, engine: Engine, paths: AttemptP
       const check = (s: ChatState) => {
         const sent = s.entries.find((e) => e.kind === 'user' && e.id > before)
         if (sent === undefined || s.running) return
-        if (s.waiting !== null || s.entries.some((e) => e.kind === 'assistant' && e.id > sent.id) || answered(sent.id)) {
-          lastTurnEndedAt = Date.now()
-          idle.resolve({ kind: 'idle', state: s })
+        try {
+          if (s.waiting !== null || s.entries.some((e) => e.kind === 'assistant' && e.id > sent.id) || answered(sent.id)) {
+            lastTurnEndedAt = Date.now()
+            idle.resolve({ kind: 'idle', state: s })
+          }
+        } catch (error) {
+          idle.reject(error)
         }
       }
-      watchers.add(check)
       project = await send()
       turns++
+      watchers.add(check)
       if (latest !== undefined) check(latest)
-      const caps = new Promise<TurnEnd>((resolve) => {
-        const tick = setInterval(() => {
-          if (latest !== undefined) check(latest)
+      const capReached = Promise.withResolvers<TurnEnd>()
+      const tick = setInterval(() => {
+        if (latest !== undefined) check(latest)
+        try {
           const cap = crossed(Date.now())
-          if (cap !== null) resolve({ kind: 'cap', ended: cap })
-        }, 1000)
-        void idle.promise.finally(() => clearInterval(tick))
-      })
+          if (cap !== null) capReached.resolve({ kind: 'cap', ended: cap })
+        } catch (error) {
+          capReached.reject(error)
+        }
+      }, 1000)
       const exited = sidecar.exited.then((code): TurnEnd => ({ kind: 'exited', code }))
-      const end = await Promise.race([idle.promise, caps, exited])
-      watchers.delete(check)
-      idle.resolve(end)
-      return end
+      try {
+        return await Promise.race([idle.promise, capReached.promise, exited])
+      } finally {
+        clearInterval(tick)
+        watchers.delete(check)
+      }
     }
 
     /** The cap the run crossed by `now`, if any (rules section 1). */
