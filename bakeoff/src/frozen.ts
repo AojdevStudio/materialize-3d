@@ -9,7 +9,7 @@ export const REPO_DIR = join(BAKEOFF_DIR, '..')
 
 /** The sha256 of each frozen file, as the cycle's summary records them. */
 export const FROZEN = {
-  'rules.md': 'ab6d1450b135f36f4fd0ecd31787c83dae1103a07fa9650c264afb33d30c2a8c',
+  'rules.md': '25f5685ca3db25e80ed175606010dc39de2bd0fc63c547fee4c230a17bdb9a50',
   'prompts.json': 'e9637440291524e451dc868d578b95c8980b9654d01fc2e08cedfa04be0f8fe0',
 } as const
 

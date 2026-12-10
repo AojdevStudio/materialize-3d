@@ -53,7 +53,12 @@ export function parseObserve(text: string): ObserveLine[] {
   return out
 }
 
-export const readObserve = (path: string) => (existsSync(path) ? parseObserve(readFileSync(path, 'utf8')) : [])
+export function readObserve(path: string): ObserveLine[] {
+  if (!existsSync(path)) return []
+  const text = readFileSync(path, 'utf8')
+  // A read can overtake an append. The newline commits the record, even if the JSON before it looks complete.
+  return parseObserve(text.slice(0, text.lastIndexOf('\n') + 1))
+}
 
 /** Usage as Pi reports it on an assistant message. Fields Pi left out are absent. */
 export interface Usage {

@@ -55,6 +55,20 @@ test('a mesh that changed while no call ran fails the boundary', () => {
   expect(boundary(lines, ENGINE_TOOLS.manifold).pass).toBe(false)
 })
 
+test('an overlapping Blender call cannot take credit for a mesh that run may have written', () => {
+  const meshes = { 'cap.stl': 'x' }
+  const lines: ObserveLine[] = [
+    { t: 'start', callId: 'r', operation: 'r', name: 'run', args: {}, meshes: {}, at: 0 },
+    { t: 'start', callId: 'b', operation: 'b', name: 'file', args: {}, meshes: {}, at: 1 },
+    { t: 'end', callId: 'r', operation: 'r', name: 'run', isError: false, meshes, at: 2 },
+    { t: 'end', callId: 'b', operation: 'b', name: 'file', isError: false, meshes, at: 3 },
+  ]
+  expect(boundary(lines, ENGINE_TOOLS.blender)).toMatchObject({
+    pass: false,
+    changes: [{ path: 'cap.stl', tool: 'run' }],
+  })
+})
+
 const call = (id: string, name: string, args: unknown, at: number, before: Record<string, string>, after: Record<string, string>, isError = false): ObserveLine[] => [
   { t: 'start', callId: id, operation: id, name, args, meshes: before, at },
   { t: 'end', callId: id, operation: id, name, isError, meshes: after, at: at + 1 },

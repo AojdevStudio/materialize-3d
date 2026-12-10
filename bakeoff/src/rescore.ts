@@ -51,6 +51,9 @@ async function main() {
         run: record.run,
         appCommit: record.settings.appCommit,
         bambuStudio: record.settings.bambuStudio,
+        // The versions the run used, kept as recorded. A record from before they were kept has null.
+        blender: record.settings.blender,
+        blenderMcp: record.settings.blenderMcp,
         bambuCli: cli,
         presetCache: join(SCRATCH, record.batch, 'preset-cache'),
         attempts: record.attempts,

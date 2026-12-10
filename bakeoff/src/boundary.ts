@@ -3,18 +3,22 @@
  * geometry tool. A mesh file created or changed by any other tool fails it. `print/` 3MF files that `slice` wrote are
  * exempt.
  *
- * The observer hashed every mesh file when each tool call started and when it ended. Pi runs a step's calls in parallel,
- * so a change seen inside one call's window may be another call's:
+ * The observer hashes every mesh file at the start and end of each serial tool call. Phase 0 logs can overlap:
  * - A file tool that succeeded on a mesh path wrote that mesh, so it fails the boundary, whatever else ran beside it.
  *   A file tool that failed wrote nothing.
  * - A `print/` 3MF change inside a slice's window is the slice's own: its output, or Bambu's staging file beside it.
+ * - If a forbidden `run` could have made a mesh, an overlapping Blender call cannot clear the gate for it.
  * - Any other change goes to an engine tool whose window saw it, else to the call itself.
  * - A change seen while no call ran goes to no tool, and fails.
  */
 import { normalize } from 'node:path'
+import { BLENDER_AGENT_TOOLS } from '../../sidecar/src/blender/pins'
 import type { CallEnd, CallStart, ObserveLine } from './observe'
 
-export const ENGINE_TOOLS = { manifold: ['run'], blender: [] as string[] } as const
+export const ENGINE_TOOLS = {
+  manifold: ['run'],
+  blender: BLENDER_AGENT_TOOLS,
+} as const
 
 const FILE_TOOLS = new Set(['write', 'edit'])
 /** The mesh files rules section 1 names. */
@@ -79,7 +83,8 @@ export function boundary(lines: readonly ObserveLine[], engineTools: readonly st
     for (const path of call.changed) {
       const overlapping = all.filter((other) => other.from < call.to && call.from < other.to)
       const slice = PRINT_3MF.test(normalize(path)) ? overlapping.find((other) => other.start.name === 'slice') : undefined
-      const writer = slice ?? overlapping.find((other) => engine.has(other.start.name) && other.changed.has(path)) ?? call
+      const forbiddenRun = engine.has('run') ? undefined : overlapping.find((other) => other.start.name === 'run' && other.changed.has(path))
+      const writer = forbiddenRun ?? slice ?? overlapping.find((other) => engine.has(other.start.name) && other.changed.has(path)) ?? call
       const key = `${writer.start.operation}\0${path}`
       if (attributed.has(key)) continue
       const exempt = writer === slice

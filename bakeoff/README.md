@@ -14,7 +14,7 @@ bakeoff/src/batch.ts ── spawns ──> sidecar/src/headless.ts   (the app's 
                        ──> bakeoff-slice again: the scorer's own printable check
 ```
 
-- **Observer.** `headless.ts` wraps each tool. It writes the sha256 of every mesh file when each call starts and when it ends, which is how the engine boundary is checked. It also copies every committed transcript entry into `observe.jsonl`.
+- **Observer.** `headless.ts` runs tool calls in order for both engines so each mesh change has one writer. It hashes every mesh file when a call starts and ends. It also copies each committed transcript entry into `observe.jsonl`. The desktop app allows parallel calls, so its run times can differ.
 - **Host log.** The harness records every slice it answered, with each input's and the output's sha256 at slice time, in `host.jsonl`. Gate item 5 reads it.
 - **Login.** The machine's own Anthropic login comes from `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`. It is set with the app's `auth.setKey` in each run's fresh app data. Its keychain lives in the harness's memory only.
 
@@ -30,11 +30,15 @@ Bambu Studio 02.08.02.61 comes from `scripts/ci/install-bambu-linux.sh`, with `R
 
 ```bash
 bun bakeoff/src/batch.ts --batch phase0-rerun --engine manifold --records ~/scratch/phase0-rerun-records   # a fresh batch, resumes where it stopped
+bun bakeoff/src/batch.ts --batch phase2 --engine both --records ~/scratch/phase2-records   # Phase 2: both engines' slots in one seeded order
+bun bakeoff/src/batch.ts --batch phase2 --engine both --records ~/scratch/phase2-records --limit 0   # the preflight alone, no login, no run
 bun bakeoff/src/render.ts --records ~/scratch/phase0-rerun-records                     # Blender 5.2.3, shared renderer
 bun bakeoff/src/scorecard.ts --records bakeoff/baseline                               # the checked-in baseline, from its records alone
 bun bakeoff/src/judge.ts packets --records <phase2 records> --out <packets>            # Phase 2: blind packets
 bun bakeoff/src/judge.ts import --records <phase2 records> --key <packets>/key.json --scores <scores folder>   # each score file names key.sha256
 ```
+
+`--engine both` shuffles the slots into one list and runs at most three at once. Both engines follow the same rerun rules. Blender 5.2.3 at `~/.local/bin/blender` (or `BAKEOFF_BLENDER`) must match the `blender` on PATH. The preflight checks the pinned rust-blender-mcp in `~/.cache/materialize-3d/blender-mcp` (or `BAKEOFF_BLENDER_MCP`). It starts Blender and makes a scene call through the app's bridge. Each Blender record carries both version numbers.
 
 A batch runs on one app commit. The records in `bakeoff/baseline` are the phase0 batch on 100e0ce, so a new run takes a new batch name and records folder, and a batch refuses records or slot folders from another commit.
 

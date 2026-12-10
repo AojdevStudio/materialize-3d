@@ -1,6 +1,6 @@
 # Bake-off rules: manifold3d against Blender
 
-Frozen 2026-12-07, before any engine work. The scorer reads these numbers. A rule changes only on Ossie's word, recorded in the cycle's `summary.md` Decisions with the reason, and every record scored under the old rule is scored again.
+Frozen 2026-12-07, before any engine work. Changed 2026-12-08 on Ossie's word: section 3 item 3, voids must lie inside the body. The scorer reads these numbers. A rule changes only on Ossie's word, recorded in the cycle's `summary.md` Decisions with the reason, and every record scored under the old rule is scored again.
 
 The prompt set is [`prompts.json`](prompts.json) beside this file. The code repo's `bakeoff/` folder holds byte-identical copies of both files, and its tests check their sha256 against the values in `summary.md`.
 
@@ -53,7 +53,7 @@ A run passes the gate only when all of these hold. A run that fails any one is a
 
 1. It ended inside the wall time, model call, and token caps.
 2. Every STL named in the prompt's `parts` exists in the project folder's top level.
-3. Each part is one closed solid. The scorer loads the STL with its own reader, merges vertices at identical positions, and builds a `manifold3d` `Manifold` from it. Its status is `NoError` and its volume is above 0. It is one connected body: split into edge-connected triangle components, exactly one component has a positive signed volume. Components with negative volume are enclosed voids and are allowed. The scorer pins its own `manifold3d` version and records it. Neither engine's code runs here.
+3. Each part is one closed solid. The scorer loads the STL with its own reader, merges vertices at identical positions, and builds a `manifold3d` `Manifold` from it. Its status is `NoError` and its volume is above 0. It is one connected body: split into edge-connected triangle components, exactly one component has a positive signed volume. Components with negative volume are enclosed voids and are allowed only when they lie inside the body: every vertex of each such component is inside the positive component's solid. The scorer pins its own `manifold3d` version and records it. Neither engine's code runs here.
 4. Printable. The scorer slices all of the run's parts together, on one plate, through the Rust host's slice path with the printer in section 1. Bambu Studio returns a 3MF that has exactly one plate with G-code, and the sliced object count equals the number of parts.
 5. Delivered. Take the agent's last successful `slice` call that wrote `print/<id>.3mf`: its inputs were exactly the STLs in `parts`, each input's sha256 at slice time equals the final file's sha256, and the output's sha256 at slice time equals the final `print/<id>.3mf`. That file has exactly one plate with G-code, and its sliced object count equals the number of parts.
 6. The engine boundary in section 1 held.

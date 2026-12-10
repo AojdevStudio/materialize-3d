@@ -57,6 +57,8 @@ function observer(log: string) {
 
   const watch = (tool: ToolRegistration): ToolRegistration => ({
     ...tool,
+    // Tool calls share a project folder. Each pair of snapshots must have exactly one possible writer.
+    executionMode: 'sequential',
     execute: async (args, api, callContext) => {
       // A call with no project folder (none in a bake-off run) has nothing to hash.
       const root = api.env instanceof ProjectEnv ? api.env.cwd : undefined

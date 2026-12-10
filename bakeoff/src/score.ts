@@ -172,6 +172,9 @@ export interface ScoreContext {
   run: number
   appCommit: string
   bambuStudio: string | null
+  /** The Blender and rust-blender-mcp versions a Blender run used. Null for a manifold3d run. */
+  blender: string | null
+  blenderMcp: string | null
   bambuCli: string
   presetCache: string
   attempts: BakeoffRecord['attempts']
@@ -243,8 +246,8 @@ export async function scoreAttempt(prompt: Prompt, paths: AttemptPaths, attempt:
       printer: { ...PRINTER },
       bambuStudio: ctx.bambuStudio,
       python: await pythonVersions(starts, projectDir),
-      blender: null,
-      blenderMcp: null,
+      blender: ctx.blender,
+      blenderMcp: ctx.blenderMcp,
     },
     attempts: ctx.attempts,
     outcome: {
@@ -299,7 +302,7 @@ export function infrastructureLimit(prompt: Prompt, ctx: ScoreContext): BakeoffR
     prompt: prompt.id,
     category: prompt.category,
     run: ctx.run,
-    settings: { appCommit: ctx.appCommit, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, thinking: 'high', helper: null, printer: { ...PRINTER }, bambuStudio: ctx.bambuStudio, python: [], blender: null, blenderMcp: null },
+    settings: { appCommit: ctx.appCommit, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, thinking: 'high', helper: null, printer: { ...PRINTER }, bambuStudio: ctx.bambuStudio, python: [], blender: ctx.blender, blenderMcp: ctx.blenderMcp },
     attempts: ctx.attempts,
     outcome: { ended: 'infrastructure_limit', error: last?.cause ?? null, firstMessageAt: last?.startedAt ?? 0, endedAt: last?.endedAt ?? 0, wallMinutes: 0, turns: 0, continuations: 0, modelCalls: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, usageFields: [], costUsd: 0, toolCalls: {} },
     artifacts: { dir: last?.dir ?? '', project: null, stl: Object.fromEntries(prompt.parts.map((name) => [name, null])), print: null, transcript: null },
