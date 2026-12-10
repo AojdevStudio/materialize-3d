@@ -158,10 +158,11 @@ export const setError = (error: string | null) => set({ error })
 
 /**
  * `incoming`, a project as a read, an event, or a reply brings it, in place of `row`, the one the window has. The roles
- * go with the higher revision, so the newest the sidecar saved win whatever way and order they came in.
+ * and the engine go with the higher revision, so the newest the sidecar saved win whatever way and order they came in.
+ * The engine changes only in a start screen send, which also counts a revision.
  */
 const newest = (row: Project | undefined, incoming: Project): Project =>
-  row !== undefined && row.roles >= incoming.roles ? { ...incoming, model: row.model, helper: row.helper, roles: row.roles } : incoming
+  row !== undefined && row.roles >= incoming.roles ? { ...incoming, model: row.model, helper: row.helper, roles: row.roles, engine: row.engine } : incoming
 
 /** Shows a new project list, and reads every status again for it. The same list reads nothing. */
 function setProjects(projects: Project[]) {

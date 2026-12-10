@@ -36,3 +36,9 @@ Passes: sidecar/src/blender/flow/BlenderSessionHolds.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionEarlyUnregister.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionPublishBeforeRebuild.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionCloseSparesStart.cfg
+
+# A chat's engine: a start screen retry and a paired phone's send race into one chat (sidecar/src/chat.ts #send).
+Model: sidecar/src/flow/StartEngine.tla
+Passes: sidecar/src/flow/StartEngineHolds.cfg
+Fails: sidecar/src/flow/StartEngineTrustRead.cfg
+Fails: sidecar/src/flow/StartEngineAlwaysFirst.cfg

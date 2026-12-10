@@ -155,5 +155,9 @@ describe('the Engine switch', () => {
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
     emit({ type: 'project', project: { ...projectB, engine: 'blender', roles: projectB.roles + 1 } })
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Blender'))
+    // A late update from before that send keeps the newer engine.
+    emit({ type: 'project', project: projectB })
+    await new Promise((done) => setTimeout(done, 50))
+    expect(screen.getByTestId('engine-fixed').textContent).toBe('Blender')
   })
 })
