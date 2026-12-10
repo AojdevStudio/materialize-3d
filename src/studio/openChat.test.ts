@@ -162,3 +162,13 @@ it('hands the failed load to the newest of two reloads, so it recovers from it',
   await reads[2].answer(chat('clip', { entries: [asked] }))
   expect(latest().recovered).toBe('The chat could not be loaded.')
 })
+
+it("drops the changes heard before a reload went out, so an older run's news never outlasts the read", async () => {
+  // A sidecar whose clock went back across a restart numbers its fresh read below the news of the run before it.
+  const { open, reads, latest } = harness()
+  open.open('clip')
+  open.heard(chat('clip', { running: true, seq: 9 }))
+  open.reload()
+  await reads[1].answer(chat('clip', { entries: [asked], seq: 5 }))
+  expect(latest().view.running).toBe(false)
+})

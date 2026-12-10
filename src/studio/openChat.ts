@@ -82,7 +82,8 @@ export function openChat(link: ChatLink) {
     /** Reads the open chat again, as when the engine started again. The screen keeps the last view until the read lands. */
     reload() {
       if (project === null) return
-      if (view !== null) early = []
+      // The read starts after every change heard so far, and a change from an older run can carry a higher `seq`.
+      early = []
       void load(project)
     },
     /** Takes a change heard for any chat. Only the open chat's changes count. */

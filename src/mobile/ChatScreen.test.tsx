@@ -188,6 +188,43 @@ describe('ChatScreen', () => {
     expect(screen.getByText('Here it is.')).toBeTruthy()
   })
 
+  it('keeps Send on for a turn that ended, when the chat on screen has the same seq and its reread failed', async () => {
+    // A computer whose clock went back across a restart can number news like the view on screen.
+    readChat = async () => Response.json({ ...saved, running: true, seq: 100 })
+    const heard: ((change: ChatView) => void)[] = []
+    const sender = new Sender('bracket', 'connected', () => {})
+    // The paired computer tells the sender each chat event's turn, as `PairedComputer` does, then the screen.
+    const live = (reconnects: number): Session => ({
+      link: 'connected',
+      sends: 0,
+      reconnects,
+      listen: (hear) => (heard.push(hear), () => {}),
+      sender: () => sender,
+    })
+    const { rerender } = render(
+      <SessionContext.Provider value={live(0)}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    await screen.findAllByTestId('handoff')
+    readChat = async () => new Response('The computer is busy.', { status: 500 })
+    rerender(
+      <SessionContext.Provider value={live(1)}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    await screen.findByText('The computer is busy.')
+
+    const reply = { id: 20, kind: 'assistant' as const, text: 'Here it is.', calls: [], model: SOL }
+    const ended = { ...saved, entries: [reply], running: false, seq: 100 }
+    act(() => {
+      sender.setRunning(ended.running, ended.seq)
+      heard.forEach((hear) => hear(ended))
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('takes away an error from a link that did not open once Try again read the chat', async () => {
     const linked = { id: 20, kind: 'assistant' as const, text: 'See [the part](https://example.com/part).', calls: [], model: SOL }
     readChat = async () => Response.json({ ...saved, entries: [...saved.entries, linked] })
@@ -199,8 +236,11 @@ describe('ChatScreen', () => {
     openUrl.mockRejectedValueOnce('No app opens this link.')
     fireEvent.click(await screen.findByRole('link', { name: 'the part' }))
     await screen.findByText('No app opens this link.')
+    let reads = 0
+    readChat = async () => ((reads += 1), Response.json({ ...saved, entries: [...saved.entries, linked] }))
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.queryByText('No app opens this link.')).toBeNull())
+    await waitFor(() => expect(reads).toBe(1))
   })
 
   it('brings a reply that came on the Model tab into view on the way back, and keeps the place when nothing came', async () => {
