@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { boundary } from '../src/boundary'
+import { boundary, ENGINE_TOOLS } from '../src/boundary'
 import type { ObserveLine } from '../src/observe'
-import { GEOMETRY_TOOLS } from '../src/score'
 import { ENGINES } from '../src/seed'
 
 /** Tools a Blender run is offered: the manifold engine's, then Blender's server tools and the adapter's `rebuild`. */
@@ -30,7 +29,7 @@ test("each engine's boundary holds exactly when every mesh was written by that e
       // Rules section 1: `run` for manifold3d, a Blender tool call for Blender. Never a file tool, nor `run` in Blender.
       const own = new Set<string>(engine === 'manifold' ? ['run'] : BLENDER)
       const held = steps.every((s) => s.tool === 'slice' || !s.mesh || own.has(s.tool))
-      expect(boundary(log(steps), GEOMETRY_TOOLS[engine]).pass).toBe(held)
+      expect(boundary(log(steps), ENGINE_TOOLS[engine]).pass).toBe(held)
     }),
     { numRuns: 400 },
   )

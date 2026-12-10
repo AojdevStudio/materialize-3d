@@ -10,18 +10,19 @@
  * time, in that order. A slot with a record is done, so a stopped batch resumes with the first slot that has none. An
  * attempt that ends on infrastructure is logged and run again, at most twice. A third scores the slot as a failure.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { type BlenderMcp, installBlenderMcp } from '../../sidecar/src/blender/install'
 import { BLENDER_MCP_VERSION } from '../../sidecar/src/blender/pins'
+import { BlenderSessions } from '../../sidecar/src/blender/session'
 import { BAKEOFF_DIR, BAMBU_VERSION, PRINTER, prompt as promptById, PROMPTS, REPO_DIR } from './frozen'
 import { parseRecord, recordName, writeAtomic, writeRecord } from './record'
 import { BLENDER, BLENDER_VERSION } from './render'
 import { delivered, infrastructureLimit, scoreAttempt, type ScoreContext } from './score'
 import { ENGINES, type Engine, type Slot, slotOrder } from './seed'
-import { runSlicer, Sidecar, SLICER } from './sidecar'
+import { runSlicer, SLICER } from './sidecar'
 import { attemptPaths, runAttempt, type SlotEnv } from './slot'
 
 export const SCRATCH = join(homedir(), 'scratch', '20261207-blender-bakeoff')
@@ -70,15 +71,11 @@ async function preflight(engines: readonly Engine[], cli: string, presetCache: s
   if (warm.code !== 0) throw new Error(`warming the uv cache failed: ${warm.err}`)
   const scorer = await sh(['uv', 'sync', '--frozen', '--quiet', '--project', join(BAKEOFF_DIR, 'py')])
   if (scorer.code !== 0) throw new Error(`the scorer's environment failed: ${scorer.err}`)
-  return { studio: check.studio, blender: engines.includes('blender') ? await blenderPreflight(cli, presetCache, dir) : null }
+  return { studio: check.studio, blender: engines.includes('blender') ? await blenderPreflight(dir) : null }
 }
 
-/**
- * The Blender engine's preflight: the pinned Blender is the one the sidecar starts, the pinned rust-blender-mcp is
- * installed, a real Blender starts headless and loads the pinned bridge, and the app's sidecar reports nothing the
- * Blender engine lacks. It sets no login, so the sidecar's login need is the only one it leaves.
- */
-async function blenderPreflight(cli: string, presetCache: string, dir: string): Promise<BlenderHost> {
+/** Start the pinned Blender and run a scene call through the same bridge that the app uses. */
+async function blenderPreflight(dir: string): Promise<BlenderHost> {
   const version = (await sh([BLENDER, '--version'])).out.match(/Blender (\d+\.\d+\.\d+)/)?.[1] ?? null
   if (version !== BLENDER_VERSION) throw new Error(`the Blender engine runs on Blender ${BLENDER_VERSION}, found ${version ?? 'none'} at ${BLENDER}`)
   // The sidecar starts the `blender` its PATH finds, the harness's own PATH, so that one must be the pinned one.
@@ -86,38 +83,14 @@ async function blenderPreflight(cli: string, presetCache: string, dir: string): 
   if (onPath === null || realpathSync(onPath) !== realpathSync(BLENDER)) throw new Error(`the sidecar would start ${onPath ?? 'no blender'} from PATH, not the pinned ${BLENDER}`)
   const mcp = await installBlenderMcp(BLENDER_MCP_DIR)
 
-  rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
-  // Blender starts once as the adapter starts it: headless, factory settings, its own user folder, the pinned bridge.
-  const marker = 'm3d-preflight: bridge loaded in Blender'
-  const python = ['import sys, bpy', `sys.path.insert(0, ${JSON.stringify(mcp.bridgeDir)})`, 'import bmcp_bridge', `print(${JSON.stringify(marker)}, '.'.join(map(str, bpy.app.version)))`]
-  const child = Bun.spawn([BLENDER, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', python.join('\n')], {
-    cwd: dir,
-    env: { ...process.env, BLENDER_USER_RESOURCES: join(dir, 'blender-user') },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
-  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-  if (code !== 0 || !out.includes(`${marker} ${BLENDER_VERSION}`)) throw new Error(`Blender did not start with the pinned bridge (exit ${code}): ${(out + err).slice(-2000)}`)
-
-  // The app's own sidecar, as each Blender run starts it, finds the server and bridge, and its server lists its tools.
-  const sidecar = new Sidecar({
-    data: join(dir, 'app-data'),
-    projects: join(dir, 'projects'),
-    observe: join(dir, 'observe.jsonl'),
-    hostLog: join(dir, 'host.jsonl'),
-    presetCache,
-    bambuCli: cli,
-    appVersion: 'bakeoff-preflight',
-    blenderMcp: mcp.bridgeDir,
-  })
+  const project = mkdtempSync(join(dir, 'scene-'))
+  const sessions = await BlenderSessions.open({ ...mcp, blender: BLENDER, userResources: join(project, 'blender-user') })
   try {
-    await Promise.race([sidecar.ready(), Bun.sleep(60_000).then(() => Promise.reject(new Error('the preflight sidecar was not ready in 60 s')))])
-    const needs = await sidecar.call<{ kind: string; fix: string }[]>('setup.check', { engine: 'blender' })
-    const lacking = needs.filter((need) => need.kind !== 'login')
-    if (lacking.length > 0) throw new Error(`the sidecar cannot run the Blender engine: ${lacking.map((need) => need.fix).join(' ')}`)
+    const scene = await sessions.of(project).call('scene', { limit: 1 })
+    if (scene.isError) throw new Error(`Blender preflight scene call failed: ${JSON.stringify(scene.content)}`)
   } finally {
-    await sidecar.close()
+    await sessions.closeAll()
   }
   return { version, mcp }
 }

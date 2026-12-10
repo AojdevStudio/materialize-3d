@@ -4,8 +4,7 @@
  */
 import { accessSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join, normalize, resolve } from 'node:path'
-import { SERVER_TOOLS } from '../../sidecar/src/blender/pins'
-import { boundary } from './boundary'
+import { boundary, ENGINE_TOOLS } from './boundary'
 import { BAKEOFF_DIR, MODEL_CALL_CAP, PRINTER, type Prompt, printPath, TOKEN_CAP, WALL_CAP_MS } from './frozen'
 import { type CallStart, firstCrossing, modelCalls, readObserve, tokenTotals } from './observe'
 import type { BakeoffRecord } from './record'
@@ -15,13 +14,6 @@ import type { Attempt, AttemptPaths } from './slot'
 import { efficiency } from './verdict'
 
 const PY = join(BAKEOFF_DIR, 'py')
-
-/**
- * Each engine's own geometry tools (rules section 1). manifold3d builds with `run`. Blender builds with each call
- * through the MCP bridge: the pinned server's tools, and the adapter's `rebuild`, which reruns the saved scene script in
- * a new Blender. A Blender run is offered `run` too, and a mesh `run` writes there fails the boundary.
- */
-export const GEOMETRY_TOOLS: Record<Engine, readonly string[]> = { manifold: ['run'], blender: [...SERVER_TOOLS, 'rebuild'] }
 
 /** One call of the Python scorer, in its own pinned environment. */
 export async function scorer<T>(command: string, request: object): Promise<T> {
@@ -219,7 +211,7 @@ export async function scoreAttempt(prompt: Prompt, paths: AttemptPaths, attempt:
     } else printable = { pass: false, detail: { slicer: result } }
   }
   const deliveredGate = files.pass ? await deliveredItem(prompt, projectDir, attempt.receipts) : { pass: false, detail: { reason: 'a part is missing' } }
-  const engineBoundary = boundary(lines, GEOMETRY_TOOLS[ctx.engine])
+  const engineBoundary = boundary(lines, ENGINE_TOOLS[ctx.engine])
   const boundaryItem = { pass: engineBoundary.pass, detail: { changes: engineBoundary.changes } }
   const caps = { pass: capsPass, detail: { ended: attempt.ended, wallMinutes: wallMs / 60_000, modelCalls: calls.length, tokens: tokens.total } }
   const gatePass = caps.pass && files.pass && closed.pass && printable.pass && deliveredGate.pass && boundaryItem.pass
