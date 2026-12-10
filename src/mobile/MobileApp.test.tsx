@@ -1484,6 +1484,8 @@ describe('a draft and the link to the computer', () => {
     release()
     expect(await screen.findByText('Draw it')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
+    // The same end heard once more, after the files were read for it, reads nothing.
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [], running: false, seq: 8 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
   })

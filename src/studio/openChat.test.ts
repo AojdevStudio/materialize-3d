@@ -142,3 +142,23 @@ it('keeps changes heard during a reload for it, and hands the next load the fail
   expect(texts()).toEqual(['A clip', 'The clip is ready.'])
   expect(latest().recovered).toBe('The chat could not be loaded.')
 })
+
+it('shows the changes heard after a reload failed, over the chat it last showed', async () => {
+  const { open, reads, texts } = harness()
+  open.open('clip')
+  await reads[0].answer(chat('clip', { entries: [asked] }))
+  open.reload()
+  await reads[1].refuse('The chat could not be loaded.')
+  open.heard(chat('clip', { entries: [reply], seq: 4 }))
+  expect(texts()).toEqual(['A clip', 'The clip is ready.'])
+})
+
+it('hands the failed load to the newest of two reloads, so it recovers from it', async () => {
+  const { open, reads, latest } = harness()
+  open.open('clip')
+  await reads[0].refuse('The chat could not be loaded.')
+  open.reload()
+  open.reload()
+  await reads[2].answer(chat('clip', { entries: [asked] }))
+  expect(latest().recovered).toBe('The chat could not be loaded.')
+})

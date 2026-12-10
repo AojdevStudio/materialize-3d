@@ -290,7 +290,15 @@ export default function ChatScreen({
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
-          <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>
+          // Trying again takes the error away, as one from a link that did not open is not the chat's to recover from.
+          <button
+            type="button"
+            className="mobile-link"
+            onClick={() => {
+              setError(null)
+              setTries((n) => n + 1)
+            }}
+          >
             Try again
           </button>
         )}

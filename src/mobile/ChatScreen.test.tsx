@@ -6,6 +6,8 @@ import type { ChatEntry, ChatView, MobileChat, ModelChoice } from '../../sidecar
 
 // The device keeps no draft for this chat yet, and takes each draft write.
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
+const openUrl = vi.hoisted(() => vi.fn(async (_: string) => {}))
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl }))
 Element.prototype.scrollIntoView = () => {}
 
 import ChatScreen from './ChatScreen'
@@ -160,6 +162,45 @@ describe('ChatScreen', () => {
     )
     // One read for the link that came back, and one for the turn that ended.
     await waitFor(() => expect(fileReads).toBe(3))
+  })
+
+  it('shows a reply heard after a reread of the chat failed', async () => {
+    const heard: ((change: ChatView) => void)[] = []
+    const sender = new Sender('bracket', 'connected', () => {})
+    const live = (reconnects: number): Session => ({ link: 'connected', sends: 0, reconnects, listen: (hear) => (heard.push(hear), () => {}), sender: () => sender })
+    const { rerender } = render(
+      <SessionContext.Provider value={live(0)}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    await screen.findAllByTestId('handoff')
+
+    // The link comes back, and the reread of the chat fails, while the stream still brings the chat's changes.
+    readChat = async () => new Response('The computer is busy.', { status: 500 })
+    rerender(
+      <SessionContext.Provider value={live(1)}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    await screen.findByText('The computer is busy.')
+    const reply = { id: 20, kind: 'assistant' as const, text: 'Here it is.', calls: [], model: SOL }
+    act(() => heard.forEach((hear) => hear({ ...saved, entries: [reply], seq: 6 })))
+    expect(screen.getByText('Here it is.')).toBeTruthy()
+  })
+
+  it('takes away an error from a link that did not open once Try again read the chat', async () => {
+    const linked = { id: 20, kind: 'assistant' as const, text: 'See [the part](https://example.com/part).', calls: [], model: SOL }
+    readChat = async () => Response.json({ ...saved, entries: [...saved.entries, linked] })
+    render(
+      <SessionContext.Provider value={session()}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    openUrl.mockRejectedValueOnce('No app opens this link.')
+    fireEvent.click(await screen.findByRole('link', { name: 'the part' }))
+    await screen.findByText('No app opens this link.')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText('No app opens this link.')).toBeNull())
   })
 
   it('brings a reply that came on the Model tab into view on the way back, and keeps the place when nothing came', async () => {
