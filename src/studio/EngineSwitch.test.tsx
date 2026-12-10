@@ -124,6 +124,24 @@ describe('the Engine switch', () => {
     expect(send().disabled).toBe(true)
   })
 
+  it('offers Check again when the first Blender check fails, and keeps Start off until a check answers', async () => {
+    let fail = true
+    mockSidecar({
+      'setup.check': (params) => (params.engine !== 'blender' ? Promise.resolve([]) : fail ? Promise.reject(new Error('the sidecar restarted')) : Promise.resolve([])),
+    })
+    render(<StudioApp />)
+    await screen.findByTestId('engine-switch')
+    fireEvent.change(prompt(), { target: { value: 'A vase' } })
+    fireEvent.click(engine('Blender'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('the sidecar restarted'))
+    await waitFor(() => expect(screen.getByTestId('engine-check')).toBeTruthy())
+    expect(send().disabled).toBe(true)
+    fail = false
+    fireEvent.click(screen.getByTestId('engine-check'))
+    await waitFor(() => expect(send().disabled).toBe(false))
+    expect(screen.getByTestId('engine-hint').textContent).toBe('Blender: organic shapes')
+  })
+
   it('shows a chat from before engines as Manifold, locked', async () => {
     mockSidecar(blenderCheck(() => true), [projectB])
     render(<StudioApp />)

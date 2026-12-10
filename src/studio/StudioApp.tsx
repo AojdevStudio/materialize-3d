@@ -110,7 +110,7 @@ export default function StudioApp() {
   const startComposer = (
     <>
       {composer}
-      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} onCheck={start.recheck} />
+      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} failed={start.engine === 'blender' && start.failed} onCheck={start.recheck} />
     </>
   )
 

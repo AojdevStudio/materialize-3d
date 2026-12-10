@@ -346,7 +346,7 @@ export class Store {
    * folder that cannot be made keeps nothing. A crash after the folder leaves an empty folder, which the next id skips.
    * Asked again for the same revision, as after a lost answer or a crash before the message, it answers the project
    * that revision made and the draft it moved, and changes nothing. The project gets `helper`. A retired one is refused.
-   * The project builds with `engine` for its whole life.
+   * The project builds with `engine`, or with the engine a retry carries until its message goes out (`send`).
    */
   async startProject(rev: number, lead: ModelChoice | undefined, helper: ModelChoice | null, engine: Engine): Promise<{ project: Project; draft: SavedDraft }> {
     const now = new Date()
@@ -416,7 +416,8 @@ export class Store {
    * stalled past an edit starts no job beside the edited message's. The turn runs with the roles `pair` carries and the
    * project's saved ones for the rest, as saved now. `newChat` marks a start screen send, which makes them the project's
    * roles too, and fills a role it leaves out with the default as saved now: the default lead, and `newChat.astra`, the
-   * Astra a new chat can run, while the Astra setting is on.
+   * Astra a new chat can run, while the Astra setting is on. The project also builds with `newChat.engine`, the engine
+   * its message goes out on.
    */
   async send(
     tx: Tx,
@@ -424,7 +425,7 @@ export class Store {
     key: string,
     rev: number,
     pair: SentRoles | undefined,
-    newChat: { astra: ModelChoice | null } | undefined,
+    newChat: { astra: ModelChoice | null; engine: Engine } | undefined,
   ): Promise<{ lead: ModelChoice; helper: ModelChoice | null; thinking: Thinking; saves: number }> {
     const { thinking, model: defaultLead, astra } = await tx.doc(SettingsDoc, this.root.id)
     const saved = await this.#projectIn(tx, project)
@@ -433,8 +434,8 @@ export class Store {
     const model = pair?.lead ?? (newChat === undefined ? saved.model : defaultLead)
     const helper = pair?.helper !== undefined ? pair.helper : newChat === undefined ? saved.helper : astra ? newChat.astra : null
     const keep = newChat !== undefined
-    // A start screen send, first or retried, is how its project's roles were chosen, so the project keeps them, and a
-    // changed role lets go the retirement it held. A send in a chat leaves the saved roles to the pickers, so a pick
+    // A start screen send, first or retried, is how its project's roles and engine were chosen, so the project keeps
+    // them, and a changed role lets go the retirement it held. A send in a chat leaves the saved roles to the pickers, so a pick
     // saved while this send was on its way stays.
     if (keep) {
       if (!sameVersion(saved.model, model)) saved.retired = (saved.retired ?? []).filter((r) => r.role !== 'lead')
@@ -442,6 +443,7 @@ export class Store {
       saved.model = copy(model)
       saved.helper = helper === null ? null : copy(helper)
       saved.roles += 1
+      saved.engine = newChat.engine
     }
     // A role the chat found retired holds the send only while the send would run that same version again.
     const [gone] = this.#retiredRoles(saved).filter((r) => (r.role === 'lead' ? sameVersion(r.model, model) : helper !== null && sameVersion(r.model, helper)))

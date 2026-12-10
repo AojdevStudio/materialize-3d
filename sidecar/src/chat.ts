@@ -507,7 +507,8 @@ export class Chats {
    * The message, the settings its turn runs with, and the removal of the draft commit together. Only that revision's
    * content goes out. A draft saved after it is the next message and stays, even one that reads the same. A project
    * the start screen makes gets the roles the send carries, and the default lead and helper for a role it leaves out,
-   * and builds with `engine`. Every turn runs the engine its project builds with.
+   * and builds with `engine`, the one its message goes out on: a retry of a first try that never went out carries the
+   * engine picked since. Every other turn runs the engine its project builds with.
    */
   async #send(key: string, rev: number, to: string, pair?: SentRoles, engine: Engine = 'manifold'): Promise<Project> {
     const { store, extension, tools, version, busy } = this.#o
@@ -536,13 +537,14 @@ export class Chats {
       await this.#watch(project.id, conversation)
       return store.project(project.id)
     }
-    // A message not yet committed goes out only while this machine can run the chat's engine, so the draft stays. A
-    // start screen send checked above is checked again when an overlapping send of its revision made a project on
-    // another engine.
-    if (checked !== project.engine) await this.#refuseUnready(project.engine)
-    const engineTools = tools[project.engine]
+    // A message not yet committed goes out only while this machine can run its engine, so the draft stays. A start
+    // screen send runs the engine it carries, even when a first try that never went out made its project on another,
+    // and is checked here when the check above did not run. Its commit makes that the project's engine.
+    const runs = started === undefined ? project.engine : engine
+    if (checked !== runs) await this.#refuseUnready(runs)
+    const engineTools = tools[runs]
     if (engineTools === null) throw new SendRefused(BLENDER_OFF, 'engine')
-    const workflow = workflowFor(project.engine)
+    const workflow = workflowFor(runs)
     const folder = store.projectFolder(project.id)
     const attachments = await copyAttachments(folder, rev, draft.attachments)
     // The chat entry keeps the split the model got: a picture it could not read is shown as a file, by its path.
@@ -552,7 +554,7 @@ export class Chats {
         if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) return
         // Both roles freeze here, the carried ones as carried and the rest as saved now: the lead in the conversation's
         // model, and the helper in the turn the helper call reads. A start screen send also keeps them as its project's.
-        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, started === undefined ? undefined : { astra })
+        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, started === undefined ? undefined : { astra, engine: runs })
         const offered = frozen === null ? engineTools.filter((tool) => tool.name !== HELPER) : engineTools
         await conversation.submit(tx, {
           type: 'input',
@@ -566,7 +568,7 @@ export class Chats {
           requestId,
           model: lead,
           helper: frozen,
-          engine: project.engine,
+          engine: runs,
           thinking,
           tools: offered.map((t) => t.name),
           instructions: workflow.version,

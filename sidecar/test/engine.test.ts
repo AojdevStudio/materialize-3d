@@ -132,6 +132,34 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
   }
 }, 60_000)
 
+test('a start screen send an update refused goes out on the engine picked since, not the one its first try made the chat on', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-retry-'))
+  // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow' })
+  try {
+    await app.next()
+    const fix = ((await app.call('setup.check', { engine: 'blender' })) as Need[]).find((need) => need.kind.startsWith('blender'))!.fix
+    const { rev } = (await app.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
+    // The first try, on manifold, makes its chat, and the update gate refuses its message.
+    app.gate.installing = true
+    await expect(app.call('chat.send', { key: 'new', rev, engine: 'manifold', pair: { lead: FAUX } })).rejects.toThrow('An update is installing.')
+    app.gate.installing = false
+    const [made] = ((await app.call('state.get')) as AppState).projects
+    expect(made?.engine).toBe('manifold')
+    // The retry carries Blender, picked since. It is checked for Blender, which this machine cannot run, and sends nothing.
+    await expect(app.call('chat.send', { key: 'new', rev, engine: 'blender', pair: { lead: FAUX } })).rejects.toThrow(fix)
+    const { entries } = (await app.call('chat.open', { project: made!.id })) as ChatView
+    expect(entries.filter((entry) => entry.kind === 'user')).toEqual([])
+    // Picked back, the same revision goes out on manifold, in the chat its first try made.
+    const { project } = (await app.call('chat.send', { key: 'new', rev, engine: 'manifold', pair: { lead: FAUX } })) as { project: Project }
+    expect([project.id, project.engine]).toEqual([made!.id, 'manifold'])
+    expect(await answered(app, project.id)).toBe('manifold')
+  } finally {
+    await app.quit()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
+
 const blender = process.env.M3D_TEST_BLENDER
 
 // On macOS the app also finds Blender.app in an Applications folder, which no PATH can hide, so this runs on Linux.
@@ -147,36 +175,44 @@ describe.skipIf(blender === undefined || process.platform === 'darwin')('a send 
     const open = (path: string) =>
       spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: path }, args: [`--${FLAGS.blenderMcp}`, mcp.bridgeDir] })
     try {
-      // With Blender, a start send on Blender makes its chat.
+      // With Blender, a start send on Blender makes its chat. Each sidecar quits even when an expectation fails.
       const first = open(withBlender)
-      await first.next()
-      expect(((await first.call('setup.check', { engine: 'blender' })) as Need[]).filter((need) => need.kind.startsWith('blender'))).toEqual([])
-      const { rev: made } = (await first.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
-      const { project } = (await first.call('chat.send', { key: 'new', rev: made, engine: 'blender', pair: { lead: FAUX } })) as { project: Project }
-      expect(project.engine).toBe('blender')
-      // Its turn runs the Blender engine's own workflow, which the model received, and offers Blender's tools.
-      const { turn } = (await first.call('chat.open', { project: project.id })) as ChatView
-      expect([turn?.engine, turn?.instructions]).toEqual(['blender', workflowFor('blender').version])
-      expect(await answered(first, project.id)).toBe('blender')
-      expect(workflowFor('blender').version).not.toBe(workflowFor('manifold').version)
-      expect(turn?.tools).toEqual(expect.arrayContaining(['batch', 'measure', 'look', 'file']))
-      await first.quit()
+      let made: number
+      let project: Project
+      try {
+        await first.next()
+        expect(((await first.call('setup.check', { engine: 'blender' })) as Need[]).filter((need) => need.kind.startsWith('blender'))).toEqual([])
+        made = ((await first.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }).rev
+        project = ((await first.call('chat.send', { key: 'new', rev: made, engine: 'blender', pair: { lead: FAUX } })) as { project: Project }).project
+        expect(project.engine).toBe('blender')
+        // Its turn runs the Blender engine's own workflow, which the model received, and offers Blender's tools.
+        const { turn } = (await first.call('chat.open', { project: project.id })) as ChatView
+        expect([turn?.engine, turn?.instructions]).toEqual(['blender', workflowFor('blender').version])
+        expect(await answered(first, project.id)).toBe('blender')
+        expect(workflowFor('blender').version).not.toBe(workflowFor('manifold').version)
+        expect(turn?.tools).toEqual(expect.arrayContaining(['batch', 'measure', 'look', 'file']))
+      } finally {
+        await first.quit()
+      }
 
       // Blender is gone. The server still lists its tools, so only Blender itself is missing.
       const second = open(withoutBlender)
-      await second.next()
-      const needs = (await second.call('setup.check', { engine: 'blender' })) as Need[]
-      expect(needs.filter((need) => need.kind.startsWith('blender')).map((need) => need.kind)).toEqual(['blender'])
-      const { rev: start } = (await second.call('drafts.set', { key: 'new', text: 'A figurine', attachments: [] })) as { rev: number }
-      await expect(second.call('chat.send', { key: 'new', rev: start, engine: 'blender' })).rejects.toThrow('Blender not found')
-      const { rev: reply } = (await second.call('drafts.set', { key: project.id, text: 'Taller', attachments: [] })) as { rev: number }
-      await expect(second.call('chat.send', { key: project.id, rev: reply })).rejects.toThrow('Blender not found')
-      const state = (await second.call('state.get')) as AppState
-      expect(state.projects.map((p) => p.id)).toEqual([project.id])
-      expect([state.drafts.new?.text, state.drafts[project.id]?.text]).toEqual(['A figurine', 'Taller'])
-      // The message that already went out is a replay, and answers its chat.
-      expect(((await second.call('chat.send', { key: 'new', rev: made, engine: 'blender' })) as { project: Project }).project.id).toBe(project.id)
-      await second.quit()
+      try {
+        await second.next()
+        const needs = (await second.call('setup.check', { engine: 'blender' })) as Need[]
+        expect(needs.filter((need) => need.kind.startsWith('blender')).map((need) => need.kind)).toEqual(['blender'])
+        const { rev: start } = (await second.call('drafts.set', { key: 'new', text: 'A figurine', attachments: [] })) as { rev: number }
+        await expect(second.call('chat.send', { key: 'new', rev: start, engine: 'blender' })).rejects.toThrow('Blender not found')
+        const { rev: reply } = (await second.call('drafts.set', { key: project.id, text: 'Taller', attachments: [] })) as { rev: number }
+        await expect(second.call('chat.send', { key: project.id, rev: reply })).rejects.toThrow('Blender not found')
+        const state = (await second.call('state.get')) as AppState
+        expect(state.projects.map((p) => p.id)).toEqual([project.id])
+        expect([state.drafts.new?.text, state.drafts[project.id]?.text]).toEqual(['A figurine', 'Taller'])
+        // The message that already went out is a replay, and answers its chat.
+        expect(((await second.call('chat.send', { key: 'new', rev: made, engine: 'blender' })) as { project: Project }).project.id).toBe(project.id)
+      } finally {
+        await second.quit()
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
