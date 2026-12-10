@@ -8,7 +8,7 @@ vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: () => Promise.resolve() }
 vi.mock('@tauri-apps/api/webview', async () => (await import('./sidecarMock')).tauriWebview())
 
 import type { Need } from '../../sidecar/src/protocol'
-import { mockSidecar, projectB, resetSidecar, sidecarCalls } from './sidecarMock'
+import { emit, mockSidecar, projectB, resetSidecar, sidecarCalls } from './sidecarMock'
 import StudioApp from './StudioApp'
 
 Element.prototype.scrollIntoView = vi.fn()
@@ -124,10 +124,40 @@ describe('the Engine switch', () => {
     expect(send().disabled).toBe(true)
   })
 
+  it('offers Check again when the first Blender check fails, and keeps Start off until a check answers', async () => {
+    let fail = true
+    mockSidecar({
+      'setup.check': (params) => (params.engine !== 'blender' ? Promise.resolve([]) : fail ? Promise.reject(new Error('the sidecar restarted')) : Promise.resolve([])),
+    })
+    render(<StudioApp />)
+    await screen.findByTestId('engine-switch')
+    fireEvent.change(prompt(), { target: { value: 'A vase' } })
+    fireEvent.click(engine('Blender'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('the sidecar restarted'))
+    await waitFor(() => expect(screen.getByTestId('engine-check')).toBeTruthy())
+    expect(send().disabled).toBe(true)
+    fail = false
+    fireEvent.click(screen.getByTestId('engine-check'))
+    await waitFor(() => expect(send().disabled).toBe(false))
+    expect(screen.getByTestId('engine-hint').textContent).toBe('Blender: organic shapes')
+  })
+
   it('shows a chat from before engines as Manifold, locked', async () => {
     mockSidecar(blenderCheck(() => true), [projectB])
     render(<StudioApp />)
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
+  })
+  it("follows the open chat's engine when a send changes it, as a start screen retry on another engine does", async () => {
+    mockSidecar(blenderCheck(() => false), [projectB])
+    render(<StudioApp />)
+    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
+    await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
+    emit({ type: 'project', project: { ...projectB, engine: 'blender', roles: projectB.roles + 1 } })
+    await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Blender'))
+    // A late update from before that send keeps the newer engine.
+    emit({ type: 'project', project: projectB })
+    await new Promise((done) => setTimeout(done, 50))
+    expect(screen.getByTestId('engine-fixed').textContent).toBe('Blender')
   })
 })

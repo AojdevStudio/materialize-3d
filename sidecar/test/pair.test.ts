@@ -141,7 +141,7 @@ describe('a new chat', () => {
     const rev = await store.setDraft('new', { text: 'a clip', attachments: [] })
     const { project } = await store.startProject(rev, undefined, FAUX_B, 'manifold')
     await store.harness.commit((tx) => store.retire(tx, project.id, 'helper', FAUX_B), BACKGROUND_CONTEXT)
-    const sent = await store.harness.commit((tx) => store.send(tx, project.id, project.id, rev, { lead: FAUX_A, helper: null }, { astra: null }), BACKGROUND_CONTEXT)
+    const sent = await store.harness.commit((tx) => store.send(tx, project.id, project.id, rev, { lead: FAUX_A, helper: null }, 'manifold', { astra: null, first: false }), BACKGROUND_CONTEXT)
     expect(sent).toMatchObject({ lead: FAUX_A, helper: null })
     expect(await store.retiredFor(project.id)).toEqual([])
     expect((await store.project(project.id)).helper).toBeNull()

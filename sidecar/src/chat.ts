@@ -52,7 +52,7 @@ import {
   type Waiting,
 } from './protocol'
 import { isLoginFailure, isRetired } from './inference'
-import { deviceDraft, DraftChanged, RoleRetired, sendName, type Store } from './store'
+import { deviceDraft, DraftChanged, EngineChanged, RoleRetired, sendName, type Store } from './store'
 import { chatEntry } from './transcript'
 import { workflowFor } from './workflows'
 
@@ -507,7 +507,8 @@ export class Chats {
    * The message, the settings its turn runs with, and the removal of the draft commit together. Only that revision's
    * content goes out. A draft saved after it is the next message and stays, even one that reads the same. A project
    * the start screen makes gets the roles the send carries, and the default lead and helper for a role it leaves out,
-   * and builds with `engine`. Every turn runs the engine its project builds with.
+   * and builds with `engine` from its first message: a retry of a first try that never went out carries the engine
+   * picked since. Every other turn runs the engine its project builds with.
    */
   async #send(key: string, rev: number, to: string, pair?: SentRoles, engine: Engine = 'manifold'): Promise<Project> {
     const { store, extension, tools, version, busy } = this.#o
@@ -536,13 +537,16 @@ export class Chats {
       await this.#watch(project.id, conversation)
       return store.project(project.id)
     }
-    // A message not yet committed goes out only while this machine can run the chat's engine, so the draft stays. A
-    // start screen send checked above is checked again when an overlapping send of its revision made a project on
-    // another engine.
-    if (checked !== project.engine) await this.#refuseUnready(project.engine)
-    const engineTools = tools[project.engine]
+    // A start screen send runs the engine it carries while its chat has no message yet, as when an update refused the
+    // first try that made the project. Every other send runs the engine its project builds with. A message not yet
+    // committed goes out only while this machine can run that engine, so the draft stays, and its commit checks again
+    // that the project builds with it.
+    const fresh = started !== undefined && ((await store.harness.snapshot(TurnDoc, conversation.id, context))?.turn ?? null) === null
+    const runs = fresh ? engine : project.engine
+    if (checked !== runs) await this.#refuseUnready(runs)
+    const engineTools = tools[runs]
     if (engineTools === null) throw new SendRefused(BLENDER_OFF, 'engine')
-    const workflow = workflowFor(project.engine)
+    const workflow = workflowFor(runs)
     const folder = store.projectFolder(project.id)
     const attachments = await copyAttachments(folder, rev, draft.attachments)
     // The chat entry keeps the split the model got: a picture it could not read is shown as a file, by its path.
@@ -552,7 +556,7 @@ export class Chats {
         if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) return
         // Both roles freeze here, the carried ones as carried and the rest as saved now: the lead in the conversation's
         // model, and the helper in the turn the helper call reads. A start screen send also keeps them as its project's.
-        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, started === undefined ? undefined : { astra })
+        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, runs, started === undefined ? undefined : { astra, first: (await tx.doc(TurnDoc, conversation.id)).turn === null })
         const offered = frozen === null ? engineTools.filter((tool) => tool.name !== HELPER) : engineTools
         await conversation.submit(tx, {
           type: 'input',
@@ -566,7 +570,7 @@ export class Chats {
           requestId,
           model: lead,
           helper: frozen,
-          engine: project.engine,
+          engine: runs,
           thinking,
           tools: offered.map((t) => t.name),
           instructions: workflow.version,
@@ -579,6 +583,7 @@ export class Chats {
     } catch (error) {
       if (error instanceof ConversationBusy) throw new SendRefused('The agent is still working on the last message.', 'working')
       if (error instanceof RoleRetired) throw new SendRefused(error.message, 'retired')
+      if (error instanceof EngineChanged) throw new SendRefused(error.message, 'engine')
       throw error
     }
     await this.#watch(project.id, conversation)

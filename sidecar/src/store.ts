@@ -146,6 +146,13 @@ export class DraftChanged extends Error {
 /** A send to a role its provider retired from this chat. `message` is the fix. Nothing is sent. */
 export class RoleRetired extends Error {}
 
+/** A send on an engine its chat no longer builds with, as one that crossed a start screen retry. Nothing is sent. */
+export class EngineChanged extends Error {
+  constructor() {
+    super("The chat's engine changed before the message went out. Send it again.")
+  }
+}
+
 /** Whether `draft` is still the save `rev`. A draft saved after it is the next message, even one that reads the same. */
 const holds = (draft: SavedDraft | undefined, rev: number): draft is SavedDraft => draft?.rev === rev
 
@@ -346,7 +353,7 @@ export class Store {
    * folder that cannot be made keeps nothing. A crash after the folder leaves an empty folder, which the next id skips.
    * Asked again for the same revision, as after a lost answer or a crash before the message, it answers the project
    * that revision made and the draft it moved, and changes nothing. The project gets `helper`. A retired one is refused.
-   * The project builds with `engine` for its whole life.
+   * The project builds with `engine`, or with the engine a retry carries until its chat's first message (`send`).
    */
   async startProject(rev: number, lead: ModelChoice | undefined, helper: ModelChoice | null, engine: Engine): Promise<{ project: Project; draft: SavedDraft }> {
     const now = new Date()
@@ -416,7 +423,9 @@ export class Store {
    * stalled past an edit starts no job beside the edited message's. The turn runs with the roles `pair` carries and the
    * project's saved ones for the rest, as saved now. `newChat` marks a start screen send, which makes them the project's
    * roles too, and fills a role it leaves out with the default as saved now: the default lead, and `newChat.astra`, the
-   * Astra a new chat can run, while the Astra setting is on.
+   * Astra a new chat can run, while the Astra setting is on. The turn runs `engine`. A start screen send whose chat has
+   * no message yet (`newChat.first`) makes it the project's engine. Any send on an engine its project does not build
+   * with is refused, and nothing changes.
    */
   async send(
     tx: Tx,
@@ -424,7 +433,8 @@ export class Store {
     key: string,
     rev: number,
     pair: SentRoles | undefined,
-    newChat: { astra: ModelChoice | null } | undefined,
+    engine: Engine,
+    newChat: { astra: ModelChoice | null; first: boolean } | undefined,
   ): Promise<{ lead: ModelChoice; helper: ModelChoice | null; thinking: Thinking; saves: number }> {
     const { thinking, model: defaultLead, astra } = await tx.doc(SettingsDoc, this.root.id)
     const saved = await this.#projectIn(tx, project)
@@ -434,7 +444,7 @@ export class Store {
     const helper = pair?.helper !== undefined ? pair.helper : newChat === undefined ? saved.helper : astra ? newChat.astra : null
     const keep = newChat !== undefined
     // A start screen send, first or retried, is how its project's roles were chosen, so the project keeps them, and a
-    // changed role lets go the retirement it held. A send in a chat leaves the saved roles to the pickers, so a pick
+    // changed role lets go the retirement it held. Its engine too, until the chat's first message. A send in a chat leaves the saved roles to the pickers, so a pick
     // saved while this send was on its way stays.
     if (keep) {
       if (!sameVersion(saved.model, model)) saved.retired = (saved.retired ?? []).filter((r) => r.role !== 'lead')
@@ -442,7 +452,10 @@ export class Store {
       saved.model = copy(model)
       saved.helper = helper === null ? null : copy(helper)
       saved.roles += 1
+      if (newChat.first) saved.engine = engine
     }
+    // The engine a send read before its commit holds only while the project still builds with it.
+    if (saved.engine !== engine) throw new EngineChanged()
     // A role the chat found retired holds the send only while the send would run that same version again.
     const [gone] = this.#retiredRoles(saved).filter((r) => (r.role === 'lead' ? sameVersion(r.model, model) : helper !== null && sameVersion(r.model, helper)))
     if (gone !== undefined) throw new RoleRetired(this.retiredFix(gone))

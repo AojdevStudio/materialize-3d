@@ -15,12 +15,14 @@ const ENGINE_HINTS: Record<Engine, string> = { manifold: 'precise fit parts', bl
  * start screen showing, each pick, each change of `sidecar`, the sidecar's state, each `recheck`, and each return to
  * the window, as after installing Blender, checks Blender again. `needs` is null while a check runs, so Send waits for
  * its answer, and a check that a newer one overtook is dropped. `shown` keeps the last answer meanwhile, and after a
- * check that fails, so the fix line and its Check again stay on screen.
+ * check that fails, so the fix line and its Check again stay on screen. `failed` holds from a check that fails until one
+ * answers, so a first check that fails still offers Check again, and Send waits for an answer.
  */
 export function useStartEngine(onStart: boolean, sidecar: string, onError: (message: string) => void) {
   const [engine, setEngine] = useState<Engine>('manifold')
   const [shown, setShown] = useState<EngineNeed[] | null>(null)
   const [checking, setChecking] = useState(true)
+  const [failed, setFailed] = useState(false)
   const checks = useRef(0)
   const [asked, setAsked] = useState(0)
   const recheck = () => setAsked((n) => n + 1)
@@ -37,12 +39,17 @@ export function useStartEngine(onStart: boolean, sidecar: string, onError: (mess
       (found) => {
         if (check !== checks.current) return
         setShown(found.filter(isEngineNeed))
+        setFailed(false)
         setChecking(false)
       },
-      (err: unknown) => check === checks.current && onError(String(err)),
+      (err: unknown) => {
+        if (check !== checks.current) return
+        setFailed(true)
+        onError(String(err))
+      },
     )
   }, [onStart, engine, sidecar, asked, onError])
-  return { engine, pick: setEngine, needs: checking ? null : shown, shown, recheck }
+  return { engine, pick: setEngine, needs: checking ? null : shown, shown, failed, recheck }
 }
 
 const Lock = () => (
@@ -86,9 +93,12 @@ export function EngineSwitch(props: Props) {
   )
 }
 
-/** The line under a new chat's prompt box: what the picked engine is for, or the one fix it still needs. */
-export function EngineHint({ engine, need, onCheck }: { engine: Engine; need: EngineNeed | undefined; onCheck: () => void }) {
-  if (need === undefined) {
+/**
+ * The line under a new chat's prompt box: what the picked engine is for, or the one fix it still needs. A check that
+ * failed with no fix to show says so, with Check again.
+ */
+export function EngineHint({ engine, need, failed, onCheck }: { engine: Engine; need: EngineNeed | undefined; failed: boolean; onCheck: () => void }) {
+  if (need === undefined && !failed) {
     return (
       <p className="engine-hint" data-testid="engine-hint">
         {`${ENGINE_NAMES[engine]}: ${ENGINE_HINTS[engine]}`}
@@ -97,7 +107,7 @@ export function EngineHint({ engine, need, onCheck }: { engine: Engine; need: En
   }
   return (
     <p className="engine-hint fix" data-testid="engine-hint">
-      <span>{need.fix}</span>
+      <span>{need?.fix ?? `The ${ENGINE_NAMES[engine]} check did not finish.`}</span>
       <button type="button" className="engine-check" onClick={onCheck} data-testid="engine-check">
         Check again
       </button>
