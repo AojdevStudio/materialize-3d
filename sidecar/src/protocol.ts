@@ -64,7 +64,9 @@ export type Settings = {
  * or null when the lead works alone. A project gets the start screen's pair when it is made. A project from before
  * pairs gets the lead it ran on and the helper the Astra setting gave it. `retired` holds each role whose version a
  * provider reported removed in this chat, until the person chooses that role again. Its replacement is not kept: it
- * is read from the catalog of the app that runs, so an update that adds a version offers it.
+ * is read from the catalog of the app that runs, so an update that adds a version offers it. `engine` is the modeling
+ * engine the chat builds with, chosen on the start screen and fixed once the chat exists. A chat from before engines
+ * builds with manifold.
  */
 export type Project = {
   id: string
@@ -80,6 +82,7 @@ export type Project = {
    */
   roles: number
   retired?: Omit<Retired, 'replacement'>[]
+  engine: Engine
 }
 
 /**
@@ -168,12 +171,14 @@ export type Waiting =
 
 /**
  * What a turn runs with, frozen when it was sent: `model` is its lead and `helper` its helper, or null when the lead
- * works alone. A turn sent before pairs has no `helper`.
+ * works alone. A turn sent before pairs has no `helper`. `engine` is the modeling engine it ran, and a turn sent before
+ * engines has none: it ran manifold.
  */
 export type Turn = {
   requestId: string
   model: ModelChoice
   helper?: ModelChoice | null
+  engine?: Engine
   thinking: Thinking
   tools: string[]
   instructions: string
@@ -212,8 +217,11 @@ export type AppState = StoredState & { importBlocked: string | null }
  */
 export type Toolchain = { uv: null } | { uv: string; python: string | null }
 
-/** The modeling engine a chat builds with: Python over manifold3d, or Blender through rust-blender-mcp. */
-export type Engine = 'manifold' | 'blender'
+/** The modeling engines a chat can build with: Python over manifold3d, or Blender through rust-blender-mcp. */
+export const ENGINES = ['manifold', 'blender'] as const
+
+/** The modeling engine a chat builds with. */
+export type Engine = (typeof ENGINES)[number]
 
 /** Something the agent needs before a message can go out, and the one thing that gives it. */
 export type Need =
@@ -221,6 +229,10 @@ export type Need =
   | { kind: 'model'; fix: string; retired?: Retired }
   | { kind: 'uv'; fix: string }
   | { kind: 'python'; fix: string }
+  /** The Blender engine's needs: Blender itself, and the app's own copies of the pinned server and its bridge. */
+  | { kind: 'blender'; fix: string }
+  | { kind: 'blender-server'; fix: string }
+  | { kind: 'blender-bridge'; fix: string }
 
 /**
  * The args each of the agent's tools takes, by tool name, in the order the model is offered them. `read`, `write`, and
@@ -303,10 +315,11 @@ export interface Methods {
   'drafts.picture': { params: { name: string; data: string }; result: string }
   /**
    * What the agent needs before a send from the project, or from the start screen without one: a replacement for each
-   * of the project's models its provider retired, lead first, its lead's sign-in, uv, and a Python uv can run. Empty
-   * when ready.
+   * of the project's models its provider retired, lead first, its lead's sign-in, uv, and a Python uv can run, and for
+   * the Blender engine, what it needs too. The engine is the project's, or without a project `engine`, else manifold.
+   * Empty when ready.
    */
-  'setup.check': { params: { project?: string }; result: Need[] }
+  'setup.check': { params: { project?: string; engine?: Engine }; result: Need[] }
   /** The build tools setup's check shows. */
   'setup.tools': { params: Record<string, never>; result: Toolchain }
   /** Imports the chats from before the store again, as after the person let the app read the projects folder. */
@@ -322,9 +335,10 @@ export interface Methods {
    * Sends the draft saved as revision `rev` under `key`, and answers the project it went to. From the start screen it
    * makes that project first. Sent again with the same revision, as after a lost answer, it sends nothing more and
    * answers the same project. `pair` is the roles the window carries, which the turn runs with, and the saved ones
-   * for the rest.
+   * for the rest. `engine` is the engine a project the start screen makes builds with, manifold when left out. A send in
+   * a chat runs the chat's own engine and ignores it.
    */
-  'chat.send': { params: { key: string; rev: number; pair?: SentRoles }; result: { project: Project } }
+  'chat.send': { params: { key: string; rev: number; pair?: SentRoles; engine?: Engine }; result: { project: Project } }
   'chat.stop': { params: { project: string }; result: null }
   'chat.retry': { params: { project: string }; result: null }
   /** The newest version of each model family, for the providers the person signed in to. Both roles offer this list. */
@@ -425,8 +439,12 @@ export const EXIT = {
   storeInUse: 75,
 } as const
 
-/** The flags Rust starts the sidecar with, by their `parseArgs` names. */
-export const FLAGS = { appVersion: 'app-version', data: 'data', projects: 'projects' } as const
+/**
+ * The flags the sidecar takes, by their `parseArgs` names. Rust passes the first three. `blender-mcp` names the folder
+ * that holds the pinned rust-blender-mcp server and its bridge, for a sidecar run outside the app, such as a test. In the
+ * app they sit beside the sidecar.
+ */
+export const FLAGS = { appVersion: 'app-version', data: 'data', projects: 'projects', blenderMcp: 'blender-mcp' } as const
 
 /** Where pasted pictures go: a folder beside the store folder Rust passes as `--data`. */
 export const PICTURES_FOLDER = 'pictures'

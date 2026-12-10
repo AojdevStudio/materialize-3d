@@ -18,6 +18,7 @@ import { CATALOG, type Catalog, DEFAULT_MODEL, modelName, replacementFor } from 
 import {
   ASTRA_MODEL,
   type Draft,
+  type Engine,
   META_DIR,
   type ModelChoice,
   type PairedDevice,
@@ -258,6 +259,8 @@ export class Store {
       // Each project from before pairs carries on with the lead it ran on and the helper the Astra setting gave it.
       const now = await tx.doc(SettingsDoc, id)
       for (const project of projects.projects) {
+        // A chat from before engines built with manifold, the only engine then.
+        project.engine ??= 'manifold'
         if (project.helper === undefined) Object.assign(project, carried(now, project.model))
         if (project.roles !== undefined) continue
         // Before each chat had its own helper control, the Astra switch decided whether any chat ran its helper (#350).
@@ -343,8 +346,9 @@ export class Store {
    * folder that cannot be made keeps nothing. A crash after the folder leaves an empty folder, which the next id skips.
    * Asked again for the same revision, as after a lost answer or a crash before the message, it answers the project
    * that revision made and the draft it moved, and changes nothing. The project gets `helper`. A retired one is refused.
+   * The project builds with `engine` for its whole life.
    */
-  async startProject(rev: number, lead: ModelChoice | undefined, helper: ModelChoice | null): Promise<{ project: Project; draft: SavedDraft }> {
+  async startProject(rev: number, lead: ModelChoice | undefined, helper: ModelChoice | null, engine: Engine): Promise<{ project: Project; draft: SavedDraft }> {
     const now = new Date()
     // The person's own date, as the folder name shows it.
     const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -367,7 +371,16 @@ export class Store {
       const conversation = await tx.createConversation({ ownership: { kind: 'ownerless' } })
       // The project keeps the lead shown on the start screen at Send, or the saved default without one.
       const model = lead ?? (await tx.doc(SettingsDoc, this.root.id)).model
-      const created: Project = { id, conversation: conversation.id, title, createdMs: now.getTime(), model: copy(model), helper: helper === null ? null : copy(helper), roles: 0 }
+      const created: Project = {
+        id,
+        conversation: conversation.id,
+        title,
+        createdMs: now.getTime(),
+        model: copy(model),
+        helper: helper === null ? null : copy(helper),
+        roles: 0,
+        engine,
+      }
       index.projects.push(created)
       const moved: SavedDraft = { text: draft.text, attachments: [...draft.attachments], rev }
       index.madeFor[rev] = { project: id, draft: moved }
@@ -375,6 +388,11 @@ export class Store {
       delete drafts[START]
       return JSON.parse(JSON.stringify({ project: created, draft: moved }))
     }, context)
+  }
+
+  /** Whether the start screen draft saved as `rev` already made its project. */
+  async madeFor(rev: number): Promise<boolean> {
+    return (await this.harness.snapshot(ProjectsDoc, this.root.id, context))?.madeFor[rev] !== undefined
   }
 
   /** A copy of the draft saved as `rev` under `key`, a project id or a device's key, while no newer save took its place. */
@@ -550,7 +568,7 @@ export class Store {
         const conversation = await tx.createConversation({ ownership: { kind: 'ownerless' } })
         for (const data of old.entries) await tx.appendEntry(Imported, conversation.id, { data })
         const pair = carried(await tx.doc(SettingsDoc, this.root.id), undefined)
-        index.projects.push({ id: old.id, conversation: conversation.id, title: old.title, createdMs: old.createdMs, ...pair, roles: 0 })
+        index.projects.push({ id: old.id, conversation: conversation.id, title: old.title, createdMs: old.createdMs, ...pair, roles: 0, engine: 'manifold' })
         return true
       }, context)
       if (done) imported.push(old.id)
@@ -666,10 +684,10 @@ const SetupBeforeSetupScreens = defineDoc<Setup>({
 type DraftsBefore = { drafts: Record<string, Draft & { rev?: number }>; seq?: number }
 
 /**
- * The projects as an earlier version left them: no `madeFor` before the first start screen send, and from before
- * pairs, projects with no helper and maybe no lead.
+ * The projects as an earlier version left them: no `madeFor` before the first start screen send, from before pairs,
+ * projects with no helper and maybe no lead, and from before engines, projects with no engine.
  */
 type ProjectsBefore = {
-  projects: (Omit<Project, 'model' | 'helper' | 'roles'> & { model?: ModelChoice; helper?: ModelChoice | null; roles?: number })[]
+  projects: (Omit<Project, 'model' | 'helper' | 'roles' | 'engine'> & { model?: ModelChoice; helper?: ModelChoice | null; roles?: number; engine?: Engine })[]
   madeFor?: Record<string, { project: string; draft: SavedDraft }>
 }

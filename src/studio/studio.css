@@ -877,6 +877,10 @@ pre {
 }
 
 .composer-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--s-muted);
   font-size: 12px;
 }
@@ -920,7 +924,8 @@ pre {
   right: 0;
 }
 
-@container (max-width: 640px) {
+/* The Engine switch, Lead, and Helper need about 760px beside Attach and Send. */
+@container (max-width: 760px) {
   .composer-bar {
     flex-wrap: wrap;
   }
@@ -2001,4 +2006,73 @@ fieldset.setup-group {
 .settings [data-testid='settings-printer'] .setup-act {
   grid-column: 3 / -1;
   justify-self: end;
+}
+
+/* The Engine choice: a two-way switch on a new chat, and locked text once the chat exists. */
+.engine-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--s-line);
+  border-radius: 7px;
+}
+
+.engine-switch button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--s-muted);
+}
+
+.engine-switch button[aria-checked='true'] {
+  background: var(--s-soft);
+  color: var(--s-text);
+  font-weight: 500;
+}
+
+.engine-warn {
+  color: var(--s-error);
+  font-weight: 600;
+}
+
+.engine-fixed {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+}
+
+.engine-fixed svg {
+  color: var(--s-muted);
+}
+
+.engine-hint {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--s-muted);
+  text-align: right;
+}
+
+.engine-hint.fix {
+  color: var(--s-error);
+}
+
+.engine-hint.fix {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.engine-check {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--s-text);
+  font-size: 12px;
+  text-decoration: underline;
 }

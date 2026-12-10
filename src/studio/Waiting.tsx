@@ -17,24 +17,38 @@ function bannerText(cause: SetupCause): string {
     case 'python':
       return 'Python is missing. Your chats are saved. Install it to keep working.'
     case 'model':
+    case 'blender':
+    case 'blender-server':
+    case 'blender-bridge':
       return cause.fix
     case 'slicer':
       return 'No slicer found. You can still design parts, but you won’t get print-ready 3MF files.'
   }
 }
 
+/** The Blender engine's causes, fixed outside the app, after which the person checks again here. */
+const BLENDER_CAUSES: readonly SetupCause['kind'][] = ['blender', 'blender-server', 'blender-bridge']
+
 /**
  * Setup is needed again: what is missing, and Fix in setup, which opens setup's check. A model the app does not offer is
- * fixed in the model picker instead, so it has no button.
+ * fixed in the model picker instead, so it has no button. The Blender engine's causes say their own fix, with Check
+ * again, which runs the send check again for this chat.
  */
-export function SetupBanner({ cause, onFix }: { cause: SetupCause; onFix: () => void }) {
+export function SetupBanner({ cause, onFix, onCheck }: { cause: SetupCause; onFix: () => void; onCheck: () => void }) {
+  const blender = BLENDER_CAUSES.includes(cause.kind)
   return (
     <div className="setup-needed" role="status" data-testid="setup-needed">
       <span>{bannerText(cause)}</span>
-      {cause.kind !== 'model' && (
-        <button type="button" onClick={onFix}>
-          Fix in setup
+      {blender ? (
+        <button type="button" onClick={onCheck}>
+          Check again
         </button>
+      ) : (
+        cause.kind !== 'model' && (
+          <button type="button" onClick={onFix}>
+            Fix in setup
+          </button>
+        )
       )}
     </div>
   )

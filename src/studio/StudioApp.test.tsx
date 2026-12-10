@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/event', async () => (await import('./sidecarMock')).tau
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: () => Promise.resolve() }))
 vi.mock('@tauri-apps/api/webview', async () => (await import('./sidecarMock')).tauriWebview())
 
-import type { AppState } from '../../sidecar/src/protocol'
+import type { AppState, Project } from '../../sidecar/src/protocol'
 import type { ProjectFile } from './api'
 import { draftRevs, emit, held, invokeMock, listeners, LOST, made, mockSidecar, models, projectA, projectB, resetSidecar, settings, sidecarCalls, view } from './sidecarMock'
 import StudioApp from './StudioApp'
@@ -265,7 +265,7 @@ describe('StudioApp', () => {
   })
 
   it('groups the projects by status, with a count on each group, and hides an empty group', async () => {
-    const projectC = { id: '2026-11-06-c', conversation: 4, title: 'Project C', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
+    const projectC = { id: '2026-11-06-c', conversation: 4, title: 'Project C', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
     const now = Date.now()
     mockSidecar({
       'projects.status': () => Promise.resolve({
@@ -289,7 +289,7 @@ describe('StudioApp', () => {
   })
 
   it('counts every project on the Projects row', async () => {
-    const projectC = { id: '2026-11-06-c', conversation: 4, title: 'Project C', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
+    const projectC = { id: '2026-11-06-c', conversation: 4, title: 'Project C', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
     mockSidecar({
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: true, printed: false, printFiles: 0, lastMs: Date.now() } }),
     }, [projectA, projectB, projectC])
@@ -299,7 +299,7 @@ describe('StudioApp', () => {
   })
 
   it('narrows the projects to titles that match the search, and shows them all again when it ends', async () => {
-    const clip = { id: '2026-11-06-clip', conversation: 4, title: 'Cable clip', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
+    const clip = { id: '2026-11-06-clip', conversation: 4, title: 'Cable clip', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
     mockSidecar({
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: false, printed: false, printFiles: 1, lastMs: Date.now() } }),
     }, [projectA, projectB, clip])
@@ -707,7 +707,7 @@ describe('StudioApp', () => {
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
     expect(last(saves())).toEqual({ key: 'new', text: 'A clip', attachments: ['/Users/me/a.jpg'] })
-    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: {} }])
+    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: {}, engine: 'manifold' }])
   })
 
   it("starts the start screen's helper at the newest Astra, sends its pick with the first message only, and saves a project's own pick", async () => {
@@ -729,7 +729,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
-    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: { helper: null } }])
+    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: { helper: null }, engine: 'manifold' }])
 
     await waitFor(() => expect(openTitle()).toBe('A clip'))
     expect(helper().textContent).toBe('None')
@@ -757,7 +757,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
-    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: { helper: null } }])
+    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: { helper: null }, engine: 'manifold' }])
   })
 
   // A start screen send carries only a role picked there, and the sidecar takes each other role from what is saved when
@@ -776,7 +776,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
-    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: {} }])
+    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: {}, engine: 'manifold' }])
   })
 
   // The five ways a pick and a send raced before a send carried its own roles (#373). Each now holds by construction:
@@ -1402,8 +1402,8 @@ describe('StudioApp', () => {
   })
 
   it('fills the prompt from a suggestion, and offers the newest projects with their newest render and their status', async () => {
-    const projectC = { id: '2026-11-06-c', conversation: 4, title: 'Project C', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
-    const projectD = { id: '2026-11-06-d', conversation: 5, title: 'Project D', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0 }
+    const projectC = { id: '2026-11-06-c', conversation: 4, title: 'Project C', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
+    const projectD = { id: '2026-11-06-d', conversation: 5, title: 'Project D', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
     const status = (lastMs: number, more: object = {}) => ({ running: false, printed: false, printFiles: 0, lastMs, ...more })
     mockSidecar(
       {
@@ -1483,7 +1483,7 @@ describe('StudioApp', () => {
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
     expect(last(saves())).toEqual({ key: 'new', text: 'Make this', attachments: files })
-    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: {} }])
+    expect(sends()).toEqual([{ key: 'new', rev: draftRevs, pair: {}, engine: 'manifold' }])
   })
 
   it("lists the signed-in providers' models with their marks, and keeps each project's pick", async () => {

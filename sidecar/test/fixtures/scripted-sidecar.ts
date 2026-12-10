@@ -19,6 +19,7 @@ import { type JsonObject, LiveDoc } from '@earendil-works/pi-durable'
 import { runSidecar } from '../../src/app'
 import { CATALOG, type Catalog } from '../../src/offered'
 import { Store } from '../../src/store'
+import { workflowFor } from '../../src/workflows'
 
 /** The task a helper draws for: it writes its model id to `helper.txt`, then says it drew it. */
 export const DRAW = 'Draw it as an HTML page.'
@@ -45,7 +46,20 @@ const run = (script: string) => call('run', { args: ['run', 'sh', '-c', script] 
 const resultText = (message: Message | undefined) =>
   message?.role === 'toolResult' ? message.content.map((b) => ('text' in b ? b.text : '')).join('') : ''
 
-const scripts: Record<string, (messages: Message[], model: Model<string>) => AssistantMessage> = {
+/** Every string in the instructions a model receives: the system prompt, and each system message with its sections. */
+const systemTexts = (context: Context): string[] => {
+  const strings = (value: unknown): string[] =>
+    typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(strings) : typeof value === 'object' && value !== null ? Object.values(value).flatMap(strings) : []
+  return [context.systemPrompt, ...context.messages.filter((m) => m.role === 'system')].flatMap(strings)
+}
+
+const scripts: Record<string, (messages: Message[], model: Model<string>, context: Context) => AssistantMessage> = {
+  /** Answers which engine's workflow the model received in its instructions: `manifold`, `blender`, or `neither`. */
+  workflow: (_messages, _model, context) => {
+    const system = systemTexts(context)
+    const received = (['manifold', 'blender'] as const).filter((engine) => system.some((text) => text.includes(workflowFor(engine).text.trim())))
+    return fauxAssistantMessage(fauxText(received.length === 1 ? received[0]! : received.length === 0 ? 'neither' : 'both'))
+  },
   /**
    * Two outside actions, then an answer. The second writes its process id, then waits for a `go` file, so a test can
    * crash the sidecar in it and wait for it to end.
@@ -195,7 +209,7 @@ const answer = (context: Context, model: Model<string>): AssistantMessage => {
     if (results.length === 1) return run('touch secondB; while [ ! -f goB ]; do sleep 0.05; done')
     return fauxAssistantMessage(fauxText('waited beside'))
   }
-  return script(context.messages, model)
+  return script(context.messages, model, context)
 }
 
 /** The app's catalog with a newer Sol version first, served by the scripted OpenAI Codex. */

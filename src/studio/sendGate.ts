@@ -15,6 +15,11 @@ export type GateState = {
   setup: Setup | null
   /** The send check's findings for the open screen. Null until the check answers. */
   needs: Need[] | null
+  /**
+   * What the start screen's engine pick still needs, beside `needs`. It keeps Send off but asks for no setup, as picking
+   * the other engine clears it. Null until checked, and empty in a chat, whose own engine `needs` covers.
+   */
+  engineNeeds: Need[] | null
   /** Why the open chat's turn stopped, if it did. */
   waiting: Waiting | null
   /** The lead the next message goes to. */
@@ -52,6 +57,12 @@ function lockedText(blocker: Blocker): string {
       return 'Install Python to send'
     case 'model':
       return 'Choose a model to send'
+    // The Blender engine's needs each say their one fix, as the sidecar found it: Blender to install, or the app to
+    // open again or install again.
+    case 'blender':
+    case 'blender-server':
+    case 'blender-bridge':
+      return blocker.fix
   }
 }
 
@@ -60,12 +71,13 @@ function lockedText(blocker: Blocker): string {
  * A turn that waits for a sign-in blocks the next message only when that message goes to the same provider, but it
  * still asks for setup either way. A missing slicer asks for setup until the person went on without it, and leaves Send on.
  */
-export function sendGate({ setup, needs, waiting, lead, slicerFound, wentOnInSetup, modelsListed }: GateState): SendGate {
+export function sendGate({ setup, needs, engineNeeds, waiting, lead, slicerFound, wentOnInSetup, modelsListed }: GateState): SendGate {
   const turnLogin: TurnLogin | undefined = waiting?.kind === 'login' ? { kind: 'turn-login', provider: waiting.provider, name: waiting.name } : undefined
   const blocker: Blocker | undefined = needs?.[0] ?? (turnLogin !== undefined && turnLogin.provider === lead?.provider ? turnLogin : undefined)
+  const locker = blocker ?? engineNeeds?.[0]
   return {
-    ready: setup?.done === true && needs !== null && blocker === undefined,
-    locked: blocker === undefined ? undefined : lockedText(blocker),
+    ready: setup?.done === true && needs !== null && engineNeeds !== null && locker === undefined,
+    locked: locker === undefined ? undefined : lockedText(locker),
     banner: blocker ?? turnLogin ?? (slicerFound === false && !wentOnInSetup ? { kind: 'slicer' } : undefined),
     refused: turnLogin?.provider,
     // A blocked chat with no model list has no lead to offer.

@@ -4,6 +4,8 @@
 # so the triple decides both the file name and the Bun target. tauri-build refuses to build
 # the app crate, tests included, until the file exists, so run this before any cargo build.
 # The triple is the one Tauri builds for, as its build commands pass it, else this machine's.
+# The pinned rust-blender-mcp server and bridge, which the Blender engine runs, ship beside the
+# sidecar the same way, each checked against its sha256 in sidecar/src/blender/pins.ts.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,3 +22,4 @@ cd "$root/sidecar"
 bun install --frozen-lockfile
 mkdir -p "$root/src-tauri/binaries"
 bun build --compile --target="$target" src/main.ts --outfile "$root/src-tauri/binaries/materialize-sidecar-$triple"
+bun "$root/scripts/bundle-blender-mcp.ts" "$triple" "$root/src-tauri/binaries"

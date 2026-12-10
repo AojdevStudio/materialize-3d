@@ -39,7 +39,7 @@
       "icons/Assets.car"
     ],
     "category": "GraphicsAndDesign",
-    "externalBin": ["binaries/materialize-sidecar"],
+    "externalBin": ["binaries/materialize-sidecar", "binaries/rust-blender-mcp", "binaries/bmcp_bridge.so"],
     "copyright": "Copyright (c) 2026 Ossie Irondi",
     "resources": {
       "../LICENSE": "LICENSE",

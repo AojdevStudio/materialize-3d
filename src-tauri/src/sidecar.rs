@@ -632,7 +632,8 @@ pub(crate) mod tests {
         let binary = contract().binary;
         assert!(include_str!("../../scripts/build-sidecar.sh").contains(&format!("\"$root/src-tauri/binaries/{binary}-$triple\"")));
         let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
-        assert_eq!(config["bundle"]["externalBin"], json!([format!("binaries/{binary}")]));
+        // The sidecar comes first. The Blender engine's server and bridge ship beside it.
+        assert_eq!(config["bundle"]["externalBin"][0], json!(format!("binaries/{binary}")));
     }
 
     #[test]

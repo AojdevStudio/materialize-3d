@@ -27,7 +27,7 @@ describe('SetupBanner', () => {
 
   it.each(causes.map(([cause, text, fix]) => [cause.kind, cause, text, fix] as const))('says what %s needs', (_kind, cause, text, fix) => {
     const onFix = vi.fn()
-    render(<SetupBanner cause={cause} onFix={onFix} />)
+    render(<SetupBanner cause={cause} onFix={onFix} onCheck={() => {}} />)
     const banner = screen.getByTestId('setup-needed')
     expect(banner.getAttribute('role')).toBe('status')
     expect(banner.querySelector('span')?.textContent).toBe(text)
@@ -35,5 +35,16 @@ describe('SetupBanner', () => {
     expect(button !== null).toBe(fix)
     if (button !== null) fireEvent.click(button)
     expect(onFix).toHaveBeenCalledTimes(fix ? 1 : 0)
+  })
+
+  it('says a Blender need as its fix, with Check again in place of setup', () => {
+    const onFix = vi.fn()
+    const onCheck = vi.fn()
+    const fix = 'Blender not found. Install Blender 4.2 or newer from blender.org, then check again.'
+    render(<SetupBanner cause={{ kind: 'blender', fix }} onFix={onFix} onCheck={onCheck} />)
+    expect(screen.getByTestId('setup-needed').querySelector('span')?.textContent).toBe(fix)
+    expect(screen.queryByRole('button', { name: 'Fix in setup' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect([onCheck.mock.calls.length, onFix.mock.calls.length]).toEqual([1, 0])
   })
 })

@@ -4,6 +4,7 @@ import { fileUrl, sidecar } from './api'
 import { ChatView } from './Chat'
 import { Composer } from './Composer'
 import { useDrafts } from './drafts'
+import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
 import RightPanel from './RightPanel'
 import { useRolePicks } from './rolePicks'
@@ -13,6 +14,7 @@ import Start from './Start'
 import {
   afterSetup,
   answerSignIn,
+  checkReady,
   importAgain,
   openFile,
   setError,
@@ -68,7 +70,10 @@ export default function StudioApp() {
   }
 
   const waiting = view?.waiting ?? null
-  const gate = sendGate({ setup, needs, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
+  // A chat builds with the engine it started with. The start screen's next chat builds with the one picked there.
+  const start = useStartEngine(current === null, engine, setError)
+  const engineNeeds = current !== null || start.engine === 'manifold' ? [] : start.needs
+  const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
   const composer = (
     <Composer
@@ -81,7 +86,7 @@ export default function StudioApp() {
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={() => {
         if (running || !gate.ready || chosenModel === null) return
-        rolePicks.send(drafts.send)
+        rolePicks.send((pair) => drafts.send(pair, current === null ? start.engine : undefined))
       }}
       onError={setError}
       onStop={current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined}
@@ -91,11 +96,22 @@ export default function StudioApp() {
       picker={
         // No helper needs no model list, so the Helper picker can always clear a retired helper.
         <span className="model-roles">
+          {current !== null ? (
+            <EngineSwitch engine={current.engine} fixed />
+          ) : (
+            <EngineSwitch engine={start.engine} fixed={false} missing={(start.shown?.length ?? 0) > 0} onPick={start.pick} />
+          )}
           {gate.offerLead && <ModelPicker role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
           <ModelPicker role="Helper" models={models} chosen={chosenHelper} onPick={rolePicks.pickHelper} />
         </span>
       }
     />
+  )
+  const startComposer = (
+    <>
+      {composer}
+      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} onCheck={start.recheck} />
+    </>
   )
 
   const errorBar = shownError && (
@@ -169,7 +185,7 @@ export default function StudioApp() {
         {errorBar}
         {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
         {signInAsk}
-        {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} />}
+        {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
         {current ? (
           <>
             {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}
@@ -186,7 +202,7 @@ export default function StudioApp() {
           <Start
             projects={projects}
             status={status}
-            composer={composer}
+            composer={startComposer}
             onSuggest={drafts.type}
             onOpen={drafts.open}
             onError={setError}
