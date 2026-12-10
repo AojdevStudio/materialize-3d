@@ -225,6 +225,33 @@ describe('ChatScreen', () => {
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('takes the turn from the newest read alone, even when an older read answers after it with the same seq', async () => {
+    readChat = async () => Response.json({ ...saved, running: true, seq: 50 })
+    const sender = new Sender('bracket', 'connected', () => {})
+    const live = (reconnects: number): Session => ({ link: 'connected', sends: 0, reconnects, listen: () => () => {}, sender: () => sender })
+    const screenAt = (reconnects: number) => (
+      <SessionContext.Provider value={live(reconnects)}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>
+    )
+    const { rerender } = render(screenAt(0))
+    await screen.findAllByTestId('handoff')
+
+    // The link comes back twice, and the newer read answers first. A computer whose clock went back across a restart
+    // can number both reads alike.
+    const held: ((answer: Response) => void)[] = []
+    readChat = () => new Promise((resolve) => held.push(resolve))
+    rerender(screenAt(1))
+    await waitFor(() => expect(held).toHaveLength(1))
+    rerender(screenAt(2))
+    await waitFor(() => expect(held).toHaveLength(2))
+    await act(async () => held[1](Response.json({ ...saved, running: false, seq: 100 })))
+    await act(async () => held[0](Response.json({ ...saved, running: true, seq: 100 })))
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('takes away an error from a link that did not open once Try again read the chat', async () => {
     const linked = { id: 20, kind: 'assistant' as const, text: 'See [the part](https://example.com/part).', calls: [], model: SOL }
     readChat = async () => Response.json({ ...saved, entries: [...saved.entries, linked] })

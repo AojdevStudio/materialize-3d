@@ -11,7 +11,7 @@ const chat = (project: string, change: Partial<ChatView> = {}): ChatView =>
 /** An open chat whose reads wait until the test answers them, with what it showed and what failed. */
 function harness() {
   const reads: { project: string; answer: (view: ChatView) => Promise<void>; refuse: (message: string) => Promise<void> }[] = []
-  const shown: { view: ChatView; recovered: string | null }[] = []
+  const shown: { view: ChatView; recovered: string | null; landed: boolean }[] = []
   const failed: string[] = []
   const open = openChat({
     read: (project) =>
@@ -23,7 +23,7 @@ function harness() {
         }
         reads.push({ project, answer: (view) => settle(() => resolve(view)), refuse: (message) => settle(() => reject(message)) })
       }),
-    show: (view, recovered) => shown.push({ view, recovered }),
+    show: (view, recovered, landed) => shown.push({ view, recovered, landed }),
     fail: (message) => failed.push(message),
   })
   const latest = () => shown[shown.length - 1]
@@ -144,13 +144,14 @@ it('keeps changes heard during a reload for it, and hands the next load the fail
 })
 
 it('shows the changes heard after a reload failed, over the chat it last showed', async () => {
-  const { open, reads, texts } = harness()
+  const { open, reads, texts, latest } = harness()
   open.open('clip')
   await reads[0].answer(chat('clip', { entries: [asked] }))
   open.reload()
   await reads[1].refuse('The chat could not be loaded.')
   open.heard(chat('clip', { entries: [reply], seq: 4 }))
   expect(texts()).toEqual(['A clip', 'The clip is ready.'])
+  expect(latest().landed).toBe(false)
 })
 
 it('hands the failed load to the newest of two reloads, so it recovers from it', async () => {
@@ -160,7 +161,7 @@ it('hands the failed load to the newest of two reloads, so it recovers from it',
   open.reload()
   open.reload()
   await reads[2].answer(chat('clip', { entries: [asked] }))
-  expect(latest().recovered).toBe('The chat could not be loaded.')
+  expect(latest()).toMatchObject({ recovered: 'The chat could not be loaded.', landed: true })
 })
 
 it("drops the changes heard before a reload went out, so an older run's news never outlasts the read", async () => {

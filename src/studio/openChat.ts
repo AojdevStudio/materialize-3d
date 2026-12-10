@@ -6,10 +6,11 @@ export interface ChatLink {
   /** Reads a project's whole chat. */
   read(project: string): Promise<ChatView>
   /**
-   * The open chat's view changed. `recovered` is the message of the failed load this load replaced, so an error that
-   * still shows it can go. Null when no failed load came before it.
+   * The open chat's view changed. `landed` is whether the newest load landed with it, rather than a change heard for it.
+   * `recovered` is the message of the failed load this load replaced, so an error that still shows it can go. Null when
+   * no failed load came before it, and for a change heard.
    */
-  show(view: ChatView, recovered: string | null): void
+  show(view: ChatView, recovered: string | null, landed: boolean): void
   /** A load of the open chat failed. Opening the chat again tries it again. */
   fail(message: string): void
 }
@@ -48,7 +49,7 @@ export function openChat(link: ChatLink) {
       loading = false
       view = early.reduce(merge, opened)
       early = []
-      link.show(view, recovered)
+      link.show(view, recovered, true)
     } catch (err) {
       if (at !== loads) return
       loading = false
@@ -92,7 +93,7 @@ export function openChat(link: ChatLink) {
       if (loading || view === null) early.push(change)
       if (view === null) return
       view = merge(view, change)
-      link.show(view, null)
+      link.show(view, null, false)
     },
     /** Takes no answer from here on, as when the window closes. */
     close() {

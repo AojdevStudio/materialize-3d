@@ -135,17 +135,14 @@ export default function ChatScreen({
 
   // The desktop's open chat owns the chat's reads and the changes heard for it: a change heard while a read is out
   // waits for it, and a whole read takes the place of the view on screen. A read's words show as the error. The sender
-  // takes the turn from each whole read here, and from each event from `PairedComputer`.
+  // takes the turn from each read that lands here, and from each event from `PairedComputer`.
   const chatReads = useMemo(
     () =>
       openChat({
-        read: (project) =>
-          remoteJson<SavedChat>(chatPath(project)).then(
-            (read) => (sender.setRunning(read.running, read.seq), read),
-            (err: unknown) => Promise.reject(errorText(err)),
-          ),
-        show: (shown, recovered) => {
+        read: (project) => remoteJson<SavedChat>(chatPath(project)).catch((err: unknown) => Promise.reject(errorText(err))),
+        show: (shown, recovered, landed) => {
           setView(shown)
+          if (landed) sender.setRunning(shown.running, shown.seq)
           setError((error) => (recovered !== null && error === recovered ? null : error))
         },
         fail: setError,
