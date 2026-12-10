@@ -97,7 +97,8 @@ export default function StudioApp() {
         // No helper needs no model list, so the Helper picker can always clear a retired helper.
         <span className="model-roles">
           {current !== null ? (
-            <EngineSwitch engine={current.engine} fixed />
+            // The list holds the newest a send or an event brought, as a start screen retry that went out on another engine.
+            <EngineSwitch engine={(projects.find((p) => p.id === current.id) ?? current).engine} fixed />
           ) : (
             <EngineSwitch engine={start.engine} fixed={false} missing={(start.shown?.length ?? 0) > 0} onPick={start.pick} />
           )}

@@ -9,7 +9,7 @@ import fc from 'fast-check'
 import { atLeast } from '../src/blender/found'
 import { installBlenderMcp } from '../src/blender/install'
 import { type AppState, type ChatEntry, type ChatView, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
-import { Store } from '../src/store'
+import { EngineChanged, Store } from '../src/store'
 import { workflowFor } from '../src/workflows'
 import { spawnSidecar } from './sidecar'
 
@@ -160,6 +160,35 @@ test('a start screen send an update refused goes out on the engine picked since,
   }
 }, 60_000)
 
+test("a send's commit runs the engine its project builds with, and only a start screen send before the chat's first message changes it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-commit-'))
+  const store = await open(dir)
+  try {
+    // Every engine a project was made on, every engine a send read, and every kind of send: in a chat, and from the
+    // start screen before and after the chat's first message.
+    for (const made of ENGINES) {
+      for (const read of ENGINES) {
+        for (const kind of ['chat', 'start, first', 'start, later'] as const) {
+          const rev = await store.setDraft('new', { text: `${made} ${read} ${kind}`, attachments: [] })
+          const { project } = await store.startProject(rev, FAUX, null, made)
+          const newChat = kind === 'chat' ? undefined : { astra: null, first: kind === 'start, first' }
+          const sent = store.harness.commit((tx) => store.send(tx, project.id, project.id, rev, { lead: FAUX, helper: null }, read, newChat), BACKGROUND_CONTEXT)
+          const goes = kind === 'start, first' || read === made
+          if (goes) await sent
+          else await expect(sent).rejects.toBeInstanceOf(EngineChanged)
+          const after = await store.project(project.id)
+          expect([kind, made, read, after.engine]).toEqual([kind, made, read, goes ? read : made])
+          // A refused send keeps its draft.
+          expect([kind, made, read, (await store.state()).drafts[project.id] !== undefined]).toEqual([kind, made, read, !goes])
+        }
+      }
+    }
+  } finally {
+    await store.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
+
 const blender = process.env.M3D_TEST_BLENDER
 
 // On macOS the app also finds Blender.app in an Applications folder, which no PATH can hide, so this runs on Linux.
@@ -214,6 +243,30 @@ describe.skipIf(blender === undefined || process.platform === 'darwin')('a send 
         await second.quit()
       }
     } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  test('a start send an update refused on Blender goes out on Manifold, in the same chat, when its retry carries Manifold', async () => {
+    const mcp = await installBlenderMcp(process.env.M3D_TEST_BLENDER_MCP_DIR ?? join(homedir(), '.cache', 'materialize-3d', 'blender-mcp'))
+    const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-repick-'))
+    const path = [dirname(blender!), ...(process.env.PATH ?? '').split(':')].join(':')
+    const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: path }, args: [`--${FLAGS.blenderMcp}`, mcp.bridgeDir] })
+    try {
+      await app.next()
+      const { rev } = (await app.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
+      app.gate.installing = true
+      await expect(app.call('chat.send', { key: 'new', rev, engine: 'blender', pair: { lead: FAUX } })).rejects.toThrow('An update is installing.')
+      app.gate.installing = false
+      const [made] = ((await app.call('state.get')) as AppState).projects
+      expect(made?.engine).toBe('blender')
+      const { project } = (await app.call('chat.send', { key: 'new', rev, engine: 'manifold', pair: { lead: FAUX } })) as { project: Project }
+      expect([project.id, project.engine]).toEqual([made!.id, 'manifold'])
+      const { turn } = (await app.call('chat.open', { project: project.id })) as ChatView
+      expect([turn?.engine, turn?.instructions]).toEqual(['manifold', workflowFor('manifold').version])
+      expect(await answered(app, project.id)).toBe('manifold')
+    } finally {
+      await app.quit()
       rmSync(dir, { recursive: true, force: true })
     }
   }, 120_000)

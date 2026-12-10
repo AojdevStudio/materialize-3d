@@ -8,7 +8,7 @@ vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: () => Promise.resolve() }
 vi.mock('@tauri-apps/api/webview', async () => (await import('./sidecarMock')).tauriWebview())
 
 import type { Need } from '../../sidecar/src/protocol'
-import { mockSidecar, projectB, resetSidecar, sidecarCalls } from './sidecarMock'
+import { emit, mockSidecar, projectB, resetSidecar, sidecarCalls } from './sidecarMock'
 import StudioApp from './StudioApp'
 
 Element.prototype.scrollIntoView = vi.fn()
@@ -147,5 +147,13 @@ describe('the Engine switch', () => {
     render(<StudioApp />)
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
+  })
+  it("follows the open chat's engine when a send changes it, as a start screen retry on another engine does", async () => {
+    mockSidecar(blenderCheck(() => false), [projectB])
+    render(<StudioApp />)
+    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
+    await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
+    emit({ type: 'project', project: { ...projectB, engine: 'blender', roles: projectB.roles + 1 } })
+    await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Blender'))
   })
 })
