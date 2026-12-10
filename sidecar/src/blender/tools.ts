@@ -2,20 +2,34 @@
  * The Blender engine's tools: each tool of the pinned rust-blender-mcp, offered to the model as the server describes
  * it and run in the project's own Blender. Two are left out. `session`, as the adapter owns which Blender a project
  * runs. `assets`, as it downloads HDRIs and textures a print does not need into a folder that goes with the Blender,
- * so a saved scene would lose them.
+ * so a saved scene would lose them. One is the adapter's own: `rebuild`, which rebuilds the scene from the project's
+ * saved files in a new Blender, as crash recovery does.
  */
 import { defineTool, type ToolRegistration } from '@earendil-works/pi-durable'
-import type { Schema } from '@earendil-works/pi-schema'
+import { obj, type Schema } from '@earendil-works/pi-schema'
 import { NoProjectFolder, ProjectEnv } from '../agent'
 import type { ServerTool } from './pins'
 import { placed, refusal } from './paths'
-import type { BlenderSessions } from './session'
+import { type BlenderSessions, PARAMS_FILE, SCENE_SCRIPT } from './session'
 
 /** The server tools the adapter keeps from the model. */
 const HIDDEN: readonly ServerTool[] = ['session', 'assets']
 
 export function blenderTools(sessions: BlenderSessions): ToolRegistration[] {
-  return sessions.tools
+  const rebuild = defineTool({
+    name: 'rebuild',
+    description:
+      `Rebuild the scene from the saved ${SCENE_SCRIPT} and ${PARAMS_FILE}: a new Blender starts and runs the script with ` +
+      'PARAMS set, exactly as after a crash. Returns what happened, or the script\'s error. Call it after you change either file.',
+    parameters: obj({}),
+    execute: async (_args, api, context) => {
+      const env = api.env
+      if (!(env instanceof ProjectEnv)) throw new NoProjectFolder()
+      const { content, isError } = await sessions.of(env.cwd).rebuild(context.abortSignal)
+      return { output: content, isError }
+    },
+  })
+  const server = sessions.tools
     .filter((tool) => !HIDDEN.includes(tool.name))
     .map((tool) =>
       defineTool({
@@ -37,4 +51,5 @@ export function blenderTools(sessions: BlenderSessions): ToolRegistration[] {
         },
       }),
     )
+  return [...server, rebuild]
 }
