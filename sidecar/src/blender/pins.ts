@@ -93,6 +93,13 @@ export const SERVER_TOOLS = [
 
 export type ServerTool = (typeof SERVER_TOOLS)[number]
 
+export const BLENDER_REBUILD_TOOL = 'rebuild'
+/** The server's session control and downloads stay private to the adapter. */
+export const BLENDER_AGENT_TOOLS: readonly (ServerTool | typeof BLENDER_REBUILD_TOOL)[] = [
+  ...SERVER_TOOLS.filter((name) => name !== 'session' && name !== 'assets'),
+  BLENDER_REBUILD_TOOL,
+]
+
 /** The platform this process runs on, or null where the app does not ship. */
 export function platform(): Platform | null {
   if (process.platform === 'linux' && process.arch === 'x64') return 'linux-x64'

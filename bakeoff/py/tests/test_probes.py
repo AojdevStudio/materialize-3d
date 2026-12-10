@@ -141,6 +141,20 @@ def test_two_bodies_fail_the_closed_check_and_an_enclosed_void_passes():
     assert not closed_solid(triangles(a)[:-1]).passed
 
 
+@settings(max_examples=40, deadline=None)
+@given(x=st.integers(min_value=-8, max_value=15))
+def test_inverted_shell_passes_only_with_all_vertices_strictly_inside_the_body(x):
+    body = triangles(m.Manifold.cube([10, 10, 10]))
+    cavity = triangles(m.Manifold.cube([4, 4, 4]).translate([x, 3, 3]))[:, ::-1]
+    assert closed_solid(np.concatenate([body, cavity])).passed == (0 < x < 6)
+
+
+def test_an_inverted_shell_inside_a_notch_is_outside_the_body():
+    body = m.Manifold.cube([10, 10, 10]) - m.Manifold.cube([5, 4, 4]).translate([6, 3, 3])
+    cavity = triangles(m.Manifold.cube([1, 1, 1]).translate([8, 4, 4]))[:, ::-1]
+    assert not closed_solid(np.concatenate([triangles(body), cavity])).passed
+
+
 def test_a_gauge_that_fits_the_bore_is_clear_and_one_that_does_not_is_not():
     cup = part(m.Manifold.cube([30, 20, 20], True) - m.Manifold.cylinder(40, 6, 6, SEGMENTS, True).rotate([90, 0, 0]))
     clear = {"probe": "gauge_clear", "axis": "y", "center": [0, 0, 10], "diameter": 11.8, "length": 30}

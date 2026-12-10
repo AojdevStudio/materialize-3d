@@ -46,8 +46,8 @@ def to_manifold(vertices: np.ndarray, faces: np.ndarray) -> manifold3d.Manifold:
     return manifold3d.Manifold(mesh)
 
 
-def component_volumes(vertices: np.ndarray, faces: np.ndarray) -> list[float]:
-    """The signed volume of each edge-connected component of the triangles, largest first."""
+def components(vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each face's edge-connected component, and the signed volume of each component."""
     n = len(faces)
     parent = np.arange(n)
 
@@ -72,8 +72,30 @@ def component_volumes(vertices: np.ndarray, faces: np.ndarray) -> list[float]:
     signed = np.einsum("ij,ij->i", a, np.cross(b, c)) / 6.0
     # One pass over the faces: each face's volume is added to its component's total.
     _, component = np.unique(roots, return_inverse=True)
-    volumes = np.bincount(component, weights=signed).tolist()
-    return sorted(volumes, reverse=True)
+    return component, np.bincount(component, weights=signed)
+
+
+def voids_inside(body: manifold3d.Manifold, points: np.ndarray) -> bool:
+    low, high = np.asarray(body.bounding_box()).reshape(2, 3)
+    if np.any((points <= low) | (points >= high)):
+        return False
+    reach = np.max(high - low) * 2
+    directions = reach * np.array([[1, 0.317, 0.193], [0.137, 1, 0.283], [0.239, 0.173, 1]])
+    for point in points:
+        inside = False
+        for direction in directions:
+            # Both ends are outside the bounding box. Read the nearest crossings on each side of the vertex,
+            # so a grazing hit farther along the ray cannot change the result.
+            hits = body.ray_cast(point - direction, point + direction)
+            if any(abs(hit.distance - 0.5) <= 1e-12 for hit in hits):
+                return False
+            before = next((hit for hit in reversed(hits) if hit.distance < 0.5), None)
+            after = next((hit for hit in hits if hit.distance > 0.5), None)
+            if before is not None and after is not None:
+                inside |= np.dot(before.normal, direction) < 0 < np.dot(after.normal, direction)
+        if not inside:
+            return False
+    return True
 
 
 @dataclass
@@ -81,10 +103,11 @@ class Closed:
     status: str
     volume: float
     components: list[float]
+    voids_enclosed: bool = True
 
     @property
     def passed(self) -> bool:
-        return self.status == "NoError" and self.volume > 0 and sum(1 for v in self.components if v > 0) == 1
+        return self.status == "NoError" and self.volume > 0 and sum(1 for v in self.components if v > 0) == 1 and self.voids_enclosed
 
     def to_json(self) -> dict:
         positive = sum(1 for v in self.components if v > 0)
@@ -92,14 +115,20 @@ class Closed:
 
 
 def closed_solid(triangles: np.ndarray) -> Closed:
-    """Rules section 3, item 3: one closed solid by manifold3d, with exactly one component of positive volume."""
+    """Rules section 3, item 3: one positive body with every void vertex strictly inside it."""
     if len(triangles) == 0:
         return Closed("Empty", 0.0, [])
     vertices, faces = merge(triangles)
     solid = to_manifold(vertices, faces)
     status = solid.status().name
     volume = float(solid.volume()) if status == "NoError" else 0.0
-    return Closed(status, volume, component_volumes(vertices, faces))
+    component, volumes = components(vertices, faces)
+    result = Closed(status, volume, sorted(volumes.tolist(), reverse=True))
+    if result.passed and np.any(volumes < 0):
+        body = to_manifold(vertices, faces[volumes[component] > 0])
+        void_vertices = vertices[np.unique(faces[volumes[component] < 0])]
+        result.voids_enclosed = voids_inside(body, void_vertices)
+    return result
 
 
 def placement(triangles: np.ndarray) -> np.ndarray:

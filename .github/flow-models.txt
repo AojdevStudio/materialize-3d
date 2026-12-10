@@ -47,3 +47,8 @@ Passes: sidecar/src/flow/StartEngineHolds.cfg
 Fails: sidecar/src/flow/StartEngineTrustRead.cfg
 Fails: sidecar/src/flow/StartEngineAlwaysFirst.cfg
 Fails: sidecar/src/flow/StartEngineCheckBeforeFirst.cfg
+
+# The bake-off observer separates tool writes so it can identify the engine that made each mesh.
+Model: bakeoff/flow/MeshAttribution.tla
+Passes: bakeoff/flow/MeshAttributionHolds.cfg
+Fails: bakeoff/flow/MeshAttributionOverlapping.cfg

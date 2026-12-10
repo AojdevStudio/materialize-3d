@@ -8,16 +8,13 @@
 import { defineTool, type ToolRegistration } from '@earendil-works/pi-durable'
 import { obj, type Schema } from '@earendil-works/pi-schema'
 import { NoProjectFolder, ProjectEnv } from '../agent'
-import type { ServerTool } from './pins'
+import { BLENDER_AGENT_TOOLS, BLENDER_REBUILD_TOOL } from './pins'
 import { placed, refusal } from './paths'
 import { type BlenderSessions, PARAMS_FILE, SCENE_SCRIPT } from './session'
 
-/** The server tools the adapter keeps from the model. */
-const HIDDEN: readonly ServerTool[] = ['session', 'assets']
-
 export function blenderTools(sessions: BlenderSessions): ToolRegistration[] {
   const rebuild = defineTool({
-    name: 'rebuild',
+    name: BLENDER_REBUILD_TOOL,
     description:
       `Rebuild the scene from the saved ${SCENE_SCRIPT} and ${PARAMS_FILE}: a new Blender starts and runs the script with ` +
       'PARAMS set, exactly as after a crash. Returns what happened, or the script\'s error. Call it after you change either file.',
@@ -30,7 +27,7 @@ export function blenderTools(sessions: BlenderSessions): ToolRegistration[] {
     },
   })
   const server = sessions.tools
-    .filter((tool) => !HIDDEN.includes(tool.name))
+    .filter((tool) => BLENDER_AGENT_TOOLS.includes(tool.name))
     .map((tool) =>
       defineTool({
         name: tool.name,
