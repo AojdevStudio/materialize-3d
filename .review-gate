@@ -14,6 +14,7 @@ cd bakeoff/py && uv run --frozen pytest -q tests
 bun scripts/release/release-facts.ts && bun test scripts/release
 bun test scripts/ci
 bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts
+bun .agents/skills/formal-verify-materialize-3d/scripts/check-hashes.ts
 bun run build
 bun scripts/release/check-no-e2e-harness.ts
 
