@@ -3,7 +3,9 @@ import { defineConfig, devices } from "@playwright/test";
 // Tests run against the production build served under a subpath, which also proves
 // SITE_BASE works: every asset and link must resolve below /materialize-3d/.
 export const base = "/materialize-3d/";
-const port = 4173;
+// Not 4173, Vite's default preview port. Any other project's `vite preview` on a shared host
+// takes 4173, and --strictPort then stops this run at once (#443).
+const port = 14173;
 
 export default defineConfig({
   testDir: "tests",
