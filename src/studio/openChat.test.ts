@@ -19,7 +19,7 @@ function harness() {
         // A read's answer lands after the awaits in the load that took it.
         const settle = async (run: () => void) => {
           run()
-          await new Promise((wait) => setTimeout(wait))
+          await new Promise((wait) => setImmediate(wait))
         }
         reads.push({ project, answer: (view) => settle(() => resolve(view)), refuse: (message) => settle(() => reject(message)) })
       }),
