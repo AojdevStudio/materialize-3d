@@ -9,18 +9,29 @@ const root = join(import.meta.dir, "../..");
 const workflow = ".github/workflows/ci.yml";
 const installer = "scripts/ci/install-blender-linux.sh";
 
-type Step = { run?: string; "working-directory"?: string };
+type Step = { run?: string; if?: unknown; "working-directory"?: string };
 const jobs: Record<string, { steps?: Step[] }> = Bun.YAML.parse(readFileSync(join(root, workflow), "utf8")).jobs;
 
-/** Every word of every `run:` script after the Blender install, as a repo-relative path from the step's directory. */
+// A command line that starts with `bun test`, after any VAR=value prefixes. Its file arguments end at a shell operator
+// or comment, so a file named only in a comment or an echo does not count.
+const bunTest = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*bun test\s+([^#;&|]*)/;
+
+/** The repo-relative files each unconditional `bun test` names after an unconditional Blender install. */
 const named = new Set(
-  Object.values(jobs).flatMap(({ steps = [] }) =>
-    steps
-      .slice(steps.findIndex((step) => step.run?.includes(installer)) + 1 || steps.length)
+  Object.values(jobs).flatMap(({ steps = [] }) => {
+    const at = steps.findIndex((step) => step.run?.includes(installer) && step.if === undefined);
+    if (at === -1) return [];
+    return steps
+      .slice(at + 1)
+      .filter((step) => step.if === undefined)
       .flatMap((step) =>
-        (step.run ?? "").split(/\s+/).map((word) => normalize(join(step["working-directory"] ?? ".", word))),
-      ),
-  ),
+        (step.run ?? "")
+          .split("\n")
+          .flatMap((line) => line.match(bunTest)?.[1]?.split(/\s+/) ?? [])
+          .filter((word) => word !== "")
+          .map((word) => normalize(join(step["working-directory"] ?? ".", word.replace(/^(["'])(.*)\1$/, "$2")))),
+      );
+  }),
 );
 
 const gated = readdirSync(join(root, "sidecar/test"))
