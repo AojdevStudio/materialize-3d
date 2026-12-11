@@ -11,11 +11,12 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   }
 }
 
-// jsdom parses its default stylesheet on the first getComputedStyle in each
-// test file, 0.3 to 0.7 s of CPU. Role queries call it, so pay it here, outside
-// any test's timeout, where host load cannot turn it into a timeout (#113).
+// jsdom parses its default stylesheet and loads its CSS code on the first computed
+// style read in each test file. Role queries and focus() read styles, so pay it here,
+// outside any test's timeout, where host load cannot turn it into a timeout (#113).
+// jsdom 31 resolves a computed style only when a property is read (#384).
 if (typeof window !== 'undefined') {
-  window.getComputedStyle(document.body)
+  void window.getComputedStyle(document.body).display
 }
 
 // Node 25 and newer has its own localStorage. Without --localstorage-file it stays undefined and hides jsdom's, so
