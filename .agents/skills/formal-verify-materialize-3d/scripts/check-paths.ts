@@ -10,8 +10,8 @@ const root = join(skill, "../../..");
 const workflow = ".github/workflows/formal-verification.yml";
 const sources = join(skill, "models/sources.sha256");
 
-// sha256sum --check skips a malformed row with only a warning, so every row must
-// be a digest, a space, a text or binary mode mark, and a path.
+// Every row must be a digest, a space, a text or binary mode mark, and a path,
+// the form check-hashes.ts reads.
 const covered = (await Bun.file(sources).text())
   .split("\n")
   .filter((line) => line !== "")

@@ -10,11 +10,19 @@ const skill = join(import.meta.dir, "..");
 const root = join(skill, "../../..");
 const sources = join(skill, "models/sources.sha256");
 
+const rows = (await Bun.file(sources).text()).split("\n").filter((line) => line !== "");
+// An empty list would check nothing and pass.
+if (rows.length === 0) {
+  console.error(`${relative(root, sources)} lists no files.`);
+  process.exit(1);
+}
+
 let failed = false;
-for (const line of (await Bun.file(sources).text()).split("\n")) {
-  if (line === "") continue;
+for (const line of rows) {
   const row = /^([0-9a-f]{64}) [ *](.+)$/.exec(line);
-  if (row === null) {
+  // A path must name a file inside the repo the plain way. join() folds `..`
+  // and an absolute path into another file, which could match the hash by chance.
+  if (row === null || row[2].split("/").some((s) => s === "" || s === "." || s === "..")) {
     console.error(`${relative(root, sources)} has a malformed row: ${line}`);
     process.exit(1);
   }
