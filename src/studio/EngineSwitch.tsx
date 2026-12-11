@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Engine, Need } from '../../sidecar/src/protocol'
+import { type BlenderNeed, type Engine, isBlenderNeed } from '../../sidecar/src/protocol'
 import { sidecar as ask } from './api'
-
-/** The Blender engine's own needs, apart from those every engine shares. */
-export type EngineNeed = Extract<Need, { kind: 'blender' | 'blender-server' | 'blender-bridge' }>
-const isEngineNeed = (need: Need): need is EngineNeed => need.kind === 'blender' || need.kind === 'blender-server' || need.kind === 'blender-bridge'
 
 const ENGINE_NAMES: Record<Engine, string> = { manifold: 'Manifold', blender: 'Blender' }
 /** What each engine is for, said without ranking them. */
@@ -20,7 +16,7 @@ const ENGINE_HINTS: Record<Engine, string> = { manifold: 'precise fit parts', bl
  */
 export function useStartEngine(onStart: boolean, sidecar: string, onError: (message: string) => void) {
   const [engine, setEngine] = useState<Engine>('manifold')
-  const [shown, setShown] = useState<EngineNeed[] | null>(null)
+  const [shown, setShown] = useState<BlenderNeed[] | null>(null)
   const [checking, setChecking] = useState(true)
   const [failed, setFailed] = useState(false)
   const checks = useRef(0)
@@ -38,7 +34,7 @@ export function useStartEngine(onStart: boolean, sidecar: string, onError: (mess
     void ask('setup.check', { engine: 'blender' }).then(
       (found) => {
         if (check !== checks.current) return
-        setShown(found.filter(isEngineNeed))
+        setShown(found.filter(isBlenderNeed))
         setFailed(false)
         setChecking(false)
       },
@@ -97,7 +93,7 @@ export function EngineSwitch(props: Props) {
  * The line under a new chat's prompt box: what the picked engine is for, or the one fix it still needs. A check that
  * failed with no fix to show says so, with Check again.
  */
-export function EngineHint({ engine, need, failed, onCheck }: { engine: Engine; need: EngineNeed | undefined; failed: boolean; onCheck: () => void }) {
+export function EngineHint({ engine, need, failed, onCheck }: { engine: Engine; need: BlenderNeed | undefined; failed: boolean; onCheck: () => void }) {
   if (need === undefined && !failed) {
     return (
       <p className="engine-hint" data-testid="engine-hint">

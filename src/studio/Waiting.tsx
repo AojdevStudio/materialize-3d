@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { LoginEvent, Waiting } from '../../sidecar/src/protocol'
+import { isBlenderNeed, type LoginEvent, type Waiting } from '../../sidecar/src/protocol'
 import { AGENTS } from './agents'
 import { openFilesPrivacy, sidecar } from './api'
 import type { SetupCause } from './sendGate'
@@ -26,16 +26,13 @@ function bannerText(cause: SetupCause): string {
   }
 }
 
-/** The Blender engine's causes, fixed outside the app, after which the person checks again here. */
-const BLENDER_CAUSES: readonly SetupCause['kind'][] = ['blender', 'blender-server', 'blender-bridge']
-
 /**
  * Setup is needed again: what is missing, and Fix in setup, which opens setup's check. A model the app does not offer is
  * fixed in the model picker instead, so it has no button. The Blender engine's causes say their own fix, with Check
  * again, which runs the send check again for this chat.
  */
 export function SetupBanner({ cause, onFix, onCheck }: { cause: SetupCause; onFix: () => void; onCheck: () => void }) {
-  const blender = BLENDER_CAUSES.includes(cause.kind)
+  const blender = isBlenderNeed(cause)
   return (
     <div className="setup-needed" role="status" data-testid="setup-needed">
       <span>{bannerText(cause)}</span>

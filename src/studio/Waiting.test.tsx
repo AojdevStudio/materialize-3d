@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { BLENDER_NEEDS } from '../../sidecar/src/protocol'
 import type { SetupCause } from './sendGate'
 import { SetupBanner } from './Waiting'
 
@@ -37,11 +38,11 @@ describe('SetupBanner', () => {
     expect(onFix).toHaveBeenCalledTimes(fix ? 1 : 0)
   })
 
-  it('says a Blender need as its fix, with Check again in place of setup', () => {
+  it.each(BLENDER_NEEDS)('says the Blender need %s as its fix, with Check again in place of setup', (kind) => {
     const onFix = vi.fn()
     const onCheck = vi.fn()
-    const fix = 'Blender not found. Install Blender 4.2 or newer from blender.org, then check again.'
-    render(<SetupBanner cause={{ kind: 'blender', fix }} onFix={onFix} onCheck={onCheck} />)
+    const fix = `The ${kind} fix, said by the sidecar.`
+    render(<SetupBanner cause={{ kind, fix }} onFix={onFix} onCheck={onCheck} />)
     expect(screen.getByTestId('setup-needed').querySelector('span')?.textContent).toBe(fix)
     expect(screen.queryByRole('button', { name: 'Fix in setup' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
