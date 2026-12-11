@@ -10,7 +10,11 @@ const skill = join(import.meta.dir, "..");
 const root = join(skill, "../../..");
 const sources = join(skill, "models/sources.sha256");
 
-const rows = (await Bun.file(sources).text()).split("\n").filter((line) => line !== "");
+// Decode strictly, as sha256sum reads bytes. A lenient decode turns a bad byte in
+// a path into U+FFFD and drops a byte order mark, so a row could name another file.
+// The kept mark fails the row pattern below, and a bad byte throws.
+const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await Bun.file(sources).bytes());
+const rows = text.split("\n").filter((line) => line !== "");
 // An empty list would check nothing and pass.
 if (rows.length === 0) {
   console.error(`${relative(root, sources)} lists no files.`);
