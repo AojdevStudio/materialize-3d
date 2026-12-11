@@ -59,7 +59,7 @@ jobs:
         run: uv run --frozen pytest -q tests
       - name: Release facts match their sources
         run: bun scripts/release/release-facts.ts && bun test scripts/release
-      - name: Every CI package install goes through scripts/ci/install-tauri-libs.sh
+      - name: CI guards (package installs go through scripts/ci/install-tauri-libs.sh, every Blender test runs with Blender)
         run: bun test scripts/ci
       # Here and not in formal-verification.yml, whose own paths list decides whether it runs, so a PR that edits
       # that list could skip the check of that list.
@@ -97,9 +97,9 @@ jobs:
       - name: Install the pinned Blender
         run: BLENDER_DOWNLOADS="$HOME/.cache/m3d-ci/blender" scripts/ci/install-blender-linux.sh
       # After the bake-off slicer build above, whose binary the Blender engine's slice proof drives.
-      - name: The Blender engine in a real headless Blender (pinned server and bridge, export in mm, crash recovery, sends while Blender is gone, slice)
+      - name: The Blender engine in a real headless Blender (pinned server and bridge, export in mm, crash recovery, sends while Blender is gone, slice, the Blender workflow's done check)
         working-directory: sidecar
-        run: BAKEOFF_SLICER="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/src-tauri/target}/debug/bakeoff-slice" bun test test/blender-engine.test.ts test/engine.test.ts
+        run: BAKEOFF_SLICER="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/src-tauri/target}/debug/bakeoff-slice" bun test test/blender-engine.test.ts test/engine.test.ts test/workflow-blender-smoke.test.ts
       - name: Save the pinned Blender and rust-blender-mcp downloads
         if: github.ref == 'refs/heads/main' && steps.blender-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
