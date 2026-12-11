@@ -963,7 +963,7 @@ describe('a draft and the link to the computer', () => {
     expect(settles()).toBe(2)
     expect(computerSide.sent).toEqual([41])
     expect(messageBox().value).toBe('')
-  }, 10_000)
+  })
 
   it('settles a send the computer answered with an error, since it may have started it, and starts no second job', async () => {
     await readyToSend()
@@ -1038,7 +1038,7 @@ describe('a draft and the link to the computer', () => {
     await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
     expect(settles()).toBe(3)
     expect(computerSide.sent).toEqual([41])
-  }, 10_000)
+  })
 
   it('settles again on the new link when a settle under way fails after the link came back', async () => {
     await readyToSend()
