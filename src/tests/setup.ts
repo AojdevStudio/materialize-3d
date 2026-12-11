@@ -1,3 +1,9 @@
+import { configure } from '@testing-library/react'
+
+// findBy and waitFor give up after 1 s by default, and host load alone can pass that (#384, #418).
+// 10 s keeps a missing element failing with Testing Library's own message, well inside the 30 s testTimeout.
+configure({ asyncUtilTimeout: 10_000 })
+
 // jsdom has no ResizeObserver (the studio's ModelView uses it)
 if (typeof globalThis.ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = class ResizeObserver {
