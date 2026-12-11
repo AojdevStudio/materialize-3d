@@ -223,16 +223,25 @@ export const ENGINES = ['manifold', 'blender'] as const
 /** The modeling engine a chat builds with. */
 export type Engine = (typeof ENGINES)[number]
 
+/**
+ * The Blender engine's own needs, apart from those every engine shares: Blender itself, and the app's own copies of the
+ * pinned server and its bridge. Each is fixed outside the app, after which the person checks again.
+ */
+export const BLENDER_NEEDS = ['blender', 'blender-server', 'blender-bridge'] as const
+
+/** A need of the Blender engine alone. */
+export type BlenderNeed = { kind: (typeof BLENDER_NEEDS)[number]; fix: string }
+
+/** Whether a need, or anything else with a kind, is one of the Blender engine's own needs. */
+export const isBlenderNeed = <T extends { kind: string }>(need: T): need is Extract<T, BlenderNeed> => (BLENDER_NEEDS as readonly string[]).includes(need.kind)
+
 /** Something the agent needs before a message can go out, and the one thing that gives it. */
 export type Need =
   | { kind: 'login'; provider: ProviderId; name: string; fix: string }
   | { kind: 'model'; fix: string; retired?: Retired }
   | { kind: 'uv'; fix: string }
   | { kind: 'python'; fix: string }
-  /** The Blender engine's needs: Blender itself, and the app's own copies of the pinned server and its bridge. */
-  | { kind: 'blender'; fix: string }
-  | { kind: 'blender-server'; fix: string }
-  | { kind: 'blender-bridge'; fix: string }
+  | BlenderNeed
 
 /**
  * The args each of the agent's tools takes, by tool name, in the order the model is offered them. `read`, `write`, and
