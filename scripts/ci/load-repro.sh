@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Runs one test suite while CPU burners keep every core busy, and fails when the suite fails, a test that ran past its
+# timeout included. The `Tests under CPU load` jobs (.github/workflows/load.yml) run it on every pull request and every
+# push to main, so a test that passes only on a fast, idle machine fails there, not later on a shared runner (#384).
+#
+#   scripts/ci/load-repro.sh <burners per core> <web|sidecar> [runner arguments]
+#
+# The cores are the ones this process may use, so `taskset` pins the burners and the suite together. CI runs 10 burners
+# per core, 40 on its 4 cores. The fixed local repro for #384 is 80 burners on 2 cores:
+#
+#   taskset -c 0-1 scripts/ci/load-repro.sh 40 web
+#
+# There StudioApp's first test ran past its 5 s limit on 7c4dde7, and passed in under 2 s once its cost was cut.
+#
+# Each burner is a direct child that `timeout` (GNU coreutils) stops after an hour, however this script ends, and the
+# script stops them on exit. The suite runs in the foreground, so Ctrl-C reaches it as it does the script. Run it with
+# the dependencies installed (`bun install` at the root and in sidecar/).
+set -euo pipefail
+
+usage='usage: load-repro.sh <burners per core> <web|sidecar> [runner arguments]'
+factor=${1:?$usage}
+suite=${2:?$usage}
+shift 2
+[[ $factor =~ ^[1-9][0-9]*$ ]] || { echo "load-repro: burners per core must be a positive whole number, not $factor" >&2; exit 2; }
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+case $suite in
+  web) cd "$root" && run=(bunx vitest run) ;;
+  sidecar) cd "$root/sidecar" && run=(bun test) ;;
+  *) echo "load-repro: the suite is web or sidecar, not $suite" >&2; exit 2 ;;
+esac
+
+cores=$(nproc)
+burners=$((cores * factor))
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+for ((i = 0; i < burners; i++)); do
+  timeout 3600 sh -c 'while :; do :; done' &
+done
+# Let the burners reach the run queue before the first test starts.
+sleep 3
+echo "load-repro: $burners CPU burners on $cores cores, load average $(cut -d' ' -f1 /proc/loadavg)"
+
+started=$SECONDS
+status=0
+"${run[@]}" "$@" || status=$?
+echo "load-repro: $suite exit $status after $((SECONDS - started))s, $burners burners on $cores cores, load average $(cut -d' ' -f1 /proc/loadavg)"
+if ((status == 0)); then echo 'load-repro: PASS'; else echo 'load-repro: FAIL'; fi
+exit "$status"
