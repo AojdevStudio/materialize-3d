@@ -21,7 +21,7 @@ usage='usage: load-repro.sh <burners per core> <web|sidecar> [runner arguments]'
 factor=${1:?$usage}
 suite=${2:?$usage}
 shift 2
-[[ $factor =~ ^[1-9][0-9]*$ ]] || { echo "load-repro: burners per core must be a positive whole number, not $factor" >&2; exit 2; }
+[[ $factor =~ ^[1-9][0-9]{0,2}$ ]] || { echo "load-repro: burners per core must be a whole number from 1 to 999, not $factor" >&2; exit 2; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 case $suite in
@@ -36,13 +36,21 @@ trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 for ((i = 0; i < burners; i++)); do
   timeout 3600 sh -c 'while :; do :; done' &
 done
+# A run without its load proves nothing, so every burner must still spin when the suite starts and when it ends.
+spinning() {
+  local alive
+  alive=$(jobs -rp | wc -l)
+  ((alive == burners)) || { echo "load-repro: FAIL, $alive of $burners burners run $1" >&2; exit 1; }
+}
 # Let the burners reach the run queue before the first test starts.
 sleep 3
+spinning 'before the suite'
 echo "load-repro: $burners CPU burners on $cores cores, load average $(cut -d' ' -f1 /proc/loadavg)"
 
 started=$SECONDS
 status=0
 "${run[@]}" "$@" || status=$?
+spinning 'after the suite'
 echo "load-repro: $suite exit $status after $((SECONDS - started))s, $burners burners on $cores cores, load average $(cut -d' ' -f1 /proc/loadavg)"
 if ((status == 0)); then echo 'load-repro: PASS'; else echo 'load-repro: FAIL'; fi
 exit "$status"
