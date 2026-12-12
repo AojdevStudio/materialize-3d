@@ -19,7 +19,6 @@ import {
   type Extension,
   LiveDoc,
   type RunFailure,
-  type ToolRegistration,
   type Tx,
   type WatchHandle,
 } from '@earendil-works/pi-durable'
@@ -27,6 +26,7 @@ import type { ConversationView } from '@earendil-works/pi-durable'
 import { nullable, obj, opt, str } from '@earendil-works/pi-schema'
 import { leaves } from './agent'
 import type { Busy } from './busy'
+import type { Engines, Kit } from './engines'
 import { type SentMessage, UserMessage } from './entries'
 import { folderSummary } from './folder'
 import { copyAttachments } from './pictures'
@@ -41,7 +41,6 @@ import {
   type Handoff,
   type HandoffProgress,
   HELPER,
-  type Need,
   type ModelChoice,
   type Project,
   type SentRoles,
@@ -54,12 +53,8 @@ import {
 import { isLoginFailure, isRetired } from './inference'
 import { deviceDraft, DraftChanged, EngineChanged, RoleRetired, sendName, type Store } from './store'
 import { chatEntry } from './transcript'
-import { workflowFor } from './workflows'
 
 const context: Context = BACKGROUND_CONTEXT
-
-/** Why a send on the Blender engine is refused while the app's Blender server did not list its tools. */
-const BLENDER_OFF = "The Blender engine is not ready: the app's Blender server did not start. Quit Materialize 3D and open it again."
 
 /** A model as the window or a paired device names it, before `Chats` checks that pi-ai can run it. */
 export const model = obj({ provider: str(), modelId: str() })
@@ -121,13 +116,8 @@ export interface ChatsOptions {
   store: Store
   models: Models
   extension: Extension
-  /** What an engine needs on this machine now, beyond the `run` tool. A send on it waits until this is empty. */
-  engineNeeds(engine: Engine): Promise<Need[]>
-  /**
-   * The tools a turn on each engine is offered, in order. The Blender engine's are null when the app's server could not
-   * list them, and a chat on it then sends nothing.
-   */
-  tools: { manifold: readonly ToolRegistration[]; blender: readonly ToolRegistration[] | null }
+  /** What a turn on each engine runs with on this machine now. A send on one waits until it is ready. */
+  engines: Engines
   version: string
   busy: Busy
   emit(event: SidecarEvent): void
@@ -486,10 +476,11 @@ export class Chats {
     return project
   }
 
-  /** Refuses a send on `engine` while this machine cannot run it, with its first fix. */
-  async #refuseUnready(engine: Engine): Promise<void> {
-    const [need] = await this.#o.engineNeeds(engine)
-    if (need !== undefined) throw new SendRefused(need.fix, 'engine')
+  /** The kit a send on `engine` runs with, refused while this machine cannot run it, with its first fix. */
+  async #ready(engine: Engine): Promise<Kit> {
+    const ready = await this.#o.engines.ready(engine)
+    if ('need' in ready) throw new SendRefused(ready.need.fix, 'engine')
+    return ready.kit
   }
 
   /** Refuses roles naming a model pi-ai cannot run, before anything is saved. */
@@ -511,7 +502,7 @@ export class Chats {
    * picked since. Every other turn runs the engine its project builds with.
    */
   async #send(key: string, rev: number, to: string, pair?: SentRoles, engine: Engine = 'manifold'): Promise<Project> {
-    const { store, extension, tools, version, busy } = this.#o
+    const { store, extension, version, busy } = this.#o
     // A start screen send goes out as the draft its project took, even if the project's draft changed since, as after a
     // crash before the message. Any other send goes out as its draft, only while that is still this revision.
     // A start screen send fills a role it leaves out with the default as saved when the send's commit accepts the turn,
@@ -519,8 +510,7 @@ export class Chats {
     // found here, as it reads a sign-in, and the commit takes it only while the Astra setting is on then.
     // An engine this machine cannot run now makes no project and moves no draft. A revision that already made its
     // project goes on as a replay, and the check below decides whether its message still goes out.
-    const checked = key === START && !(await store.madeFor(rev)) ? engine : null
-    if (checked !== null) await this.#refuseUnready(checked)
+    const checked = key === START && !(await store.madeFor(rev)) ? { engine, kit: await this.#ready(engine) } : null
     const astra = key === START && pair?.helper === undefined ? await this.#newHelper() : null
     const started = key === START ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine) : undefined
     const project = started?.project ?? (await store.project(to))
@@ -543,10 +533,7 @@ export class Chats {
     // that the project builds with it.
     const fresh = started !== undefined && ((await store.harness.snapshot(TurnDoc, conversation.id, context))?.turn ?? null) === null
     const runs = fresh ? engine : project.engine
-    if (checked !== runs) await this.#refuseUnready(runs)
-    const engineTools = tools[runs]
-    if (engineTools === null) throw new SendRefused(BLENDER_OFF, 'engine')
-    const workflow = workflowFor(runs)
+    const { tools: engineTools, workflow } = checked?.engine === runs ? checked.kit : await this.#ready(runs)
     const folder = store.projectFolder(project.id)
     const attachments = await copyAttachments(folder, rev, draft.attachments)
     // The chat entry keeps the split the model got: a picture it could not read is shown as a file, by its path.
@@ -616,7 +603,7 @@ export class Chats {
           if (turn.helper !== null) {
             const names = turn.tools.map((name) => (name === ASTRA ? HELPER : name))
             turn.tools = names
-            await configure(tx, conversation.id, { tools: this.#o.tools.manifold.filter((tool) => names.includes(tool.name)) })
+            await configure(tx, conversation.id, { tools: this.#o.engines.manifold.tools.filter((tool) => names.includes(tool.name)) })
           }
         }
         // A lead this chat found retired goes on with the lead the person chose since, and waits until they choose one.

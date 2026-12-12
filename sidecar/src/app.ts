@@ -2,12 +2,13 @@ import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import type { MutableModels } from '@earendil-works/pi-ai'
 import { createRegistry, type ToolRegistration } from '@earendil-works/pi-durable'
-import { type AgentHost, agentExtension, agentTools, engineNeeds, NoProjectFolder, ProjectEnv } from './agent'
+import { type AgentHost, agentExtension, agentTools, NoProjectFolder, ProjectEnv } from './agent'
 import { blenderMcpIn, findBlender } from './blender/found'
 import { BlenderSessions } from './blender/session'
 import { blenderTools } from './blender/tools'
 import { Busy } from './busy'
 import { Chats } from './chat'
+import { Engines } from './engines'
 import { Host } from './host'
 import { inferenceModels, KeychainCredentials, Logins } from './inference'
 import { legacyProjects } from './legacy'
@@ -79,12 +80,12 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   const blender = await openBlender(blenderMcp, join(data, 'blender'))
   // The Blender engine offers the manifold engine's tools and then Blender's, so its list holds every tool the app has.
   const blenderOnly = blender === null ? [] : blenderTools(blender)
-  const made = blender === null ? agentTools(deps) : agentTools(deps, { engine: 'blender', tools: blenderOnly })
+  const made = [...agentTools(deps), ...blenderOnly]
   const all = observe?.tools(made) ?? made
   const extension = agentExtension(all)
   registry.install(extension)
   // The bake-off may wrap the tools it observes, so Blender's are told apart by name.
-  const tools = { manifold: all.filter((tool) => !blenderOnly.some((own) => own.name === tool.name)), blender: blender === null ? null : all }
+  const engines = new Engines(all, { folder: blenderMcp, own: blender === null ? null : blenderOnly.map((tool) => tool.name) })
 
   let store: Store
   try {
@@ -118,8 +119,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
     phones.send(event)
   }
   const busy = new Busy(host)
-  const blenderState = { folder: blenderMcp, listed: blender !== null }
-  const chats = new Chats({ store, models, extension, tools, engineNeeds: (engine) => engineNeeds(engine, blenderState), version, busy, emit })
+  const chats = new Chats({ store, models, extension, engines, version, busy, emit })
   opened.resolve({ store, chats })
   observe?.opened(store)
   const logins = new Logins(models, credentials, emit, (provider) => {
@@ -152,7 +152,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // The pipe opens before the pass is asked for and before the reconcile, which asks Rust's Keychain whether a
   // waited-on login is there now.
   const mobile = new Mobile({ store, chats, logins, version, pictures, events: phones, emit, port: mobilePort, pairingTtlMs })
-  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, blender: blenderState, emit }), process.stdin)
+  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, engines, emit }), process.stdin)
   // Work a crash cut off resumes only with the pass. Without it an update is installing, and the work resumes after
   // the restart.
   const resumable = await busy.watch(store.harness)
