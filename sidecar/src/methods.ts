@@ -1,6 +1,7 @@
 import { arr, bool, compile, int, lit, nullable, obj, opt, str, union } from '@earendil-works/pi-schema'
-import { toolchain, toolchainNeeds } from './agent'
+import { toolchain } from './agent'
 import { type Chats, model, roles } from './chat'
+import type { Engines } from './engines'
 import type { Handlers, Host } from './host'
 import type { Logins } from './inference'
 import type { Mobile } from './mobile'
@@ -20,8 +21,8 @@ export interface Services {
   /** The folder pasted pictures are kept in until they are sent, outside every project. */
   pictures: string
   mobile: Mobile
-  /** The folder the app's pinned rust-blender-mcp server and bridge ship in, and whether that server listed its tools. */
-  blender: { folder: string; listed: boolean }
+  /** What each modeling engine lacks on this machine. */
+  engines: Engines
   /** Tells the window and every paired device's open stream. */
   emit(event: SidecarEvent): void
 }
@@ -38,7 +39,7 @@ const engine = union(ENGINES.map((value) => lit(value)))
  * each params schema takes exactly what `Methods` names.
  */
 export function handlers(services: Services) {
-  const { host, store, logins, chats, version, legacy, pictures, mobile, blender } = services
+  const { host, store, logins, chats, version, legacy, pictures, mobile, engines } = services
   const state = async (): Promise<AppState> => ({ ...(await store.state()), importBlocked: legacy.blocked() })
   return {
     'app.ping': { params: compile(obj({})), run: async () => ({ version }) },
@@ -71,7 +72,7 @@ export function handlers(services: Services) {
         const retired = project === undefined ? [] : await store.retiredFor(project)
         const replace = retired.map((r): Need => ({ kind: 'model', fix: store.retiredFix(r), retired: r }))
         const building = project === undefined ? (engine ?? 'manifold') : (await store.project(project)).engine
-        return [...replace, ...(await logins.needsFor((await store.pairFor(project)).lead)), ...(await toolchainNeeds(building, blender))]
+        return [...replace, ...(await logins.needsFor((await store.pairFor(project)).lead)), ...(await engines.needs(building))]
       },
     },
     'setup.tools': { params: compile(obj({})), run: () => toolchain() },

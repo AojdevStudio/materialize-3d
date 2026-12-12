@@ -10,7 +10,7 @@ import { atLeast } from '../src/blender/found'
 import { installBlenderMcp } from '../src/blender/install'
 import { type AppState, type ChatEntry, type ChatView, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { EngineChanged, Store } from '../src/store'
-import { workflowFor } from '../src/workflows'
+import { workflowFor } from '../src/engines'
 import { spawnSidecar } from './sidecar'
 
 /** The scripted lead, which answers with the engine whose workflow it received (`test/fixtures/scripted-sidecar.ts`). */
