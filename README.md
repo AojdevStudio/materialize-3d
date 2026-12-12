@@ -37,7 +37,7 @@ The app is a Tauri 2 window over a Bun sidecar. The sidecar runs the agent on Pi
 
 ## Build from source
 
-You need [Bun](https://bun.sh) at the version CI pins in `.github/actions/setup-bun/action.yml`, stable Rust, and on macOS the Xcode command line tools. On Linux, install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Linux development builds also need a session D-Bus and an unlocked Secret Service, such as GNOME Keyring, to store sign-ins.
+You need [Bun](https://bun.sh) at the version CI pins in `.github/actions/setup-bun/action.yml`, Node.js 22.22.2 or a later 22, 24.15.0 or a later 24, or 26 or newer (`bun run test` runs Vitest on Node, and jsdom 31 needs one of these; CI uses Node 24), stable Rust, and on macOS the Xcode command line tools. On Linux, install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Linux development builds also need a session D-Bus and an unlocked Secret Service, such as GNOME Keyring, to store sign-ins.
 
 ```bash
 bun install

@@ -17,7 +17,7 @@ function harness() {
         // A list's answer lands after the awaits in the refresh that took it.
         const settle = async (run: () => void) => {
           run()
-          await new Promise((wait) => setTimeout(wait))
+          await new Promise((wait) => setImmediate(wait))
         }
         lists.push({ project, answer: (f) => settle(() => resolve(f)), refuse: (message) => settle(() => reject(message)) })
       }),
