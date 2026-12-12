@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', async () => (await import('./sidecarMock')).tauriCore())
@@ -19,13 +19,24 @@ Element.prototype.scrollIntoView = vi.fn()
 URL.createObjectURL = vi.fn(() => 'blob:preview')
 URL.revokeObjectURL = vi.fn()
 
-afterEach(() => {
+function reset() {
   cleanup()
   vi.useRealTimers()
   resetSidecar()
   window.localStorage.clear()
   useTheme.setState({ theme: 'light' })
+}
+
+// The first render of the app in a file compiles React's and jsdom's render paths, about as much CPU as the first test
+// itself. Pay it here, under the hook's own 10 s limit, so it no longer counts against the first test's 5 s (#384).
+beforeAll(async () => {
+  mockSidecar({}, [projectA, projectB])
+  render(<StudioApp />)
+  await within(screen.getByRole('navigation', { name: 'Projects' })).findByText('Project B')
+  reset()
 })
+
+afterEach(reset)
 
 /** The sidebar's project list. The start screen's recent chips name the same projects. */
 const projectList = () => within(screen.getByRole('navigation', { name: 'Projects' }))
