@@ -12,8 +12,8 @@
 #
 # There StudioApp's first test ran past its 5 s limit on 7c4dde7, and passed in under 2 s once its cost was cut.
 #
-# Each burner is a direct child that `timeout` (GNU coreutils) stops after an hour, however this script ends, and the
-# script stops them on exit. The suite runs in the foreground, so Ctrl-C reaches it as it does the script. Run it with
+# Each burner is a direct child bash loop that stops by itself after an hour, however this script ends, and the script
+# stops them on exit. The suite runs in the foreground, so Ctrl-C reaches it as it does the script. Run it with
 # the dependencies installed (`bun install` at the root and in sidecar/).
 set -euo pipefail
 
@@ -30,11 +30,12 @@ case $suite in
   *) echo "load-repro: the suite is web or sidecar, not $suite" >&2; exit 2 ;;
 esac
 
-cores=$(nproc)
+# nproc also honors OpenMP's thread limits, which are not the cores this process may use.
+cores=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)
 burners=$((cores * factor))
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 for ((i = 0; i < burners; i++)); do
-  timeout 3600 sh -c 'while :; do :; done' &
+  bash -c 'while ((SECONDS < 3600)); do :; done' &
 done
 # A run without its load proves nothing, so every burner must still spin when the suite starts and when it ends.
 spinning() {
