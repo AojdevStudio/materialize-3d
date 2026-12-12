@@ -26,16 +26,9 @@ import { createEditTool, createReadTool, createWriteTool } from '@earendil-works
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import type { Host } from './host'
 import { modelName } from './offered'
-import { type Engine, type Handoff, HELPER, KEPT_ENV, META_DIR, type ModelChoice, type Need, type Plate, type Printer, RUN_PROGRAM, type Toolchain } from './protocol'
-import { atLeast, bundledMcp, findBlender } from './blender/found'
-import { BLENDER_MCP_VERSION, MIN_BLENDER } from './blender/pins'
+import { type Handoff, HELPER, KEPT_ENV, META_DIR, type ModelChoice, type Plate, type Printer, RUN_PROGRAM, type Toolchain } from './protocol'
 import { isLoginFailure, isRetired } from './inference'
 import { textOf } from './transcript'
-import workflow from './workflow.md' with { type: 'text' }
-
-/** The instructions every turn runs with, and the version a turn records. */
-export const WORKFLOW = workflow
-export const WORKFLOW_VERSION = createHash('sha256').update(workflow).digest('hex').slice(0, 12)
 
 /** How much of a command's output the model gets back: the end, where errors are. */
 const OUTPUT_TAIL = 20_000
@@ -66,7 +59,7 @@ const CHECK_MS = 5_000
  * What `command` prints when it exits 0 within `CHECK_MS`, or null. It prints to a file, not a pipe, because a process
  * it leaves behind would hold a pipe open past its exit.
  */
-async function outputOf(command: string[]): Promise<string | null> {
+export async function outputOf(command: string[]): Promise<string | null> {
   const output = join(tmpdir(), `m3d-check-${crypto.randomUUID()}`)
   try {
     const child = Bun.spawn(command, { env: commandEnv(), stdout: Bun.file(output), stderr: 'ignore', timeout: CHECK_MS })
@@ -78,7 +71,7 @@ async function outputOf(command: string[]): Promise<string | null> {
   }
 }
 
-const versionIn = (line: string) => line.split(/\s+/)[1] ?? line
+export const versionIn = (line: string) => line.split(/\s+/)[1] ?? line
 
 /**
  * The tools the `run` tool needs in this sidecar's environment: uv, which runs every build and check script, and a
@@ -91,52 +84,6 @@ export async function toolchain(): Promise<Toolchain> {
   const python = await outputOf(['uv', 'python', 'find'])
   const version = python === null ? null : await outputOf([python, '--version'])
   return { uv: versionIn(uv), python: version === null ? null : versionIn(version) }
-}
-
-/**
- * What a chat on `engine` lacks, and the one thing that gives each. Every engine runs the `run` tool. The Blender engine
- * also needs a Blender it can start, the app's own pinned server and bridge in `blender.folder`, the folder they ship
- * in, and that server to have listed its tools when the sidecar started (`blender.listed`), which is what gives a chat
- * the engine's tools. It never installs an add-on into the person's Blender: the adapter loads the bridge into a
- * Blender it starts.
- */
-export async function toolchainNeeds(engine: Engine, blender: { folder: string; listed: boolean }): Promise<Need[]> {
-  const [run, own] = await Promise.all([runNeeds(), engineNeeds(engine, blender)])
-  return [...run, ...own]
-}
-
-/** What `engine` needs beyond the `run` tool, which a send on it checks before it takes the message. */
-export async function engineNeeds(engine: Engine, blender: { folder: string; listed: boolean }): Promise<Need[]> {
-  return engine === 'blender' ? blenderNeeds(blender) : []
-}
-
-/** What the `run` tool lacks. */
-async function runNeeds(): Promise<Need[]> {
-  const found = await toolchain()
-  if (found.uv === null) {
-    return [{ kind: 'uv', fix: 'Install uv, the tool the agent runs its build scripts with (docs.astral.sh/uv), then check again.' }]
-  }
-  if (found.python === null) {
-    return [{ kind: 'python', fix: 'Install a Python for uv: run "uv python install" in Terminal, then check again.' }]
-  }
-  return []
-}
-
-/** What the Blender engine lacks: Blender itself, or the app's server or bridge. */
-async function blenderNeeds({ folder, listed }: { folder: string; listed: boolean }): Promise<Need[]> {
-  const path = findBlender()
-  const version = path === null ? null : await outputOf([path, '--version'])
-  const found = version === null ? null : versionIn(version)
-  const install = `Install Blender ${MIN_BLENDER} or newer from blender.org, then check again.`
-  const needs: Need[] = []
-  if (found === null) needs.push({ kind: 'blender', fix: `Blender not found. ${install}` })
-  else if (!atLeast(found, MIN_BLENDER)) needs.push({ kind: 'blender', fix: `Blender ${found} is too old. ${install}` })
-  const { server, bridge } = await bundledMcp(folder)
-  const reinstall = 'Install Materialize 3D again, then check again.'
-  if (server === null) needs.push({ kind: 'blender-server', fix: `The app's Blender server (rust-blender-mcp ${BLENDER_MCP_VERSION}) is missing or changed. ${reinstall}` })
-  if (bridge === null) needs.push({ kind: 'blender-bridge', fix: `The app's Blender bridge (rust-blender-mcp ${BLENDER_MCP_VERSION}) is missing or changed. ${reinstall}` })
-  else if (server !== null && !listed) needs.push({ kind: 'blender-server', fix: "The app's Blender server did not start. Quit Materialize 3D and open it again." })
-  return needs
 }
 
 /**
@@ -321,22 +268,11 @@ function operation<T extends JsonValue>(api: ToolExecutionApi, context: Context)
   return { env, id, memo, receipt: join(env.cwd, META_DIR, 'ops', `${id}.json`) }
 }
 
-/** A chat's modeling engine, with the tools of the Blender engine when it is that one (`blenderTools`). */
-export type EngineTools = { engine: Extract<Engine, 'manifold'> } | { engine: Extract<Engine, 'blender'>; tools: readonly ToolRegistration[] }
-
 /**
- * The agent's tools, in the order the model is offered them. The manifold engine's are exactly the ones `ToolArgs`
- * names. The Blender engine offers those, then Blender's.
+ * The agent's tools, in the order the model is offered them: the file tools, `run`, `slice`, and the helper, with the
+ * args `ToolArgs` names. The Blender engine offers these, then Blender's (`blenderTools`).
  */
-export function agentTools(deps: AgentHost, engine: EngineTools & { engine: 'blender' }): readonly ToolRegistration[]
-export function agentTools(deps: AgentHost, engine?: EngineTools & { engine: 'manifold' }): ReturnType<typeof manifoldTools>
-export function agentTools(deps: AgentHost, engine: EngineTools = { engine: 'manifold' }): readonly ToolRegistration[] {
-  const tools = manifoldTools(deps)
-  return engine.engine === 'manifold' ? tools : [...tools, ...engine.tools]
-}
-
-/** The file tools, `run`, `slice`, and the helper, with the args `ToolArgs` names. */
-function manifoldTools({ host, projectOf, signedIn, loginSaves, printer, helperOf, retired }: AgentHost) {
+export function agentTools({ host, projectOf, signedIn, loginSaves, printer, helperOf, retired }: AgentHost) {
   const read = createReadTool()
   const write = { ...createWriteTool(), replay: 'safe' as const }
   const edit = createEditTool()

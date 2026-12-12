@@ -19,7 +19,7 @@ import { type JsonObject, LiveDoc } from '@earendil-works/pi-durable'
 import { runSidecar } from '../../src/app'
 import { CATALOG, type Catalog } from '../../src/offered'
 import { Store } from '../../src/store'
-import { workflowFor } from '../../src/workflows'
+import { workflowFor } from '../../src/engines'
 
 /** The task a helper draws for: it writes its model id to `helper.txt`, then says it drew it. */
 export const DRAW = 'Draw it as an HTML page.'
