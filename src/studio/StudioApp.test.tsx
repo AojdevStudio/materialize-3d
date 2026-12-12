@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', async () => (await import('./sidecarMock')).tauriCore())
@@ -27,15 +27,6 @@ function reset() {
   useTheme.setState({ theme: 'light' })
 }
 
-// The first render of the app in a file compiles React's and jsdom's render paths, about as much CPU as the first test
-// itself. Pay it here, under the hook's own 10 s limit, so it no longer counts against the first test's 5 s (#384).
-beforeAll(async () => {
-  mockSidecar({}, [projectA, projectB])
-  render(<StudioApp />)
-  await within(screen.getByRole('navigation', { name: 'Projects' })).findByText('Project B')
-  reset()
-})
-
 afterEach(reset)
 
 /** The sidebar's project list. The start screen's recent chips name the same projects. */
@@ -50,6 +41,24 @@ const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(reso
 const sends = () => sidecarCalls('chat.send')
 const saves = (key?: string) => sidecarCalls('drafts.set').filter((save) => key === undefined || save.key === key)
 const last = <T,>(items: T[]) => items[items.length - 1]
+
+// The first pass through the app in a fresh test worker compiles React's, jsdom's, and the chat's code, about as much
+// CPU as the first test itself, and a loaded host stretches it past that test's 5 s (#384). So the file walks the first
+// test's path once here, while Vitest collects it, where no timeout runs: a send from the start screen, the chat's
+// reply, the guide preview, and the files list.
+mockSidecar({
+  'chat.open': (params) => Promise.resolve(view(String(params.project), {
+    entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }],
+  })),
+}, [projectA, projectB], {}, { [made.id]: [{ rel: 'guide.html', size: 334, modifiedMs: 1 }] })
+render(<StudioApp />)
+await projectList().findByText('Project B')
+type(made.title)
+await waitFor(() => expect(screen.getByTestId('send').hasAttribute('disabled')).toBe(false))
+fireEvent.click(screen.getByTestId('send'))
+await screen.findByTestId('html-preview')
+fireEvent.click(screen.getByTestId('files-tab'))
+reset()
 
 describe('StudioApp', () => {
   it.each(['send', 'sidebar'])('keeps files, the opened guide, view, draft, and chat when reopening the project from %s', async (source) => {
