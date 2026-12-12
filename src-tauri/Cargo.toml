@@ -1,6 +1,6 @@
 [package]
 name = "materialize-3d"
-version = "0.3.3"
+version = "0.4.0"
 license = "MIT"
 description = "Materialize 3D desktop app"
 # `cargo run` and `tauri dev` run the app, not the bake-off harness's slicer in `src/bin/bakeoff-slice.rs`.
