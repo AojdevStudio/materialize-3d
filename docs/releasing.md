@@ -30,11 +30,11 @@ These cases stop the train every week until a person acts, and `swamp/README.md`
 
 An acceptance run that stops without a verdict is retried the next week.
 
-The acceptance has limits that a person who cuts a release by hand does not have:
+The [required software acceptance record](#required-software-acceptance-record) gates a train release exactly as it gates a release a person cuts. The train meets each item this way:
 
-- It installs the DMG built on this Mac, so it does not test a downloaded copy's quarantine or first-launch confirmation.
-- The record keeps a window screenshot before and after every action instead of a screen video, because the recorder captures the whole display and with it other apps' notifications.
-- Bambu Studio ignores the test HOME and sees the console account's signed-in account and printer. The agent's brief forbids every print and send control, and the step checks that the Bambu Studio printer bindings did not change. That is a rule and a check, not a technical block.
+- **Quarantine.** The DMG is built on this Mac and never downloaded, so it has no quarantine attribute. As the checklist allows, the record states that no macOS confirmation appeared and that this Mac built the DMG. A person who cuts a release here gets the same result.
+- **Recording.** The record keeps a watchable video of the Materialize 3D window and of the Bambu Studio window, each recorded by window, not by display. Other apps' windows and notifications cannot appear in it.
+- **No print.** Bambu Studio ignores the test HOME and sees the console account's signed-in account and printer. The agent's brief forbids every print and send control, and the step checks that the Bambu Studio printer bindings did not change. That is a rule and a check, not a technical block.
 
 A rehearsal runs the same workflow with `--input mode=rehearse --input version=<version>`. It builds with `ALLOW_UNTAGGED=1` from a local bump commit and runs the full acceptance. It pushes no tag, creates no release, and opens no PR.
 
