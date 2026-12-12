@@ -24,7 +24,7 @@ export type Release = {
 };
 
 /** The last published release. It trails package.json while the next release is built. */
-const version = "0.3.3";
+const version = "0.4.0";
 /** The build `VALIDATED_VERSIONS` names in src-tauri/src/bambu/locate.rs at the published release's tag. */
 const bambuStudio = "02.08.02.61";
 
@@ -34,8 +34,8 @@ export const release: Release = {
   releasesUrl: "https://github.com/AojdevStudio/materialize-3d/releases",
   docsUrl: "https://github.com/AojdevStudio/materialize-3d#readme",
   dmgUrl: `https://github.com/AojdevStudio/materialize-3d/releases/download/v${version}/Materialize-3D-${version}-macos-arm64.dmg`,
-  sha256: "6dc52b3135fd26353cc963996cd8145a463c5f3de317090f7724ecee76732483",
-  testedMacOS: "macOS 26.7.2",
+  sha256: "9b7679ccb3c2b1246d24a8edc2c8c10a88312489cde1ab57a8f358b91715ba0d",
+  testedMacOS: "macOS 26.7.4",
   minimumMacOS: "26.0",
   architecture: "Apple Silicon",
   bambuStudio: {
