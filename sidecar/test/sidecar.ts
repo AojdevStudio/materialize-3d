@@ -1,4 +1,5 @@
 import { FLAGS } from '../src/protocol'
+import { ENTRY } from './bundle'
 
 type Message = Record<string, unknown>
 
@@ -24,9 +25,8 @@ export function spawnSidecar(
     args?: string[]
   } = {},
 ) {
-  const entry = options.script === undefined ? 'src/main.ts' : 'test/fixtures/scripted-sidecar.ts'
-  // The bun running the tests, as a test may give the sidecar a PATH without one.
-  const child = Bun.spawn([process.execPath, entry, `--${FLAGS.appVersion}`, options.version ?? '9.9.9', `--${FLAGS.data}`, dataDir, `--${FLAGS.projects}`, projectsDir, ...(options.args ?? [])], {
+  const entry = options.script === undefined ? ENTRY.main : ENTRY.scripted
+  const child = Bun.spawn([entry, `--${FLAGS.appVersion}`, options.version ?? '9.9.9', `--${FLAGS.data}`, dataDir, `--${FLAGS.projects}`, projectsDir, ...(options.args ?? [])], {
     cwd: `${import.meta.dir}/..`,
     env: { ...process.env, ...options.env, ...(options.script === undefined ? {} : { M3D_SCRIPT: options.script }) },
     stdin: 'pipe',

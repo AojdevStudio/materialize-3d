@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { InMemoryCredentialStore, type OAuthAuth } from '@earendil-works/pi-ai'
 import { inferenceModels, isLoginFailure, isRetired, KeychainCredentials, keyCredential, Logins } from '../src/inference'
 import { FLAGS, type LoginEvent } from '../src/protocol'
+import { ENTRY } from './bundle'
 import { spawnSidecar } from './sidecar'
 
 const TOKEN = 'sk-proxy-SENTINEL-7f3a9c'
@@ -207,10 +208,7 @@ describe('the compiled sidecar', () => {
   test('reaches the first step of both subscription sign-ins, with no source files or node_modules beside it', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'm3d-compiled-'))
     try {
-      const bin = join(dir, 'materialize-sidecar')
-      const built = Bun.spawnSync(['bun', 'build', '--compile', join(import.meta.dir, '..', 'src', 'main.ts'), '--outfile', bin])
-      expect(built.exitCode).toBe(0)
-      const app = Bun.spawn([bin, `--${FLAGS.appVersion}`, '0.0.0', `--${FLAGS.data}`, join(dir, 'state'), `--${FLAGS.projects}`, join(dir, 'projects')], {
+      const app = Bun.spawn([ENTRY.main, `--${FLAGS.appVersion}`, '0.0.0', `--${FLAGS.data}`, join(dir, 'state'), `--${FLAGS.projects}`, join(dir, 'projects')], {
         cwd: dir,
         env: { PATH: '/usr/bin:/bin', HOME: dir },
         stdin: 'pipe',
@@ -235,10 +233,9 @@ describe('the compiled sidecar', () => {
       app.kill()
       expect(Object.fromEntries(steps)).toEqual({ anthropic: 'ask', 'openai-codex': 'ask' })
     } finally {
-      // The binary is over 100 MB.
       rmSync(dir, { recursive: true, force: true })
     }
-  }, 120_000)
+  })
 })
 
 describe('the Keychain credential store', () => {

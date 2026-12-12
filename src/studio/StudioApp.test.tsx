@@ -19,13 +19,15 @@ Element.prototype.scrollIntoView = vi.fn()
 URL.createObjectURL = vi.fn(() => 'blob:preview')
 URL.revokeObjectURL = vi.fn()
 
-afterEach(() => {
+function reset() {
   cleanup()
   vi.useRealTimers()
   resetSidecar()
   window.localStorage.clear()
   useTheme.setState({ theme: 'light' })
-})
+}
+
+afterEach(reset)
 
 /** The sidebar's project list. The start screen's recent chips name the same projects. */
 const projectList = () => within(screen.getByRole('navigation', { name: 'Projects' }))
@@ -39,6 +41,24 @@ const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(reso
 const sends = () => sidecarCalls('chat.send')
 const saves = (key?: string) => sidecarCalls('drafts.set').filter((save) => key === undefined || save.key === key)
 const last = <T,>(items: T[]) => items[items.length - 1]
+
+// The first pass through the app in a fresh test worker compiles React's, jsdom's, and the chat's code, about as much
+// CPU as the first test itself, and a loaded host stretches it past that test's 5 s (#384). So the file walks the first
+// test's path once here, while Vitest collects it, where no timeout runs: a send from the start screen, the chat's
+// reply, the guide preview, and the files list.
+mockSidecar({
+  'chat.open': (params) => Promise.resolve(view(String(params.project), {
+    entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }],
+  })),
+}, [projectA, projectB], {}, { [made.id]: [{ rel: 'guide.html', size: 334, modifiedMs: 1 }] })
+render(<StudioApp />)
+await projectList().findByText('Project B')
+type(made.title)
+await waitFor(() => expect(screen.getByTestId('send').hasAttribute('disabled')).toBe(false))
+fireEvent.click(screen.getByTestId('send'))
+await screen.findByTestId('html-preview')
+fireEvent.click(screen.getByTestId('files-tab'))
+reset()
 
 describe('StudioApp', () => {
   it.each(['send', 'sidebar'])('keeps files, the opened guide, view, draft, and chat when reopening the project from %s', async (source) => {

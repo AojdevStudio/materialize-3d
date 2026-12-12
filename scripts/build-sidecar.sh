@@ -21,5 +21,7 @@ esac
 cd "$root/sidecar"
 bun install --frozen-lockfile
 mkdir -p "$root/src-tauri/binaries"
-bun build --compile --target="$target" src/main.ts --outfile "$root/src-tauri/binaries/materialize-sidecar-$triple"
+# Bytecode lets the sidecar start without parsing its own code, about a third of the CPU a start took (#384).
+# sidecar/test/bundle.ts compiles the tests' sidecar with the same options.
+bun build --compile --bytecode --format=esm --target="$target" src/main.ts --outfile "$root/src-tauri/binaries/materialize-sidecar-$triple"
 bun "$root/scripts/bundle-blender-mcp.ts" "$triple" "$root/src-tauri/binaries"

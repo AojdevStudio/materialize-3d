@@ -1,3 +1,17 @@
+import { configure, getConfig } from '@testing-library/react'
+
+// A query that fails inside waitFor or findBy* builds its error with the whole DOM printed, on every poll, and no one
+// reads it. Under CPU load more polls fire before the DOM changes, so that printing grows with the load (#384).
+// Testing Library flags its polls with `_disableExpensiveErrorDiagnostics`, which its types leave out, and prints the
+// DOM again when a wait times out. So a poll's error skips the DOM, and every error a test sees still has it.
+const printDom = getConfig().getElementError
+configure({
+  getElementError: (message, container) =>
+    (getConfig() as { _disableExpensiveErrorDiagnostics?: boolean })._disableExpensiveErrorDiagnostics
+      ? Object.assign(new Error(message ?? ''), { name: 'TestingLibraryElementError' })
+      : printDom(message, container),
+})
+
 // jsdom has no ResizeObserver (the studio's ModelView uses it)
 if (typeof globalThis.ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = class ResizeObserver {
