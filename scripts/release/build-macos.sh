@@ -16,6 +16,16 @@
 # a rehearsal may set TAURI_CONFIG, which changes the config built into the app
 # (for example, a local update feed for an update test).
 #
+# RELEASE_PHASE splits the run across two Macs, so the compile can run on one that
+# holds no secret:
+#   all      (the default) compile, sign, notarize, and package in one run.
+#   compile  needs no secret. Builds the unsigned app, checks it, and writes it with
+#            the frontend build to dist-release/unsigned/, with manifest.json.
+#   sign     needs the secrets and UNSIGNED_APP_DIR, the folder compile wrote. It
+#            refuses unless manifest.json names HEAD and this version, every check
+#            passed, and every file hashes to its manifest value. Then it signs and
+#            packages that app exactly as `all` does. It never compiles.
+#
 # Output in dist-release/: Materialize-3D-<version>-macos-arm64.dmg with a .sha256
 # file, and the update assets: Materialize-3D-<version>-macos-arm64.app.tar.gz
 # (the final notarized app), its .sig and .sha256, and latest.json, the feed
@@ -29,25 +39,33 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || die "run on an Apple Silicon Mac"
-for var in RELEASE_KEYCHAIN RELEASE_KEYCHAIN_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER_ID APPLE_API_PRIVATE_KEY \
-  TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
-  [[ -n "${!var:-}" ]] || die "$var is not set"
-done
-# security -i has its own quoting and line parser. Reject ambiguous input and
-# keep the command below 1024 bytes rather than risk changing either argument.
-unlock_line="$(builtin printf 'unlock-keychain -p "%s" "%s"' "$RELEASE_KEYCHAIN_PASSWORD" "$RELEASE_KEYCHAIN")"
-(
-  export LC_ALL=C
-  for var in RELEASE_KEYCHAIN_PASSWORD RELEASE_KEYCHAIN; do
-    value="${!var}"
-    [[ "$value" != *[![:print:]]* && "$value" != *[\"\'\\]* ]] \
-      || die "$var must use printable ASCII without quotes or backslashes for security -i"
+phase="${RELEASE_PHASE:-all}"
+case "$phase" in
+  all | compile) ;;
+  sign) [[ -n "${UNSIGNED_APP_DIR:-}" ]] || die "RELEASE_PHASE=sign needs UNSIGNED_APP_DIR" ;;
+  *) die "RELEASE_PHASE must be all, compile, or sign, not $phase" ;;
+esac
+if [[ "$phase" != compile ]]; then
+  for var in RELEASE_KEYCHAIN RELEASE_KEYCHAIN_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER_ID APPLE_API_PRIVATE_KEY \
+    TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+    [[ -n "${!var:-}" ]] || die "$var is not set"
   done
-  [[ ${#unlock_line} -lt 1023 ]] \
-    || die "security -i unlock command must be shorter than 1024 bytes including its newline"
-)
-[[ "$RELEASE_KEYCHAIN" != -* ]] || die "RELEASE_KEYCHAIN must not start with a dash"
-[[ -f "$RELEASE_KEYCHAIN" ]] || die "no keychain at $RELEASE_KEYCHAIN"
+  # security -i has its own quoting and line parser. Reject ambiguous input and
+  # keep the command below 1024 bytes rather than risk changing either argument.
+  unlock_line="$(builtin printf 'unlock-keychain -p "%s" "%s"' "$RELEASE_KEYCHAIN_PASSWORD" "$RELEASE_KEYCHAIN")"
+  (
+    export LC_ALL=C
+    for var in RELEASE_KEYCHAIN_PASSWORD RELEASE_KEYCHAIN; do
+      value="${!var}"
+      [[ "$value" != *[![:print:]]* && "$value" != *[\"\'\\]* ]] \
+        || die "$var must use printable ASCII without quotes or backslashes for security -i"
+    done
+    [[ ${#unlock_line} -lt 1023 ]] \
+      || die "security -i unlock command must be shorter than 1024 bytes including its newline"
+  )
+  [[ "$RELEASE_KEYCHAIN" != -* ]] || die "RELEASE_KEYCHAIN must not start with a dash"
+  [[ -f "$RELEASE_KEYCHAIN" ]] || die "no keychain at $RELEASE_KEYCHAIN"
+fi
 
 # Every copy of a release fact matches its source, and the tree is exactly the tagged commit.
 bun scripts/release/release-facts.ts || die "release facts differ"
@@ -70,82 +88,121 @@ if [[ -n "${TAURI_CONFIG:-}" && "${ALLOW_UNTAGGED:-}" != 1 ]]; then
   die "TAURI_CONFIG is set: a release builds tauri.conf.json exactly as committed"
 fi
 
-# The release keychain is unlocked for this shell's security session only. A
-# keychain that sits on the user's search list while locked in the desktop
-# session makes other apps raise unlock prompts, but codesign finds identities
-# only through that list. So each codesign call appends the keychain to the
-# list for the seconds it runs, and the caller's list is restored right after.
-original_list="$(security list-keychains -d user)"
-original_keychains=()
-while IFS= read -r line; do
-  line="${line#"${line%%[![:space:]]*}"}"; line="${line#\"}"; line="${line%\"}"
-  [[ -n "$line" ]] && original_keychains+=("$line")
-done <<<"$original_list"
-workdir="$(mktemp -d "${TMPDIR:-/tmp}/m3d-release.XXXXXX")"
-# Every step runs even when an earlier one fails, and each failure is reported
-# and fails the build: a release keychain left on the search list or unlocked,
-# or an API key left on disk, must not pass as a successful run.
-cleanup() {
-  local rc=$? failed=0 now
-  if ! security list-keychains -d user -s "${original_keychains[@]}" >/dev/null 2>&1; then
-    echo "release: cleanup could not restore the keychain search list" >&2
-    failed=1
-  elif ! now="$(security list-keychains -d user 2>/dev/null)"; then
-    echo "release: cleanup could not read back the keychain search list" >&2
-    failed=1
-  elif [[ "$now" != "$original_list" ]]; then
-    echo "release: the keychain search list differs from the one the run started with" >&2
-    failed=1
-  fi
-  if ! security lock-keychain "$RELEASE_KEYCHAIN" >/dev/null 2>&1; then
-    echo "release: cleanup could not lock $RELEASE_KEYCHAIN" >&2
-    failed=1
-  fi
-  if ! rm -rf "$workdir" || [[ -e "$workdir" ]]; then
-    echo "release: cleanup could not delete $workdir, which holds the API key" >&2
-    failed=1
-  fi
-  if [[ "$failed" == 1 && "$rc" == 0 ]]; then rc=1; fi
-  exit "$rc"
-}
-trap cleanup EXIT
-# security -i can echo its input on either output stream, including on failure.
-builtin printf '%s\n' "$unlock_line" \
-  | security -i >/dev/null 2>&1 || {
-    rc=$?
-    echo "release: keychain unlock failed (status $rc)" >&2
+if [[ "$phase" != compile ]]; then
+  # The release keychain is unlocked for this shell's security session only. A
+  # keychain that sits on the user's search list while locked in the desktop
+  # session makes other apps raise unlock prompts, but codesign finds identities
+  # only through that list. So each codesign call appends the keychain to the
+  # list for the seconds it runs, and the caller's list is restored right after.
+  original_list="$(security list-keychains -d user)"
+  original_keychains=()
+  while IFS= read -r line; do
+    line="${line#"${line%%[![:space:]]*}"}"; line="${line#\"}"; line="${line%\"}"
+    [[ -n "$line" ]] && original_keychains+=("$line")
+  done <<<"$original_list"
+  workdir="$(mktemp -d "${TMPDIR:-/tmp}/m3d-release.XXXXXX")"
+  # Every step runs even when an earlier one fails, and each failure is reported
+  # and fails the build: a release keychain left on the search list or unlocked,
+  # or an API key left on disk, must not pass as a successful run.
+  cleanup() {
+    local rc=$? failed=0 now
+    if ! security list-keychains -d user -s "${original_keychains[@]}" >/dev/null 2>&1; then
+      echo "release: cleanup could not restore the keychain search list" >&2
+      failed=1
+    elif ! now="$(security list-keychains -d user 2>/dev/null)"; then
+      echo "release: cleanup could not read back the keychain search list" >&2
+      failed=1
+    elif [[ "$now" != "$original_list" ]]; then
+      echo "release: the keychain search list differs from the one the run started with" >&2
+      failed=1
+    fi
+    if ! security lock-keychain "$RELEASE_KEYCHAIN" >/dev/null 2>&1; then
+      echo "release: cleanup could not lock $RELEASE_KEYCHAIN" >&2
+      failed=1
+    fi
+    if ! rm -rf "$workdir" || [[ -e "$workdir" ]]; then
+      echo "release: cleanup could not delete $workdir, which holds the API key" >&2
+      failed=1
+    fi
+    if [[ "$failed" == 1 && "$rc" == 0 ]]; then rc=1; fi
     exit "$rc"
   }
-identity="$(security find-identity -v -p codesigning "$RELEASE_KEYCHAIN" \
-  | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
-[[ -n "$identity" ]] || die "no Developer ID Application identity in $RELEASE_KEYCHAIN"
-team="$(sed -E 's/.*\(([A-Z0-9]{10})\)$/\1/' <<<"$identity")"
-sign() {
-  local rc=0
-  security list-keychains -d user -s "${original_keychains[@]}" "$RELEASE_KEYCHAIN"
-  codesign --force --timestamp --keychain "$RELEASE_KEYCHAIN" --sign "$identity" "$@" || rc=$?
-  security list-keychains -d user -s "${original_keychains[@]}"
-  return "$rc"
-}
+  trap cleanup EXIT
+  # security -i can echo its input on either output stream, including on failure.
+  builtin printf '%s\n' "$unlock_line" \
+    | security -i >/dev/null 2>&1 || {
+      rc=$?
+      echo "release: keychain unlock failed (status $rc)" >&2
+      exit "$rc"
+    }
+  identity="$(security find-identity -v -p codesigning "$RELEASE_KEYCHAIN" \
+    | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+  [[ -n "$identity" ]] || die "no Developer ID Application identity in $RELEASE_KEYCHAIN"
+  team="$(sed -E 's/.*\(([A-Z0-9]{10})\)$/\1/' <<<"$identity")"
+  sign() {
+    local rc=0
+    security list-keychains -d user -s "${original_keychains[@]}" "$RELEASE_KEYCHAIN"
+    codesign --force --timestamp --keychain "$RELEASE_KEYCHAIN" --sign "$identity" "$@" || rc=$?
+    security list-keychains -d user -s "${original_keychains[@]}"
+    return "$rc"
+  }
 
-keyfile="$workdir/AuthKey.p8"
-( umask 077 && printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$keyfile" )
-notarize() {
-  xcrun notarytool submit "$1" --key "$keyfile" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" --wait \
-    | tee "$workdir/notary.txt"
-  grep -q "status: Accepted" "$workdir/notary.txt" || die "notarization of $1 was not accepted"
-}
+  keyfile="$workdir/AuthKey.p8"
+  ( umask 077 && printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$keyfile" )
+  notarize() {
+    xcrun notarytool submit "$1" --key "$keyfile" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" --wait \
+      | tee "$workdir/notary.txt"
+    grep -q "status: Accepted" "$workdir/notary.txt" || die "notarization of $1 was not accepted"
+  }
+else
+  # Compile holds no secret, so its temporary folder needs only removing.
+  workdir="$(mktemp -d "${TMPDIR:-/tmp}/m3d-release.XXXXXX")"
+  trap 'rm -rf "$workdir"' EXIT
+fi
 
 # Tauri builds the app bundle; this script signs, notarizes, and packages it.
 target="${CARGO_TARGET_DIR:-$root/src-tauri/target}"
 rm -rf "$target/release/bundle"
 bun install --frozen-lockfile
-# The updater key signs only the finished archive below, so the app build never sees it.
-RUSTFLAGS="--remap-path-prefix=$HOME=~" env -u VITE_M3D_E2E -u APPLE_SIGNING_IDENTITY \
-  -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD bun tauri build --bundles app
 app="$target/release/bundle/macos/$product.app"
+if [[ "$phase" == sign ]]; then
+  # The app another Mac compiled, as its manifest records it. The frontend build
+  # goes back to dist/, where the e2e harness check below reads it.
+  bun scripts/release/unsigned-manifest.ts verify "$UNSIGNED_APP_DIR" "$commit" "$version" \
+    || die "$UNSIGNED_APP_DIR does not hold the build of $commit"
+  mkdir -p "$(dirname "$app")"
+  ditto "$UNSIGNED_APP_DIR/$product.app" "$app"
+  rm -rf "$root/dist"
+  ditto "$UNSIGNED_APP_DIR/frontend" "$root/dist"
+else
+  # The updater key signs only the finished archive below, so the app build never sees it.
+  RUSTFLAGS="--remap-path-prefix=$HOME=~" env -u VITE_M3D_E2E -u APPLE_SIGNING_IDENTITY \
+    -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD bun tauri build --bundles app
+fi
 bin="$app/Contents/MacOS/$main_binary"
 sidecar="$app/Contents/MacOS/$sidecar_binary"
+
+if [[ "$phase" == compile ]]; then
+  # The checks that need this Mac's own build and paths: no e2e harness in the
+  # frontend build or either executable, and neither executable embeds this
+  # Mac's home or checkout path. Sign runs both again on the signed app.
+  bun scripts/release/check-no-e2e-harness.ts "$app" || die "the build carries the e2e harness"
+  for exe in "$bin" "$sidecar"; do
+    strings "$exe" > "$workdir/strings.txt"
+    for path in "$HOME" "$root"; do
+      if grep -qF "$path" "$workdir/strings.txt"; then die "$exe embeds the build machine's path $path"; fi
+    done
+  done
+  unsigned="$root/dist-release/unsigned"
+  rm -rf "$unsigned"
+  mkdir -p "$unsigned"
+  ditto "$app" "$unsigned/$product.app"
+  ditto "$root/dist" "$unsigned/frontend"
+  bun scripts/release/unsigned-manifest.ts write "$unsigned" "$commit" "$version"
+  echo "release: unsigned app $unsigned/$product.app"
+  echo "release: commit $commit"
+  exit 0
+fi
 
 echo "release: signing and notarizing the app"
 # Inside out: the sidecar gets its own signature with the JIT entitlement, and
