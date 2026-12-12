@@ -2,8 +2,8 @@
 # then runs a suite and fails when it fails, a test past its timeout included. A test that passes only on an idle
 # machine fails here, on every pull request, before it can turn the shared review gate or the macOS gate red.
 #
-# 10 burners per core is 40 on the runner's 4 cores. The fixed local repro, 80 burners on 2 cores, timed out StudioApp's
-# first test on 7c4dde7, and the #384 fixes keep it under 2 s there.
+# 10 burners per core is 40 on the runner's 4 cores. The script's header names the fixed repro for #384, where 7c4dde7
+# timed out StudioApp's tests and the fixes pass.
 name: Tests under CPU load
 
 on:

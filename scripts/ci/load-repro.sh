@@ -6,11 +6,12 @@
 #   scripts/ci/load-repro.sh <burners per core> <web|sidecar> [runner arguments]
 #
 # The cores are the ones this process may use, so `taskset` pins the burners and the suite together. CI runs 10 burners
-# per core, 40 on its 4 cores. The fixed local repro for #384 is 80 burners on 2 cores:
+# per core, 40 on its 4 cores. The fixed repro for #384 is StudioApp's file beside 40 burners on 2 cores:
 #
-#   taskset -c 0-1 scripts/ci/load-repro.sh 40 web
+#   taskset -c 0-1 scripts/ci/load-repro.sh 20 web src/studio/StudioApp.test.tsx
 #
-# There StudioApp's first test ran past its 5 s limit on 7c4dde7, and passed in under 2 s once its cost was cut.
+# On dev-substrate (an idle 8-core i9-14900 VM) 7c4dde7 failed there with tests past 5 s, and the #384 fixes passed
+# with no test above 3.2 s.
 #
 # Each burner is a direct child bash loop that stops by itself after an hour, however this script ends, and the script
 # stops them on exit. The suite runs in the foreground, so Ctrl-C reaches it as it does the script. Run it with
