@@ -4,6 +4,40 @@ Releases are built on an Apple Silicon Mac by `scripts/release/build-macos.sh`, 
 
 The commands below describe the release procedure. They do not report a completed build or acceptance run.
 
+## The weekly release train
+
+A release train runs [Steps](#steps) 1 to 7 with no person. It is the Swamp workflow `m3d-release` in `AojdevStudio/materialize-3d-meta` (`swamp/workflows/workflow-m3d-release.yaml`, documented in `swamp/README.md` there). `swamp serve` on the Mac mini runs it every Tuesday at 10:00 America/Chicago. Ossie approved weekly, fully automatic publishing on 2026-12-12. The steps below stay the procedure for a release a person cuts, and the train follows them.
+
+What a run does:
+
+1. It decides the week. Before a release is tagged, the run skips when required CI on `main` is red, or when nothing user-facing landed since the Latest release. A `feat`, `fix`, or `perf` commit is user-facing only when it changes a file built into the app: `src/`, `src-tauri/`, or `sidecar/` (tests excluded), `index.html`, or `vite.config.ts`. Any `feat` makes a minor bump. Otherwise it is a patch. Once the tag exists, a red `main` no longer pauses the release, because the build comes from the tag, whose CI was green.
+2. It opens the bump PR `chore(release): v<version>` with `docs/releases/v<version>.md` written from the commit subjects between the Latest tag and the bump. It merges the PR once the required checks and the review bot pass.
+3. It tags the bump commit and builds the tag with `build-macos.sh`. It runs the [installed GUI checklist](verify-on-mac.md) on that exact DMG. A headless agent drives the installed app in a fresh test HOME, and the step checks the agent's record of every case itself.
+4. It publishes only when the build record names the tag's commit, the acceptance record passes for the built DMG's SHA-256, and all four update files match the hashes the build recorded. It creates the release with `--latest=false` and checks the four published files byte for byte (step 6). Then it marks the release Latest and checks that the Latest feed serves the new `latest.json`.
+5. It opens the site PR (step 7) with the version, the DMG SHA-256, and the Bambu Studio build and minimum macOS read from the tag. It merges the PR once its checks and the review bot pass.
+6. It stores the acceptance record and the published-download proof in `cycles/release-train/release-v<version>/` of the meta repo. It writes one line per run on the meta repo's "Release train log" issue. `swamp workflow history get m3d-release` in the meta repo's `swamp/` folder shows every step of every run.
+
+Every step checks whether it already finished for the planned version, so a rerun after any stop resumes where it stopped. It never tags, publishes, or opens a PR twice. The planned version comes from the Latest release, `main`'s `package.json`, and the train's own bump PR and markers, never from the newest git tag.
+
+The train changes only the release it created. On a rerun it finishes that release's upload, and it marks that release Latest. When the Latest feed does not serve the new version within 10 minutes, it marks the previous release Latest again and stops. It never deletes a tag or a release, and it never edits a release it did not create.
+
+These cases stop the train every week until a person acts, and `swamp/README.md` in the meta repo says what to do:
+
+- a rollback, or a rollback that started and did not finish
+- a recorded acceptance failure
+- a closed, unmerged train bump PR or site PR
+- a release or tag for the planned version that the train did not create
+
+An acceptance run that stops without a verdict is retried the next week.
+
+The acceptance has limits that a person who cuts a release by hand does not have:
+
+- It installs the DMG built on this Mac, so it does not test a downloaded copy's quarantine or first-launch confirmation.
+- The record keeps a window screenshot before and after every action instead of a screen video, because the recorder captures the whole display and with it other apps' notifications.
+- Bambu Studio ignores the test HOME and sees the console account's signed-in account and printer. The agent's brief forbids every print and send control, and the step checks that the Bambu Studio printer bindings did not change. That is a rule and a check, not a technical block.
+
+A rehearsal runs the same workflow with `--input mode=rehearse --input version=<version>`. It builds with `ALLOW_UNTAGGED=1` from a local bump commit and runs the full acceptance. It pushes no tag, creates no release, and opens no PR.
+
 ## What you need
 
 - An Apple Silicon Mac on macOS 26.0 or later with Xcode command line tools, Bun, and Rust.
