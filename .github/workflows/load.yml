@@ -1,0 +1,47 @@
+# The frontend and sidecar tests under CPU load (#384). scripts/ci/load-repro.sh starts CPU burners on every core,
+# then runs a suite and fails when it fails, a test past its timeout included. A test that passes only on an idle
+# machine fails here, on every pull request, before it can turn the shared review gate or the macOS gate red.
+#
+# 10 burners per core is 40 on the runner's 4 cores. The script's header names the fixed repro for #384, where 7c4dde7
+# timed out StudioApp's tests and the fixes pass.
+name: Tests under CPU load
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: load-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    name: Tests under CPU load (${{ matrix.suite }})
+    # ci.yml's guard against forks and Dependabot (docs/ci-runners.md).
+    if: >-
+      github.actor != 'dependabot[bot]' && (
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [web, sidecar]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6.2.0
+        with:
+          node-version: "24"
+      - uses: ./.github/actions/setup-bun
+      - name: Install JavaScript dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile && (cd sidecar && bun install --frozen-lockfile)
+      - name: The ${{ matrix.suite }} tests beside 10 CPU burners per core
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: scripts/ci/load-repro.sh 10 "$SUITE"
