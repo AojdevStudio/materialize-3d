@@ -15,7 +15,7 @@
  * hashes to its recorded value with no file extra or missing.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative } from "node:path";
 
@@ -38,7 +38,10 @@ type Manifest = {
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-/** Every regular file under dir but the manifest, by its path relative to dir. A symlink or other entry fails. */
+/**
+ * Every regular file under dir but the manifest, by its path relative to dir, as "<sha256> <permission bits in octal>".
+ * The bits are part of the record, so a copy that drops an executable bit fails verify. A symlink or other entry fails.
+ */
 function hashes(dir: string): Record<string, string> {
   const out: [string, string][] = [];
   // Bun's recursive readdir follows symlinks, so the walk reads one folder at a time.
@@ -48,7 +51,7 @@ function hashes(dir: string): Record<string, string> {
       const name = relative(dir, path);
       if (entry.isDirectory()) walk(path);
       else if (!entry.isFile()) throw new Error(`${name} is not a regular file`);
-      else if (name !== MANIFEST) out.push([name, sha256(readFileSync(path))]);
+      else if (name !== MANIFEST) out.push([name, `${sha256(readFileSync(path))} ${(statSync(path).mode & 0o777).toString(8)}`]);
     }
   };
   walk(dir);

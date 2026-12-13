@@ -21,8 +21,9 @@ for (const tool of ["rustc", "cargo", "xcrun", "sw_vers"]) {
 
 const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 type Env = { ALLOW_UNTAGGED?: string; TAURI_CONFIG?: string };
-const cli = (args: string[], env: Env = {}) => {
-  const p = Bun.spawnSync([process.execPath, SCRIPT, ...args], { env: { PATH: `${tools}:/usr/bin:/bin`, ...env } });
+// build-macos.sh runs the script with --no-env-file, so the tests do too. `cwd` places a stray .env beside it.
+const cli = (args: string[], env: Env = {}, cwd = root, bunFlags = ["--no-env-file"]) => {
+  const p = Bun.spawnSync([process.execPath, ...bunFlags, SCRIPT, ...args], { cwd, env: { PATH: `${tools}:/usr/bin:/bin`, ...env } });
   return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
 };
 
@@ -124,6 +125,24 @@ describe("unsigned manifest", () => {
       writeFileSync(join(dir, name), "x");
       refused(verify(dir, digest));
     }
+  });
+
+  // Pullfrog on #460: a copy that drops an executable bit kept the same digest, and Blender starts its helper directly.
+  test("a file whose permission bits changed is refused", () => {
+    const { dir, digest } = compile();
+    chmodSync(join(dir, "Materialize 3D.app/Contents/MacOS/materialize-3d"), 0o755);
+    refused(verify(dir, digest));
+  });
+
+  // Pullfrog on #460: Bun loads .env files, so a stray ALLOW_UNTAGGED=1 there turned a live sign into a rehearsal sign.
+  test("a .env beside the script never makes a live sign accept a rehearsal build", () => {
+    const { dir, digest } = compile({ ALLOW_UNTAGGED: "1" });
+    const cwd = mkdtempSync(join(root, "dotenv-"));
+    writeFileSync(join(cwd, ".env.local"), "ALLOW_UNTAGGED=1\n");
+    refused(cli(["verify", dir, COMMIT, VERSION, digest], {}, cwd));
+    // build-macos.sh passes --no-env-file on both calls, which is what the line above relies on.
+    const script = readFileSync(join(import.meta.dir, "build-macos.sh"), "utf8");
+    expect(script.match(/bun --no-env-file scripts\/release\/unsigned-manifest\.ts (verify|write)/g)?.length).toBe(2);
   });
 
   test("a symlinked manifest is refused without reading what it points to", () => {

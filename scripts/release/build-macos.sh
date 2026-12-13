@@ -168,7 +168,8 @@ fi
 
 # Tauri builds the app bundle; this script signs, notarizes, and packages it.
 target="${CARGO_TARGET_DIR:-$root/src-tauri/target}"
-rm -rf "$target/release/bundle"
+# Sign never builds here, so it leaves the local cargo bundle folder alone.
+[[ "$phase" == sign ]] || rm -rf "$target/release/bundle"
 bun install --frozen-lockfile
 app="$target/release/bundle/macos/$product.app"
 if [[ "$phase" == sign ]]; then
@@ -179,7 +180,8 @@ if [[ "$phase" == sign ]]; then
   verified="$(mktemp -d "$workdir/unsigned.XXXXXX")"
   chmod 700 "$verified"
   ditto "$UNSIGNED_APP_DIR" "$verified"
-  bun scripts/release/unsigned-manifest.ts verify "$verified" "$commit" "$version" "$UNSIGNED_MANIFEST_SHA256" \
+  # --no-env-file: a stray .env must never set ALLOW_UNTAGGED and let a live sign take a rehearsal build.
+  bun --no-env-file scripts/release/unsigned-manifest.ts verify "$verified" "$commit" "$version" "$UNSIGNED_MANIFEST_SHA256" \
     || die "$UNSIGNED_APP_DIR does not hold the build of $commit"
   app="$verified/$product.app"
   rm -rf "$root/dist"
@@ -211,7 +213,7 @@ if [[ "$phase" == compile ]]; then
   echo "release: unsigned app $unsigned/$product.app"
   echo "release: commit $commit"
   # Its last line is the manifest digest, which the sign phase needs.
-  bun scripts/release/unsigned-manifest.ts write "$unsigned" "$commit" "$version"
+  bun --no-env-file scripts/release/unsigned-manifest.ts write "$unsigned" "$commit" "$version"
   exit 0
 fi
 
