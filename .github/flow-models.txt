@@ -48,6 +48,13 @@ Fails: sidecar/src/flow/StartEngineTrustRead.cfg
 Fails: sidecar/src/flow/StartEngineAlwaysFirst.cfg
 Fails: sidecar/src/flow/StartEngineCheckBeforeFirst.cfg
 
+# The release split across two Macs: compile, transfer, check, and sign (scripts/release/build-macos.sh RELEASE_PHASE).
+Model: scripts/release/flow/SignOnly.tla
+Passes: scripts/release/flow/SignOnlyHolds.cfg
+Fails: scripts/release/flow/SignOnlyVerifyThenCopy.cfg
+Fails: scripts/release/flow/SignOnlyNoDigest.cfg
+Fails: scripts/release/flow/SignOnlyRehearsalSigns.cfg
+
 # The bake-off observer separates tool writes so it can identify the engine that made each mesh.
 Model: bakeoff/flow/MeshAttribution.tla
 Passes: bakeoff/flow/MeshAttributionHolds.cfg
