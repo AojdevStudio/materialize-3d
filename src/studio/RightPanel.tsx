@@ -1,3 +1,4 @@
+import { isPrintFile } from '../../sidecar/src/protocol'
 import { studio, type ProjectFile } from './api'
 import FileBody from './FileBody'
 import { RevealButton, reporting } from './fileActions'
@@ -58,8 +59,8 @@ function FileRow({ project, file, onOpen, onError }: { project: string; file: Pr
 }
 
 function FileList({ project, files, onOpen, onError }: { project: string; files: ProjectFile[]; onOpen: (rel: string) => void; onError: (m: string) => void }) {
-  const printFiles = files.filter((f) => is3mf(f.rel))
-  const otherFiles = files.filter((f) => !is3mf(f.rel))
+  const printFiles = files.filter((f) => isPrintFile(f.rel))
+  const otherFiles = files.filter((f) => !isPrintFile(f.rel))
   return (
     <div className="files" data-testid="files-list">
       {files.length === 0 && <p className="preview-note">No files yet.</p>}

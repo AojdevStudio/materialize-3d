@@ -2,7 +2,7 @@
 import { closeSync, constants, createReadStream, type Dirent, existsSync, fstatSync, lstatSync, openSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
-import { type ModelFile, SKIPPED } from './protocol'
+import { isPrintFile, type ModelFile, SKIPPED } from './protocol'
 
 /** Whether the file list skips a folder or file of this name. Rust's file list skips the same names. */
 export const skipped = (name: string) => name.startsWith('.') || SKIPPED.some((skip) => skip === name)
@@ -11,13 +11,13 @@ export const skipped = (name: string) => name.startsWith('.') || SKIPPED.some((s
 const MODEL_TYPES: Record<string, string> = { '.stl': 'model/stl', '.3mf': 'model/3mf', '.glb': 'model/gltf-binary' }
 
 /**
- * What a project's folder holds for the sidebar: its `.3mf` files outside `refs/`, where the person's own files go,
- * and when a file in it last changed. Folders the file list skips are skipped here too. A folder not made yet is empty.
+ * What a project's folder holds for the sidebar: how many print files (`isPrintFile`) it holds, and when a file in it
+ * last changed. Folders the file list skips are skipped here too. A folder not made yet is empty.
  */
 export function folderSummary(root: string): { printFiles: number; newestMs: number } {
   const summary = { printFiles: 0, newestMs: 0 }
   if (!existsSync(root)) return summary
-  const walk = (dir: string, refs: boolean) => {
+  const walk = (dir: string, rel: string) => {
     let entries: Dirent[]
     try {
       entries = readdirSync(dir, { withFileTypes: true })
@@ -29,17 +29,18 @@ export function folderSummary(root: string): { printFiles: number; newestMs: num
     for (const entry of entries) {
       if (skipped(entry.name)) continue
       const path = join(dir, entry.name)
-      if (entry.isDirectory()) walk(path, refs || (dir === root && entry.name === 'refs'))
+      const entryRel = rel === '' ? entry.name : `${rel}/${entry.name}`
+      if (entry.isDirectory()) walk(path, entryRel)
       else if (entry.isFile()) {
         // Likewise a file removed since the folder was read.
         const stat = statSync(path, { throwIfNoEntry: false })
         if (stat === undefined) continue
         summary.newestMs = Math.max(summary.newestMs, stat.mtimeMs)
-        if (!refs && entry.name.toLowerCase().endsWith('.3mf')) summary.printFiles++
+        if (isPrintFile(entryRel)) summary.printFiles++
       }
     }
   }
-  walk(root, false)
+  walk(root, '')
   return summary
 }
 
