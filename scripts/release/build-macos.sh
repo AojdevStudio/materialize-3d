@@ -21,10 +21,13 @@
 #   all      (the default) compile, sign, notarize, and package in one run.
 #   compile  needs no secret. Builds the unsigned app, checks it, and writes it with
 #            the frontend build to dist-release/unsigned/, with manifest.json.
-#   sign     needs the secrets and UNSIGNED_APP_DIR, the folder compile wrote. It
-#            refuses unless manifest.json names HEAD and this version, every check
-#            passed, and every file hashes to its manifest value. Then it signs and
-#            packages that app exactly as `all` does. It never compiles.
+#   sign     needs the secrets, UNSIGNED_APP_DIR, the folder compile wrote, and
+#            UNSIGNED_MANIFEST_SHA256, the manifest digest compile printed last. It
+#            copies the folder to one only this run can write and checks the copy:
+#            manifest.json hashes to that digest, names HEAD and this version, and
+#            is no rehearsal build unless ALLOW_UNTAGGED=1, every check passed, and
+#            every file hashes to its manifest value. Then it signs and packages that
+#            copy exactly as `all` does. It never compiles.
 #
 # Output in dist-release/: Materialize-3D-<version>-macos-arm64.dmg with a .sha256
 # file, and the update assets: Materialize-3D-<version>-macos-arm64.app.tar.gz
@@ -42,7 +45,10 @@ cd "$root"
 phase="${RELEASE_PHASE:-all}"
 case "$phase" in
   all | compile) ;;
-  sign) [[ -n "${UNSIGNED_APP_DIR:-}" ]] || die "RELEASE_PHASE=sign needs UNSIGNED_APP_DIR" ;;
+  sign)
+    [[ -n "${UNSIGNED_APP_DIR:-}" && -n "${UNSIGNED_MANIFEST_SHA256:-}" ]] \
+      || die "RELEASE_PHASE=sign needs UNSIGNED_APP_DIR and UNSIGNED_MANIFEST_SHA256"
+    ;;
   *) die "RELEASE_PHASE must be all, compile, or sign, not $phase" ;;
 esac
 if [[ "$phase" != compile ]]; then
@@ -166,14 +172,18 @@ rm -rf "$target/release/bundle"
 bun install --frozen-lockfile
 app="$target/release/bundle/macos/$product.app"
 if [[ "$phase" == sign ]]; then
-  # The app another Mac compiled, as its manifest records it. The frontend build
-  # goes back to dist/, where the e2e harness check below reads it.
-  bun scripts/release/unsigned-manifest.ts verify "$UNSIGNED_APP_DIR" "$commit" "$version" \
+  # The app another Mac compiled. The run copies it to a folder only it can write,
+  # checks that copy, and signs only that copy, so nothing changes it after the
+  # check. The frontend build goes back to dist/, where the e2e harness check
+  # below reads it.
+  verified="$(mktemp -d "$workdir/unsigned.XXXXXX")"
+  chmod 700 "$verified"
+  ditto "$UNSIGNED_APP_DIR" "$verified"
+  bun scripts/release/unsigned-manifest.ts verify "$verified" "$commit" "$version" "$UNSIGNED_MANIFEST_SHA256" \
     || die "$UNSIGNED_APP_DIR does not hold the build of $commit"
-  mkdir -p "$(dirname "$app")"
-  ditto "$UNSIGNED_APP_DIR/$product.app" "$app"
+  app="$verified/$product.app"
   rm -rf "$root/dist"
-  ditto "$UNSIGNED_APP_DIR/frontend" "$root/dist"
+  ditto "$verified/frontend" "$root/dist"
 else
   # The updater key signs only the finished archive below, so the app build never sees it.
   RUSTFLAGS="--remap-path-prefix=$HOME=~" env -u VITE_M3D_E2E -u APPLE_SIGNING_IDENTITY \
@@ -198,9 +208,10 @@ if [[ "$phase" == compile ]]; then
   mkdir -p "$unsigned"
   ditto "$app" "$unsigned/$product.app"
   ditto "$root/dist" "$unsigned/frontend"
-  bun scripts/release/unsigned-manifest.ts write "$unsigned" "$commit" "$version"
   echo "release: unsigned app $unsigned/$product.app"
   echo "release: commit $commit"
+  # Its last line is the manifest digest, which the sign phase needs.
+  bun scripts/release/unsigned-manifest.ts write "$unsigned" "$commit" "$version"
   exit 0
 fi
 

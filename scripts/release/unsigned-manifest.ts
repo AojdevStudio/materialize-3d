@@ -3,15 +3,19 @@
  * The record that carries an unsigned app from the Mac that compiles it to the Mac that signs it.
  *
  *   bun scripts/release/unsigned-manifest.ts write <dir> <commit> <version>
- *   bun scripts/release/unsigned-manifest.ts verify <dir> <commit> <version>
+ *   bun scripts/release/unsigned-manifest.ts verify <dir> <commit> <version> <manifest-sha256>
  *
  * `build-macos.sh` runs `write` in RELEASE_PHASE=compile after its checks pass. It records the commit, the version,
- * the host, the tool versions, the checks, and the SHA-256 of every file under <dir>. RELEASE_PHASE=sign runs
- * `verify`, which fails unless the commit and version are the ones given, every check passed, and every file hashes
- * to its recorded value with no file extra or missing.
+ * the build mode (whether ALLOW_UNTAGGED=1 or TAURI_CONFIG was set, never TAURI_CONFIG's value), the host, the tool
+ * versions, the checks, and the SHA-256 of every file under <dir>. Its last line is the SHA-256 of manifest.json.
+ *
+ * RELEASE_PHASE=sign runs `verify` with that printed SHA-256. It refuses a manifest.json that is not a regular file or
+ * does not hash to it before it reads anything in it. Then it fails unless the commit and version are the ones given,
+ * the build was no rehearsal (unless ALLOW_UNTAGGED=1 is set for the sign too), every check passed, and every file
+ * hashes to its recorded value with no file extra or missing.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative } from "node:path";
 
@@ -19,14 +23,20 @@ import { join, relative } from "node:path";
 const CHECKS = ["e2e-harness", "build-machine-paths"] as const;
 const MANIFEST = "manifest.json";
 
+/** How the app was built. Either flag set makes it a rehearsal build, which a live sign refuses. */
+type Mode = { allowUntagged: boolean; tauriConfig: boolean };
+
 type Manifest = {
   commit: string;
   version: string;
+  mode: Mode;
   host: string;
   tools: Record<string, string>;
   checks: Record<string, string>;
   files: Record<string, string>;
 };
+
+const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 /** Every regular file under dir but the manifest, by its path relative to dir. A symlink or other entry fails. */
 function hashes(dir: string): Record<string, string> {
@@ -38,7 +48,7 @@ function hashes(dir: string): Record<string, string> {
       const name = relative(dir, path);
       if (entry.isDirectory()) walk(path);
       else if (!entry.isFile()) throw new Error(`${name} is not a regular file`);
-      else if (name !== MANIFEST) out.push([name, createHash("sha256").update(readFileSync(path)).digest("hex")]);
+      else if (name !== MANIFEST) out.push([name, sha256(readFileSync(path))]);
     }
   };
   walk(dir);
@@ -62,12 +72,23 @@ function parse(raw: unknown): Manifest {
   for (const key of ["tools", "checks", "files"] as const) {
     if (!isStringMap(m[key])) throw new Error(`${MANIFEST} has no ${key} map`);
   }
+  const mode = m.mode as Partial<Record<keyof Mode, unknown>> | undefined;
+  if (typeof mode?.allowUntagged !== "boolean" || typeof mode.tauriConfig !== "boolean") {
+    throw new Error(`${MANIFEST} does not record its build mode`);
+  }
   return m as Manifest;
 }
 
-const [cmd, dir, commit, version] = process.argv.slice(2);
-if ((cmd !== "write" && cmd !== "verify") || !dir || !commit || !version) {
-  console.error("usage: unsigned-manifest.ts write|verify <dir> <commit> <version>");
+/** Stops with each problem on stderr. Nothing read from an untrusted manifest goes into these lines. */
+function refuse(...problems: string[]): never {
+  for (const p of problems) console.error(`unsigned: ${p}`);
+  process.exit(1);
+}
+
+const [cmd, dir, commit, version, digest] = process.argv.slice(2);
+if (!dir || !commit || !version || (cmd !== "write" && (cmd !== "verify" || !/^[0-9a-f]{64}$/.test(digest ?? "")))) {
+  console.error("usage: unsigned-manifest.ts write <dir> <commit> <version>");
+  console.error("       unsigned-manifest.ts verify <dir> <commit> <version> <manifest-sha256>");
   process.exit(2);
 }
 
@@ -75,6 +96,7 @@ if (cmd === "write") {
   const manifest: Manifest = {
     commit,
     version,
+    mode: { allowUntagged: process.env.ALLOW_UNTAGGED === "1", tauriConfig: Boolean(process.env.TAURI_CONFIG) },
     host: hostname(),
     tools: {
       rustc: toolVersion(["rustc", "--version"]),
@@ -86,13 +108,30 @@ if (cmd === "write") {
     checks: Object.fromEntries(CHECKS.map((c) => [c, "pass"])),
     files: hashes(dir),
   };
-  writeFileSync(join(dir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+  const bytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
+  writeFileSync(join(dir, MANIFEST), bytes);
   console.log(`unsigned: ${Object.keys(manifest.files).length} files from ${manifest.host} at ${commit}`);
+  // The signing Mac checks manifest.json against this line, which reaches it apart from the copied folder.
+  console.log(`unsigned: manifest sha256 ${sha256(bytes)}`);
 } else {
-  const m = parse(JSON.parse(readFileSync(join(dir, MANIFEST), "utf8")));
+  const path = join(dir, MANIFEST);
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) refuse(`${MANIFEST} is missing or not a regular file`);
+  const bytes = readFileSync(path);
+  const got = sha256(bytes);
+  if (got !== digest) refuse(`${MANIFEST} hashes to ${got}, not ${digest}, the digest the compile printed`);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    refuse(`${MANIFEST} is not valid JSON`);
+  }
+  const m = parse(raw);
   const problems: string[] = [];
   if (m.commit !== commit) problems.push(`it was built from ${m.commit}, not ${commit}`);
   if (m.version !== version) problems.push(`it is version ${m.version}, not ${version}`);
+  if ((m.mode.allowUntagged || m.mode.tauriConfig) && process.env.ALLOW_UNTAGGED !== "1") {
+    problems.push("it is a rehearsal build (ALLOW_UNTAGGED or TAURI_CONFIG was set), and this sign is no rehearsal");
+  }
   for (const c of CHECKS) if (m.checks[c] !== "pass") problems.push(`the ${c} check did not pass on ${m.host}`);
   const disk = hashes(dir);
   for (const [name, hash] of Object.entries(m.files)) {
@@ -101,7 +140,6 @@ if (cmd === "write") {
     else if (now !== hash) problems.push(`${name} differs from the build`);
   }
   for (const name of Object.keys(disk)) if (!(name in m.files)) problems.push(`${name} is not in the manifest`);
-  for (const p of problems) console.error(`unsigned: ${p}`);
-  if (problems.length > 0) process.exit(1);
+  if (problems.length > 0) refuse(...problems);
   console.log(`unsigned: ${Object.keys(disk).length} files match the build from ${m.host} at ${commit}`);
 }
