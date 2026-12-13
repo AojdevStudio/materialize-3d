@@ -117,6 +117,15 @@ describe("unsigned manifest", () => {
     }
   });
 
+  // CodeRabbit on #460: an `in` lookup also finds Object.prototype names, so an extra file named like one passed.
+  test("an extra file named like an Object.prototype member is refused", () => {
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      const { dir, digest } = compile();
+      writeFileSync(join(dir, name), "x");
+      refused(verify(dir, digest));
+    }
+  });
+
   test("a symlinked manifest is refused without reading what it points to", () => {
     const { dir } = compile();
     const target = join(root, "elsewhere");

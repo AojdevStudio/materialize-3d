@@ -135,11 +135,11 @@ if (cmd === "write") {
   for (const c of CHECKS) if (m.checks[c] !== "pass") problems.push(`the ${c} check did not pass on ${m.host}`);
   const disk = hashes(dir);
   for (const [name, hash] of Object.entries(m.files)) {
-    const now = disk[name];
-    if (now === undefined) problems.push(`${name} is missing`);
-    else if (now !== hash) problems.push(`${name} differs from the build`);
+    // Own entries only: an `in` or plain index lookup also finds Object.prototype names such as `constructor`.
+    if (!Object.hasOwn(disk, name)) problems.push(`${name} is missing`);
+    else if (disk[name] !== hash) problems.push(`${name} differs from the build`);
   }
-  for (const name of Object.keys(disk)) if (!(name in m.files)) problems.push(`${name} is not in the manifest`);
+  for (const name of Object.keys(disk)) if (!Object.hasOwn(m.files, name)) problems.push(`${name} is not in the manifest`);
   if (problems.length > 0) refuse(...problems);
   console.log(`unsigned: ${Object.keys(disk).length} files match the build from ${m.host} at ${commit}`);
 }
