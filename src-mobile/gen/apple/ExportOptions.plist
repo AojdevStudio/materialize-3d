@@ -3,6 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>method</key>
-    <string>debugging</string>
+    <string>app-store-connect</string>
+    <key>teamID</key>
+    <string>8A4Y276VK7</string>
+    <key>signingStyle</key>
+    <string>automatic</string>
 </dict>
 </plist>
