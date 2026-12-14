@@ -8,7 +8,8 @@ import { macReason } from './mac-build-paths'
 // of the app bundle. So a change to either must start the Mac job.
 test('every window and sidecar file that checks the platform or names the e2e harness starts the macOS build', async () => {
   const root = join(import.meta.dir, '../..')
-  const tracked = (await $`git ls-files src sidecar`.cwd(root).text()).split('\n').filter((file) => /\.(ts|tsx|js|mjs)$/.test(file))
+  // Every tracked file, not only code: the sidecar embeds text files such as workflow.md. -z keeps names unquoted.
+  const tracked = (await $`git ls-files -z src sidecar`.cwd(root).text()).split('\0').filter((file) => file !== '')
   const platformFiles: string[] = []
   for (const file of tracked) {
     if (/process\.platform|darwin|os\.platform|platform\(\)|TAURI_ENV|\/Applications\/|Library\/|M3D_E2E/.test(await Bun.file(join(root, file)).text())) platformFiles.push(file)
