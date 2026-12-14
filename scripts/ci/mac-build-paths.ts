@@ -2,8 +2,9 @@
 // same typecheck, tests, and builds on every pull request. The Mac job adds only what differs on a Mac:
 // Rust for macOS, the slice step with the Mac Bambu Studio, the app bundle and its harness scan, and
 // the TypeScript that takes another path on a Mac. So it runs when a pull request touches one of the
-// paths below, and a push to main always runs it. mac-build-paths.test.ts fails when window or sidecar
-// code that checks the platform, or names the e2e harness, sits outside these paths.
+// paths below, and a push to main always runs it. mac-build-paths.test.ts fails when a window or sidecar
+// file that checks the platform, or names the e2e harness, sits outside these paths, and when two tracked
+// paths differ only in case, which only a Mac's file system would trip on.
 //   bun scripts/ci/mac-build-paths.ts [<base> <head>]   (default HEAD^1 HEAD, the pull request's merge commit)
 import { appendFile } from 'node:fs/promises'
 import { $ } from 'bun'
@@ -18,7 +19,8 @@ export const macPaths = [
   'sidecar/package.json',
   'sidecar/bun.lock',
   'sidecar/entitlements.plist',
-  // Window and sidecar code that checks the platform or names the e2e harness (mac-build-paths.test.ts).
+  // Window and sidecar files that check the platform, name a Mac folder, or name the e2e harness
+  // (mac-build-paths.test.ts). Paths that differ only in case are refused on Linux, so no path needs listing for that.
   'sidecar/src/chat.ts',
   'sidecar/src/mobile.ts',
   'sidecar/src/blender/**',
@@ -26,6 +28,8 @@ export const macPaths = [
   'sidecar/test/engine.test.ts',
   'sidecar/test/serve.test.ts',
   'src/lib/fileDialog.ts',
+  'src/mobile/live.ts',
+  'src/studio/fileActions.tsx',
   'src/vite-env.d.ts',
 ]
 
