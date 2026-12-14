@@ -29,5 +29,6 @@ test('no two tracked paths, folders, or module names differ only in case', async
   const moduleNames = [...new Set(tracked.map((file) => file.replace(/\.(d\.ts|[cm]?[jt]sx?)$/, '')))]
   const clashes = (names: string[]) =>
     [...Map.groupBy(names, (name) => name.toLowerCase()).values()].filter((group) => group.length > 1)
-  expect([...clashes(tracked), ...clashes(folders), ...clashes(moduleNames)]).toEqual([])
+  // A folder is a module name too: './reviewCard' can mean reviewCard/index.ts or ReviewCard.tsx.
+  expect([...clashes(tracked), ...clashes([...new Set([...folders, ...moduleNames])])]).toEqual([])
 })
