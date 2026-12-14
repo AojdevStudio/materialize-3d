@@ -57,7 +57,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Materialize 3D uses the camera to scan the pairing code your computer shows.
-        # The app uses only the encryption built into iOS (HTTPS), so TestFlight asks no export compliance question.
+        # The app's only encryption is standard TLS for HTTPS (reqwest with rustls), which is exempt, so TestFlight asks
+        # no export compliance question. A public App Store release first settles Apple's France declaration (#463).
         ITSAppUsesNonExemptEncryption: false
         # `tauri ios build` rewrites both: the version from package.json, and the build number from
         # bundle.iOS.bundleVersion. A TestFlight build passes -c '{"bundle":{"iOS":{"bundleVersion":"<n>"}}}' with n one
