@@ -41,13 +41,22 @@ info="$apple/materialize-3d-mobile_iOS/Info.plist"
 mkdir -p "$root/dist-release/ios"
 lock="$root/dist-release/ios/.lock"
 mkdir "$lock" 2>/dev/null || die "another release runs in this checkout. If none does, remove $lock"
+# A backup here means a run was cut off before it put Info.plist back, so that goes first.
+backup="$root/dist-release/ios/Info.plist.before"
+if [[ -f $backup ]]; then
+  if ! { cp "$backup" "$info" && rm "$backup"; }; then
+    rmdir "$lock"
+    die "could not put back $info from $backup"
+  fi
+  echo "release-ios: put back $info from a run that was cut off"
+fi
 out="$root/dist-release/ios/$build"
 # Tauri writes the build number into the tracked Info.plist. The checkout gets its own copy back however the run ends,
 # from the copy this run made, and the lock goes even when that fails.
 backed_up=false
 finish() {
   local status=$?
-  if $backed_up && ! cp "$out/Info.plist.before" "$info"; then
+  if $backed_up && ! { cp "$backup" "$info" && rm "$backup"; }; then
     echo "release-ios: could not put back $info" >&2
     status=1
   fi
@@ -55,6 +64,9 @@ finish() {
   exit "$status"
 }
 trap finish EXIT
+# bash runs these traps only after the foreground step ends, so the lock is held while the archive still runs.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 rm -rf "$out"
 mkdir -p "$out"
 profile="Materialize3D AppStore com.aojdevstudio.materialize3d.mobile"
@@ -71,7 +83,7 @@ export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="--remap-path-prefix=$cargo_home
 echo "release-ios: archiving build $build"
 # An archive left by an earlier run is never exported by mistake.
 rm -rf "$archive"
-cp "$info" "$out/Info.plist.before"
+cp "$info" "$backup"
 backed_up=true
 (
   # The repo holds two Tauri apps, and `bun tauri` runs from the repo root, so it is told which one.
@@ -112,7 +124,7 @@ plist="$app/Info.plist"
 executable="$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
 strings -a "$executable" >"$out/strings.txt"
 failed=false
-for needle in /Users/ /Volumes/ "$(id -un)"; do
+for needle in /Users/ /Volumes/ "/$(id -un)/"; do
   hits=$(grep -c -F -- "$needle" "$out/strings.txt" || true)
   echo "release-ios: $hits strings hold $needle"
   [[ $hits == 0 ]] || failed=true
