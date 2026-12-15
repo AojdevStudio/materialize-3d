@@ -6,7 +6,7 @@ import ChatScreen from './ChatScreen'
 import { errorText, pairing, runOn, type Computer } from './remote'
 import { DEMO_COMPUTER, demoDevice } from './demo'
 import { deviceName, SessionContext, type Session } from './live'
-import { PairedComputer } from './paired'
+import { dropKeptChats, PairedComputer } from './paired'
 import { readQrPicture } from './qr'
 import '../studio/studio.css'
 import './mobile.css'
@@ -38,7 +38,11 @@ export default function MobileApp() {
 
   useEffect(() => {
     pairing.current().then(
-      (computer) => (computer ? showPaired(computer, false) : setScreen({ kind: 'unpaired', step: 'idle' })),
+      (computer) => {
+        if (computer) return showPaired(computer, false)
+        dropKeptChats()
+        setScreen({ kind: 'unpaired', step: 'idle' })
+      },
       (err) => {
         setScreen({ kind: 'unpaired', step: 'idle' })
         setError(errorText(err))

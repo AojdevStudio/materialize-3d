@@ -42,6 +42,18 @@ function savedChats(pairing: string): MobileChat[] | null {
 }
 
 /**
+ * Drops the kept chat list, once the device forgot its computer, and at a launch that finds no pairing, as after a
+ * Forget the app closed in the middle of.
+ */
+export function dropKeptChats() {
+  try {
+    storage().removeItem(CHATS_KEY)
+  } catch {
+    // No storage, so no list was kept.
+  }
+}
+
+/**
  * Whether an event from the computer's stream says a chat changed, as when the desktop picked a new pair. It carries no
  * order against this device's own saves, so it only asks for a fresh read of the list.
  */
@@ -287,11 +299,7 @@ export class PairedComputer {
       void this.#lane.then(this.refresh)
       return
     }
-    try {
-      storage().removeItem(CHATS_KEY)
-    } catch {
-      // No storage, so no list was kept.
-    }
+    dropKeptChats()
     for (const sender of paused) sender.close()
     this.#senders.clear()
     this.#forgot()

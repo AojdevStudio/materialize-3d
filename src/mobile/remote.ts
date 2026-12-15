@@ -77,7 +77,14 @@ export function errorText(err: unknown): string {
 }
 
 /** Stops the model download a chat left behind, in Rust, where the download runs. */
-export const stopModelReads = () => device.stopModelReads()
+/**
+ * Stops, when called, the model download a chat starts now. It goes to the device the download started on, even if the
+ * screens run on another by the time it is called.
+ */
+export function modelReadsStopper(): () => void {
+  const startedOn = device
+  return () => void startedOn.stopModelReads()
+}
 
 /** A picture in a draft. `data` is its bytes in base64, as the computer's draft route takes them. */
 export interface Picture {

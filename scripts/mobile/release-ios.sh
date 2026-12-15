@@ -42,9 +42,11 @@ mkdir -p "$root/dist-release/ios"
 lock="$root/dist-release/ios/.lock"
 mkdir "$lock" 2>/dev/null || die "another release runs in this checkout. If none does, remove $lock"
 out="$root/dist-release/ios/$build"
-# Tauri writes the build number into the tracked Info.plist. The checkout gets its own copy back however the run ends.
+# Tauri writes the build number into the tracked Info.plist. The checkout gets its own copy back however the run ends,
+# from the copy this run made, and the lock goes even when that fails.
+backed_up=false
 finish() {
-  if [[ -f $out/Info.plist.before ]]; then cp "$out/Info.plist.before" "$info"; fi
+  if $backed_up; then cp "$out/Info.plist.before" "$info" || echo "release-ios: could not put back $info" >&2; fi
   rmdir "$lock"
 }
 trap finish EXIT
@@ -65,6 +67,7 @@ echo "release-ios: archiving build $build"
 # An archive left by an earlier run is never exported by mistake.
 rm -rf "$archive"
 cp "$info" "$out/Info.plist.before"
+backed_up=true
 (
   # The repo holds two Tauri apps, and `bun tauri` runs from the repo root, so it is told which one.
   cd "$root/src-mobile"
@@ -114,7 +117,7 @@ echo "release-ios: $ipa is ready, version $(/usr/libexec/PlistBuddy -c 'Print :C
 
 if ! $upload; then exit 0; fi
 echo "release-ios: uploading"
-# hush gives altool the issuer id in its environment, so it never reaches the command line or a log.
+# hush gives the issuer id to the inner shell only, which hands it to altool. It never reaches this script or a log.
 # shellcheck disable=SC2016
 hush exec -n --key APPLE_API_ISSUER_ID -- /bin/sh -c \
   'exec xcrun altool --upload-app -f "$1" -t ios --apiKey H2JLZC2472 --apiIssuer "$APPLE_API_ISSUER_ID"' sh "$ipa" \
