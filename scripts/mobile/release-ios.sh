@@ -5,7 +5,9 @@
 #   scripts/mobile/release-ios.sh <build-number>            archive, export, and check
 #   scripts/mobile/release-ios.sh <build-number> --upload   the same, then upload to App Store Connect
 #
-# 1. Archives the device app with that build number. The version is package.json's.
+# 1. Archives the device app with that build number. The version is package.json's. Usage data goes to the PostHog
+#    project that VITE_POSTHOG_KEY and VITE_POSTHOG_HOST name, so the run stops at once without them. The app's CSP
+#    lets the window reach that host, and only for this build.
 # 2. Exports the archive for the App Store, signed by hand with the identity and profile above.
 # 3. Fails if the app's executable names a folder of the build machine: /Users/, /Volumes/, or this user's name. The
 #    Rust code's panic messages hold the path of each source file, so the archive remaps the cargo, rustup, and checkout
@@ -29,6 +31,10 @@ case ${2:-} in
   *) die "unknown option ${2}" ;;
 esac
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || die "run on an Apple Silicon Mac"
+# Without the key, the app never asks about usage data. The host is an origin, which the CSP below takes as it is.
+[[ -n ${VITE_POSTHOG_KEY:-} ]] || die "set VITE_POSTHOG_KEY to the PostHog project key the app sends usage data with"
+[[ ${VITE_POSTHOG_HOST:-} =~ ^https://[A-Za-z0-9.-]+$ ]] || die "set VITE_POSTHOG_HOST to the PostHog host, an https:// address with no path"
+export VITE_POSTHOG_KEY VITE_POSTHOG_HOST
 # An upload needs `hush exec -n`, which hush 0.0.4 lacks. Find out before the build, not after it.
 if $upload; then
   grep -q -- --no-stdin <<<"$(hush exec --help 2>/dev/null)" || die "the hush on PATH has no exec -n. Use hush 0.1.0 or newer"
@@ -80,6 +86,11 @@ done
 # Only the iOS target, so build scripts and proc macros, which run on this Mac and ship nothing, keep their paths.
 export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup --remap-path-prefix=$root=/m3d"
 
+# The window may reach the PostHog host of this build too. The checked-in CSP names only the app's own addresses.
+csp=$(plutil -extract app.security.csp raw -o - "$root/src-mobile/tauri.conf.json")
+[[ $csp == *"connect-src "* ]] || die "the CSP in src-mobile/tauri.conf.json has no connect-src"
+csp=${csp/connect-src /connect-src $VITE_POSTHOG_HOST }
+
 echo "release-ios: archiving build $build"
 # An archive left by an earlier run is never exported by mistake.
 rm -rf "$archive"
@@ -89,7 +100,7 @@ backed_up=true
   # The repo holds two Tauri apps, and `bun tauri` runs from the repo root, so it is told which one.
   cd "$root/src-mobile"
   TAURI_APP_PATH="$root/src-mobile" bun tauri ios build --no-sign --archive-only --export-method app-store-connect --ci \
-    -c "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$build\"}}}"
+    -c "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$build\"}},\"app\":{\"security\":{\"csp\":\"$csp\"}}}"
 ) >"$out/archive.log" 2>&1 || die "the archive failed. See $out/archive.log"
 [[ -d $archive ]] || die "the archive is missing at $archive. See $out/archive.log"
 mv "$archive" "$out/app.xcarchive"

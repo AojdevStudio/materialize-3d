@@ -69,3 +69,8 @@ Model: src/mobile/flow/Forget.tla
 Passes: src/mobile/flow/ForgetHolds.cfg
 Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
 Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
+# Usage data: an answer, a failed save, or a relaunch can come between a send's start and its arrival (src/analytics/analytics.ts).
+Model: src/analytics/flow/UsageData.tla
+Passes: src/analytics/flow/UsageDataHolds.cfg
+Fails: src/analytics/flow/UsageDataNoAbort.cfg
+Fails: src/analytics/flow/UsageDataWriteFirst.cfg

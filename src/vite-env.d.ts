@@ -3,4 +3,8 @@
 interface ImportMetaEnv {
   /** "1" only in the macOS verification build (mac.ts build); enables scripted file dialogs. */
   readonly VITE_M3D_E2E?: string
+  /** The PostHog project key for usage data. Without it, the app never asks and never sends. */
+  readonly VITE_POSTHOG_KEY?: string
+  /** The PostHog host usage data goes to, such as the project's cloud host. */
+  readonly VITE_POSTHOG_HOST?: string
 }
