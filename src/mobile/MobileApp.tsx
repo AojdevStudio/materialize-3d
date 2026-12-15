@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom'
 import { cancel, checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
 import { useWindowTheme } from '../studio/theme'
 import ChatScreen from './ChatScreen'
-import { errorText, pairing, type Computer } from './remote'
+import { errorText, pairing, runOn, type Computer } from './remote'
+import { DEMO_COMPUTER, demoDevice } from './demo'
 import { deviceName, SessionContext, type Session } from './live'
 import { PairedComputer } from './paired'
 import { readQrPicture } from './qr'
@@ -15,7 +16,8 @@ import './mobile.css'
  * `scanning` makes the window see-through over the native camera, with only Cancel on it.
  */
 type PairStep = 'idle' | 'reading' | 'scanning' | 'redeeming'
-type Screen = { kind: 'loading' } | { kind: 'unpaired'; step: PairStep } | { kind: 'paired'; computer: Computer }
+/** `demo` runs the paired screens on the demo's sample computer (`demo.ts`) rather than the phone. */
+type Screen = { kind: 'loading' } | { kind: 'unpaired'; step: PairStep } | { kind: 'paired'; computer: Computer; demo: boolean }
 
 /** The text of the QR code the camera sees, once the person allows the camera. A Cancel while iOS asks starts no scan. */
 async function scanCode(cancelled: () => boolean): Promise<string | null> {
@@ -36,13 +38,19 @@ export default function MobileApp() {
 
   useEffect(() => {
     pairing.current().then(
-      (computer) => setScreen(computer ? { kind: 'paired', computer } : { kind: 'unpaired', step: 'idle' }),
+      (computer) => setScreen(computer ? { kind: 'paired', computer, demo: false } : { kind: 'unpaired', step: 'idle' }),
       (err) => {
         setScreen({ kind: 'unpaired', step: 'idle' })
         setError(errorText(err))
       },
     )
   }, [])
+
+  // The phone takes the screens back once the demo's are gone, so nothing they do on the way out reaches it.
+  const demo = screen.kind === 'paired' && screen.demo
+  useEffect(() => {
+    if (!demo) runOn(null)
+  }, [demo])
 
   /** Reads a link with `read`, then redeems it. A read already under way makes this a no-op. */
   const pairFrom = async (step: 'reading' | 'scanning', read: () => Promise<string | null>) => {
@@ -57,13 +65,20 @@ export default function MobileApp() {
       if (cancelled.current) return setScreen({ kind: 'unpaired', step: 'idle' })
       if (link === null) throw new Error('No pairing code was found in that picture.')
       setScreen({ kind: 'unpaired', step: 'redeeming' })
-      setScreen({ kind: 'paired', computer: await pairing.pair(link, deviceName()) })
+      setScreen({ kind: 'paired', computer: await pairing.pair(link, deviceName()), demo: false })
     } catch (err) {
       setScreen({ kind: 'unpaired', step: 'idle' })
       if (!cancelled.current) setError(errorText(err))
     } finally {
       busy.current = false
     }
+  }
+
+  /** Starts the demo. The pairing screen shows it only while no code is being read, so it never races a pairing. */
+  const startDemo = () => {
+    setError(null)
+    runOn(demoDevice())
+    setScreen({ kind: 'paired', computer: DEMO_COMPUTER, demo: true })
   }
 
   const stopScan = () => {
@@ -86,17 +101,18 @@ export default function MobileApp() {
           step={screen.step}
           onScan={() => pairFrom('scanning', () => scanCode(() => cancelled.current))}
           onPicture={(picture) => pairFrom('reading', () => readQrPicture(picture))}
+          onDemo={startDemo}
         />
       )}
       {screen.kind === 'paired' && (
-        <Paired computer={screen.computer} onForgot={() => setScreen({ kind: 'unpaired', step: 'idle' })} />
+        <Paired computer={screen.computer} demo={screen.demo} onForgot={() => setScreen({ kind: 'unpaired', step: 'idle' })} />
       )}
       {error && <p className="mobile-error" role="alert">{error}</p>}
     </main>
   )
 }
 
-function Pair({ step, onScan, onPicture }: { step: PairStep; onScan: () => void; onPicture: (picture: File) => void }) {
+function Pair({ step, onScan, onPicture, onDemo }: { step: PairStep; onScan: () => void; onPicture: (picture: File) => void; onDemo: () => void }) {
   const busy = step !== 'idle'
   // A real button opens the native chooser, so the photo path is reachable by keyboard too.
   const picker = useRef<HTMLInputElement>(null)
@@ -109,6 +125,9 @@ function Pair({ step, onScan, onPicture }: { step: PairStep; onScan: () => void;
       </button>
       <button type="button" className="mobile-secondary" disabled={busy} onClick={() => picker.current?.click()}>
         Choose a picture of the code
+      </button>
+      <button type="button" className="mobile-link" disabled={busy} onClick={onDemo}>
+        Try a demo
       </button>
       <input
         ref={picker}
@@ -130,7 +149,7 @@ function Pair({ step, onScan, onPicture }: { step: PairStep; onScan: () => void;
 }
 
 /** The paired computer's screens: its chat list, or one chat. `PairedComputer` owns what they show and every write. */
-function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => void }) {
+function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolean; onForgot: () => void }) {
   const [paired] = useState(() => new PairedComputer(computer, onForgot, flushSync))
   const { chats, link, sends, reconnects, held, error, forgetError } = useSyncExternalStore(paired.subscribe, paired.view)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -151,10 +170,21 @@ function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => vo
     [paired, link, sends, reconnects],
   )
 
+  // Leaving the demo forgets its sample computer, so it closes the way Forget does and leaves nothing behind.
+  const banner = demo && (
+    <p className="mobile-demo" role="status">
+      Demo with sample chats. Nothing here reaches a computer.{' '}
+      <button type="button" className="mobile-link" onClick={paired.forget}>
+        Leave demo
+      </button>
+    </p>
+  )
+
   const open = chats?.find((chat) => chat.id === openId)
   if (open !== undefined)
     return (
       <SessionContext.Provider value={session}>
+        {banner}
         <ChatScreen
           chat={open}
           writing={held}
@@ -174,6 +204,7 @@ function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => vo
     )
   return (
     <section className="mobile-chats">
+      {banner}
       <header className="mobile-bar">
         <h1>{computer.name}</h1>
         <button type="button" className="mobile-link" onClick={paired.retry}>

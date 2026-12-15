@@ -1,6 +1,6 @@
 import { chatEvent, type ChatListener } from './live'
 import { Sender, type Link } from './outbox'
-import { errorText, pairing, remoteJson, Unreachable, watchLink, type Computer } from './remote'
+import { errorText, pairing, remoteJson, storage, Unreachable, watchLink, type Computer } from './remote'
 import type { Roles } from './ChatScreen'
 import type { MobileChat } from '../../sidecar/src/protocol'
 
@@ -31,7 +31,7 @@ const CHATS_KEY = 'm3d.chats'
 
 function savedChats(pairing: string): MobileChat[] | null {
   try {
-    const saved = localStorage.getItem(CHATS_KEY)
+    const saved = storage().getItem(CHATS_KEY)
     if (saved === null) return null
     const kept = JSON.parse(saved) as { pairing: string; chats: MobileChat[] }
     return kept.pairing === pairing ? kept.chats : null
@@ -188,7 +188,7 @@ export class PairedComputer {
           this.#set({ error: null })
         }
         try {
-          localStorage.setItem(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
+          storage().setItem(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
         } catch {
           // No storage: the next launch reads the list from the computer.
         }
@@ -288,7 +288,7 @@ export class PairedComputer {
       return
     }
     try {
-      localStorage.removeItem(CHATS_KEY)
+      storage().removeItem(CHATS_KEY)
     } catch {
       // No storage, so no list was kept.
     }

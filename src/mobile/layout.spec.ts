@@ -43,14 +43,17 @@ const draft: DeviceDraft = {
 }
 const computer: Computer = { id: 'pairing-1', name: 'Workshop computer', origin: 'https://computer.example.ts.net' }
 
-type Setup = { computer: Computer; chats: MobileChat[]; entries: ChatEntry[]; models: ModelOption[]; draft: DeviceDraft }
+/** `computer` is null for a device with no pairing, which opens on the pairing screen. */
+type Setup = { computer: Computer | null; chats: MobileChat[]; entries: ChatEntry[]; models: ModelOption[]; draft: DeviceDraft }
 
 /**
  * Stands in for Rust and the paired computer: the `__TAURI_INTERNALS__` the Tauri API calls, and `fetch` for the
- * `m3dremote://` protocol. The test makes the computer reply with `window.m3dReply`. Runs in the page, so it closes over
- * nothing.
+ * `m3dremote://` protocol. The test makes the computer reply with `window.m3dReply`. `window.m3dCalls` lists each Rust
+ * command and each fetched address, in order. Runs in the page, so it closes over nothing.
  */
 function fakeDevice(setup: Setup) {
+  const calls: string[] = []
+  Object.assign(window, { m3dCalls: calls })
   const callbacks = new Map<number, (message: { index: number; message: LinkMessage }) => void>()
   let nextCallback = 1
   const link = { channel: 0, index: 0 }
@@ -74,6 +77,7 @@ function fakeDevice(setup: Setup) {
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
       invoke: async (cmd: string, args: Record<string, unknown>) => {
+        calls.push(cmd)
         const command = commands[cmd]
         if (command === undefined) throw new Error(`The fake device has no command ${cmd}.`)
         return command(args)
@@ -93,6 +97,7 @@ function fakeDevice(setup: Setup) {
   const pageFetch = window.fetch
   window.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
+    calls.push(url)
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
     const answer = answers.find(([route]) => route.test(path))
@@ -252,5 +257,48 @@ for (const size of sizes) {
       await expect(newest()).toHaveText(reply)
       await expect.poll(() => onScreen(newest())).toMatchObject(onScreenNow)
     })
+  })
+}
+
+/** The pairing screen, then the demo's chat list, a chat, and its model, then back to pairing. Shots land in test-results. */
+for (const size of sizes) {
+  test(`${size.name} ${size.width}x${size.height}: the demo shows its banner on every screen, reaches nothing, and leaves to pairing`, async ({ page }) => {
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+    await page.setViewportSize(size)
+    await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const pairing = page.getByRole('heading', { name: 'Pair with your computer' })
+    await expect(pairing).toBeVisible()
+    await shot('1-pairing')
+
+    const demo = page.getByRole('button', { name: 'Try a demo' })
+    await swipeToTouch(page, page.locator('.mobile-pair'), demo)
+    expect(await onScreen(demo)).toMatchObject(onScreenNow)
+    await tapInPlace(page, demo)
+    const banner = page.getByRole('status').filter({ hasText: 'Demo with sample chats.' })
+    await expect(page.getByRole('heading', { name: 'Sample computer' })).toBeVisible()
+    expect(await onScreen(banner)).toMatchObject(onScreenNow)
+    await shot('2-demo-chats')
+
+    await tapInPlace(page, page.getByRole('button', { name: 'Shelf bracket', exact: true }))
+    await expect(page.getByRole('heading', { name: 'Shelf bracket' })).toBeVisible()
+    await expect(page.getByText('Connected')).toBeVisible()
+    await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
+    expect(await onScreen(banner)).toMatchObject(onScreenNow)
+    expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)
+    if (!size.tablet) {
+      await shot('3-demo-chat')
+      await page.getByRole('tab', { name: 'Model' }).tap()
+    }
+    await expect(page.getByRole('img', { name: /^3D model / })).toBeVisible()
+    await shot(size.tablet ? '3-demo-chat-and-model' : '4-demo-model')
+
+    await tapInPlace(page, banner.getByRole('button', { name: 'Leave demo' }))
+    await expect(pairing).toBeVisible()
+    await shot('5-back-to-pairing')
+    // Only the launch's read of the pairing reached Rust, and the page fetched nothing but the model the demo holds.
+    const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+    expect(calls[0]).toBe('paired_computer')
+    expect(calls.slice(1).filter((call) => !call.startsWith('data:model/stl;'))).toEqual([])
   })
 }

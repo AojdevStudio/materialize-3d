@@ -27,6 +27,9 @@ body,
   flex-direction: column;
   gap: 12px;
   margin-top: 15vh;
+  /* The page never scrolls, so on a phone on its side the screen scrolls inside itself to its last button. */
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .mobile-primary,
@@ -314,6 +317,16 @@ body,
 
 .mobile-error {
   color: var(--s-error);
+}
+
+/* The demo's line on every paired screen. A chat runs to the screen's sides, so there it keeps the page's margin itself. */
+.mobile-demo {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.mobile:has(.mobile-chat) .mobile-demo {
+  padding: 0 16px;
 }
 
 /* While the native camera scans, the window is see-through over it, with only Cancel on top. */

@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+const { qrText, viewer } = vi.hoisted(() => ({
+  viewer: { loads: [] as string[] },
+  qrText: { value: null as string | null },
+}))
+vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
+// jsdom has no WebGL, so the viewer only records the address it was given.
+vi.mock('../studio/ModelView', async () => {
+  const { useEffect } = await import('react')
+  return {
+    default: function ModelView({ url }: { url: string }) {
+      useEffect(() => void viewer.loads.push(url), [url])
+      return <div data-testid="model-view" />
+    },
+  }
+})
+vi.mock('@tauri-apps/plugin-barcode-scanner', () => ({ Format: { QRCode: 'QR_CODE' } }))
+vi.mock('./qr', () => ({ readQrPicture: async () => qrText.value }))
+vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+Element.prototype.scrollIntoView = () => {}
+
+import { answerWithDrafts, computer, invoke, stream } from './computerMock'
+import { DEMO_REPLY } from './demo'
+import MobileApp from './MobileApp'
+
+/** Every request that left the window for the network, by address. */
+const requests: string[] = []
+const network = (answer: (url: string) => Response) =>
+  vi.stubGlobal('fetch', async (url: string) => {
+    requests.push(url)
+    return answer(url)
+  })
+
+const realChats = [
+  {
+    id: 'desk-clip',
+    title: 'Desk cable clip',
+    createdMs: 0,
+    lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
+    helper: null,
+    status: { running: false, printed: false, printFiles: 0, lastMs: 0 },
+  },
+]
+
+afterEach(async () => {
+  cleanup()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  invoke.mockReset()
+  requests.length = 0
+  viewer.loads.length = 0
+  stream.heard = null
+  localStorage.clear()
+})
+
+describe('the demo', () => {
+  it('shows every screen on sample chats with no request or Rust write, leaves no trace, and a real pairing works after it', async () => {
+    network(() => new Response('Not found', { status: 404 }))
+    answerWithDrafts({ paired_computer: null, pair: computer })
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
+
+    // The chat list, under the banner.
+    await screen.findByText('Demo with sample chats. Nothing here reaches a computer.', { exact: false })
+    expect(screen.getByRole('heading', { name: 'Sample computer' })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
+
+    // A chat, its model, and a send that the sample computer answers.
+    await screen.findByText('The bracket is ready. Open the model to turn it around.')
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;base64,/))
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
+    const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+    await waitFor(() => expect(send().disabled).toBe(false))
+    fireEvent.click(send())
+    await screen.findByText(DEMO_REPLY)
+    expect(screen.getByText('Make it thicker')).toBeTruthy()
+    expect(screen.getByText('Demo with sample chats. Nothing here reaches a computer.', { exact: false })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
+    await screen.findByText('Pair with your computer')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // Only the launch's read of the pairing reached Rust, and nothing reached the network or storage.
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
+    expect(requests).toEqual([])
+    expect(localStorage.length).toBe(0)
+
+    // A real pairing after it runs on the phone again.
+    network((url) => (url === 'm3dremote://localhost/api/v1/chats' ? Response.json(realChats) : new Response('Not found', { status: 404 })))
+    qrText.value = 'https://studio.tail1234.ts.net:47380/pair?code=abc'
+    fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
+    await screen.findByRole('heading', { name: 'Studio Mac' })
+    await screen.findByRole('button', { name: 'Desk cable clip' })
+    expect(screen.queryByText('Leave demo')).toBeNull()
+    expect(invoke.mock.calls.map(([command]) => command)).toContain('link_watch')
+    expect(requests).toContain('m3dremote://localhost/api/v1/chats')
+  })
+})
