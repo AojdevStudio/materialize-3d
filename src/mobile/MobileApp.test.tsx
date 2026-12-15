@@ -102,6 +102,14 @@ const choosePicture = () =>
   fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
 
 describe('MobileApp', () => {
+  it('drops a chat list that an unfinished Forget left when the launch finds no pairing', async () => {
+    localStorage.setItem('m3d.chats', JSON.stringify({ pairing: 'a70bf50e531ce1a8', chats: [] }))
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    await screen.findByText('Pair with your computer')
+    expect(localStorage.getItem('m3d.chats')).toBeNull()
+  })
+
   it('pairs with the computer in a picture of its code, then lists that computer’s chats', async () => {
     answer({ paired_computer: null, pair: computer })
     render(<MobileApp />)

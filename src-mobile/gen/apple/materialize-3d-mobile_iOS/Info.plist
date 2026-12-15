@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Materialize 3D uses the camera to scan the pairing code your computer shows.</string>
+	<string>Materialize 3D uses the camera to scan the pairing code your computer shows and to take photos you send to your computer.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>

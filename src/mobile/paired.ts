@@ -1,6 +1,6 @@
 import { chatEvent, type ChatListener } from './live'
 import { Sender, type Link } from './outbox'
-import { errorText, pairing, remoteJson, Unreachable, watchLink, type Computer } from './remote'
+import { errorText, pairing, remoteJson, storage, Unreachable, watchLink, type Computer } from './remote'
 import type { Roles } from './ChatScreen'
 import type { MobileChat } from '../../sidecar/src/protocol'
 
@@ -31,13 +31,25 @@ const CHATS_KEY = 'm3d.chats'
 
 function savedChats(pairing: string): MobileChat[] | null {
   try {
-    const saved = localStorage.getItem(CHATS_KEY)
+    const saved = storage().getItem(CHATS_KEY)
     if (saved === null) return null
     const kept = JSON.parse(saved) as { pairing: string; chats: MobileChat[] }
     return kept.pairing === pairing ? kept.chats : null
   } catch {
     // No storage, as in a private window: the list waits for the computer.
     return null
+  }
+}
+
+/**
+ * Drops the kept chat list, once the device forgot its computer, and at a launch that finds no pairing, as after a
+ * Forget the app closed in the middle of.
+ */
+export function dropKeptChats() {
+  try {
+    storage().removeItem(CHATS_KEY)
+  } catch {
+    // No storage, so no list was kept.
   }
 }
 
@@ -188,7 +200,7 @@ export class PairedComputer {
           this.#set({ error: null })
         }
         try {
-          localStorage.setItem(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
+          storage().setItem(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
         } catch {
           // No storage: the next launch reads the list from the computer.
         }
@@ -287,11 +299,7 @@ export class PairedComputer {
       void this.#lane.then(this.refresh)
       return
     }
-    try {
-      localStorage.removeItem(CHATS_KEY)
-    } catch {
-      // No storage, so no list was kept.
-    }
+    dropKeptChats()
     for (const sender of paused) sender.close()
     this.#senders.clear()
     this.#forgot()
