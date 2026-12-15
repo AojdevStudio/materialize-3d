@@ -61,8 +61,11 @@ function bracketStl(): Uint8Array {
 }
 
 const BRACKET = bracketStl()
-/** The bracket as a `data:` address, which the viewer reads with no request leaving the device. */
-const BRACKET_URL = `data:model/stl;base64,${btoa(String.fromCharCode(...BRACKET))}`
+/**
+ * The bracket as a `data:` address, which the viewer reads with no request leaving the device. A fetch drops the
+ * fragment, and the viewer names the model by the address's last `/` part, so the fragment gives it the file's name.
+ */
+const BRACKET_URL = `data:model/stl;base64,${btoa(String.fromCharCode(...BRACKET))}#/bracket.stl`
 
 const idle = { running: false, printed: false, printFiles: 0, lastMs: MADE }
 
@@ -127,12 +130,13 @@ export function demoDevice(): Device {
     }
     if (method === 'POST' && rest === '/send') {
       const next = view.entries.length + 1
-      const text = saved.get(id)?.text ?? ''
+      const draft = saved.get(id) ?? { text: '', pictures: [] }
       views.set(id, {
         ...view,
         entries: [
           ...view.entries,
-          { id: next, kind: 'user', text, images: [], files: [] },
+          // The chat names the pictures, as it does where it cannot load them.
+          { id: next, kind: 'user', text: draft.text, images: draft.pictures.map((picture) => picture.name), files: [] },
           { id: next + 1, kind: 'assistant', text: DEMO_REPLY, calls: [], model: chat.lead },
         ],
         seq: view.seq + 1,

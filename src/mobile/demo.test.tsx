@@ -23,7 +23,7 @@ vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, 
 Element.prototype.scrollIntoView = () => {}
 
 import { answerWithDrafts, computer, invoke, stream } from './computerMock'
-import { DEMO_REPLY } from './demo'
+import { DEMO_REPLY, demoDevice } from './demo'
 import MobileApp from './MobileApp'
 
 /** Every request that left the window for the network, by address. */
@@ -56,7 +56,7 @@ afterEach(async () => {
 })
 
 describe('the demo', () => {
-  it('shows every screen on sample chats with no request or Rust write, leaves no trace, and a real pairing works after it', async () => {
+  it('shows every screen on sample chats with no request or Rust write, starts fresh each time, leaves no trace, and a real pairing works after it', async () => {
     network(() => new Response('Not found', { status: 404 }))
     answerWithDrafts({ paired_computer: null, pair: computer })
     render(<MobileApp />)
@@ -69,7 +69,7 @@ describe('the demo', () => {
 
     // A chat, its model, and a send that the sample computer answers.
     await screen.findByText('The bracket is ready. Open the model to turn it around.')
-    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;base64,/))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;base64,.*#\/bracket\.stl$/))
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
     const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
     await waitFor(() => expect(send().disabled).toBe(false))
@@ -78,6 +78,12 @@ describe('the demo', () => {
     expect(screen.getByText('Make it thicker')).toBeTruthy()
     expect(screen.getByText('Demo with sample chats. Nothing here reaches a computer.', { exact: false })).toBeTruthy()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
+    // Straight back in: a new demo starts from the sample, with none of the last one's message.
+    fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
+    await screen.findByText('The bracket is ready. Open the model to turn it around.')
+    expect(screen.queryByText(DEMO_REPLY)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
     await screen.findByText('Pair with your computer')
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -96,5 +102,14 @@ describe('the demo', () => {
     expect(screen.queryByText('Leave demo')).toBeNull()
     expect(invoke.mock.calls.map(([command]) => command)).toContain('link_watch')
     expect(requests).toContain('m3dremote://localhost/api/v1/chats')
+  })
+
+  it('keeps the name of a photo sent with no words', async () => {
+    const demo = demoDevice()
+    const chat = '/api/v1/chats/desk-hook'
+    await demo.request(`${chat}/draft`, { method: 'PUT', body: JSON.stringify({ text: '', pictures: [{ name: 'desk.jpg', data: 'AA==' }] }) })
+    await demo.request(`${chat}/send`, { method: 'POST', body: JSON.stringify({ rev: 1 }) })
+    const view = (await (await demo.request(chat)).json()) as { entries: { kind: string; images?: string[] }[] }
+    expect(view.entries.filter((entry) => entry.kind === 'user').pop()?.images).toEqual(['desk.jpg'])
   })
 })

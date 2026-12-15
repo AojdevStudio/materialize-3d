@@ -38,7 +38,7 @@ export default function MobileApp() {
 
   useEffect(() => {
     pairing.current().then(
-      (computer) => setScreen(computer ? { kind: 'paired', computer, demo: false } : { kind: 'unpaired', step: 'idle' }),
+      (computer) => (computer ? showPaired(computer, false) : setScreen({ kind: 'unpaired', step: 'idle' })),
       (err) => {
         setScreen({ kind: 'unpaired', step: 'idle' })
         setError(errorText(err))
@@ -46,11 +46,15 @@ export default function MobileApp() {
     )
   }, [])
 
-  // The phone takes the screens back once the demo's are gone, so nothing they do on the way out reaches it.
-  const demo = screen.kind === 'paired' && screen.demo
-  useEffect(() => {
-    if (!demo) runOn(null)
-  }, [demo])
+  /**
+   * Shows the paired screens on their device: the phone for a real pairing, a fresh sample for the demo. The device is
+   * picked with the screen, so no later step can hand it to the wrong one. It stays in place after the screens go,
+   * which leaves the calls they make on the way out on the device they ran on. The pairing screen uses none.
+   */
+  const showPaired = (computer: Computer, demo: boolean) => {
+    runOn(demo ? demoDevice() : null)
+    setScreen({ kind: 'paired', computer, demo })
+  }
 
   /** Reads a link with `read`, then redeems it. A read already under way makes this a no-op. */
   const pairFrom = async (step: 'reading' | 'scanning', read: () => Promise<string | null>) => {
@@ -65,7 +69,7 @@ export default function MobileApp() {
       if (cancelled.current) return setScreen({ kind: 'unpaired', step: 'idle' })
       if (link === null) throw new Error('No pairing code was found in that picture.')
       setScreen({ kind: 'unpaired', step: 'redeeming' })
-      setScreen({ kind: 'paired', computer: await pairing.pair(link, deviceName()), demo: false })
+      showPaired(await pairing.pair(link, deviceName()), false)
     } catch (err) {
       setScreen({ kind: 'unpaired', step: 'idle' })
       if (!cancelled.current) setError(errorText(err))
@@ -74,11 +78,10 @@ export default function MobileApp() {
     }
   }
 
-  /** Starts the demo. The pairing screen shows it only while no code is being read, so it never races a pairing. */
+  /** Starts the demo. The pairing screen offers it only while no code is being read, so it never races a pairing. */
   const startDemo = () => {
     setError(null)
-    runOn(demoDevice())
-    setScreen({ kind: 'paired', computer: DEMO_COMPUTER, demo: true })
+    showPaired(DEMO_COMPUTER, true)
   }
 
   const stopScan = () => {

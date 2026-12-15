@@ -290,7 +290,7 @@ for (const size of sizes) {
       await shot('3-demo-chat')
       await page.getByRole('tab', { name: 'Model' }).tap()
     }
-    await expect(page.getByRole('img', { name: /^3D model / })).toBeVisible()
+    await expect(page.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
     await shot(size.tablet ? '3-demo-chat-and-model' : '4-demo-model')
 
     await tapInPlace(page, banner.getByRole('button', { name: 'Leave demo' }))

@@ -29,12 +29,27 @@ case ${2:-} in
   *) die "unknown option ${2}" ;;
 esac
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || die "run on an Apple Silicon Mac"
+# An upload needs `hush exec -n`, which hush 0.0.4 lacks. Find out before the build, not after it.
+if $upload; then
+  grep -q -- --no-stdin <<<"$(hush exec --help 2>/dev/null)" || die "the hush on PATH has no exec -n. Use hush 0.1.0 or newer"
+fi
 
-out="$root/dist-release/ios/$build"
-rm -rf "$out"
-mkdir -p "$out"
 apple="$root/src-mobile/gen/apple"
 archive="$apple/build/materialize-3d-mobile_iOS.xcarchive"
+info="$apple/materialize-3d-mobile_iOS/Info.plist"
+# One release at a time in a checkout, since every run uses the same archive path and the same tracked Info.plist.
+mkdir -p "$root/dist-release/ios"
+lock="$root/dist-release/ios/.lock"
+mkdir "$lock" 2>/dev/null || die "another release runs in this checkout. If none does, remove $lock"
+out="$root/dist-release/ios/$build"
+# Tauri writes the build number into the tracked Info.plist. The checkout gets its own copy back however the run ends.
+finish() {
+  if [[ -f $out/Info.plist.before ]]; then cp "$out/Info.plist.before" "$info"; fi
+  rmdir "$lock"
+}
+trap finish EXIT
+rm -rf "$out"
+mkdir -p "$out"
 profile="Materialize3D AppStore com.aojdevstudio.materialize3d.mobile"
 
 # Each prefix is one rustc flag, and rustc reads the flags split at spaces.
@@ -49,10 +64,7 @@ export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="--remap-path-prefix=$cargo_home
 echo "release-ios: archiving build $build"
 # An archive left by an earlier run is never exported by mistake.
 rm -rf "$archive"
-# Tauri writes the build number into the tracked Info.plist. The checkout gets its own copy back however the run ends.
-info="$apple/materialize-3d-mobile_iOS/Info.plist"
 cp "$info" "$out/Info.plist.before"
-trap 'cp "$out/Info.plist.before" "$info"' EXIT
 (
   # The repo holds two Tauri apps, and `bun tauri` runs from the repo root, so it is told which one.
   cd "$root/src-mobile"
@@ -100,7 +112,7 @@ done
 $failed && die "the app names a folder of the build machine. See $out/strings.txt"
 echo "release-ios: $ipa is ready, version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") ($build)"
 
-$upload || exit 0
+if ! $upload; then exit 0; fi
 echo "release-ios: uploading"
 # hush gives altool the issuer id in its environment, so it never reaches the command line or a log.
 # shellcheck disable=SC2016

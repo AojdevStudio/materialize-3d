@@ -23,7 +23,7 @@ createRoot(root).render(
       </p>
       <p>
         It keeps the pairing with your computer in the iOS Keychain. Your unsent messages and the list of your chats stay
-        on the device. Forget removes them all.
+        on the device. Forget removes them, and the app clears anything left over the next time it opens.
       </p>
       <p>
         The app uses the camera only to scan the pairing code your computer shows. A photo you add to a message goes to

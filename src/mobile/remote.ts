@@ -54,7 +54,7 @@ const phone: Device = {
 
 let device = phone
 
-/** Runs the paired screens on `next`, as the demo does. Null puts the phone back. */
+/** Runs the paired screens on `next`, as the demo does. Null runs them on the phone. */
 export function runOn(next: Device | null) {
   device = next ?? phone
 }
