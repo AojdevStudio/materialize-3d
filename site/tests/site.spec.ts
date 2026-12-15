@@ -471,9 +471,13 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("./privacy");
     await expect(page).toHaveTitle("Materialize 3D: privacy");
     await expect(page.locator("main h1")).toHaveText("Privacy");
-    await expect(page.locator("main p")).toHaveText(
+    await expect(page.locator("main p")).toHaveText([
       "This page sets no cookies and runs no analytics. It saves your light or dark choice in your browser. Cloudflare hosts the page. Downloads come from GitHub.",
-    );
+      "The app talks only to your own computer, over your own Tailscale network. It sends nothing to us, and it runs no analytics.",
+      "It keeps the pairing with your computer in the iOS Keychain. Your unsent messages and the list of your chats stay on the device. Forget removes them all.",
+      "The app uses the camera only to scan the pairing code your computer shows. A photo you add to a message goes to your computer.",
+    ]);
+    await expect(page.locator("main h2")).toHaveText("The iPhone and iPad app");
     await expect(page.locator(".site-header a.lockup")).toHaveAttribute("href", base);
     await expect(page.getByRole("button", { name: "Dark mode" })).toHaveAttribute("aria-pressed", String(theme === "dark"));
     await expect(page.locator(".site-legal a[aria-current='page']")).toHaveText("Privacy");

@@ -454,6 +454,13 @@ ul {
   margin-top: 20px;
   font-size: 16px;
 }
+.privacy h2 {
+  margin-top: 48px;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
 
 @media (max-width: 1024px) {
   .end-columns {

@@ -16,6 +16,19 @@ createRoot(root).render(
         This page sets no cookies and runs no analytics. It saves your light or dark choice in your browser. Cloudflare
         hosts the page. Downloads come from GitHub.
       </p>
+      <h2>The iPhone and iPad app</h2>
+      <p>
+        The app talks only to your own computer, over your own Tailscale network. It sends nothing to us, and it runs no
+        analytics.
+      </p>
+      <p>
+        It keeps the pairing with your computer in the iOS Keychain. Your unsent messages and the list of your chats stay
+        on the device. Forget removes them all.
+      </p>
+      <p>
+        The app uses the camera only to scan the pairing code your computer shows. A photo you add to a message goes to
+        your computer.
+      </p>
     </main>
     <SiteFooter page="privacy" />
   </StrictMode>,
