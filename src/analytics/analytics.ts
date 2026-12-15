@@ -34,7 +34,9 @@ export function postHogConfig(env: { VITE_POSTHOG_KEY?: string; VITE_POSTHOG_HOS
   const { VITE_POSTHOG_KEY: key, VITE_POSTHOG_HOST: host } = env
   if (!key || !host) return null
   try {
-    return { key, endpoint: new URL('/i/v0/e/', host).href }
+    const endpoint = new URL('/i/v0/e/', host)
+    // Usage data goes out only over HTTPS, the rule release-ios.sh holds the iOS build's host to.
+    return endpoint.protocol === 'https:' ? { key, endpoint: endpoint.href } : null
   } catch {
     return null
   }
@@ -71,17 +73,17 @@ export function createAnalytics(site: Site, config: PostHogConfig | null, storag
   }
   /** Applies `next` and saves it for the next launch. Answers whether the device took the save. */
   const keep = (next: Consent): boolean => {
+    // The anonymous id lives only while sharing, so turning sharing off and on again starts a new one.
+    const newRun = next !== 'shared' || consent() !== 'shared'
     if (next !== 'shared') {
-      // The anonymous id lives only while sharing, so turning sharing off and on again starts a new one.
       unsaved = { consent: unsaved.consent, id: null }
       abort()
     }
     try {
-      // Removing never runs out of space, so an off whose write fails after it still reads as off at the next launch.
-      if (next !== 'shared') {
-        storage.removeItem(ID_KEY)
-        storage.removeItem(CONSENT_KEY)
-      }
+      // Removing never runs out of space. An off removes the saved answer first, so an off that stops after any of its
+      // writes still reads as off at the next launch. An id that such an off left behind goes at the next Share.
+      if (next !== 'shared') storage.removeItem(CONSENT_KEY)
+      if (newRun) storage.removeItem(ID_KEY)
       storage.setItem(CONSENT_KEY, next)
       unsaved = { consent: null, id: unsaved.id }
       return true

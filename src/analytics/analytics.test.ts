@@ -79,9 +79,8 @@ describe('usage data', () => {
         let analytics = launch()
         // The model: what the person answered, whether sending is held, and the ids each run of sharing used.
         let consent: Consent = 'unasked'
-        // What the device kept for the next launch, and whether it refused a write in this run of sharing.
+        // What the device kept for the next launch.
         let kept: Consent = 'unasked'
-        let refusedInRun = false
         // The answer shown before a choice the device refused to save. The ask and the switch then say so.
         let refusedFrom: Consent | null = null
         let held = heldAtStart
@@ -94,14 +93,13 @@ describe('usage data', () => {
             analytics = launch()
             held = heldAtStart
             launched = sent.length
-            // The next launch reads what the device kept. An id the device refused to keep is new after it.
-            if (consent === 'shared' && (kept !== 'shared' || refusedInRun)) runs = [...runs, []]
+            // The next launch reads what the device kept. Sharing goes on with the same id only when the device kept both
+            // the answer and the id. An id it never saved is new after the launch.
+            if (consent === 'shared' && !(kept === 'shared' && storage.items.has('m3d.analytics.id'))) runs = [...runs, []]
             consent = kept
-            refusedInRun = storage.refusing
             refusedFrom = null
           } else if (s.kind === 'refuse') {
             storage.refusing = s.on
-            refusedInRun = refusedInRun || s.on
           } else if (s.kind === 'choose') {
             analytics.choose(s.share)
             refusedFrom = storage.refusing ? (refusedFrom ?? consent) : null
@@ -150,8 +148,45 @@ describe('usage data', () => {
         // Off keeps no id on the device.
         if (consent !== 'shared') expect(storage.items.has('m3d.analytics.id')).toBe(false)
       }),
-      { numRuns: 300 },
+      {
+        numRuns: 300,
+        // A review found this one: an id saved before the device starts refusing writes outlives the relaunch.
+        examples: [['ios', true, false, [{ kind: 'choose', share: true }, { kind: 'track', event: { name: 'app_opened' } }, { kind: 'refuse', on: true }, { kind: 'relaunch' }, { kind: 'track', event: { name: 'app_opened' } }]]],
+      },
     )
+  })
+
+  it('reads as off at the next launch wherever an off stops, and the next Share never uses the id the off deleted', () => {
+    const sent = network()
+    const storage = deviceStorage()
+    const sharing = createAnalytics('ios', config, storage)
+    sharing.choose(true)
+    sharing.track({ name: 'app_opened' })
+    const deleted = (sent[0].body as { distinct_id: string }).distinct_id
+    // The device as it stands after each write of the off, as if the app stopped right after that write.
+    const stops: Map<string, string>[] = []
+    const { setItem, removeItem } = storage
+    storage.setItem = (key, value) => {
+      setItem(key, value)
+      stops.push(new Map(storage.items))
+    }
+    storage.removeItem = (key) => {
+      removeItem(key)
+      stops.push(new Map(storage.items))
+    }
+    sharing.choose(false)
+    expect(stops.length).toBeGreaterThan(1)
+    for (const items of stops) {
+      const device = deviceStorage()
+      for (const [key, value] of items) device.items.set(key, value)
+      const next = createAnalytics('ios', config, device)
+      const at = sent.length
+      next.track({ name: 'app_opened' })
+      expect(sent.length).toBe(at)
+      next.choose(true)
+      next.track({ name: 'app_opened' })
+      expect((sent[at].body as { distinct_id: string }).distinct_id).not.toBe(deleted)
+    }
   })
 
   it('keeps an off at the next launch when the device refuses to save it', () => {
@@ -176,6 +211,8 @@ describe('usage data', () => {
     expect(postHogConfig({ VITE_POSTHOG_HOST: 'https://ph.example.test' })).toBeNull()
     expect(postHogConfig({ VITE_POSTHOG_KEY: 'phc_test_key' })).toBeNull()
     expect(postHogConfig({ VITE_POSTHOG_KEY: 'phc_test_key', VITE_POSTHOG_HOST: 'not a host' })).toBeNull()
+    expect(postHogConfig({ VITE_POSTHOG_KEY: 'phc_test_key', VITE_POSTHOG_HOST: 'http://ph.example.test' })).toBeNull()
+    expect(postHogConfig({ VITE_POSTHOG_KEY: 'phc_test_key', VITE_POSTHOG_HOST: 'file:///tmp' })).toBeNull()
     expect(config).toEqual({ key: 'phc_test_key', endpoint: ENDPOINT })
   })
 })
