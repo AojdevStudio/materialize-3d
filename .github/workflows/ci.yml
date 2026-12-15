@@ -147,9 +147,28 @@ jobs:
         working-directory: src-mobile
         run: cargo test --lib --locked
 
+  # The Mac job runs only for a pull request that touches a path in scripts/ci/mac-build-paths.ts, and
+  # for every push to main. GitHub counts a skipped required job as passed. The Mac job skips only when
+  # this job succeeds and says no, so a broken decision never skips the Mac build.
+  mac-paths:
+    name: Which changes need the macOS build
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.decide.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A pull request checks out its merge commit, so HEAD^1 is the base branch's tip.
+          fetch-depth: 2
+      - uses: ./.github/actions/setup-bun
+      - id: decide
+        run: bun scripts/ci/mac-build-paths.ts
+
   macos:
     name: macOS desktop build gate
+    needs: mac-paths
     if: >-
+      !cancelled() && (needs.mac-paths.result != 'success' || needs.mac-paths.outputs.needed != 'false') &&
       github.actor != 'dependabot[bot]' && (
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
