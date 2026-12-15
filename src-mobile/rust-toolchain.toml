@@ -1,0 +1,7 @@
+# swift-rs links the Tauri plugins' Swift code. Xcode 27's SwiftPM makes their @_cdecl entry points local, and
+# swift-rs makes them global again with llvm-objcopy from llvm-tools. Without it the device link fails with
+# "Undefined symbols: _init_plugin_opener".
+[toolchain]
+channel = "stable"
+components = ["llvm-tools"]
+targets = ["aarch64-apple-ios", "aarch64-apple-ios-sim"]
