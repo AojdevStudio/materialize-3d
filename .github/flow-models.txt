@@ -63,3 +63,9 @@ Fails: bakeoff/flow/MeshAttributionOverlapping.cfg
 Model: bakeoff/flow/ObserverAppend.tla
 Passes: bakeoff/flow/ObserverAppendHolds.cfg
 Fails: bakeoff/flow/ObserverAppendPartialLine.cfg
+
+# Forget on the iPhone and iPad app: iOS can stop it at any step, and the next launch finishes what the Keychain says is forgotten (src/mobile/paired.ts, src/mobile/MobileApp.tsx).
+Model: src/mobile/flow/Forget.tla
+Passes: src/mobile/flow/ForgetHolds.cfg
+Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
+Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg

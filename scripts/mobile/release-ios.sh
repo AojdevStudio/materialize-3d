@@ -46,8 +46,13 @@ out="$root/dist-release/ios/$build"
 # from the copy this run made, and the lock goes even when that fails.
 backed_up=false
 finish() {
-  if $backed_up; then cp "$out/Info.plist.before" "$info" || echo "release-ios: could not put back $info" >&2; fi
+  local status=$?
+  if $backed_up && ! cp "$out/Info.plist.before" "$info"; then
+    echo "release-ios: could not put back $info" >&2
+    status=1
+  fi
   rmdir "$lock"
+  exit "$status"
 }
 trap finish EXIT
 rm -rf "$out"
@@ -117,7 +122,8 @@ echo "release-ios: $ipa is ready, version $(/usr/libexec/PlistBuddy -c 'Print :C
 
 if ! $upload; then exit 0; fi
 echo "release-ios: uploading"
-# hush gives the issuer id to the inner shell only, which hands it to altool. It never reaches this script or a log.
+# hush gives the issuer id to the inner shell only, which passes it to altool as an argument. It never reaches this
+# script or a log.
 # shellcheck disable=SC2016
 hush exec -n --key APPLE_API_ISSUER_ID -- /bin/sh -c \
   'exec xcrun altool --upload-app -f "$1" -t ios --apiKey H2JLZC2472 --apiIssuer "$APPLE_API_ISSUER_ID"' sh "$ipa" \

@@ -24,7 +24,7 @@ createRoot(root).render(
       <p>
         It keeps the pairing with your computer in the iOS Keychain, and the list of your chats on the device. A message
         you write stays on the device until you tap Send, which hands it to your computer. Forget deletes the pairing,
-        your unsent messages, and the list. If the app closes before Forget finishes, it finishes the next time it opens.
+        your unsent messages, and the list.
       </p>
       <p>
         The app uses the camera only to scan the pairing code your computer shows. A photo you add to a message goes to
