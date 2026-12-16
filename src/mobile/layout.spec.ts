@@ -349,6 +349,8 @@ test.describe('usage data', () => {
 
     await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
     await expect(ask).toBeHidden()
+    // Focus goes back to the chat list, not to the page behind it.
+    await expect(page.getByRole('heading', { name: computer.name })).toBeFocused()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
     await expect(page.getByRole('switch', { name: 'Share usage data' })).not.toBeChecked()
     expect(await onScreen(page.getByRole('button', { name: 'Forget', exact: true }))).toMatchObject(onScreenNow)
@@ -374,6 +376,7 @@ test.describe('usage data', () => {
     const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
     await ask.getByRole('button', { name: 'Share', exact: true }).tap()
     await expect(ask).toBeHidden()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeFocused()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
     const share = page.getByRole('switch', { name: 'Share usage data' })
     await expect(share).toBeChecked()

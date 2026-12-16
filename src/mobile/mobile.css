@@ -455,7 +455,8 @@ html:has(.mobile-scanning) #root,
   background: var(--s-raised);
 }
 
-.mobile-sheet:focus {
+.mobile-sheet:focus,
+.mobile-chats h1:focus {
   outline: none;
 }
 

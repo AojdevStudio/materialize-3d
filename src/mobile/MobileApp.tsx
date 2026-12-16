@@ -167,10 +167,16 @@ function Pair({ step, onScan, onPicture, onDemo }: { step: PairStep; onScan: () 
  * write. Only a real pairing tracks usage data. The demo never does, and it never asks.
  */
 function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolean; onForgot: () => void }) {
-  const [paired] = useState(() => new PairedComputer(computer, onForgot, flushSync))
+  // Each message the computer took is one event, counted where the computer takes it, not from a render.
+  const [paired] = useState(
+    () => new PairedComputer(computer, onForgot, flushSync, () => {
+      if (!demo) analytics.track({ name: 'feature_used', feature: 'message_sent' })
+    }),
+  )
   const { chats, link, sends, reconnects, held, error, forgetError } = useSyncExternalStore(paired.subscribe, paired.view)
   const [openId, setOpenId] = useState<string | null>(null)
   const [settings, setSettings] = useState(false)
+  const listTitle = useRef<HTMLHeadingElement>(null)
   const consent = useConsent(analytics)
   useEffect(() => paired.watch(), [paired])
 
@@ -204,10 +210,6 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
   useEffect(() => {
     if (!demo) analytics.track({ name: 'screen_viewed', screen: shown })
   }, [demo, shown])
-  // `sends` counts the messages the computer took on this screen.
-  useEffect(() => {
-    if (!demo && sends > 0) analytics.track({ name: 'feature_used', feature: 'message_sent' })
-  }, [demo, sends])
 
   if (open !== undefined)
     return (
@@ -269,7 +271,9 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
     <section className="mobile-chats">
       {banner}
       <header className="mobile-bar" inert={asking}>
-        <h1>{computer.name}</h1>
+        <h1 ref={listTitle} tabIndex={-1}>
+          {computer.name}
+        </h1>
         <button type="button" className="mobile-link" onClick={paired.retry}>
           Refresh
         </button>
@@ -302,15 +306,21 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
         ))}
       </ul>
       {/* Asked over the chat list of a real pairing until it is answered. The demo never asks. */}
-      {asking && <UsageAsk />}
+      {asking && <UsageAsk onClosed={() => listTitle.current?.focus()} />}
     </section>
   )
 }
 
-/** The usage data ask, a sheet over the chat list. Focus moves into it, as the screen behind it is inert. */
-function UsageAsk() {
+/**
+ * The usage data ask, a sheet over the chat list. Focus moves into it, as the screen behind it is inert, and back to the
+ * chat list once an answer closes it.
+ */
+function UsageAsk({ onClosed }: { onClosed: () => void }) {
   const sheet = useRef<HTMLElement>(null)
-  useEffect(() => sheet.current?.focus(), [])
+  useEffect(() => {
+    sheet.current?.focus()
+    return onClosed
+  }, [])
   return (
     <div className="mobile-sheet-scrim">
       <section ref={sheet} tabIndex={-1} className="mobile-sheet" role="dialog" aria-modal="true" aria-labelledby="mobile-ask-title">
