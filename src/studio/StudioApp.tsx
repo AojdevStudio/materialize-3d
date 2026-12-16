@@ -70,10 +70,12 @@ export default function StudioApp() {
   // A part is built once the open chat shows a model or print file the agent wrote, or any project holds a print file.
   // From then on the bar asks, in any chat, until it is answered.
   const builtNow = panelFiles(files).model !== undefined || Object.values(status).some((project) => project.printFiles > 0)
-  const [builtBefore] = useState(() => localStorage.getItem(PART_BUILT) === '1')
+  const [partBuilt, setPartBuilt] = useState(() => localStorage.getItem(PART_BUILT) === '1')
   useEffect(() => {
-    if (builtNow) localStorage.setItem(PART_BUILT, '1')
-  }, [builtNow])
+    if (!builtNow || partBuilt) return
+    localStorage.setItem(PART_BUILT, '1')
+    setPartBuilt(true)
+  }, [builtNow, partBuilt])
 
   const retryImport = () => {
     void importAgain().catch((err: unknown) => setError(String(err)))
@@ -151,7 +153,7 @@ export default function StudioApp() {
     />
   )
 
-  const usageAsk = analytics.enabled && consent === 'pending' && (builtNow || builtBefore) && (
+  const usageAsk = analytics.enabled && consent === 'pending' && (builtNow || partBuilt) && (
     <section className="usage-ask" aria-labelledby="usage-ask-title">
       <h2 id="usage-ask-title">Your first part is built. Help improve Materialize 3D?</h2>
       <p>{ASK_TEXT}</p>

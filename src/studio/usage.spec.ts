@@ -15,12 +15,14 @@ const part: ProjectFile = { rel: 'clip.stl', size: 84, modifiedMs: 2 }
 
 /**
  * The project holds no part until a test calls `m3dBuild()`, which outlives a reload. Then its folder holds `part` and a
- * print file.
+ * print file. With `m3d.fake.model` set in session storage, it holds `part` alone.
  */
 type Setup = { project: typeof project; model: typeof model; part: ProjectFile }
 
 function fakeDesktop(setup: Setup) {
   const built = () => sessionStorage.getItem('m3d.fake.built') === '1'
+  // Only a model file, with no print file yet.
+  const modelOnly = () => sessionStorage.getItem('m3d.fake.model') === '1'
   Object.assign(window, { m3dBuild: () => sessionStorage.setItem('m3d.fake.built', '1') })
   const status = (): Record<string, ProjectStatus> => ({ [setup.project.id]: { running: false, printed: false, printFiles: built() ? 1 : 0, lastMs: 1 } })
   const sidecar: Record<string, () => unknown> = {
@@ -49,7 +51,7 @@ function fakeDesktop(setup: Setup) {
         if (cmd === 'plugin:event|listen') return callback++
         if (cmd === 'update_check') return { status: 'upToDate', currentVersion: '0.4.0' }
         if (cmd === 'studio_slicer') return { found: 'ready', version: '02.08.02.61' }
-        if (cmd === 'studio_files') return built() ? [setup.part] : []
+        if (cmd === 'studio_files') return built() || modelOnly() ? [setup.part] : []
         if (cmd === 'sidecar') return sidecar[args.method ?? '']?.() ?? null
         return null
       },
@@ -129,4 +131,14 @@ test('Share sends only the allowed fields, and Off stops new events and changes 
   await expect.poll(() => posthog.requests).toBeGreaterThan(atOff)
   const after = posthog.events[posthog.events.length - 1]
   expect(ids.has(after.properties.distinct_id)).toBe(false)
+})
+
+test('the bar keeps asking after the first part is built, when the person leaves that chat', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('m3d.fake.model', '1'))
+  await page.goto('./')
+  await expect(ask(page)).toBeHidden()
+  await page.getByTitle(project.title).click()
+  await expect(ask(page)).toBeVisible()
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(ask(page)).toBeVisible()
 })
