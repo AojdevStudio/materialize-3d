@@ -26,6 +26,10 @@ import { buildChat } from './transcript'
 import Sidebar from './Sidebar'
 import { useWindowTheme } from './theme'
 import { sendGate } from './sendGate'
+import { panelFiles } from './files'
+import { analytics, PART_BUILT } from './usage'
+import type { Screen as UsageScreen } from '../analytics/analytics'
+import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
 import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
@@ -59,6 +63,18 @@ export default function StudioApp() {
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
   const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit)
 
+  const consent = useConsent(analytics)
+  useEffect(() => analytics.track({ name: 'app_opened' }), [])
+  const usageScreen: UsageScreen = (setup !== null && !setup.done) || fixing !== null ? 'setup' : settings !== null ? 'settings' : current ? 'chat' : 'start'
+  useEffect(() => analytics.track({ name: 'screen_viewed', screen: usageScreen }), [usageScreen])
+  // A part is built once the open chat shows a model or print file the agent wrote, or any project holds a print file.
+  // From then on the bar asks, in any chat, until it is answered.
+  const builtNow = panelFiles(files).model !== undefined || Object.values(status).some((project) => project.printFiles > 0)
+  const [builtBefore] = useState(() => localStorage.getItem(PART_BUILT) === '1')
+  useEffect(() => {
+    if (builtNow) localStorage.setItem(PART_BUILT, '1')
+  }, [builtNow])
+
   const retryImport = () => {
     void importAgain().catch((err: unknown) => setError(String(err)))
   }
@@ -86,7 +102,13 @@ export default function StudioApp() {
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={() => {
         if (running || !gate.ready || chosenModel === null) return
-        rolePicks.send((pair) => drafts.send(pair, current === null ? start.engine : undefined))
+        rolePicks.send((pair) =>
+          drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
+            // A message counts once the sidecar took it.
+            if (project !== undefined) analytics.track({ name: 'feature_used', feature: 'message_sent' })
+            return project
+          }),
+        )
       }}
       onError={setError}
       onStop={current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined}
@@ -127,6 +149,17 @@ export default function StudioApp() {
       ask={signIn}
       onAnswer={(answer) => answerSignIn(signIn.provider, answer)}
     />
+  )
+
+  const usageAsk = analytics.enabled && consent === 'pending' && (builtNow || builtBefore) && (
+    <section className="usage-ask" aria-labelledby="usage-ask-title">
+      <h2 id="usage-ask-title">Your first part is built. Help improve Materialize 3D?</h2>
+      <p>{ASK_TEXT}</p>
+      <div className="usage-ask-act">
+        <AskButtons analytics={analytics} className="usage-ask-button" />
+        <PrivacyLink className="usage-link" />
+      </div>
+    </section>
   )
 
   if (setup !== null && !setup.done) {
@@ -187,6 +220,7 @@ export default function StudioApp() {
         {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
         {signInAsk}
         {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
+        {usageAsk}
         {current ? (
           <>
             {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}

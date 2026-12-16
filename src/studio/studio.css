@@ -2083,3 +2083,40 @@ fieldset.setup-group {
   margin-top: 4px;
   color: var(--s-error);
 }
+
+/* The usage data ask: a bar over the chat after the first part is built, until it is answered. It never covers the model. */
+.usage-ask {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--s-line);
+  background: var(--accent-blue-dim);
+}
+
+.usage-ask h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.usage-ask p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--s-muted);
+}
+
+.usage-ask-act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-ask-act button {
+  padding: 4px 16px;
+}
+
+.usage-ask-act .usage-link,
+.usage-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--s-accent);
+}

@@ -13,8 +13,11 @@ import layers from '../assets/icons/layers.svg?raw'
 import blocks from '../assets/icons/module-three.svg?raw'
 import smartphone from '../assets/icons/smartphone.svg?raw'
 import terminal from '../assets/icons/terminal.svg?raw'
+import fileText from '../assets/icons/file-text.svg?raw'
+import { PrivacyLink, UsageSwitch } from '../analytics/UsageViews'
+import { analytics } from './usage'
 
-const ORDER = ['agents', 'slicer', 'tools', 'folder', 'phone'] as const
+const ORDER = ['agents', 'slicer', 'tools', 'folder', 'phone', 'privacy'] as const
 export type Section = (typeof ORDER)[number]
 
 const SECTIONS: Record<Section, { name: string; about: string; icon: string }> = {
@@ -23,6 +26,7 @@ const SECTIONS: Record<Section, { name: string; about: string; icon: string }> =
   tools: { name: 'Build tools', about: 'What the agent builds and checks your parts with.', icon: terminal },
   folder: { name: 'Projects folder', about: 'Each project is a folder here, with its parts, guides, and print files.', icon: blocks },
   phone: { name: 'Phone and tablet', about: 'Read and send to your chats from your iPhone or iPad, over your Tailscale network.', icon: smartphone },
+  privacy: { name: 'Privacy', about: 'What this app shares, and with whom.', icon: fileText },
 }
 
 type Props = {
@@ -148,6 +152,9 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
         )
       case 'phone':
         return <Phones onError={onError} />
+      case 'privacy':
+        // A build with no PostHog key sends nothing, so it has no switch to show.
+        return analytics.enabled ? <UsageSwitch id="settings-usage" analytics={analytics} linkClass="usage-link" /> : <PrivacyLink className="usage-link" />
     }
   }
 

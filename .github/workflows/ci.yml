@@ -143,6 +143,9 @@ jobs:
         run: /opt/google/chrome/chrome --version
       - name: Phone and tablet layouts at real screen sizes
         run: bun run test:mobile-layout
+      # The same check for the desktop window: its production build and the real posthog-js, with Rust faked in the page.
+      - name: Desktop window usage data
+        run: bun run test:studio-usage
       - name: Mobile Rust tests
         working-directory: src-mobile
         run: cargo test --lib --locked

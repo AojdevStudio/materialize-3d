@@ -11,7 +11,7 @@ import { version } from '../../package.json'
 /** Which app sends. The iPhone and the iPad both send `ios`. */
 export type Site = 'ios' | 'desktop'
 
-export const SCREENS = ['chats', 'chat', 'settings'] as const
+export const SCREENS = ['chats', 'chat', 'settings', 'start', 'setup'] as const
 export const FEATURES = ['paired', 'message_sent'] as const
 export type Screen = (typeof SCREENS)[number]
 export type Feature = (typeof FEATURES)[number]
