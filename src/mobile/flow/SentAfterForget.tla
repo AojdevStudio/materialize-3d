@@ -12,13 +12,14 @@
 (*   ForgetDone    the pairing is gone, and the pairing screen shows.      *)
 (*                                                                         *)
 (* The privacy page says the app sends only from the screens of a real     *)
-(* pairing. Usage data is on (Share) throughout.                           *)
+(* pairing. Once Forget starts, no confirmation makes an event, also when  *)
+(* Forget later fails. Usage data is on (Share) throughout.                *)
 (***************************************************************************)
 EXTENDS Naturals
 
-CONSTANT Mutant   \* "none" is the code. "always" tracks every confirmation, Forget or not.
+CONSTANT Mutant   \* "none" is the code. "always" tracks every confirmation. "paired" tracks while the pairing stays.
 
-ASSUME Mutant \in {"none", "always"}
+ASSUME Mutant \in {"none", "always", "paired"}
 
 MaxSends == 2
 
@@ -27,33 +28,39 @@ VARIABLES
   paired,    \* the device holds the pairing
   closing,   \* a Forget started, and it has not failed
   events,    \* message_sent events tracked
-  unpaired   \* an event was tracked once Forget ended
+  late       \* an event was tracked while a Forget ran or after it ended
 
-vars == <<waiting, paired, closing, events, unpaired>>
+vars == <<waiting, paired, closing, events, late>>
 
-Init == waiting = 0 /\ paired = TRUE /\ closing = FALSE /\ events = 0 /\ unpaired = FALSE
+Init == waiting = 0 /\ paired = TRUE /\ closing = FALSE /\ events = 0 /\ late = FALSE
+
+\* Whether a confirmation that lands now makes an event.
+Tracks ==
+  CASE Mutant = "none" -> ~closing
+    [] Mutant = "paired" -> paired
+    [] Mutant = "always" -> TRUE
 
 Send ==
   /\ paired /\ ~closing /\ waiting + events < MaxSends
   /\ waiting' = waiting + 1
-  /\ UNCHANGED <<paired, closing, events, unpaired>>
+  /\ UNCHANGED <<paired, closing, events, late>>
 
 \* `#sent` runs only while no Forget runs or ran.
 Confirm ==
   /\ waiting > 0
   /\ waiting' = waiting - 1
-  /\ IF ~closing \/ Mutant = "always"
+  /\ IF Tracks
        THEN /\ events' = events + 1
-            /\ unpaired' = (unpaired \/ ~paired)
-       ELSE UNCHANGED <<events, unpaired>>
+            /\ late' = (late \/ closing \/ ~paired)
+       ELSE UNCHANGED <<events, late>>
   /\ UNCHANGED <<paired, closing>>
 
-StartForget == paired /\ ~closing /\ closing' = TRUE /\ UNCHANGED <<waiting, paired, events, unpaired>>
+StartForget == paired /\ ~closing /\ closing' = TRUE /\ UNCHANGED <<waiting, paired, events, late>>
 
-ForgetFails == paired /\ closing /\ closing' = FALSE /\ UNCHANGED <<waiting, paired, events, unpaired>>
+ForgetFails == paired /\ closing /\ closing' = FALSE /\ UNCHANGED <<waiting, paired, events, late>>
 
 \* `#closing` stays set once Forget worked.
-ForgetDone == paired /\ closing /\ paired' = FALSE /\ UNCHANGED <<waiting, closing, events, unpaired>>
+ForgetDone == paired /\ closing /\ paired' = FALSE /\ UNCHANGED <<waiting, closing, events, late>>
 
 Next == Send \/ Confirm \/ StartForget \/ ForgetFails \/ ForgetDone
 
@@ -64,11 +71,8 @@ TypeOK ==
   /\ paired \in BOOLEAN
   /\ closing \in BOOLEAN
   /\ events \in 0..MaxSends
-  /\ unpaired \in BOOLEAN
+  /\ late \in BOOLEAN
 
-\* No event once the pairing is gone.
-NoEventUnpaired == ~unpaired
-
-\* At most one event for each message the computer took.
-OneEventEach == events <= MaxSends
+\* No event once Forget starts, whether it then works or fails.
+NoEventOnceForgetStarts == ~late
 =============================================================================
