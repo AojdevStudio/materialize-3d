@@ -18,8 +18,9 @@
 (***************************************************************************)
 
 CONSTANT Mutant   \* "none" is the code. "view" is the code before: the open chat's files, or a print file.
+                  \* "unsaved" is a Remember that saves nothing.
 
-Mutants == {"none", "view"}
+Mutants == {"none", "view", "unsaved"}
 ASSUME Mutant \in Mutants
 
 Screens == {"start", "A", "B"}
@@ -29,9 +30,10 @@ VARIABLES
   status,  \* the last status read this launch saw a part
   files,   \* the open chat's file list, as it landed, shows the part
   screen,  \* what is on screen
-  saved    \* localStorage says a part was built
+  saved,   \* localStorage says a part was built
+  remembered \* the window ran Remember in this launch or an earlier one
 
-vars == <<part, status, files, screen, saved>>
+vars == <<part, status, files, screen, saved, remembered>>
 
 \* Whether the bar asks.
 Asks ==
@@ -44,25 +46,26 @@ Init ==
   /\ files = FALSE
   /\ screen = "start"
   /\ saved = FALSE
+  /\ remembered = FALSE
 
-Build == /\ ~part /\ part' = TRUE /\ UNCHANGED <<status, files, screen, saved>>
+Build == /\ ~part /\ part' = TRUE /\ UNCHANGED <<status, files, screen, saved, remembered>>
 
-ReadStatus == /\ status' = part /\ UNCHANGED <<part, files, screen, saved>>
+ReadStatus == /\ status' = part /\ UNCHANGED <<part, files, screen, saved, remembered>>
 
-ReadFiles == /\ screen = "A" /\ files' = part /\ UNCHANGED <<part, status, screen, saved>>
+ReadFiles == /\ screen = "A" /\ files' = part /\ UNCHANGED <<part, status, screen, saved, remembered>>
 
 Switch ==
   /\ screen' \in Screens \ {screen}
   /\ files' = FALSE
-  /\ UNCHANGED <<part, status, saved>>
+  /\ UNCHANGED <<part, status, saved, remembered>>
 
-Remember == /\ Asks /\ ~saved /\ saved' = TRUE /\ UNCHANGED <<part, status, files, screen>>
+Remember == /\ Asks /\ ~saved /\ saved' = (Mutant # "unsaved") /\ remembered' = TRUE /\ UNCHANGED <<part, status, files, screen>>
 
 Relaunch ==
   /\ screen' = "start"
   /\ status' = FALSE
   /\ files' = FALSE
-  /\ UNCHANGED <<part, saved>>
+  /\ UNCHANGED <<part, saved, remembered>>
 
 Next == Build \/ ReadStatus \/ ReadFiles \/ Switch \/ Remember \/ Relaunch
 
@@ -74,9 +77,11 @@ TypeOK ==
   /\ files \in BOOLEAN
   /\ screen \in Screens
   /\ saved \in BOOLEAN
+  /\ remembered \in BOOLEAN
 
-\* Once a status read after the part lands, the bar asks, whatever is on screen, and in every launch after the window saved it.
-NoMissedAsk == (part /\ status) => Asks
+\* Once a status read after the part lands, the bar asks, whatever is on screen. Once the window remembered it, the bar
+\* asks in every later launch too, before that launch's first status read.
+NoMissedAsk == ((part /\ status) \/ remembered) => Asks
 
 \* The bar never asks before a part exists.
 NoEarlyAsk == Asks => part

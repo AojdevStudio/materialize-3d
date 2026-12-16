@@ -85,3 +85,4 @@ Fails: src/analytics/flow/PrivacyLinkAnyTry.cfg
 Model: src/studio/flow/FirstPart.tla
 Passes: src/studio/flow/FirstPartHolds.cfg
 Fails: src/studio/flow/FirstPartView.cfg
+Fails: src/studio/flow/FirstPartUnsaved.cfg
