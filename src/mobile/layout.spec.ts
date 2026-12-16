@@ -429,4 +429,38 @@ test.describe('usage data', () => {
     await page.waitForTimeout(10_000)
     expect(posthog.requests).toBe(3)
   })
+
+  /**
+   * A full storage quota at launch makes posthog-js keep the answer in memory. A Share saved before must not come back
+   * after Don't share, once the space is free again.
+   */
+  test('Don\'t share on a launch with full storage holds after space frees', async ({ page, posthog }) => {
+    await page.setViewportSize(sizes[1])
+    // The first launch only: Share is saved, then the rest of the quota fills.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('m3d.test.filled') !== null) return
+      sessionStorage.setItem('m3d.test.filled', '1')
+      localStorage.setItem('m3d.analytics.consent', '1')
+      for (let size = 1 << 20, i = 0; size >= 1; size >>= 1) {
+        try {
+          for (;;) localStorage.setItem(`m3d.test.fill.${i++}`, 'x'.repeat(size))
+        } catch {
+          // Full at this size. A smaller piece may still fit.
+        }
+      }
+    })
+    await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
+    await expect(ask).toBeVisible()
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('m3d.test.fill.')) localStorage.removeItem(key)
+    })
+    await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
+    await expect(ask).toBeHidden()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await settle(page)
+    expect(posthog.requests).toBe(0)
+  })
 })

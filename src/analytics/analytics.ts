@@ -32,6 +32,9 @@ export interface PostHogConfig {
 /** The privacy page on the project site (`SITE_URL` in site/src/site.ts, served at /privacy). */
 export const PRIVACY_PAGE = 'https://materialize-3d.pages.dev/privacy'
 
+/** Where the answer stays on the device: `1` for Share, `0` for Don't share, nothing before an answer. */
+const CONSENT_KEY = 'm3d.analytics.consent'
+
 /** The build's PostHog project, or null when the build has no key or no HTTPS host. Then nothing asks and nothing sends. */
 export function postHogConfig(env: { VITE_POSTHOG_KEY?: string; VITE_POSTHOG_HOST?: string }): PostHogConfig | null {
   const { VITE_POSTHOG_KEY: key, VITE_POSTHOG_HOST: host } = env
@@ -96,7 +99,7 @@ export interface Analytics {
   subscribe(listener: () => void): () => void
   /**
    * Share turns sending on. Don't share, or the switch going off, stops new events at once and makes a new random id.
-   * An event already being sent can still finish.
+   * Events already being sent when it goes off can still finish.
    */
   choose(share: boolean): void
   track(event: AppEvent): void
@@ -119,7 +122,7 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
     opt_out_capturing_by_default: true,
     // The answer stays on the device under its own name, whatever the key.
     opt_out_capturing_persistence_type: 'localStorage',
-    consent_persistence_name: 'm3d.analytics.consent',
+    consent_persistence_name: CONSENT_KEY,
     persistence: 'localStorage',
     // One request per event, so Off leaves no batch waiting to go (posthog-js issue #5477). `track` sends each one as a
     // beacon, which the retry queue never holds.
@@ -155,7 +158,10 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
       if (share) {
         client.opt_in_capturing({ captureEventName: false })
       } else {
-        // reset() clears the consent with the id, so it goes first and the off is the answer that stays.
+        // When storage was full at launch, posthog-js keeps the answer in memory only, and a saved Share would come back
+        // on the next launch. Removing the key works on a full quota, so it goes first, and the off is written after it.
+        localStorage.removeItem(CONSENT_KEY)
+        // reset() clears the consent with the id, so it goes before the off, and the off is the answer that stays.
         client.reset(true)
         client.opt_out_capturing()
       }

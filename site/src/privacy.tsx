@@ -52,8 +52,8 @@ createRoot(root).render(
         up no location. Like any internet service, PostHog receives your network address with each event.
       </p>
       <p>
-        To turn it off, open Settings on the iPhone or iPad and turn off Share usage data. Off stops new events at once,
-        and at most an event already being sent can still finish. Off also replaces the random id, so events after you
+        To turn it off, open Settings on the iPhone or iPad and turn off Share usage data. Off stops new events at once.
+        Events already being sent when you turn it off can still finish. Off also replaces the random id, so events after you
         turn it on again do not link to the ones before. Events sent before you turned it off stay with PostHog.
       </p>
     </main>

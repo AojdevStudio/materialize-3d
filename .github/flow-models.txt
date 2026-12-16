@@ -69,3 +69,8 @@ Model: src/mobile/flow/Forget.tla
 Passes: src/mobile/flow/ForgetHolds.cfg
 Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
 Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
+
+# The usage data answer across launches: a full storage quota makes posthog-js keep it in memory, and Don't share must hold through every later launch until Share (src/analytics/analytics.ts).
+Model: src/analytics/flow/ConsentRestart.tla
+Passes: src/analytics/flow/ConsentRestartHolds.cfg
+Fails: src/analytics/flow/ConsentRestartMemoryOnly.cfg
