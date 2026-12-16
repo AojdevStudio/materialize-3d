@@ -36,8 +36,8 @@ createRoot(root).render(
         Usage data is off unless you pick Share. The iPhone and iPad app asks once you pair it with your computer, and
         never in the demo. It sends only for things you do in a real pairing, so the demo sends nothing. A message you
         sent before Forget can still report when your computer takes it. The Mac app asks in a bar over the chat once
-        the agent has built your first part. Don't share, or no answer, keeps it off. A build of an app made without a
-        PostHog project never asks and sends nothing.
+        a project holds a part, such as one the agent built. Don't share, or no answer, keeps it off. A build of an app
+        made without a PostHog project never asks and sends nothing.
       </p>
       <p>
         If you pick Share, an app sends an event when you open it, when you open one of its screens, and when your

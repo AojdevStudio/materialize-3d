@@ -1,6 +1,6 @@
 ------------------------------- MODULE FirstPart -------------------------------
 (***************************************************************************)
-(* When the desktop's usage data bar may ask: once the agent built a part. *)
+(* When the desktop's usage data bar may ask: once a project holds a part. *)
 (* src/studio/StudioApp.tsx reads that from the sidecar's project status   *)
 (* (`parts` in sidecar/src/folder.ts), which the window reads at launch    *)
 (* and each time a turn starts or ends, and keeps it in localStorage       *)
