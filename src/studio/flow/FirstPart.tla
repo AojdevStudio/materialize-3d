@@ -59,6 +59,7 @@ Switch ==
   /\ files' = FALSE
   /\ UNCHANGED <<part, status, saved, remembered>>
 
+\* Storage takes the save here. When it refuses, the window keeps it for this launch only, and the next launch asks after its first status read.
 Remember == /\ Asks /\ ~saved /\ saved' = (Mutant # "unsaved") /\ remembered' = TRUE /\ UNCHANGED <<part, status, files, screen>>
 
 Relaunch ==
