@@ -74,3 +74,8 @@ Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
 Model: src/analytics/flow/ConsentRestart.tla
 Passes: src/analytics/flow/ConsentRestartHolds.cfg
 Fails: src/analytics/flow/ConsentRestartMemoryOnly.cfg
+
+# The Privacy page link: tries to open the page can answer in any order, also after the screen closed (src/analytics/UsageViews.tsx).
+Model: src/analytics/flow/PrivacyLink.tla
+Passes: src/analytics/flow/PrivacyLinkHolds.cfg
+Fails: src/analytics/flow/PrivacyLinkAnyTry.cfg
