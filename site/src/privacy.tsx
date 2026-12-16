@@ -34,9 +34,9 @@ createRoot(root).render(
       <h2>Usage data</h2>
       <p>
         Usage data is off unless you pick Share. The app asks once you pair it with your computer, and never in the
-        demo. It sends only from the screens of a real pairing, so the pairing screen and the demo send nothing. Don't
-        share, or no answer, keeps it off. A build of the app made without a PostHog project never asks and sends
-        nothing.
+        demo. It sends only for things you do in a real pairing, so the demo sends nothing. A message you sent before
+        Forget can still report when your computer takes it. Don't share, or no answer, keeps it off. A build of the
+        app made without a PostHog project never asks and sends nothing.
       </p>
       <p>
         If you pick Share, the app sends an event when you open it, when you open one of its screens, when you pair it,
