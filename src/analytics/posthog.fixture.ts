@@ -17,12 +17,12 @@ const allowed = ['token', 'distinct_id', '$process_person_profile', '$geoip_disa
 /**
  * Every test answers each request to the PostHog host in the page, at the network layer, so nothing leaves this
  * machine. `posthog.requests` counts those requests, `posthog.bodies` keeps what each carried, and `posthog.events`
- * lists their events.
+ * lists their events. Each answer has `posthog.status`, 200 unless a test sets it.
  */
-export const test = base.extend<{ posthog: { requests: number; bodies: Body[]; events: Sent[] } }>({
+export const test = base.extend<{ posthog: { requests: number; bodies: Body[]; events: Sent[]; status: number } }>({
   posthog: [
     async ({ page }, use) => {
-      const posthog = { requests: 0, bodies: [] as Body[], events: [] as Sent[] }
+      const posthog = { requests: 0, bodies: [] as Body[], events: [] as Sent[], status: 200 }
       await page.route('https://us.i.posthog.com/**', async (route) => {
         posthog.requests += 1
         const body = route.request().postDataBuffer()
@@ -33,7 +33,7 @@ export const test = base.extend<{ posthog: { requests: number; bodies: Body[]; e
           posthog.bodies.push(parsed)
           posthog.events.push(...parsed.batch)
         }
-        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":1}' })
+        await route.fulfill({ status: posthog.status, contentType: 'application/json', body: '{"status":1}' })
       })
       await use(posthog)
     },

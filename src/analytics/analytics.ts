@@ -121,7 +121,8 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
     opt_out_capturing_persistence_type: 'localStorage',
     consent_persistence_name: 'm3d.analytics.consent',
     persistence: 'localStorage',
-    // One request per event, so Off leaves no batch waiting to go (posthog-js issue #5477).
+    // One request per event, so Off leaves no batch waiting to go (posthog-js issue #5477). `track` sends each one as a
+    // beacon, which the retry queue never holds.
     request_batching: false,
     autocapture: false,
     capture_pageview: false,
@@ -162,7 +163,8 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
     },
     track: (event) => {
       const { name, ...properties } = event
-      client.capture(name, properties)
+      // A beacon goes out once and gets no answer, so the retry queue never holds it and never sends it after Off.
+      client.capture(name, properties, { transport: 'sendBeacon' })
     },
   }
 }

@@ -413,4 +413,20 @@ test.describe('usage data', () => {
     expect(after.properties.screen).toBe('chats')
     expect(ids.has(after.properties.distinct_id)).toBe(false)
   })
+
+  /** posthog-js retries a failed request for minutes. An event that failed before Off is never sent again after it. */
+  test('an event that failed before Off is not sent again after it', async ({ page, posthog }) => {
+    await page.setViewportSize(sizes[1])
+    await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '1'))
+    await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await expect.poll(() => posthog.requests).toBe(2)
+    posthog.status = 503
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await expect.poll(() => posthog.requests).toBe(3)
+    await page.getByRole('switch', { name: 'Share usage data' }).uncheck()
+    // The SDK's first retry comes 3 to 6 seconds after a failure.
+    await page.waitForTimeout(10_000)
+    expect(posthog.requests).toBe(3)
+  })
 })

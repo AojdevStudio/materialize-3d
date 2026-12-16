@@ -42,8 +42,9 @@ createRoot(root).render(
         If you pick Share, the app sends an event when you open it, when you open one of its screens, when you pair it,
         and when your computer takes a message you sent. Each event holds only its name, the screen or the feature,
         which app sent it (iPhone and iPad), the mode the app was built in (production or development), the app version,
-        the time, a random id for the event, and a random id for the app. It never holds your messages, file names,
-        folders, the agent's replies, or personal data such as your name or email.
+        the time, a random id for the event, a random id for the app, and the app's PostHog project key, which is the
+        same for everyone. It never holds your messages, file names, folders, the agent's replies, or personal data such
+        as your name or email.
       </p>
       <p>
         The events go to PostHog, an analytics service. The app makes the random id on the device, and nothing links it
