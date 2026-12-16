@@ -10,6 +10,9 @@ export const skipped = (name: string) => name.startsWith('.') || SKIPPED.some((s
 /** The model files a phone can list and read, by extension, with the content type each is sent as. */
 const MODEL_TYPES: Record<string, string> = { '.stl': 'model/stl', '.3mf': 'model/3mf', '.glb': 'model/gltf-binary' }
 
+/** The model files the desktop shows, as `model` in src/studio/extensions.json lists them. A test keeps the two equal. */
+export const PART_EXTENSIONS = ['.stl', '.3mf', '.glb', '.gltf']
+
 /**
  * What a project's folder holds for the sidebar: its `.3mf` files and its model files outside `refs/`, where the
  * person's own files go, and when a file in it last changed. Folders the file list skips are skipped here too. A folder
@@ -38,7 +41,7 @@ export function folderSummary(root: string): { printFiles: number; parts: number
         summary.newestMs = Math.max(summary.newestMs, stat.mtimeMs)
         if (refs) continue
         if (entry.name.toLowerCase().endsWith('.3mf')) summary.printFiles++
-        if (extname(entry.name).toLowerCase() in MODEL_TYPES) summary.parts++
+        if (PART_EXTENSIONS.includes(extname(entry.name).toLowerCase())) summary.parts++
       }
     }
   }

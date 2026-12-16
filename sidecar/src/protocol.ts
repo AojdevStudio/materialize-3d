@@ -87,7 +87,7 @@ export type Project = {
 
 /**
  * What the sidebar groups a project by. `printFiles` counts the `.3mf` files in its folder, outside `refs/`. `parts`
- * counts the model files there, STL, 3MF, and GLB, so the desktop asks about usage data once the agent built one in any
+ * counts the model files there, STL, 3MF, GLB, and glTF, so the desktop asks about usage data once the agent built one in any
  * project. `lastMs` is its last activity: when it was made, when its last turn started, or when a file in its folder
  * last changed.
  */
