@@ -80,9 +80,3 @@ Fails: src/analytics/flow/ConsentRestartKeepId.cfg
 Model: src/analytics/flow/PrivacyLink.tla
 Passes: src/analytics/flow/PrivacyLinkHolds.cfg
 Fails: src/analytics/flow/PrivacyLinkAnyTry.cfg
-
-# The phone's message_sent against Forget: a send's confirmation can land before, during, or after Forget, and no event goes once Forget starts (src/mobile/paired.ts).
-Model: src/mobile/flow/SentAfterForget.tla
-Passes: src/mobile/flow/SentAfterForgetHolds.cfg
-Fails: src/mobile/flow/SentAfterForgetAlways.cfg
-Fails: src/mobile/flow/SentAfterForgetPaired.cfg

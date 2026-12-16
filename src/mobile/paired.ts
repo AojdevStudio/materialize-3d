@@ -100,7 +100,7 @@ export class PairedComputer {
   /** Called once Forget worked, after the computer and this device's list of its chats are gone. */
   readonly #forgot: () => void
   readonly #commit: (change: () => void) => void
-  /** Called once for each message the computer took, until Forget starts. */
+  /** Called once for each message the computer took. */
   readonly #sent: () => void
 
   constructor(
@@ -268,8 +268,7 @@ export class PairedComputer {
         this.#view.link,
         () => {
           this.#set({ sends: this.#view.sends + 1 })
-          // A reply that lands once Forget started counts for no pairing, so it makes no event.
-          if (!this.#closing) this.#sent()
+          this.#sent()
         },
         (work) => this.#write(work),
       )

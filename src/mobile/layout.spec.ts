@@ -417,6 +417,24 @@ test.describe('usage data', () => {
     expect(ids.has(after.properties.distinct_id)).toBe(false)
   })
 
+  /** Storage that refuses to remove the saved answer still lets Don't share close the sheet and turn sending off. */
+  test('Don\'t share closes the sheet and sends nothing when storage refuses the removal', async ({ page, posthog }) => {
+    await page.setViewportSize(sizes[1])
+    await page.addInitScript(() => {
+      Storage.prototype.removeItem = () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      }
+    })
+    await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
+    await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
+    await expect(ask).toBeHidden()
+    await openChat(page)
+    await settle(page)
+    expect(posthog.requests).toBe(0)
+  })
+
   /** posthog-js retries a failed request for minutes. An event that failed before Off is never sent again after it. */
   test('an event that failed before Off is not sent again after it', async ({ page, posthog }) => {
     await page.setViewportSize(sizes[1])
