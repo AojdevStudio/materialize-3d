@@ -5,7 +5,9 @@
 #   scripts/mobile/release-ios.sh <build-number>            archive, export, and check
 #   scripts/mobile/release-ios.sh <build-number> --upload   the same, then upload to App Store Connect
 #
-# 1. Archives the device app with that build number. The version is package.json's.
+# 1. Archives the device app with that build number. The version is package.json's. Usage data goes to the PostHog
+#    project that VITE_POSTHOG_KEY and VITE_POSTHOG_HOST name, so the run stops at once without them. The mobile build
+#    (vite.mobile.config.ts) stops if the app's CSP does not name that host.
 # 2. Exports the archive for the App Store, signed by hand with the identity and profile above.
 # 3. Fails if the app's executable names a folder of the build machine: /Users/, /Volumes/, or this user's name. The
 #    Rust code's panic messages hold the path of each source file, so the archive remaps the cargo, rustup, and checkout
@@ -29,6 +31,10 @@ case ${2:-} in
   *) die "unknown option ${2}" ;;
 esac
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || die "run on an Apple Silicon Mac"
+# Without the key, the app never asks about usage data and sends nothing.
+[[ -n ${VITE_POSTHOG_KEY:-} ]] || die "set VITE_POSTHOG_KEY to the PostHog project key the app sends usage data with"
+[[ ${VITE_POSTHOG_HOST:-} =~ ^https://[A-Za-z0-9.-]+$ ]] || die "set VITE_POSTHOG_HOST to the PostHog host, an https:// address with no path, such as https://us.i.posthog.com"
+export VITE_POSTHOG_KEY VITE_POSTHOG_HOST
 # An upload needs `hush exec -n`, which hush 0.0.4 lacks. Find out before the build, not after it.
 if $upload; then
   grep -q -- --no-stdin <<<"$(hush exec --help 2>/dev/null)" || die "the hush on PATH has no exec -n. Use hush 0.1.0 or newer"

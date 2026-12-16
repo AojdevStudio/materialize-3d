@@ -185,20 +185,6 @@
 			path = Externals;
 			sourceTree = "<group>";
 		};
-		"TEMP_268CA1EB-9097-4730-A088-6040662D1091" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_8EBE23D7-F233-4252-B14C-A4E5E5864616" /* arm64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = arm64;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */

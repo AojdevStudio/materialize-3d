@@ -2076,3 +2076,10 @@ fieldset.setup-group {
   font-size: 12px;
   text-decoration: underline;
 }
+
+/* A Privacy page that failed to open, on its own line under the link. */
+.usage-link-error {
+  display: block;
+  margin-top: 4px;
+  color: var(--s-error);
+}

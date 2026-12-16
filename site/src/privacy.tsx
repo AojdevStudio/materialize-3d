@@ -18,8 +18,8 @@ createRoot(root).render(
       </p>
       <h2>The iPhone and iPad app</h2>
       <p>
-        The app talks only to your own computer, over your own Tailscale network. It sends nothing to us, and it runs no
-        analytics.
+        The app talks to your own computer, over your own Tailscale network. It sends usage data only if you pick Share,
+        as the next section says.
       </p>
       <p>
         It keeps the pairing with your computer in the iOS Keychain, and the list of your chats on the device. A message
@@ -30,6 +30,30 @@ createRoot(root).render(
       <p>
         The app uses the camera to scan the pairing code your computer shows, and to take a photo you add to a message.
         A photo goes to your computer when you tap Send. In the demo, nothing leaves the device.
+      </p>
+      <h2>Usage data</h2>
+      <p>
+        Usage data is off unless you pick Share. The app asks once you pair it with your computer, and never in the
+        demo. It sends only from the screens of a real pairing, so the pairing screen and the demo send nothing. Don't
+        share, or no answer, keeps it off. A build of the app made without a PostHog project never asks and sends
+        nothing.
+      </p>
+      <p>
+        If you pick Share, the app sends an event when you open it, when you open one of its screens, when you pair it,
+        and when your computer takes a message you sent. Each event holds only its name, the screen or the feature,
+        which app sent it (iPhone and iPad), the mode the app was built in (production or development), the app version,
+        the time, a random id for the event, and a random id for the app. It never holds your messages, file names,
+        folders, the agent's replies, or personal data such as your name or email.
+      </p>
+      <p>
+        The events go to PostHog, an analytics service. The app makes the random id on the device, and nothing links it
+        to you, to an account, or to your other devices. The app asks PostHog to make no profile for the id and to look
+        up no location. Like any internet service, PostHog receives your network address with each event.
+      </p>
+      <p>
+        To turn it off, open Settings on the iPhone or iPad and turn off Share usage data. Off stops new events at once,
+        and at most an event already being sent can still finish. Off also replaces the random id, so events after you
+        turn it on again do not link to the ones before. Events sent before you turned it off stay with PostHog.
       </p>
     </main>
     <SiteFooter page="privacy" />

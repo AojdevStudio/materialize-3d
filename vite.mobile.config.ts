@@ -1,11 +1,24 @@
-import { defineConfig } from 'vite'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // The iPhone and iPad window. src-mobile/tauri.conf.json loads its build.
-export default defineConfig({
-  plugins: [react()],
-  root: 'src/mobile',
-  base: './',
-  clearScreen: false,
-  build: { outDir: '../../dist-mobile', emptyOutDir: true },
+export default defineConfig(({ mode }) => {
+  // The app's CSP blocks any host it does not name, so a build whose PostHog host is missing from connect-src would ask
+  // about usage data and then send nothing. The build stops instead.
+  const host = loadEnv(mode, fileURLToPath(new URL('src/mobile', import.meta.url)), 'VITE_').VITE_POSTHOG_HOST
+  if (host && URL.canParse(host)) {
+    const csp: string = JSON.parse(readFileSync(new URL('src-mobile/tauri.conf.json', import.meta.url), 'utf8')).app.security.csp
+    const connect = csp.split(';').find((rule) => rule.trim().startsWith('connect-src '))?.trim().split(/\s+/) ?? []
+    const origin = new URL(host).origin
+    if (!connect.includes(origin)) throw new Error(`VITE_POSTHOG_HOST ${origin} is not in connect-src of the CSP in src-mobile/tauri.conf.json.`)
+  }
+  return {
+    plugins: [react()],
+    root: 'src/mobile',
+    base: './',
+    clearScreen: false,
+    build: { outDir: '../../dist-mobile', emptyOutDir: true },
+  }
 })
