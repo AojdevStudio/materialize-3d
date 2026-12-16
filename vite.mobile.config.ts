@@ -11,7 +11,8 @@ export default defineConfig(({ mode }) => {
   if (host) {
     const csp: string = JSON.parse(readFileSync(new URL('src-mobile/tauri.conf.json', import.meta.url), 'utf8')).app.security.csp
     const connect = csp.split(';').find((rule) => rule.trim().startsWith('connect-src '))?.trim().split(/\s+/) ?? []
-    const origin = URL.canParse(host) && new URL(host).protocol === 'https:' ? new URL(host).origin : null
+    // A path, a query, or a trailing slash makes the host differ from its origin, as the release script refuses too.
+    const origin = URL.canParse(host) && new URL(host).protocol === 'https:' && new URL(host).origin === host ? host : null
     if (origin === null || !connect.includes(origin)) throw new Error(`VITE_POSTHOG_HOST ${host} is not an https:// origin in connect-src of the CSP in src-mobile/tauri.conf.json.`)
   }
   return {
