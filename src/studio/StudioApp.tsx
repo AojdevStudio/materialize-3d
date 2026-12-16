@@ -26,7 +26,6 @@ import { buildChat } from './transcript'
 import Sidebar from './Sidebar'
 import { useWindowTheme } from './theme'
 import { sendGate } from './sendGate'
-import { panelFiles } from './files'
 import { analytics, PART_BUILT } from './usage'
 import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
@@ -67,9 +66,9 @@ export default function StudioApp() {
   useEffect(() => analytics.track({ name: 'app_opened' }), [])
   const usageScreen: UsageScreen = (setup !== null && !setup.done) || fixing !== null ? 'setup' : settings !== null ? 'settings' : current ? 'chat' : 'start'
   useEffect(() => analytics.track({ name: 'screen_viewed', screen: usageScreen }), [usageScreen])
-  // A part is built once the open chat shows a model or print file the agent wrote, or any project holds a print file.
-  // From then on the bar asks, in any chat, until it is answered.
-  const builtNow = panelFiles(files).model !== undefined || Object.values(status).some((project) => project.printFiles > 0)
+  // A part is built once any project's folder holds a model the agent wrote, as the sidecar's status read finds it at
+  // launch and after each turn, whatever chat is on screen. From then on the bar asks, in any chat, until it is answered.
+  const builtNow = Object.values(status).some((project) => project.parts > 0)
   const [partBuilt, setPartBuilt] = useState(() => localStorage.getItem(PART_BUILT) === '1')
   useEffect(() => {
     if (!builtNow || partBuilt) return

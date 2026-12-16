@@ -29,7 +29,7 @@ const chats: MobileChat[] = Array.from({ length: 40 }, (_, i) => ({
   createdMs: 0,
   lead,
   helper: null,
-  status: { running: false, printed: false, printFiles: 0, lastMs: 0 },
+  status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
 }))
 /** A transcript taller than any of the sizes, so the newest line is out of sight unless the chat follows it. */
 const entries: ChatEntry[] = Array.from({ length: 30 }, (_, i): ChatEntry[] => [

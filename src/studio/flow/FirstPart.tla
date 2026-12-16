@@ -1,0 +1,84 @@
+------------------------------- MODULE FirstPart -------------------------------
+(***************************************************************************)
+(* When the desktop's usage data bar may ask: once the agent built a part. *)
+(* src/studio/StudioApp.tsx reads that from the sidecar's project status   *)
+(* (`parts` in sidecar/src/folder.ts), which the window reads at launch    *)
+(* and each time a turn starts or ends, and keeps it in localStorage       *)
+(* (`m3d.analytics.partBuilt`). Steps can land in any order.               *)
+(*                                                                         *)
+(*   Build      the agent writes an STL in chat A, and no print file.      *)
+(*   ReadStatus a status read lands with what the folders hold now.        *)
+(*   ReadFiles  the open chat's file list lands. Only chat A's shows the   *)
+(*              part. A list for a chat the person left is dropped.        *)
+(*   Switch     the person opens another chat or the start screen.         *)
+(*   Remember   the window saves that a part was built.                    *)
+(*   Relaunch   the app starts again on the start screen.                  *)
+(*                                                                         *)
+(* The bar stays until the person answers. This model ends before that.    *)
+(***************************************************************************)
+
+CONSTANT Mutant   \* "none" is the code. "view" is the code before: the open chat's files, or a print file.
+
+Mutants == {"none", "view"}
+ASSUME Mutant \in Mutants
+
+Screens == {"start", "A", "B"}
+
+VARIABLES
+  part,    \* chat A's folder holds the STL
+  status,  \* the last status read this launch saw a part
+  files,   \* the open chat's file list, as it landed, shows the part
+  screen,  \* what is on screen
+  saved    \* localStorage says a part was built
+
+vars == <<part, status, files, screen, saved>>
+
+\* Whether the bar asks.
+Asks ==
+  \/ saved
+  \/ IF Mutant = "view" THEN screen = "A" /\ files ELSE status
+
+Init ==
+  /\ part = FALSE
+  /\ status = FALSE
+  /\ files = FALSE
+  /\ screen = "start"
+  /\ saved = FALSE
+
+Build == /\ ~part /\ part' = TRUE /\ UNCHANGED <<status, files, screen, saved>>
+
+ReadStatus == /\ status' = part /\ UNCHANGED <<part, files, screen, saved>>
+
+ReadFiles == /\ screen = "A" /\ files' = part /\ UNCHANGED <<part, status, screen, saved>>
+
+Switch ==
+  /\ screen' \in Screens \ {screen}
+  /\ files' = FALSE
+  /\ UNCHANGED <<part, status, saved>>
+
+Remember == /\ Asks /\ ~saved /\ saved' = TRUE /\ UNCHANGED <<part, status, files, screen>>
+
+Relaunch ==
+  /\ screen' = "start"
+  /\ status' = FALSE
+  /\ files' = FALSE
+  /\ UNCHANGED <<part, saved>>
+
+Next == Build \/ ReadStatus \/ ReadFiles \/ Switch \/ Remember \/ Relaunch
+
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+  /\ part \in BOOLEAN
+  /\ status \in BOOLEAN
+  /\ files \in BOOLEAN
+  /\ screen \in Screens
+  /\ saved \in BOOLEAN
+
+\* Once a status read after the part lands, the bar asks, whatever is on screen, and in every launch after the window saved it.
+NoMissedAsk == (part /\ status) => Asks
+
+\* The bar never asks before a part exists.
+NoEarlyAsk == Asks => part
+
+=============================================================================

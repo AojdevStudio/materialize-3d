@@ -11,11 +11,12 @@ export const skipped = (name: string) => name.startsWith('.') || SKIPPED.some((s
 const MODEL_TYPES: Record<string, string> = { '.stl': 'model/stl', '.3mf': 'model/3mf', '.glb': 'model/gltf-binary' }
 
 /**
- * What a project's folder holds for the sidebar: its `.3mf` files outside `refs/`, where the person's own files go,
- * and when a file in it last changed. Folders the file list skips are skipped here too. A folder not made yet is empty.
+ * What a project's folder holds for the sidebar: its `.3mf` files and its model files outside `refs/`, where the
+ * person's own files go, and when a file in it last changed. Folders the file list skips are skipped here too. A folder
+ * not made yet is empty.
  */
-export function folderSummary(root: string): { printFiles: number; newestMs: number } {
-  const summary = { printFiles: 0, newestMs: 0 }
+export function folderSummary(root: string): { printFiles: number; parts: number; newestMs: number } {
+  const summary = { printFiles: 0, parts: 0, newestMs: 0 }
   if (!existsSync(root)) return summary
   const walk = (dir: string, refs: boolean) => {
     let entries: Dirent[]
@@ -35,7 +36,9 @@ export function folderSummary(root: string): { printFiles: number; newestMs: num
         const stat = statSync(path, { throwIfNoEntry: false })
         if (stat === undefined) continue
         summary.newestMs = Math.max(summary.newestMs, stat.mtimeMs)
-        if (!refs && entry.name.toLowerCase().endsWith('.3mf')) summary.printFiles++
+        if (refs) continue
+        if (entry.name.toLowerCase().endsWith('.3mf')) summary.printFiles++
+        if (extname(entry.name).toLowerCase() in MODEL_TYPES) summary.parts++
       }
     }
   }

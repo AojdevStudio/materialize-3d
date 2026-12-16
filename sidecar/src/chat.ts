@@ -717,9 +717,9 @@ export class Chats {
     const rows = await Promise.all(
       (await store.projects()).map(async (project) => {
         const { running, turn } = await this.#state(await this.#conversationOf(project))
-        const { printFiles, newestMs } = folderSummary(join(store.projectsDir, project.id))
+        const { printFiles, parts, newestMs } = folderSummary(join(store.projectsDir, project.id))
         const lastMs = Math.max(project.createdMs, turn?.startedMs ?? 0, newestMs)
-        return [project.id, { running, printed: project.printed === true, printFiles, lastMs }] as const
+        return [project.id, { running, printed: project.printed === true, printFiles, parts, lastMs }] as const
       }),
     )
     return Object.fromEntries(rows)

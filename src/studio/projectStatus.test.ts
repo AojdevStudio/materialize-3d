@@ -5,7 +5,7 @@ import { projectStatus } from './projectStatus'
 
 type Statuses = Record<string, ProjectStatus>
 
-const row = (running: boolean, change: Partial<ProjectStatus> = {}): ProjectStatus => ({ running, printed: false, printFiles: 0, lastMs: 1, ...change })
+const row = (running: boolean, change: Partial<ProjectStatus> = {}): ProjectStatus => ({ running, printed: false, printFiles: 0, parts: 0, lastMs: 1, ...change })
 
 /** The project status, whose reads wait until the test answers them, with what it showed and what failed. */
 function harness() {

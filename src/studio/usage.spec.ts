@@ -24,7 +24,9 @@ function fakeDesktop(setup: Setup) {
   // Only a model file, with no print file yet.
   const modelOnly = () => sessionStorage.getItem('m3d.fake.model') === '1'
   Object.assign(window, { m3dBuild: () => sessionStorage.setItem('m3d.fake.built', '1') })
-  const status = (): Record<string, ProjectStatus> => ({ [setup.project.id]: { running: false, printed: false, printFiles: built() ? 1 : 0, lastMs: 1 } })
+  const status = (): Record<string, ProjectStatus> => ({
+    [setup.project.id]: { running: false, printed: false, printFiles: built() ? 1 : 0, parts: built() ? 2 : modelOnly() ? 1 : 0, lastMs: 1 },
+  })
   const sidecar: Record<string, () => unknown> = {
     'app.ping': () => ({ version: '0.4.0' }),
     'state.get': () => ({
@@ -133,11 +135,16 @@ test('Share sends only the allowed fields, and Off stops new events and changes 
   expect(ids.has(after.properties.distinct_id)).toBe(false)
 })
 
-test('the bar keeps asking after the first part is built, when the person leaves that chat', async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem('m3d.fake.model', '1'))
+/**
+ * The agent builds an STL, with no print file, in a chat the person is not looking at. The relaunch lands on the start
+ * screen and never opens that chat, yet the bar asks, and keeps asking in a new project.
+ */
+test('the bar asks after a part built in a chat the person never opened, from the start screen after a relaunch', async ({ page }) => {
   await page.goto('./')
+  await expect(page.getByRole('button', { name: 'New project' })).toBeVisible()
   await expect(ask(page)).toBeHidden()
-  await page.getByTitle(project.title).click()
+  await page.evaluate(() => sessionStorage.setItem('m3d.fake.model', '1'))
+  await page.reload()
   await expect(ask(page)).toBeVisible()
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(ask(page)).toBeVisible()

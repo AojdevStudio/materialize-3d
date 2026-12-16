@@ -41,7 +41,7 @@ const realChats = [
     createdMs: 0,
     lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
     helper: null,
-    status: { running: false, printed: false, printFiles: 0, lastMs: 0 },
+    status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
   },
 ]
 

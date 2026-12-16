@@ -33,9 +33,9 @@ let read: Record<string, ProjectStatus>
 
 beforeEach(() => {
   read = {
-    [bracket.id]: { running: false, printed: false, printFiles: 1, lastMs: 5_000 },
-    [knob.id]: { running: false, printed: false, printFiles: 0, lastMs: 4_000 },
-    [clip.id]: { running: false, printed: true, printFiles: 2, lastMs: 6_000 },
+    [bracket.id]: { running: false, printed: false, printFiles: 1, parts: 1, lastMs: 5_000 },
+    [knob.id]: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 4_000 },
+    [clip.id]: { running: false, printed: true, printFiles: 2, parts: 2, lastMs: 6_000 },
   }
   invokeMock.mockImplementation((_command, { method, params }) => {
     if (method === 'projects.status') return Promise.resolve(structuredClone(read))

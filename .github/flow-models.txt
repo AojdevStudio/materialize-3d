@@ -80,3 +80,8 @@ Fails: src/analytics/flow/ConsentRestartKeepId.cfg
 Model: src/analytics/flow/PrivacyLink.tla
 Passes: src/analytics/flow/PrivacyLinkHolds.cfg
 Fails: src/analytics/flow/PrivacyLinkAnyTry.cfg
+
+# The desktop's usage data bar: a part built in any chat makes it ask, whatever chat is on screen, across relaunches (src/studio/StudioApp.tsx).
+Model: src/studio/flow/FirstPart.tla
+Passes: src/studio/flow/FirstPartHolds.cfg
+Fails: src/studio/flow/FirstPartView.cfg

@@ -67,7 +67,7 @@ const BRACKET = bracketStl()
  */
 const BRACKET_URL = `data:model/stl;base64,${btoa(String.fromCharCode(...BRACKET))}#/bracket.stl`
 
-const idle = { running: false, printed: false, printFiles: 0, lastMs: MADE }
+const idle = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: MADE }
 
 /** The sample chats, new each time, so a demo never sees what the last one changed. */
 function sample(): { chats: MobileChat[]; views: Map<string, ChatView>; files: Map<string, ModelFile[]> } {
@@ -91,7 +91,7 @@ function sample(): { chats: MobileChat[]; views: Map<string, ChatView>; files: M
   const view = (project: string, entries: ChatEntry[]): ChatView => ({ project, entries, running: false, waiting: null, turn: null, handoffs: [], seq: 1 })
   return {
     chats: [
-      { id: 'shelf-bracket', title: 'Shelf bracket', createdMs: MADE, lead: LEAD, helper: HELPER, status: { ...idle, printed: true, printFiles: 1 } },
+      { id: 'shelf-bracket', title: 'Shelf bracket', createdMs: MADE, lead: LEAD, helper: HELPER, status: { ...idle, printed: true, printFiles: 1, parts: 1 } },
       { id: 'desk-hook', title: 'Desk hook', createdMs: MADE, lead: LEAD, helper: null, status: idle },
     ],
     views: new Map([
