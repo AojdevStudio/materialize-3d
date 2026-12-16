@@ -37,7 +37,7 @@ it('sends one message_sent event for each message the computer took, even when t
   answerWithDrafts({ paired_computer: computer })
   render(<MobileApp />)
   await screen.findByRole('heading', { name: computer.name })
-  const paired = watch.mock.contexts[0] as PairedComputer
+  const paired = watch.mock.contexts[watch.mock.contexts.length - 1] as PairedComputer
   paired.sender('desk-clip')
   paired.sender('shelf-bracket')
 
@@ -50,4 +50,19 @@ it('sends one message_sent event for each message the computer took, even when t
     [{ name: 'feature_used', feature: 'message_sent' }],
     [{ name: 'feature_used', feature: 'message_sent' }],
   ])
+})
+
+it('sends no message_sent for a reply that lands after Forget', async () => {
+  const watch = vi.spyOn(PairedComputer.prototype, 'watch')
+  answerWithDrafts({ paired_computer: computer })
+  render(<MobileApp />)
+  await screen.findByRole('heading', { name: computer.name })
+  const paired = watch.mock.contexts[watch.mock.contexts.length - 1] as PairedComputer
+  paired.sender('desk-clip')
+
+  await act(() => paired.forget())
+  await screen.findByRole('heading', { name: 'Pair with your computer' })
+  act(() => sent[0]())
+
+  expect(track.mock.calls.filter(([event]) => event.name === 'feature_used')).toEqual([])
 })

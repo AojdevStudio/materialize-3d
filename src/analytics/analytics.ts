@@ -34,6 +34,8 @@ export const PRIVACY_PAGE = 'https://materialize-3d.pages.dev/privacy'
 
 /** Where the answer stays on the device: `1` for Share, `0` for Don't share, nothing before an answer. */
 const CONSENT_KEY = 'm3d.analytics.consent'
+/** Where posthog-js keeps the random id on the device: `ph_` and its `persistence_name`. */
+const PERSISTENCE_NAME = 'm3d.analytics'
 
 /** The build's PostHog project, or null when the build has no key or no HTTPS host. Then nothing asks and nothing sends. */
 export function postHogConfig(env: { VITE_POSTHOG_KEY?: string; VITE_POSTHOG_HOST?: string }): PostHogConfig | null {
@@ -124,6 +126,7 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
     opt_out_capturing_persistence_type: 'localStorage',
     consent_persistence_name: CONSENT_KEY,
     persistence: 'localStorage',
+    persistence_name: PERSISTENCE_NAME,
     // One request per event, so Off leaves no batch waiting to go (posthog-js issue #5477). `track` sends each one as a
     // beacon, which the retry queue never holds.
     request_batching: false,
@@ -158,12 +161,17 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
       if (share) {
         client.opt_in_capturing({ captureEventName: false })
       } else {
-        // When storage was full at launch, posthog-js keeps the answer in memory only, and a saved Share would come back
-        // on the next launch. Removing the key works on a full quota, so it goes first, and the off is written after it.
-        localStorage.removeItem(CONSENT_KEY)
-        // reset() clears the consent with the id, so it goes before the off, and the off is the answer that stays.
-        client.reset(true)
-        client.opt_out_capturing()
+        // When storage was full at launch, posthog-js keeps the answer and the id in memory only, and a saved Share and
+        // id would come back on the next launch. Removing a key works on a full quota, so both go first. The off runs
+        // even if storage refuses.
+        try {
+          localStorage.removeItem(CONSENT_KEY)
+          localStorage.removeItem(`ph_${PERSISTENCE_NAME}`)
+        } finally {
+          // reset() clears the consent with the id, so it goes before the off, and the off is the answer that stays.
+          client.reset(true)
+          client.opt_out_capturing()
+        }
       }
       for (const listener of listeners) listener()
     },
