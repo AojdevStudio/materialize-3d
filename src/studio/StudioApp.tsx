@@ -72,7 +72,11 @@ export default function StudioApp() {
   const [partBuilt, setPartBuilt] = useState(() => localStorage.getItem(PART_BUILT) === '1')
   useEffect(() => {
     if (!builtNow || partBuilt) return
-    localStorage.setItem(PART_BUILT, '1')
+    try {
+      localStorage.setItem(PART_BUILT, '1')
+    } catch {
+      // Storage that refuses the save must not blank the window. The bar still asks for the rest of this launch.
+    }
     setPartBuilt(true)
   }, [builtNow, partBuilt])
 

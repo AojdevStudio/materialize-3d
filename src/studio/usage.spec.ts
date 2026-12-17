@@ -149,3 +149,17 @@ test('the bar asks after a part built in a chat the person never opened, from th
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(ask(page)).toBeVisible()
 })
+
+test('a full storage keeps the window up and the bar asking when the first part shows', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('m3d.fake.built', '1')
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      setItem.call(this, key, value)
+    }
+  })
+  await page.goto('./')
+  await expect(page.getByRole('button', { name: 'New project' })).toBeVisible()
+  await expect(ask(page)).toBeVisible()
+})
