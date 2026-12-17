@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { devices, expect, type Locator, type Page } from '@playwright/test'
+import { asTheApp, expectOnlyAllowed, settle, test } from '../analytics/posthog.fixture'
 import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelOption } from '../../sidecar/src/protocol'
 import type { Computer, DeviceDraft, LinkMessage } from './remote'
 
@@ -43,8 +44,11 @@ const draft: DeviceDraft = {
 }
 const computer: Computer = { id: 'pairing-1', name: 'Workshop computer', origin: 'https://computer.example.ts.net' }
 
-/** `computer` is null for a device with no pairing, which opens on the pairing screen. */
-type Setup = { computer: Computer | null; chats: MobileChat[]; entries: ChatEntry[]; models: ModelOption[]; draft: DeviceDraft }
+/**
+ * `computer` is null for a device with no pairing, which opens on the pairing screen. `pairs` is the computer a scan
+ * pairs with: the camera is allowed, the scan reads a code at once, and the pairing outlives a reload.
+ */
+type Setup = { computer: Computer | null; pairs?: Computer; chats: MobileChat[]; entries: ChatEntry[]; models: ModelOption[]; draft: DeviceDraft }
 
 /**
  * Stands in for Rust and the paired computer: the `__TAURI_INTERNALS__` the Tauri API calls, and `fetch` for the
@@ -59,7 +63,14 @@ function fakeDevice(setup: Setup) {
   const link = { channel: 0, index: 0 }
   const tell = (message: LinkMessage) => callbacks.get(link.channel)?.({ index: link.index++, message })
   const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
-    paired_computer: () => setup.computer,
+    // A pairing outlives a reload, as the Keychain's does a launch.
+    paired_computer: () => JSON.parse(sessionStorage.getItem('m3d.fake.paired') ?? 'null') ?? setup.computer,
+    'plugin:barcode-scanner|check_permissions': () => ({ camera: 'granted' }),
+    'plugin:barcode-scanner|scan': () => ({ content: 'm3d-pair://code', format: 'QR_CODE' }),
+    pair: () => {
+      sessionStorage.setItem('m3d.fake.paired', JSON.stringify(setup.pairs))
+      return setup.pairs
+    },
     link_watch: (args) => {
       link.channel = (args.channel as { id: number }).id
       setTimeout(() => tell({ kind: 'connected' }))
@@ -117,6 +128,8 @@ function fakeDevice(setup: Setup) {
 async function open(page: Page, size: { width: number; height: number }) {
   await page.setViewportSize(size)
   await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+  // The usage data ask is answered (Don't share), so the chat list is clear. The usage data tests below ask.
+  await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
   await page.goto('./')
   await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
   await expect(page.locator('.mobile-chats li')).toHaveCount(chats.length)
@@ -302,3 +315,181 @@ for (const size of sizes) {
     expect(calls.slice(1).filter((call) => !call.startsWith('data:model/stl;'))).toEqual([])
   })
 }
+
+test.describe('usage data', () => {
+  test.use({ userAgent: devices['iPhone 15'].userAgent })
+  test.beforeEach(({ page }) => asTheApp(page))
+
+  /**
+   * Usage data in the production build with the real posthog-js. With no answer and after Don't share, the page reaches
+   * the PostHog host not once, across the demo, the first pairing, the ask, and a launch after it.
+   */
+  test('no request reaches PostHog before Share, through the demo, the first pairing, and Don\'t share', async ({ page, posthog }) => {
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+    await page.setViewportSize(sizes[1])
+    await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await page.getByRole('button', { name: 'Try a demo' }).tap()
+    await page.getByRole('button', { name: 'Shelf bracket', exact: true }).tap()
+    await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
+    await page.getByRole('button', { name: 'Leave demo' }).tap()
+
+    await page.getByRole('button', { name: 'Scan the code' }).tap()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
+    await expect(ask).toBeVisible()
+    for (const name of ["Don't share", 'Share', 'Privacy page']) expect(await onScreen(ask.getByRole('button', { name, exact: true })), name).toMatchObject(onScreenNow)
+    // Focus starts in the sheet, and Tab never reaches a control behind it.
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('dialog')
+    for (let press = 0; press < 5; press += 1) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => document.activeElement === document.body || document.activeElement?.closest('[role="dialog"]') !== null), `Tab ${press + 1}`).toBe(true)
+    }
+    await shot('1-usage-ask')
+
+    await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
+    await expect(ask).toBeHidden()
+    // Focus goes back to the chat list, not to the page behind it.
+    await expect(page.getByRole('heading', { name: computer.name })).toBeFocused()
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await expect(page.getByRole('switch', { name: 'Share usage data' })).not.toBeChecked()
+    expect(await onScreen(page.getByRole('button', { name: 'Forget', exact: true }))).toMatchObject(onScreenNow)
+    await shot('2-settings-off')
+    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await openChat(page)
+    // A launch after Don't share keeps the answer.
+    await page.reload()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect(ask).toBeHidden()
+    await settle(page)
+    expect(posthog.requests).toBe(0)
+  })
+
+  /**
+   * After Share, each event carries only the allowed fields. Off stops every new event, and Share again sends under a
+   * new random id.
+   */
+  test('Share sends only the allowed fields, and Off stops new events and changes the id', async ({ page, posthog }) => {
+    await page.setViewportSize(sizes[1])
+    await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
+    await ask.getByRole('button', { name: 'Share', exact: true }).tap()
+    await expect(ask).toBeHidden()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeFocused()
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    const share = page.getByRole('switch', { name: 'Share usage data' })
+    await expect(share).toBeChecked()
+    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await openChat(page)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect.poll(() => posthog.events.map(({ event, properties }) => [event, properties.screen])).toEqual([
+      ['screen_viewed', 'settings'],
+      ['screen_viewed', 'chats'],
+      ['screen_viewed', 'chat'],
+      ['app_opened', undefined],
+      ['screen_viewed', 'chats'],
+    ])
+    expectOnlyAllowed(posthog, 'ios')
+    const ids = new Set(posthog.events.map(({ properties }) => properties.distinct_id))
+    expect(ids.size).toBe(1)
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await share.uncheck()
+    await expect(share).not.toBeChecked()
+    await settle(page)
+    const atOff = posthog.requests
+    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await openChat(page)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect(ask).toBeHidden()
+    await settle(page)
+    expect(posthog.requests).toBe(atOff)
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await share.check()
+    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await expect.poll(() => posthog.requests).toBe(atOff + 1)
+    const after = posthog.events[posthog.events.length - 1]
+    expect(after.properties.screen).toBe('chats')
+    expect(ids.has(after.properties.distinct_id)).toBe(false)
+  })
+
+  /** Storage that refuses to remove the saved answer still lets Don't share close the sheet and turn sending off. */
+  test('Don\'t share closes the sheet and sends nothing when storage refuses the removal', async ({ page, posthog }) => {
+    await page.setViewportSize(sizes[1])
+    await page.addInitScript(() => {
+      Storage.prototype.removeItem = () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      }
+    })
+    await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
+    await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
+    await expect(ask).toBeHidden()
+    await openChat(page)
+    await settle(page)
+    expect(posthog.requests).toBe(0)
+  })
+
+  /** posthog-js retries a failed request for minutes. An event that failed before Off is never sent again after it. */
+  test('an event that failed before Off is not sent again after it', async ({ page, posthog }) => {
+    await page.setViewportSize(sizes[1])
+    await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '1'))
+    await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await expect.poll(() => posthog.requests).toBe(2)
+    posthog.status = 503
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await expect.poll(() => posthog.requests).toBe(3)
+    await page.getByRole('switch', { name: 'Share usage data' }).uncheck()
+    // The SDK's first retry comes 3 to 6 seconds after a failure.
+    await page.waitForTimeout(10_000)
+    expect(posthog.requests).toBe(3)
+  })
+
+  /**
+   * A full storage quota at launch makes posthog-js keep the answer in memory. A Share saved before must not come back
+   * after Don't share, once the space is free again.
+   */
+  test('Don\'t share on a launch with full storage holds after space frees, and drops the old id', async ({ page, posthog }) => {
+    await page.setViewportSize(sizes[1])
+    // The first launch only: Share and an id are saved, then the rest of the quota fills.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('m3d.test.filled') !== null) return
+      sessionStorage.setItem('m3d.test.filled', '1')
+      localStorage.setItem('m3d.analytics.consent', '1')
+      const saved = JSON.stringify({ distinct_id: 'old-device-id', $device_id: 'old-device-id' })
+      for (const key of ['ph_m3d.analytics', 'ph_phc_layout_check_posthog']) localStorage.setItem(key, saved)
+      for (let size = 1 << 20, i = 0; size >= 1; size >>= 1) {
+        try {
+          for (;;) localStorage.setItem(`m3d.test.fill.${i++}`, 'x'.repeat(size))
+        } catch {
+          // Full at this size. A smaller piece may still fit.
+        }
+      }
+    })
+    await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
+    await expect(ask).toBeVisible()
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('m3d.test.fill.')) localStorage.removeItem(key)
+    })
+    await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
+    await expect(ask).toBeHidden()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await settle(page)
+    expect(posthog.requests).toBe(0)
+
+    // The answer did not stay, so the app asks again. Share sends under a new id.
+    await ask.getByRole('button', { name: 'Share', exact: true }).tap()
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await expect.poll(() => posthog.events.length).toBeGreaterThan(0)
+    expect(posthog.events.map(({ properties }) => properties.distinct_id)).not.toContain('old-device-id')
+  })
+})

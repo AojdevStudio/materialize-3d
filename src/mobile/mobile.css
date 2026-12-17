@@ -406,3 +406,83 @@ html:has(.mobile-scanning) #root,
   max-height: calc(var(--menu-room, 50dvh) - env(safe-area-inset-top));
   overflow-y: auto;
 }
+
+/* Settings: the usage data switch, then the paired computer with Forget. */
+.mobile-settings {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mobile-settings h2 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 20px 0 4px;
+}
+
+.mobile-settings .setup-switch {
+  margin-top: 8px;
+}
+
+.mobile-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--s-line);
+}
+
+/* The usage data ask: a sheet over the foot of the chat list, which stays until it is answered. */
+.mobile-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 30%);
+}
+
+.mobile-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--s-line);
+  border-radius: 16px 16px 0 0;
+  background: var(--s-raised);
+}
+
+.mobile-sheet:focus,
+.mobile-chats h1:focus {
+  outline: none;
+}
+
+.mobile-sheet h2 {
+  font-size: 17px;
+  margin: 0 0 8px;
+}
+
+.mobile-sheet p {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.mobile-sheet-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mobile-sheet .mobile-sheet-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--s-muted);
+}
+
+.mobile-sheet-note .mobile-link {
+  padding: 0;
+}

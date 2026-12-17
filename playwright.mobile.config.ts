@@ -15,6 +15,11 @@ const freePort = () =>
   })
 process.env.M3D_MOBILE_PORT ??= String(await freePort())
 const port = Number(process.env.M3D_MOBILE_PORT)
+// The build has a PostHog project, so the usage data ask shows and the real posthog-js runs. The host is PostHog US
+// Cloud, the one the app's CSP names, and every test answers each request to it in the page, so nothing leaves this
+// machine. Set here, not from the shell, so a real key never reaches a test.
+process.env.VITE_POSTHOG_KEY = 'phc_layout_check'
+process.env.VITE_POSTHOG_HOST = 'https://us.i.posthog.com'
 
 export default defineConfig({
   testDir: 'src/mobile',

@@ -100,14 +100,18 @@ export class PairedComputer {
   /** Called once Forget worked, after the computer and this device's list of its chats are gone. */
   readonly #forgot: () => void
   readonly #commit: (change: () => void) => void
+  /** Called once for each message the computer took. */
+  readonly #sent: () => void
 
   constructor(
     readonly computer: Computer,
     forgot: () => void,
     commit: (change: () => void) => void = (change) => change(),
+    sent: () => void = () => {},
   ) {
     this.#forgot = forgot
     this.#commit = commit
+    this.#sent = sent
     this.#view = { chats: savedChats(computer.id), link: 'connecting', sends: 0, reconnects: 0, held: false, error: null, forgetError: null }
   }
 
@@ -259,7 +263,15 @@ export class PairedComputer {
     if (sender === undefined) {
       if (this.#closing) throw new Error('This device is forgetting the computer, so it opens no chat.')
       // A send takes the lane, so it goes out after every pick before it and before every pick after it.
-      sender = new Sender(project, this.#view.link, () => this.#set({ sends: this.#view.sends + 1 }), (work) => this.#write(work))
+      sender = new Sender(
+        project,
+        this.#view.link,
+        () => {
+          this.#set({ sends: this.#view.sends + 1 })
+          this.#sent()
+        },
+        (work) => this.#write(work),
+      )
       this.#senders.set(project, sender)
     }
     return sender
