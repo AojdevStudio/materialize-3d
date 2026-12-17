@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "build:mobile": "tsc && vite build --config vite.mobile.config.ts",
     "test:mobile-layout": "playwright test --config playwright.mobile.config.ts",
+    "test:studio-usage": "playwright test --config playwright.studio.config.ts",
     "test": "vitest run",
     "tauri": "tauri"
   },

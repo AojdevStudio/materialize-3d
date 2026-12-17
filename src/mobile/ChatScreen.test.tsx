@@ -28,7 +28,7 @@ const handedOff = (at: number, lead: ModelChoice, helper: ModelChoice): ChatEntr
 ]
 
 const saved: ChatView = { project: 'bracket', entries: [...handedOff(1, ASTRA, SOL), ...handedOff(10, SOL, ASTRA)], running: false, waiting: null, turn: null, handoffs: [], seq: 1 }
-const chat: MobileChat = { id: 'bracket', title: 'Shelf bracket', createdMs: 0, lead: SOL, helper: ASTRA, status: { running: false, printed: false, printFiles: 0, lastMs: 0 } }
+const chat: MobileChat = { id: 'bracket', title: 'Shelf bracket', createdMs: 0, lead: SOL, helper: ASTRA, status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 } }
 
 vi.stubGlobal('fetch', async (url: string) => {
   const path = url.replace('m3dremote://localhost', '')

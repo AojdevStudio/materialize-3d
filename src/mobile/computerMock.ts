@@ -71,7 +71,7 @@ export async function linkIs(message: LinkMessage) {
 
 export const ASTRA = { provider: 'openai-codex', modelId: 'gpt-6-astra' }
 export const SOL = { provider: 'openai-codex', modelId: 'gpt-6.1-sol' }
-const status = { running: false, printed: false, printFiles: 0, lastMs: 0 }
+const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 }
 
 /**
  * A computer with one chat whose pair a PUT changes. Each request on a path in `hold` waits until the test lets the

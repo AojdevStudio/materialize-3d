@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { chatFolder, folderSummary, modelFiles, openModelFile } from '../src/folder'
+import { chatFolder, folderSummary, modelFiles, openModelFile, PART_EXTENSIONS } from '../src/folder'
+import EXTENSIONS from '../../src/studio/extensions.json'
 
 let dir: string
 
@@ -22,11 +23,18 @@ function put(project: string, rel: string, seconds: number) {
   utimesSync(path, seconds, seconds)
 }
 
+test('a part is any model file the desktop shows', () => {
+  expect(PART_EXTENSIONS).toEqual(EXTENSIONS.model.map((ext) => `.${ext}`))
+})
+
 describe('folderSummary', () => {
-  test('counts .3mf files outside the top refs/ folder, and skips hidden and tool folders entirely', () => {
+  test('counts .3mf files and model files outside the top refs/ folder, and skips hidden and tool folders entirely', () => {
     const project = '2026-11-17-clip'
     put(project, 'clip.3mf', 1_000)
     put(project, 'print/clip-b.3MF', 2_000)
+    put(project, 'clip.stl', 2_500)
+    put(project, 'clip.gltf', 2_550)
+    put(project, 'refs/theirs.stl', 2_600)
     put(project, 'sub/refs/kept.3mf', 3_000)
     put(project, 'notes.txt', 4_000)
     put(project, 'refs/deep/theirs.3mf', 4_500)
@@ -34,11 +42,11 @@ describe('folderSummary', () => {
     for (const skipped of ['.m3d/chat.3mf', '.hidden.3mf', '__pycache__/a.3mf', 'node_modules/b.3mf', 'venv/c.3mf', 'print/.cache/d.3mf']) {
       put(project, skipped, 9_000)
     }
-    expect(folderSummary(join(dir, 'projects', project))).toEqual({ printFiles: 3, newestMs: 5_000_000 })
+    expect(folderSummary(join(dir, 'projects', project))).toEqual({ printFiles: 3, parts: 5, newestMs: 5_000_000 })
   })
 
   test('a folder not made yet is empty', () => {
-    expect(folderSummary(join(dir, 'projects', '2026-11-17-not-made'))).toEqual({ printFiles: 0, newestMs: 0 })
+    expect(folderSummary(join(dir, 'projects', '2026-11-17-not-made'))).toEqual({ printFiles: 0, parts: 0, newestMs: 0 })
   })
 })
 
