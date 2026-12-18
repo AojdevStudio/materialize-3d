@@ -40,7 +40,7 @@ Walk this when `scripts/ci/privacy-claims.test.ts` fails on a hash, when a PR ch
 3. If a claim no longer holds, change the code or the page. A change to the page copy is user-visible: it needs its own PR with a screenshot, and `site/tests/site.spec.ts` must match the new copy.
 4. Record the new hashes with the command the failure prints, and run the check again.
 
-`src/studio/StudioApp.tsx` is not pinned, since most studio PRs change it. `bun run test:studio-usage` covers the bar's `m3d.analytics.partBuilt`. No test sends a message on the desktop, so `message_sent` there is a manual check: in `onSend`, the `drafts.send` promise tracks `message_sent` only when it resolves to a project, which means the sidecar took the message.
+`src/studio/StudioApp.tsx` is not pinned, since most studio PRs change it. `bun run test:studio-usage` covers the bar's `m3d.analytics.partBuilt`. Studio tests send messages through `chat.send`, but none checks that a send tracks `message_sent`, so that is a manual check: in `onSend`, the `drafts.send` promise tracks `message_sent` only when it resolves to a project, which means the sidecar took the message.
 
 | Claim on the page | Where it holds | What shows it |
 |---|---|---|
