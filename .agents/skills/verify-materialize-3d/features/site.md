@@ -5,6 +5,7 @@ The landing site in `site/` is a static page that explains Materialize 3D and of
 ## Sub-features
 
 - Each test's title in `site/tests/site.spec.ts` names what it covers. `bunx playwright test --list`, run from `site/`, prints them.
+- The privacy page's claims. See [Privacy claims walk](#privacy-claims-walk). The privacy test in `site.spec.ts` compares the page to a copy of its own text, so it proves the copy did not move, not that the copy is true.
 
 ## How to get to it (user POV)
 
@@ -29,6 +30,42 @@ Preconditions:
 - **aojdevlinux (observed 2026-11-24).** `site/playwright.config.ts` runs 2 workers. With Bun 1.4.4, all 34 tests passed six runs in a row in about 3 minutes each, at a load average of 23 to 38 on 16 cores. With 16 extra busy loops (load 40 to 63), 5 to 7 tests still time out, because the first 3D frame alone takes over 30 seconds. Run it with `TMPDIR=/tmp`, because Chrome fails with "Socket path too long" under a deep `TMPDIR`.
 - **Port 14173 is shared.** Two gates on one host collide on it, and the second run stops at once with "is already used". Wait for the other run to end. The tests left 4173, Vite's default preview port, because any other project's `vite preview` held it (observed on aojdevlinux 2026-12-11, #443).
 - **CI.** The `Landing site` job runs on a self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64, m3d-mac-vz]`) with its own Bun under the job's temp directory, see `.github/workflows/ci.yml`.
+
+### Privacy claims walk
+
+Walk this when `scripts/ci/privacy-claims.test.ts` fails on a hash, when a PR changes `site/src/privacy.tsx` or `site/privacy.html`, or when a PR adds a network call, a stored value, an event, or a camera use to either app. The check catches a usage data field, screen, or feature with no phrase on the page, a camera entry point in `src/mobile` the page does not name, two iOS camera usage strings that differ, and a change to a file in `scripts/ci/privacy-claims.sha256`. It cannot catch a claim that is false when it is written, such as "at most one event after Off" in #472. Only this walk does.
+
+1. Run `bun test scripts/ci/privacy-claims.test.ts` from the repository root. A hash failure names the changed files.
+2. For each changed file, find the rows below that name it. Read each claim against the change, and run the check or recipe in its row.
+3. If a claim no longer holds, change the code or the page. A change to the page copy is user-visible: it needs its own PR with a screenshot, and `site/tests/site.spec.ts` must match the new copy.
+4. Record the new hashes with the command the failure prints, and run the check again.
+
+`src/studio/StudioApp.tsx` is not pinned, since most studio PRs change it. Its claims (the bar's `m3d.analytics.partBuilt`, and `message_sent` from `drafts.send`) rest on `bun run test:studio-usage`.
+
+| Claim on the page | Where it holds | What shows it |
+|---|---|---|
+| The page sets no cookies and runs no analytics. | `site/privacy.html` loads only `src/privacy.tsx`, and nothing under `site/src` sets `document.cookie` or loads a script. | `grep -rn "cookie\|posthog\|analytics" site/src site/*.html` finds only the page's own words. |
+| It saves your light or dark choice in your browser. | `ThemeToggle.tsx` writes `THEME_KEY` (`site/src/site.ts`) to `localStorage`. | The privacy page tests in `site/tests/site.spec.ts`, dark theme. |
+| Cloudflare hosts the page. Downloads come from GitHub. | `site/README.md`, Deploy. The download links point at GitHub releases. | `release claims match the release` and the link tests in `site.spec.ts`. |
+| The app talks to your own computer, over your own Tailscale network. | `src-mobile/src/paired.rs` takes only a `.ts.net` pairing link. `src-mobile/src/remote.rs` keeps each request on the paired origin. | `cd src-mobile && cargo test --lib --locked` (`any_other_text_is_not_a_pairing_code`, the `remote.rs` origin tests). |
+| It sends usage data only if you pick Share. Usage data is off unless you pick Share. Don't share, or no answer, keeps it off. | `opt_out_capturing_by_default` and `gate` in `src/analytics/analytics.ts`. | `bun run test:mobile-layout` and `bun run test:studio-usage`: "no request reaches PostHog before Share". `bun run test src/analytics`: "passes nothing while the person has not picked Share". |
+| The pairing sits in the iOS Keychain, and the chat list on the device. | `src-mobile/src/paired.rs`, `src/mobile/paired.ts`. | `cargo test` in `src-mobile` (`a_forget_whose_keychain_delete_fails_changes_nothing`). |
+| A message you write stays on the device until you tap Send. | `src/mobile/outbox.ts`, `src-mobile/src/drafts.rs`. | `src/mobile/MobileApp.test.tsx`: "turns Send on when the computer is back, and sends nothing until the person taps it". |
+| Forget deletes the pairing and the list, and tries to delete your unsent messages. | `forget` in `paired.rs`. `Drafts::remove` and `sweep` in `drafts.rs` ignore a failed delete, so the page says "tries". `dropKeptChats` in `paired.ts`. | `drafts.rs` tests (`a_sweep_keeps_only_the_current_pairing`). `MobileApp.test.tsx`: "drops a chat list that an unfinished Forget left when the launch finds no pairing". |
+| A message or photo you sent can stay on your computer. | The sidecar keeps each chat. Nothing on the phone deletes it there. | Nothing to run. The page promises no delete. |
+| The app uses the camera to scan the pairing code, and to take a photo you add to a message. | `scan(` and the picture input in `src/mobile/MobileApp.tsx`, the photo input in `src/mobile/ChatScreen.tsx`. On iOS a file input offers Take Photo. `NSCameraUsageDescription` in `src-mobile/gen/apple/project.yml` and `Info.plist`. | `bun test scripts/ci/privacy-claims.test.ts` (camera entry points, camera usage strings). [mobile.md](mobile.md) drives pairing and the photo picker. |
+| A photo goes to your computer when you tap Send. | `src/mobile/outbox.ts`. | `MobileApp.test.tsx`: "keeps Send off while a picked photo is read, then sends the words and the photo together". |
+| In the demo, nothing leaves the device. The demo sends nothing. | `src/mobile/demo.ts`. | `src/mobile/demo.test.tsx`, and `bun run test:mobile-layout`: "the demo shows its banner on every screen, reaches nothing". |
+| The iPhone and iPad app asks once you pair it, and never in the demo. | `MobileApp.tsx`, `src/analytics/UsageViews.tsx`. | `bun run test:mobile-layout`, usage data tests. |
+| A message you sent before Forget can still report when your computer takes it. | `sends` in `src/mobile/paired.ts`. | `src/mobile/usage.test.tsx`: "sends one message_sent event for each message the computer took". |
+| The Mac app asks in a bar once a project holds a part. | `folderSummary` in `sidecar/src/folder.ts`, `parts` in the project status, `StudioApp.tsx`. | `bun run test:studio-usage`: "the bar asks after a part built in a chat the person never opened". |
+| A build made without a PostHog project never asks and sends nothing. | `postHogConfig` in `analytics.ts`, `src/mobile/usage.ts`, `src/studio/usage.ts`. | `bun run test src/analytics`: "gives a project only for a key and an https host". |
+| The events and what each holds (name, screen or feature, app, mode, version, time, two random ids, project key). Never your messages or personal data. | `SCREENS`, `FEATURES` and `ALLOWED_PROPERTIES` in `src/analytics/fields.ts`. `gate` in `analytics.ts` rebuilds each event from them. | `bun test scripts/ci/privacy-claims.test.ts` (each name has its phrase). `bun run test src/analytics`: "keeps only allowed fields". Both usage specs: "Share sends only the allowed fields" (`expectOnlyAllowed` in `posthog.fixture.ts`). |
+| The apps ask PostHog to make no profile and look up no location. | `$process_person_profile: false` and `$geoip_disable: true` in `gate`. | `expectOnlyAllowed` checks both on every event. |
+| Each app makes its random id on its own device. PostHog receives your network address. | posthog-js persistence `m3d.analytics` on the device. The address is how the internet works. | Nothing to run. |
+| Turn it off in Settings on the iPhone or iPad, or Settings, Privacy on the Mac. | `src/studio/Settings.tsx` (`#settings-usage`), the phone's Settings in `src/mobile`. | [settings.md](settings.md), Privacy. |
+| Off stops new events at once and replaces the random id. Events already being sent can still finish. | `choose(false)` in `analytics.ts`: it removes the saved answer and id, then runs `reset` and `opt_out_capturing`. `track` sends each event alone as a beacon. | Both usage specs: "Off stops new events and changes the id". `test:mobile-layout`: "an event that failed before Off is not sent again after it". No check bounds how many events finish after Off, so the page names no number. |
+| Events sent before you turned it off stay with PostHog. | PostHog keeps what it received. | Nothing to run. |
 
 ## Gotchas
 
