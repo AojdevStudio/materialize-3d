@@ -20,12 +20,19 @@ const thrown = fc.oneof(
 /** A storage step that fails or works, drawn per call. */
 const step = fc.option(thrown, { freq: 2 }).map((error) => (error === null ? { works: true as const } : { works: false as const, error }))
 
+type Step = { works: true } | { works: false; error: unknown }
+
+/** Takes the next step and throws its error when it fails. `failed` hears of each failure. */
+const take = (steps: Iterator<Step>, failed: () => void) => {
+  const taken = steps.next()
+  if (taken.done || taken.value.works) return
+  failed()
+  throw taken.value.error
+}
+
 /** A Storage backed by `saved`, where each call takes the next step from `steps` and throws when that step fails. */
-function flaky(saved: Map<string, string>, steps: Iterator<{ works: true } | { works: false; error: unknown }>): Storage {
-  const next = () => {
-    const taken = steps.next()
-    if (!taken.done && !taken.value.works) throw taken.value.error
-  }
+function flaky(saved: Map<string, string>, steps: Iterator<Step>, failed: () => void = () => {}): Storage {
+  const next = () => take(steps, failed)
   return {
     getItem: (k) => (next(), saved.get(k) ?? null),
     setItem: (k, v) => (next(), void saved.set(k, v)),
@@ -39,26 +46,30 @@ function flaky(saved: Map<string, string>, steps: Iterator<{ works: true } | { w
 }
 
 describe('guarded storage', () => {
-  it('lets no throw from opening or using storage reach the caller, and a read finds what storage holds or null', () => {
+  it('lets no throw from opening or using storage reach the caller, and each call that storage takes does what it says', () => {
     fc.assert(
       fc.property(fc.array(op, { maxLength: 30 }), fc.infiniteStream(step), fc.infiniteStream(step), (ops, opens, calls) => {
         const saved = new Map<string, string>()
-        const storage = flaky(saved, calls[Symbol.iterator]())
+        let failed = false
+        const fail = () => {
+          failed = true
+        }
+        const storage = flaky(saved, calls[Symbol.iterator](), fail)
         const opening = opens[Symbol.iterator]()
-        const safe = guarded(() => {
-          const taken = opening.next()
-          if (!taken.done && !taken.value.works) throw taken.value.error
-          return storage
-        })
+        const safe = guarded(() => (take(opening, fail), storage))
         for (const each of ops) {
+          failed = false
+          const before = saved.get(each.key) ?? null
           if (each.kind === 'get') {
-            const before = saved.get(each.key) ?? null
             const read = safe.get(each.key)
-            expect(read === null || read === before).toBe(true)
+            // A refused read finds nothing. One that storage takes finds what it holds, after any earlier refusal.
+            expect(read).toBe(failed ? null : before)
           } else if (each.kind === 'set') {
             safe.set(each.key, each.value)
+            expect(saved.get(each.key) ?? null).toBe(failed ? before : each.value)
           } else {
             safe.remove(each.key)
+            expect(saved.get(each.key) ?? null).toBe(failed ? before : null)
           }
         }
       }),

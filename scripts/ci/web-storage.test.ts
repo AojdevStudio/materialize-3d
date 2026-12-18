@@ -15,11 +15,12 @@ const root = join(import.meta.dir, "../..");
 const wrapper = "src/storage.ts";
 const prePaint = ["index.html", "src/mobile/index.html"];
 
-const isTest = (file: string) => /\.(test|spec)\.[jt]sx?$/.test(file) || file.startsWith("src/tests/");
+const codeFile = /\.[cm]?[jt]sx?$/;
+const isTest = (file: string) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(file) || file.startsWith("src/tests/");
 
 const sources = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
   .map((file) => join("src", file))
-  .filter((file) => /\.[jt]sx?$/.test(file) && !isTest(file) && file !== wrapper);
+  .filter((file) => codeFile.test(file) && !isTest(file) && file !== wrapper);
 
 const pages = [
   ...prePaint,
@@ -28,12 +29,25 @@ const pages = [
     .filter((file) => file.endsWith(".html") && !prePaint.includes(file)),
 ];
 
-/** Each `localStorage` or `sessionStorage` identifier in `code`, with its line and whether a `try` block holds it. */
+const names = new Set(["localStorage", "sessionStorage"]);
+
+/**
+ * Whether `node` names web storage: an identifier, or a string key such as `window['localStorage']` or
+ * `Reflect.get(window, 'localStorage')`. A string that is a property's value, such as PostHog's
+ * `persistence: 'localStorage'`, only names a storage type, so it does not count.
+ */
+const namesStorage = (node: ts.Node) =>
+  (ts.isIdentifier(node) && names.has(node.text)) ||
+  (ts.isStringLiteralLike(node) &&
+    names.has(node.text) &&
+    !(ts.isPropertyAssignment(node.parent) && node.parent.initializer === node));
+
+/** Each use of `localStorage` or `sessionStorage` in `code`, with its line and whether a `try` block holds it. */
 function storageUses(name: string, code: string) {
   const source = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true);
   const uses: { line: number; guarded: boolean }[] = [];
   const visit = (node: ts.Node, guarded: boolean) => {
-    if (ts.isIdentifier(node) && (node.text === "localStorage" || node.text === "sessionStorage")) {
+    if (namesStorage(node)) {
       uses.push({ line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, guarded });
     }
     ts.forEachChild(node, (child) =>
@@ -56,6 +70,9 @@ test("the scan reaches the app's source", () => {
     { line: 1, guarded: false },
   ]);
   expect(storageUses("x.ts", "const p = { persistence: 'localStorage' }")).toEqual([]);
+  for (const reach of ["window['localStorage']", "Reflect.get(window, 'sessionStorage')", "const { ['localStorage']: s } = window", "window[`localStorage`]"]) {
+    expect(storageUses("x.ts", reach)).toEqual([{ line: 1, guarded: false }]);
+  }
   expect(storageUses("x.js", "try { localStorage.getItem('k') } catch {}")).toEqual([{ line: 1, guarded: true }]);
 });
 
