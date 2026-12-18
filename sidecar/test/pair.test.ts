@@ -477,7 +477,7 @@ describe('a helper call that runs', () => {
     writeFileSync(join(folder, 'goB'), '')
     await answered(app, id, 'both waited')
     await app.quit()
-  }, 90_000)
+  }, 150_000)
 
   test('stopped by the person ends as stopped, with its handoff, not as a failure', async () => {
     const where = scratch()

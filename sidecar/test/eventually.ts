@@ -13,7 +13,11 @@ export async function eventually(what: string, ready: () => boolean | Promise<bo
     const late = new Promise<false>((resolve) => {
       timer = setTimeout(() => resolve(false), Math.max(0, deadline - Date.now()))
     })
-    const held = await Promise.race([ready(), late]).finally(() => clearTimeout(timer))
+    // A check that throws at once rejects here too, so the timer is always cleared. One that loses the race and fails
+    // later is already answered, so its rejection is dropped, not left unhandled.
+    const check = Promise.resolve().then(ready)
+    check.catch(() => {})
+    const held = await Promise.race([check, late]).finally(() => clearTimeout(timer))
     if (held) return
     if (Date.now() >= deadline) throw new Error(`timed out after ${ms / 1000} s waiting until ${what}`)
     await Bun.sleep(25)

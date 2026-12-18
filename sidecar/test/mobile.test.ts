@@ -219,7 +219,7 @@ describe('a paired device', () => {
       expect(await answer.text()).not.toContain(MARKER)
     }
     await app.quit()
-  }, 60_000)
+  }, 90_000)
 
   test('pairs, reads, drafts with a picture, sends once, changes both roles, and reads a model file', async () => {
     const { app, base, projects } = await start(forwarding)

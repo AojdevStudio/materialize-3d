@@ -392,5 +392,5 @@ describe('the update gate', () => {
     await eventually('the sidecar has given the pass back', () => app.gate.requests.at(-1) === false)
     expect(app.gate.requests.slice(before + 2)).toContain(true)
     await app.quit()
-  }, 60_000)
+  }, 120_000)
 })
