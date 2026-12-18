@@ -1,5 +1,6 @@
 import posthog, { type CaptureResult } from 'posthog-js/dist/module.slim.no-external'
 import { version } from '../../package.json'
+import { FEATURES, SCREENS } from './fields'
 
 /**
  * Usage data, off until the person picks Share. PostHog's own library sends it, in its slim build with no extensions,
@@ -11,8 +12,6 @@ import { version } from '../../package.json'
 /** Which app sends. The iPhone and the iPad both send `ios`. */
 export type Site = 'ios' | 'desktop'
 
-export const SCREENS = ['chats', 'chat', 'settings', 'start', 'setup'] as const
-export const FEATURES = ['paired', 'message_sent'] as const
 export type Screen = (typeof SCREENS)[number]
 export type Feature = (typeof FEATURES)[number]
 
@@ -53,19 +52,6 @@ export interface Stamp {
   release: string
 }
 
-/** Every property an event may hold once it passes `gate`. */
-export const ALLOWED_PROPERTIES = [
-  'token',
-  'distinct_id',
-  '$process_person_profile',
-  '$geoip_disable',
-  'site',
-  'environment',
-  'release',
-  'screen',
-  'feature',
-] as const
-
 const isIn = <T extends string>(list: readonly T[], value: unknown): value is T => list.includes(value as T)
 
 /** The one detail an event may carry, or null for an event the apps never send. */
@@ -78,7 +64,7 @@ function detail(name: string, properties: CaptureResult['properties']): { screen
 
 /**
  * PostHog's `before_send`. Drops every event while the person has not picked Share, and every event the apps do not
- * send, such as `$opt_in`. Rebuilds the rest from `ALLOWED_PROPERTIES`, so device, browser, and page properties and
+ * send, such as `$opt_in`. Rebuilds the rest from `ALLOWED_PROPERTIES` in fields.ts, so device, browser, and page properties and
  * `$set` never leave.
  */
 export function gate(event: CaptureResult | null, optedIn: boolean, stamp: Stamp): CaptureResult | null {

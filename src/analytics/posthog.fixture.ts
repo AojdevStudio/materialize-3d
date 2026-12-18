@@ -1,5 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { gunzipSync } from 'node:zlib'
+import { ALLOWED_PROPERTIES } from './fields'
 
 /**
  * The Playwright side of the usage data checks, for the phone's and the desktop's production builds. The real
@@ -10,9 +11,6 @@ import { gunzipSync } from 'node:zlib'
 export type Sent = { uuid: string; event: string; timestamp: string; properties: Record<string, unknown> }
 /** A request's body: the project key, the events, and when they were sent. */
 type Body = { api_key: string; batch: Sent[]; sent_at: string }
-
-/** `ALLOWED_PROPERTIES` in analytics.ts, which this runner cannot import, since it loads posthog-js. */
-const allowed = ['token', 'distinct_id', '$process_person_profile', '$geoip_disable', 'site', 'environment', 'release', 'screen', 'feature']
 
 /**
  * Every test answers each request to the PostHog host in the page, at the network layer, so nothing leaves this
@@ -58,7 +56,7 @@ export function expectOnlyAllowed(posthog: { bodies: Body[]; events: Sent[] }, s
   }
   for (const one of posthog.events) {
     expect(Object.keys(one).sort()).toEqual(['event', 'properties', 'timestamp', 'uuid'])
-    expect(Object.keys(one.properties).filter((key) => !allowed.includes(key))).toEqual([])
+    expect(Object.keys(one.properties).filter((key) => !(ALLOWED_PROPERTIES as readonly string[]).includes(key))).toEqual([])
     expect(one.properties).toMatchObject({ token: 'phc_layout_check', site, environment: 'production', $process_person_profile: false, $geoip_disable: true })
   }
 }
