@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { local, type SafeStorage } from '../storage'
 
 /** The paired computer as Rust shows it to the window. The device token stays in Rust. */
 export interface Computer {
@@ -27,8 +28,8 @@ export interface Device {
   request: (path: string, init?: RequestInit) => Promise<Response>
   /** The address the model viewer loads the computer's file at `path` from. */
   url: (path: string) => string
-  /** Where the chat list waits between launches. */
-  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+  /** Where the chat list waits between launches. Its calls never throw. */
+  storage: SafeStorage
 }
 
 /**
@@ -45,11 +46,7 @@ const phone: Device = {
   stopModelReads: () => invoke<void>('stop_model_reads'),
   request: (path, init) => fetch(`m3dremote://localhost${path}`, init),
   url: (path) => `m3dremote://localhost${path}`,
-  storage: {
-    getItem: (key) => localStorage.getItem(key),
-    setItem: (key, value) => localStorage.setItem(key, value),
-    removeItem: (key) => localStorage.removeItem(key),
-  },
+  storage: local,
 }
 
 let device = phone

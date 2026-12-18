@@ -25,6 +25,7 @@ import {
 import { buildChat } from './transcript'
 import Sidebar from './Sidebar'
 import { useWindowTheme } from './theme'
+import { local } from '../storage'
 import { sendGate } from './sendGate'
 import { analytics, PART_BUILT } from './usage'
 import type { Screen as UsageScreen } from '../analytics/analytics'
@@ -69,14 +70,12 @@ export default function StudioApp() {
   // A part is built once any project's folder holds a model the agent wrote, as the sidecar's status read finds it at
   // launch and after each turn, whatever chat is on screen. From then on the bar asks, in any chat, until it is answered.
   const builtNow = Object.values(status).some((project) => project.parts > 0)
-  const [partBuilt, setPartBuilt] = useState(() => localStorage.getItem(PART_BUILT) === '1')
+  const [partBuilt, setPartBuilt] = useState(() => local.get(PART_BUILT) === '1')
   useEffect(() => {
     if (!builtNow || partBuilt) return
-    try {
-      localStorage.setItem(PART_BUILT, '1')
-    } catch {
-      // Storage that refuses the save must not blank the window. The bar still asks for the rest of this launch.
-    }
+    // Storage that refuses the save does not throw, so it cannot blank the window. The bar still asks for the rest of
+    // this launch.
+    local.set(PART_BUILT, '1')
     setPartBuilt(true)
   }, [builtNow, partBuilt])
 

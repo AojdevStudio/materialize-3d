@@ -30,13 +30,14 @@ const api = (path: string) => `/api/v1${path}`
 const CHATS_KEY = 'm3d.chats'
 
 function savedChats(pairing: string): MobileChat[] | null {
+  // No storage, as in a private window, reads as nothing kept: the list waits for the computer.
+  const saved = storage().get(CHATS_KEY)
+  if (saved === null) return null
   try {
-    const saved = storage().getItem(CHATS_KEY)
-    if (saved === null) return null
     const kept = JSON.parse(saved) as { pairing: string; chats: MobileChat[] }
     return kept.pairing === pairing ? kept.chats : null
   } catch {
-    // No storage, as in a private window: the list waits for the computer.
+    // A list this device cannot read waits for the computer too.
     return null
   }
 }
@@ -46,11 +47,7 @@ function savedChats(pairing: string): MobileChat[] | null {
  * Forget the app closed in the middle of.
  */
 export function dropKeptChats() {
-  try {
-    storage().removeItem(CHATS_KEY)
-  } catch {
-    // No storage, so no list was kept.
-  }
+  storage().remove(CHATS_KEY)
 }
 
 /**
@@ -203,11 +200,8 @@ export class PairedComputer {
           this.#listFailed = false
           this.#set({ error: null })
         }
-        try {
-          storage().setItem(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
-        } catch {
-          // No storage: the next launch reads the list from the computer.
-        }
+        // With no storage the save is lost, and the next launch reads the list from the computer.
+        storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
       },
       (err) => {
         if (request !== this.#lists || !(this.#view.held || this.#connected || !(err instanceof Unreachable))) return

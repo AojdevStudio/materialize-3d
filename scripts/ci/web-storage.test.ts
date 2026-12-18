@@ -1,0 +1,78 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+
+// A web storage call throws on a full quota (`QuotaExceededError`) and when the webview refuses storage
+// (`SecurityError`). Each throw that reached the UI broke it: consent that outlived a full quota and a consent sheet
+// stuck open (#472), and a blank Studio window (#473, fixed in #478). So the window reaches storage only through
+// `src/storage.ts`, whose calls never throw.
+//
+// The two pages' pre-paint theme scripts run before any module loads, so they cannot import the wrapper. Each of their
+// storage uses must sit inside a `try` block.
+
+const root = join(import.meta.dir, "../..");
+const wrapper = "src/storage.ts";
+const prePaint = ["index.html", "src/mobile/index.html"];
+
+const isTest = (file: string) => /\.(test|spec)\.[jt]sx?$/.test(file) || file.startsWith("src/tests/");
+
+const sources = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
+  .map((file) => join("src", file))
+  .filter((file) => /\.[jt]sx?$/.test(file) && !isTest(file) && file !== wrapper);
+
+const pages = [
+  ...prePaint,
+  ...readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
+    .map((file) => join("src", file))
+    .filter((file) => file.endsWith(".html") && !prePaint.includes(file)),
+];
+
+/** Each `localStorage` or `sessionStorage` identifier in `code`, with its line and whether a `try` block holds it. */
+function storageUses(name: string, code: string) {
+  const source = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true);
+  const uses: { line: number; guarded: boolean }[] = [];
+  const visit = (node: ts.Node, guarded: boolean) => {
+    if (ts.isIdentifier(node) && (node.text === "localStorage" || node.text === "sessionStorage")) {
+      uses.push({ line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, guarded });
+    }
+    ts.forEachChild(node, (child) =>
+      visit(child, guarded || (ts.isTryStatement(node) && child === node.tryBlock)),
+    );
+  };
+  visit(source, false);
+  return uses;
+}
+
+/** The inline scripts of an HTML page. A script with `src` loads a module, which the source scan covers. */
+const inlineScripts = (html: string) =>
+  [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+
+test("the scan reaches the app's source", () => {
+  expect(sources).toContain("src/studio/StudioApp.tsx");
+  expect(sources).toContain("src/mobile/remote.ts");
+  expect(sources).not.toContain("src/studio/theme.test.ts");
+  expect(storageUses("x.ts", "const a = localStorage.getItem('k') // sessionStorage")).toEqual([
+    { line: 1, guarded: false },
+  ]);
+  expect(storageUses("x.ts", "const p = { persistence: 'localStorage' }")).toEqual([]);
+  expect(storageUses("x.js", "try { localStorage.getItem('k') } catch {}")).toEqual([{ line: 1, guarded: true }]);
+});
+
+test(`only ${wrapper} touches web storage in the window's source`, () => {
+  const found = sources.flatMap((file) =>
+    storageUses(file, readFileSync(join(root, file), "utf8")).map(({ line }) => `${file}:${line}`),
+  );
+  expect(found).toEqual([]);
+});
+
+test("each pre-paint script holds its storage use in a try block", () => {
+  const found = pages.flatMap((file) =>
+    inlineScripts(readFileSync(join(root, file), "utf8")).flatMap((script, index) =>
+      storageUses(`${file}#${index}.js`, script)
+        .filter(({ guarded }) => !guarded || !prePaint.includes(file))
+        .map(({ line }) => `${file} script ${index + 1}, line ${line}`),
+    ),
+  );
+  expect(found).toEqual([]);
+});
