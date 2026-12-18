@@ -31,25 +31,30 @@ const pages = [
 
 const names = new Set(["localStorage", "sessionStorage"]);
 
-/** PostHog's config keys whose value names a storage type for PostHog itself. Such a value reaches no storage. */
+/** PostHog's config, whose storage-type keys name a storage for PostHog itself. Such a value reaches no storage. */
+const postHogConfig = "src/analytics/analytics.ts";
 const storageTypeKeys = new Set(["persistence", "opt_out_capturing_persistence_type"]);
+
+/** A storage-type setting in PostHog's config, such as `persistence: 'localStorage'`. */
+const isPostHogSetting = (node: ts.StringLiteralLike) =>
+  node.getSourceFile().fileName === postHogConfig &&
+  ts.isPropertyAssignment(node.parent) &&
+  node.parent.initializer === node &&
+  ts.isIdentifier(node.parent.name) &&
+  storageTypeKeys.has(node.parent.name.text);
 
 /**
  * Whether `node` names web storage: an identifier, or a string such as the key in `window['localStorage']` or
- * `Reflect.get(window, 'localStorage')`. Only a PostHog storage-type setting may hold the name as a string.
+ * `Reflect.get(window, 'localStorage')`. Only a storage-type setting in PostHog's config may hold the name as a string.
  */
 const namesStorage = (node: ts.Node) =>
   (ts.isIdentifier(node) && names.has(node.text)) ||
-  (ts.isStringLiteralLike(node) &&
-    names.has(node.text) &&
-    !(
-      ts.isPropertyAssignment(node.parent) &&
-      node.parent.initializer === node &&
-      ts.isIdentifier(node.parent.name) &&
-      storageTypeKeys.has(node.parent.name.text)
-    ));
+  (ts.isStringLiteralLike(node) && names.has(node.text) && !isPostHogSetting(node));
 
-/** Each use of `localStorage` or `sessionStorage` in `code`, with its line and whether a `try` block holds it. */
+/**
+ * Each use of `localStorage` or `sessionStorage` in `code`, with its line and whether a `catch` stops its throw. Only a
+ * `try` with a `catch` counts, and a function body starts unguarded, since it can run after its `try` ended.
+ */
 function storageUses(name: string, code: string) {
   const source = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true);
   const uses: { line: number; guarded: boolean }[] = [];
@@ -57,17 +62,18 @@ function storageUses(name: string, code: string) {
     if (namesStorage(node)) {
       uses.push({ line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, guarded });
     }
+    const inside = ts.isFunctionLike(node) ? false : guarded;
     ts.forEachChild(node, (child) =>
-      visit(child, guarded || (ts.isTryStatement(node) && child === node.tryBlock)),
+      visit(child, inside || (ts.isTryStatement(node) && node.catchClause !== undefined && child === node.tryBlock)),
     );
   };
   visit(source, false);
   return uses;
 }
 
-/** The inline scripts of an HTML page. A script with `src` loads a module, which the source scan covers. */
+/** The inline scripts of an HTML page, in any letter case. A script with `src` loads a module, which the source scan covers. */
 const inlineScripts = (html: string) =>
-  [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+  [...html.matchAll(/<script\b(?![^>]*\ssrc\s*=)[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((match) => match[1]);
 
 test("the scan reaches the app's source", () => {
   expect(sources).toContain("src/studio/StudioApp.tsx");
@@ -76,11 +82,16 @@ test("the scan reaches the app's source", () => {
   expect(storageUses("x.ts", "const a = localStorage.getItem('k') // sessionStorage")).toEqual([
     { line: 1, guarded: false },
   ]);
-  expect(storageUses("x.ts", "const p = { persistence: 'localStorage' }")).toEqual([]);
-  for (const reach of ["window['localStorage']", "Reflect.get(window, 'sessionStorage')", "const { ['localStorage']: s } = window", "window[`localStorage`]", "const o = { k: 'localStorage' }"]) {
+  expect(storageUses(postHogConfig, "posthog.init(k, { persistence: 'localStorage' })")).toEqual([]);
+  for (const reach of ["const p = { persistence: 'localStorage' }", "window['localStorage']", "Reflect.get(window, 'sessionStorage')", "const { ['localStorage']: s } = window", "window[`localStorage`]", "const o = { k: 'localStorage' }"]) {
     expect(storageUses("x.ts", reach)).toEqual([{ line: 1, guarded: false }]);
   }
   expect(storageUses("x.js", "try { localStorage.getItem('k') } catch {}")).toEqual([{ line: 1, guarded: true }]);
+  expect(storageUses("x.js", "try { localStorage.getItem('k') } finally {}")).toEqual([{ line: 1, guarded: false }]);
+  expect(storageUses("x.js", "let r; try { r = () => localStorage.getItem('k') } catch {} r()")).toEqual([
+    { line: 1, guarded: false },
+  ]);
+  expect(inlineScripts("<SCRIPT>a</SCRIPT><script data-src=x>b</script><script src=m.js></script>")).toEqual(["a", "b"]);
 });
 
 test(`only ${wrapper} touches web storage in the window's source`, () => {
