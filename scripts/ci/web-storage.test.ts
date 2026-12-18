@@ -31,16 +31,23 @@ const pages = [
 
 const names = new Set(["localStorage", "sessionStorage"]);
 
+/** PostHog's config keys whose value names a storage type for PostHog itself. Such a value reaches no storage. */
+const storageTypeKeys = new Set(["persistence", "opt_out_capturing_persistence_type"]);
+
 /**
- * Whether `node` names web storage: an identifier, or a string key such as `window['localStorage']` or
- * `Reflect.get(window, 'localStorage')`. A string that is a property's value, such as PostHog's
- * `persistence: 'localStorage'`, only names a storage type, so it does not count.
+ * Whether `node` names web storage: an identifier, or a string such as the key in `window['localStorage']` or
+ * `Reflect.get(window, 'localStorage')`. Only a PostHog storage-type setting may hold the name as a string.
  */
 const namesStorage = (node: ts.Node) =>
   (ts.isIdentifier(node) && names.has(node.text)) ||
   (ts.isStringLiteralLike(node) &&
     names.has(node.text) &&
-    !(ts.isPropertyAssignment(node.parent) && node.parent.initializer === node));
+    !(
+      ts.isPropertyAssignment(node.parent) &&
+      node.parent.initializer === node &&
+      ts.isIdentifier(node.parent.name) &&
+      storageTypeKeys.has(node.parent.name.text)
+    ));
 
 /** Each use of `localStorage` or `sessionStorage` in `code`, with its line and whether a `try` block holds it. */
 function storageUses(name: string, code: string) {
@@ -70,7 +77,7 @@ test("the scan reaches the app's source", () => {
     { line: 1, guarded: false },
   ]);
   expect(storageUses("x.ts", "const p = { persistence: 'localStorage' }")).toEqual([]);
-  for (const reach of ["window['localStorage']", "Reflect.get(window, 'sessionStorage')", "const { ['localStorage']: s } = window", "window[`localStorage`]"]) {
+  for (const reach of ["window['localStorage']", "Reflect.get(window, 'sessionStorage')", "const { ['localStorage']: s } = window", "window[`localStorage`]", "const o = { k: 'localStorage' }"]) {
     expect(storageUses("x.ts", reach)).toEqual([{ line: 1, guarded: false }]);
   }
   expect(storageUses("x.js", "try { localStorage.getItem('k') } catch {}")).toEqual([{ line: 1, guarded: true }]);
