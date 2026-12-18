@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { handlers, type Services } from '../src/methods'
 import type { ChatEntry, ChatView, MobileChat, MobilePairing, ModelFile, PairedDevice, StoredState } from '../src/protocol'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
 
@@ -318,8 +318,9 @@ describe('a paired device', () => {
       stall.release = answer
     }
     const stalled = async () => {
-      while (stall.release === undefined) await Bun.sleep(10)
-      return stall.release
+      let release: (() => void) | undefined
+      await eventually('the send has asked for the update gate', () => (release = stall.release) !== undefined)
+      return release as () => void
     }
     return { stall, hold, stalled }
   }
@@ -473,7 +474,7 @@ describe('a paired device', () => {
     const device = phone(base, token, project)
 
     expect((await device.send(await device.draft('please wait'))).status).toBe(200)
-    while (!existsSync(join(projects, project, 'started'))) await Bun.sleep(20)
+    await eventually("the turn's command has started", () => existsSync(join(projects, project, 'started')))
     const refused = await device.draft('make it red', [{ name: 'red.png', data: PNG }])
     const busy = await device.send(refused)
     expect([busy.status, await busy.json()]).toEqual([423, { error: 'The agent is still working on the last message.' }])
@@ -502,7 +503,7 @@ describe('a paired device', () => {
     const { token } = await pair(app, base)
     const device = phone(base, token, project)
     expect((await device.send(await device.draft('please wait'))).status).toBe(200)
-    while (!existsSync(join(projects, project, 'started'))) await Bun.sleep(20)
+    await eventually("the turn's command has started", () => existsSync(join(projects, project, 'started')))
     const refs = join(projects, project, 'refs')
     const found = (rev: number, name: string) => {
       mkdirSync(join(refs, `draft-${rev}`), { recursive: true })

@@ -8,7 +8,7 @@ import { AgentDoc, type ConversationId, createRegistry, defineDoc, type TaskId }
 import type { AppState, ChatEntry, ChatView, HandoffProgress, ModelChoice, Need, Project, Turn } from '../src/protocol'
 import { CATALOG, type Catalog } from '../src/offered'
 import { Store } from '../src/store'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
 type Where = ReturnType<typeof scratch>
@@ -120,7 +120,7 @@ describe('a new chat', () => {
     expect(replay.project).toMatchObject({ id: project.id, helper: null })
     expect(await projectIn(app, project.id)).toMatchObject({ helper: null })
     await app.quit()
-  })
+  }, 60_000)
 
   test('runs a chat send on the pair the window showed at Send, and leaves the saved roles to the pickers', async () => {
     const where = scratch()
@@ -132,7 +132,7 @@ describe('a new chat', () => {
     expect((await view(app, id)).turn).toMatchObject({ model: FAUX_B, helper: null })
     expect(await projectIn(app, id)).toMatchObject({ model: FAUX_A, helper: FAUX_B })
     await app.quit()
-  })
+  }, 60_000)
 
   test('sent again with a new helper, lets go of a retirement its chat recorded for the old one', async () => {
     const where = scratch()
@@ -182,7 +182,7 @@ describe('a new chat', () => {
     await answered(app, project.id, 'answered by faux-a')
     expect((await view(app, project.id)).turn).toMatchObject({ model: FAUX_A, helper: null })
     await app.quit()
-  })
+  }, 60_000)
 
   test('sent again, takes the Astra setting as saved when it accepts the turn, not when it started', async () => {
     const where = scratch()
@@ -291,7 +291,7 @@ describe('a pair', () => {
     expect(await app.call('agent.tools', { project: id })).toEqual(['read', 'write', 'edit', 'run', 'slice'])
     expect((await view(app, id)).turn).toMatchObject({ model: FAUX_A, helper: null, tools: ['read', 'write', 'edit', 'run', 'slice'] })
     await app.quit()
-  })
+  }, 60_000)
 
   // `answered` waits for each answer and has its own cap. A sidecar start, two turns, the helper's turn, and its tool
   // process took over 5 s together beside CPU burners, so the test's limit only caps a hang.
@@ -316,7 +316,7 @@ describe('a pair', () => {
     expect((await view(app, id)).turn).toMatchObject({ model: FAUX_A, helper: FAUX_B })
     expect(await app.call('agent.tools', { project: id })).toContain('helper')
     await app.quit()
-  })
+  }, 60_000)
 
   test('a start-screen send with the Astra switch off reads no ChatGPT login, so a slow Keychain never holds it', async () => {
     const where = scratch()
@@ -345,7 +345,7 @@ describe('a pair', () => {
     const first = await start(where, 'wait-then-helper')
     const id = await project(first, FAUX_A, FAUX_B)
     await first.sendDraft(id, 'go')
-    while (!existsSync(join(where.projects, id, 'started'))) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(join(where.projects, id, 'started')))
     await first.call('projects.setLead', { project: id, model: FAUX_B })
     await first.call('projects.setHelper', { project: id, model: FAUX_A })
     first.child.kill('SIGKILL')
@@ -380,7 +380,7 @@ describe('the helper call', () => {
     const child = call?.kind === 'tool' ? call.handoff?.conversation : undefined
     expect((await store.harness.snapshot(AgentDoc, child as ConversationId, BACKGROUND_CONTEXT))?.tools).toEqual(['read', 'write', 'edit', 'run'])
     await store.close()
-  })
+  }, 60_000)
 
   test("that fails gives the lead the failure, and its handoff names the task that owns the helper's conversation", async () => {
     const where = scratch()
@@ -397,7 +397,7 @@ describe('the helper call', () => {
     const owned = await store.harness.commit((tx) => tx.scanConversations({ ownerTaskId: Number(handoff?.task) as TaskId }, 5), BACKGROUND_CONTEXT)
     expect(owned.items.map((conversation) => conversation.id)).toEqual([handoff?.conversation as ConversationId])
     await store.close()
-  })
+  }, 60_000)
 })
 
 describe('a helper call that runs', () => {
@@ -441,13 +441,7 @@ describe('a helper call that runs', () => {
     const app = await start(where, 'two-helpers', { M3D_READ_GATE: gate })
     const id = await project(app, FAUX_A, FAUX_B)
     const folder = join(where.projects, id)
-    const exists = async (path: string, ms = 30_000) => {
-      const deadline = Date.now() + ms
-      while (!existsSync(path)) {
-        if (Date.now() > deadline) throw new Error(`no ${path} in time`)
-        await Bun.sleep(25)
-      }
-    }
+    const exists = (path: string, ms = 30_000) => eventually(`${path} appears`, () => existsSync(path), ms)
     const at = (file: string) => join(gate, file)
     const shows = (match: (handoffs: HandoffProgress[]) => boolean, ms?: number) =>
       app.until((e) => e.type === 'chat' && e.project === id && match(e.handoffs as HandoffProgress[]), ms)
@@ -459,7 +453,7 @@ describe('a helper call that runs', () => {
     writeFileSync(at('release-turn-1'), '')
     const [first] = (await shows((handoffs) => handoffs[0]?.steps === 1)).handoffs as [HandoffProgress]
     // The helper that went on is the one whose first step ran, and the file that step makes says which task it has.
-    while (!existsSync(join(folder, 'first')) && !existsSync(join(folder, 'firstB'))) await Bun.sleep(25)
+    await eventually('one helper has run its first step', () => existsSync(join(folder, 'first')) || existsSync(join(folder, 'firstB')))
     const own = existsSync(join(folder, 'first')) ? { next: 'next', second: 'second', other: 'nextB' } : { next: 'nextB', second: 'secondB', other: 'next' }
     // Its next step wakes its own watch. Each read of that watch is held once it took its place in the order of reads,
     // and the last, which comes after the step's commits all landed, finds only this helper.
