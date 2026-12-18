@@ -189,7 +189,7 @@ describe('a paired device', () => {
     expect((await as(base, token)(`/chats/${project}`)).status).toBe(401)
     expect((await as(base, token)('/computer')).status).toBe(401)
     await app.quit()
-  })
+  }, 60_000)
 
   test('reaches no sign-in, setting, or window method, and hears only chat events', async () => {
     const { app, base, projects } = await start(forwarding)
@@ -219,7 +219,7 @@ describe('a paired device', () => {
       expect(await answer.text()).not.toContain(MARKER)
     }
     await app.quit()
-  })
+  }, 60_000)
 
   test('pairs, reads, drafts with a picture, sends once, changes both roles, and reads a model file', async () => {
     const { app, base, projects } = await start(forwarding)
@@ -562,7 +562,7 @@ describe('a paired device', () => {
       expect([path, answer.status, await answer.json()]).toEqual([path, 404, { error: `${project} is not a chat folder here` }])
     }
     await app.quit()
-  })
+  }, 60_000)
 
   test('changes neither role when one of them is refused', async () => {
     const { app, base } = await start(forwarding)

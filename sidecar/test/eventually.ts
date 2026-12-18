@@ -3,12 +3,19 @@
  * for a fixed time, so a slow machine makes it slower but not red. This cap catches a hang only, so the test that waits
  * passes its own limit above it. scripts/ci/test-waits.test.ts holds every sidecar test to both.
  *
- * It lives apart from ./sidecar, which compiles the sidecar when it loads, so a test that never starts one can wait too.
+ * An async `ready` that never settles still fails at the deadline. It lives apart from ./sidecar, which compiles the
+ * sidecar when it loads, so a test that never starts one can wait too.
  */
 export async function eventually(what: string, ready: () => boolean | Promise<boolean>, ms = 15_000): Promise<void> {
   const deadline = Date.now() + ms
-  while (!(await ready())) {
-    if (Date.now() > deadline) throw new Error(`timed out after ${ms / 1000} s waiting until ${what}`)
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), Math.max(0, deadline - Date.now()))
+    })
+    const held = await Promise.race([ready(), late]).finally(() => clearTimeout(timer))
+    if (held) return
+    if (Date.now() >= deadline) throw new Error(`timed out after ${ms / 1000} s waiting until ${what}`)
     await Bun.sleep(25)
   }
 }

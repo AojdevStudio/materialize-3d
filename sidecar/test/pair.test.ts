@@ -164,7 +164,7 @@ describe('a new chat', () => {
     expect(await projectIn(app, project.id)).toMatchObject({ helper: null })
     expect((await view(app, project.id)).turn).toMatchObject({ model: FAUX_A, helper: null })
     await app.quit()
-  })
+  }, 60_000)
 
   test('sent again after its first try never went out, takes the defaults saved since for the roles it leaves out', async () => {
     const where = scratch()
@@ -239,7 +239,7 @@ describe('a new chat', () => {
     expect(sent.project).toMatchObject({ helper: FAUX_B, roles: 2 })
     expect(await projectIn(app, project.id)).toMatchObject({ helper: FAUX_B, roles: 2 })
     await app.quit()
-  })
+  }, 60_000)
 })
 
 // A send carries only the roles picked in the window whose save it had not heard back from, and runs every other role
@@ -362,7 +362,7 @@ describe('a pair', () => {
     expect(after.turn).toMatchObject({ model: FAUX_B, helper: FAUX_A })
     expect(answers(after.entries).at(-1)?.model).toEqual(FAUX_B)
     await second.quit()
-  }, 60_000)
+  }, 120_000)
 })
 
 describe('the helper call', () => {
@@ -453,7 +453,7 @@ describe('a helper call that runs', () => {
     writeFileSync(at('release-turn-1'), '')
     const [first] = (await shows((handoffs) => handoffs[0]?.steps === 1)).handoffs as [HandoffProgress]
     // The helper that went on is the one whose first step ran, and the file that step makes says which task it has.
-    await eventually('one helper has run its first step', () => existsSync(join(folder, 'first')) || existsSync(join(folder, 'firstB')))
+    await eventually('one helper has run its first step', () => existsSync(join(folder, 'first')) || existsSync(join(folder, 'firstB')), 30_000)
     const own = existsSync(join(folder, 'first')) ? { next: 'next', second: 'second', other: 'nextB' } : { next: 'nextB', second: 'secondB', other: 'next' }
     // Its next step wakes its own watch. Each read of that watch is held once it took its place in the order of reads,
     // and the last, which comes after the step's commits all landed, finds only this helper.
@@ -553,7 +553,7 @@ describe('chats from before pairs', () => {
     expect((await view(second, id)).turn).toMatchObject({ model: OPUS, helper: ASTRA, tools: ['read', 'write', 'edit', 'run', 'slice', 'helper'] })
     expect(await second.call('agent.tools', { project: id })).toContain('helper')
     await second.quit()
-  })
+  }, 60_000)
 
   test('from before each chat had its own helper control, keep only the helper the Astra switch let them run', async () => {
     for (const [astra, runs] of [

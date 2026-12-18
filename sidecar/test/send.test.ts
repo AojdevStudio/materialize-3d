@@ -203,5 +203,5 @@ describe('a send from a project', () => {
     expect((await asked(app, project))[1]?.images).toEqual([`refs/draft-${rev}/photo.jpg`, `refs/draft-${rev}/photo-2.jpg`])
     expect((await drafts(app))[project]).toBeUndefined()
     await app.quit()
-  }, 30_000)
+  }, 60_000)
 })

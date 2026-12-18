@@ -137,7 +137,7 @@ describe('the slice tool', () => {
     )
     expect(asked.map((request) => request.printer)).toEqual([p2s, p2s])
     await second.quit()
-  }, 30_000)
+  }, 60_000)
 })
 
 describe('the run tool', () => {
@@ -163,7 +163,7 @@ describe('the run tool', () => {
     await Bun.sleep(2500)
     expect(existsSync(join(where.projects, project, 'finished'))).toBe(false)
     await app.quit()
-  }, 20_000)
+  }, 60_000)
 
   test('ends with its sidecar, so a command a crash cut off never runs on beside the rerun', async () => {
     const where = scratch()
@@ -192,7 +192,7 @@ describe('the run tool', () => {
     expect(readFileSync(join(where.projects, project, 'ran.log'), 'utf8')).toBe('ran\n')
     expect((await toolResults(second, project))[0]).toMatchObject({ name: 'run', failed: false, text: 'exit code 0\nmeasured-value=42\n' })
     await second.quit()
-  }, 30_000)
+  }, 60_000)
 })
 
 describe('the check before a send', () => {
@@ -489,7 +489,7 @@ describe('a restart', () => {
     const waiting = await second.until((event) => event.type === 'chat' && event.waiting !== null, resumedErrorWait)
     expect(waiting).toMatchObject({ project, running: false, waiting: { kind: 'error', fix: 'Try again' } })
     await second.quit()
-  }, resumedErrorWait + 15_000)
+  }, resumedErrorWait + 30_000)
 
   test('after an update, a turn that waited on a sign-in from the old version waits for the person to go on', async () => {
     const where = scratch()
@@ -505,7 +505,7 @@ describe('a restart', () => {
     const view = (await second.call('chat.open', { project })) as ChatView
     expect(view.waiting).toEqual({ kind: 'error', detail: 'Materialize 3D was updated to 2.0.0 while this turn ran.', fix: 'Go on' })
     await second.quit()
-  })
+  }, 60_000)
 
   test('after an update stops a turn that ran on the old version, until the person goes on with the new one', async () => {
     const where = scratch()

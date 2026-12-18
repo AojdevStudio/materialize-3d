@@ -10,8 +10,11 @@ import ts from "typescript";
 const root = join(import.meta.dir, "../..");
 const dir = "sidecar/test";
 const helper = `${dir}/eventually.ts`;
-/** The waits that can run past bun's default limit. A same-file function that calls one waits too. */
-const waits = ["eventually", "answered"];
+/**
+ * The waits that can run past bun's default limit: `eventually`, a file's `answered`, and the `.until` method of a
+ * sidecar or event stream, each capped at 15 s or more. A same-file function that calls one waits too.
+ */
+const waits = ["eventually", "answered", ".until"];
 
 const files = readdirSync(join(root, dir))
   .filter((file) => file.endsWith(".test.ts"))
@@ -35,9 +38,15 @@ const isSleep = (node: ts.Node) =>
 const isLoop = (node: ts.Node): node is ts.IterationStatement =>
   ts.isWhileStatement(node) || ts.isDoStatement(node) || ts.isForStatement(node);
 
-/** The callee's name for `name(...)`, else undefined. */
+/** The callee's name: `name` for `name(...)`, `.name` for `object.name(...)`, else undefined. */
 const called = (node: ts.Node) =>
-  ts.isCallExpression(node) && ts.isIdentifier(node.expression) ? node.expression.text : undefined;
+  !ts.isCallExpression(node)
+    ? undefined
+    : ts.isIdentifier(node.expression)
+      ? node.expression.text
+      : ts.isPropertyAccessExpression(node.expression)
+        ? `.${node.expression.name.text}`
+        : undefined;
 
 /** Every name in `source` that waits: the shared waits, and each same-file function that calls one, at any depth. */
 function waiting(source: ts.SourceFile): Set<string> {

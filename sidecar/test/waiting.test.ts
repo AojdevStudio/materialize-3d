@@ -75,7 +75,7 @@ describe('a turn whose provider is not signed in', () => {
     expect(view.entries.map((entry) => entry.kind)).toEqual(['user', 'assistant'])
     await second.quit()
     proxy.stop()
-  })
+  }, 60_000)
 
   test('a request refused after a newer login was saved goes on with that login, without waiting', async () => {
     const release = Promise.withResolvers<void>()
@@ -193,7 +193,7 @@ describe('a turn whose provider is not signed in', () => {
     expect((answered.entries as ChatEntry[]).find((entry) => entry.kind === 'assistant')).toMatchObject({ text: 'Hello after the slow read' })
     await app.quit()
     proxy.stop()
-  }, 20_000)
+  }, 60_000)
 
   test('a stopped turn that waited on a sign-in stays stopped when the person signs in', async () => {
     const proxy = anthropicProxy('never')

@@ -86,7 +86,7 @@ describe('a send', () => {
     writeFileSync(join(where.projects, project, 'go'), '')
     await answered(app, project, 'answered by faux-a')
     await app.quit()
-  }, 30_000)
+  }, 60_000)
 })
 
 describe('a restart', () => {
@@ -137,7 +137,7 @@ describe('a crash mid-turn', () => {
     expect(view.entries.map((entry) => entry.kind)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant'])
     expect(view.running).toBe(false)
     await reopened.quit()
-  }, 20_000)
+  }, 60_000)
 })
 
 describe('a quit mid-turn', () => {
@@ -164,7 +164,7 @@ describe('a quit mid-turn', () => {
     expect(results).toEqual(['exit code 0', 'exit code 0'])
     expect(view.running).toBe(false)
     await reopened.quit()
-  }, 20_000)
+  }, 60_000)
 })
 
 describe("a project's model", () => {
@@ -183,7 +183,7 @@ describe("a project's model", () => {
     await answered(app, project, 'answered by faux-b')
     expect(((await app.call('chat.open', { project })) as ChatView).turn?.model.modelId).toBe('faux-b')
     await app.quit()
-  }, 30_000)
+  }, 60_000)
 })
 
 describe('the agent', () => {
@@ -199,7 +199,7 @@ describe('the agent', () => {
     expect(read).toMatchObject({ kind: 'tool', name: 'read', failed: true })
     expect(read?.kind === 'tool' && read.text).toContain('outside the project folder')
     await app.quit()
-  }, 30_000)
+  }, 60_000)
 
   test('says how long each step it ran took', async () => {
     const where = scratch()
@@ -210,5 +210,5 @@ describe('the agent', () => {
     const view = (await app.call('chat.open', { project })) as ChatView
     expect(view.entries.find((entry) => entry.kind === 'tool')).toMatchObject({ kind: 'tool', durationMs: expect.any(Number) })
     await app.quit()
-  }, 30_000)
+  }, 60_000)
 })
