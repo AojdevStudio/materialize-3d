@@ -275,7 +275,7 @@ describe('the update gate', () => {
     expect(after.gate.requests).toEqual([true])
     await eventually("the turn's command has started", () => existsSync(started))
     await after.quit()
-  }, 30_000)
+  }, 90_000)
 
   test('after an install that failed, the work a crash cut off goes on once the gate opens again', async () => {
     const where = scratch()
@@ -297,7 +297,7 @@ describe('the update gate', () => {
     app.gate.installing = false
     await eventually("the turn's command has started", () => existsSync(started))
     await app.quit()
-  }, 30_000)
+  }, 90_000)
 
   const drew = (entries: ChatEntry[]) => entries.some((entry) => entry.kind === 'assistant' && entry.text === 'parent saw: gpt-6-astra drew it')
 

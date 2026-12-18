@@ -73,7 +73,10 @@ function waiting(source: ts.SourceFile): Set<string> {
   return names;
 }
 
-/** `test(...)`, `it(...)`, `test.each(...)(...)`, `test.skipIf(...)(...)`: a call whose callee starts at test or it. */
+/**
+ * `test(...)`, `it(...)`, `test.each(...)(...)`, `test.skipIf(...)(...)`: a call whose callee starts at test or it, and
+ * whose callback is written inline or named.
+ */
 function isTest(node: ts.Node): node is ts.CallExpression {
   if (!ts.isCallExpression(node)) return false;
   let callee: ts.Expression = node.expression;
@@ -83,15 +86,20 @@ function isTest(node: ts.Node): node is ts.CallExpression {
     ts.isIdentifier(callee) &&
     (callee.text === "test" || callee.text === "it") &&
     body !== undefined &&
-    (ts.isArrowFunction(body) || ts.isFunctionExpression(body))
+    (ts.isArrowFunction(body) || ts.isFunctionExpression(body) || ts.isIdentifier(body))
   );
 }
+
+/** Whether a test's callback waits: an inline one that calls a wait, or a named one that is a wait. */
+const waitsIn = (body: ts.Node, names: Set<string>) =>
+  ts.isIdentifier(body) ? names.has(body.text) : nodes(body).some((node) => names.has(called(node) ?? ""));
 
 test(`a sidecar test polls only through eventually in ${helper}`, () => {
   expect(files.length).toBeGreaterThan(0);
   const offenders = files.flatMap(({ source }) =>
     nodes(source)
-      .filter((node) => isLoop(node) && nodes(node.statement).some(isSleep))
+      // The whole loop counts: a sleep in a `for` loop's condition or step polls too.
+      .filter((node) => isLoop(node) && nodes(node).some(isSleep))
       .map((node) => `${where(source, node)}: ${firstLine(node)}`),
   );
   expect(offenders).toEqual([]);
@@ -102,7 +110,7 @@ test("a sidecar test that waits for work passes its own limit", () => {
     const names = waiting(source);
     return nodes(source)
       .filter(isTest)
-      .filter((call) => call.arguments.length < 3 && nodes(call.arguments[1]).some((node) => names.has(called(node) ?? "")))
+      .filter((call) => call.arguments.length < 3 && waitsIn(call.arguments[1], names))
       .map((call) => `${where(source, call)}: ${firstLine(call)}`);
   });
   expect(offenders).toEqual([]);
