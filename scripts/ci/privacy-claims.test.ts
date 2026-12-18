@@ -14,11 +14,18 @@ import { ALLOWED_PROPERTIES, FEATURES, SCREENS } from '../../src/analytics/field
 const root = join(import.meta.dir, '../..')
 const read = (path: string) => Bun.file(join(root, path)).text()
 
-/** The visible text of the privacy page's main element, with the JSX tags gone and runs of white space as one space. */
+/**
+ * The visible text of the privacy page's main element: JSX comments and tags gone, runs of white space as one space.
+ * A comment renders nothing, so a phrase kept only in one must not count as on the page.
+ */
 function pageText(source: string): string {
   const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(source)
   if (main === null) throw new Error('site/src/privacy.tsx has no <main> element')
-  return main[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  return main[1]
+    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 /** The phrase on the page that tells a reader each event property exists. Every name in ALLOWED_PROPERTIES needs one. */
@@ -56,13 +63,21 @@ function unmatched(names: readonly string[], phrases: Record<string, string>, te
   return [...missing, ...stale]
 }
 
-/** Code that opens the camera on iOS: the barcode plugin's scan, and a file input, which offers Take Photo. */
-const CAMERA_PATTERNS = { 'scan(': /\bscan\(/g, 'type="file"': /type="file"/g, getUserMedia: /getUserMedia/g, 'capture=': /\bcapture=/g }
+/**
+ * Code that opens the camera on iOS: the barcode plugin's scan, and a file input, which offers Take Photo. A file input
+ * counts in any spelling: `type="file"`, `type='file'`, `type={"file"}`, `type: 'file'`, or `input.type = 'file'`.
+ */
+const CAMERA_PATTERNS = {
+  'scan(': /\bscan\(/g,
+  'file input': /\btype\s*[=:]\s*\{?\s*(["'`])file\1/g,
+  getUserMedia: /getUserMedia/g,
+  capture: /\bcapture\s*[=:]/g,
+}
 
 /** The camera uses the page names, and the entry points in src/mobile that each one covers. */
 const CAMERA_USES = {
-  'uses the camera to scan the pairing code your computer shows': ['src/mobile/MobileApp.tsx scan(', 'src/mobile/MobileApp.tsx type="file"'],
-  'and to take a photo you add to a message': ['src/mobile/ChatScreen.tsx type="file"'],
+  'uses the camera to scan the pairing code your computer shows': ['src/mobile/MobileApp.tsx scan(', 'src/mobile/MobileApp.tsx file input'],
+  'and to take a photo you add to a message': ['src/mobile/ChatScreen.tsx file input'],
 }
 
 /** Each camera entry point in the given files, as `<file> <pattern>`, once per occurrence. */
