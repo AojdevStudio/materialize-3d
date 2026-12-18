@@ -33,10 +33,10 @@ Preconditions:
 
 ### Privacy claims walk
 
-Walk this when `scripts/ci/privacy-claims.test.ts` fails on a hash, when a PR changes `site/src/privacy.tsx` or `site/privacy.html`, or when a PR adds a network call, a stored value, an event, or a camera use to either app. The check catches a usage data field, screen, or feature with no phrase on the page, a camera entry point in `src/mobile` the page does not name, two iOS camera usage strings that differ, and a change to a file in `scripts/ci/privacy-claims.sha256`. It cannot catch a claim that is false when it is written, such as "at most one event after Off" in #472. Only this walk does.
+Walk this when `scripts/ci/privacy-claims.test.ts` fails on a hash, when a PR changes `site/src/privacy.tsx` or `site/privacy.html`, when a PR adds a script, a font host, a form, or a stored value to the site, or when a PR adds a network call, a stored value, an event, or a camera use to either app. The check catches a usage data field, screen, or feature with no phrase on the page, a camera entry point in `src/mobile` the page does not name, two iOS camera usage strings that differ, and a change to a file in `scripts/ci/privacy-claims.sha256`. It cannot catch a claim that is false when it is written, such as "at most one event after Off" in #472. Only this walk does.
 
 1. Run `bun test scripts/ci/privacy-claims.test.ts` from the repository root. A hash failure names the changed files.
-2. For each changed file, find the rows below that name it. Read each claim against the change, and run the check or recipe in its row.
+2. For each changed file, find the rows below that name it. Read each claim against the change, and run the check or recipe in its row. When the page itself changed, read every added or changed sentence, find the row for its claim whatever file that row names, and add a row when none fits. A new claim that the code does not hold, such as "at most one event after Off", passes every check here.
 3. If a claim no longer holds, change the code or the page. A change to the page copy is user-visible: it needs its own PR with a screenshot, and `site/tests/site.spec.ts` must match the new copy.
 4. Record the new hashes with the command the failure prints, and run the check again.
 

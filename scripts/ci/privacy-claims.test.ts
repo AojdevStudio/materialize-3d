@@ -66,7 +66,8 @@ function unmatched(names: readonly string[], phrases: Record<string, string>, te
 /**
  * Code that opens the camera on iOS: the barcode plugin's scan, and a file input, which offers Take Photo. A file input
  * counts in any spelling: `type="file"`, `type='file'`, `type={"file"}`, `type: 'file'`, `input.type = 'file'`, or
- * `input.setAttribute('type', 'file')`.
+ * `input.setAttribute('type', 'file')`. These read the source, not a running app: a type built at run time, such as
+ * `type={kind}`, is not seen. The pins on the files that hold camera code cover that case.
  */
 const CAMERA_PATTERNS = {
   'scan(': /\bscan\(/g,
@@ -81,11 +82,16 @@ const CAMERA_USES = {
   'and to take a photo you add to a message': ['src/mobile/ChatScreen.tsx file input'],
 }
 
-/** Each camera entry point in the given files, as `<file> <pattern>`, once per occurrence. */
+// Bun's transpiler drops comments and prints code one way (`scan (` as `scan(`, JSX props as `type: "file"`), so the
+// patterns read only code, and a comment that mentions a camera call adds no entry point.
+const transpiler = new Bun.Transpiler({ loader: 'tsx', deadCodeElimination: false, trimUnusedImports: false })
+
+/** Each camera entry point in the given files, as `<file> <pattern>`, once per occurrence in the code. */
 function cameraEntryPoints(files: Record<string, string>): string[] {
-  return Object.entries(files).flatMap(([file, source]) =>
-    Object.entries(CAMERA_PATTERNS).flatMap(([name, pattern]) => (source.match(pattern) ?? []).map(() => `${file} ${name}`)),
-  )
+  return Object.entries(files).flatMap(([file, source]) => {
+    const code = transpiler.transformSync(source)
+    return Object.entries(CAMERA_PATTERNS).flatMap(([name, pattern]) => (code.match(pattern) ?? []).map(() => `${file} ${name}`))
+  })
 }
 
 async function mobileSources(): Promise<Record<string, string>> {
