@@ -4,6 +4,18 @@ import { ENTRY } from './bundle'
 type Message = Record<string, unknown>
 
 /**
+ * Waits until `ready` holds, or fails after `ms` and names the step that never came. A test waits for the work, never
+ * for a fixed time, so a slow machine makes it slower but not red. This cap catches a hang only.
+ */
+export async function eventually(what: string, ready: () => boolean, ms = 15_000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error(`timed out after ${ms / 1000} s waiting until ${what}`)
+    await Bun.sleep(25)
+  }
+}
+
+/**
  * The sidecar as Rust runs it: a child process spoken to over stdin and stdout, one JSON object per line. The test
  * plays Rust. Like Rust, it reads stdout all the time, since the sidecar stops when no one drains it. It answers the
  * sidecar's Keychain requests from `keychain`, which stands in for the macOS Keychain, and its update-gate requests,

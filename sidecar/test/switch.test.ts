@@ -6,7 +6,7 @@ import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { createRegistry } from '@earendil-works/pi-durable'
 import type { ChatEntry, ChatView } from '../src/protocol'
 import { Store } from '../src/store'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 const LEGACY = join(import.meta.dir, 'fixtures', 'legacy')
 
@@ -220,6 +220,8 @@ describe('the update gate', () => {
     return { data: join(dir, 'state'), projects: join(dir, 'projects'), env: { PATH: `${bin}:${process.env.PATH}` } }
   }
 
+  // Each step waits for its work and has its own cap. A sidecar start, a turn, and its tool process took over 5 s
+  // together beside CPU burners, so the test's limit only caps a hang, as in the tests below.
   test('holds the pass from before a turn commits until its work is done, and a send is refused while an update installs', async () => {
     const where = scratch()
     const app = spawnSidecar(where.data, where.projects, new Map(), { script: 'models', env: where.env })
@@ -230,11 +232,11 @@ describe('the update gate', () => {
     const { project } = await app.sendDraft('new', 'please wait')
     expect(app.gate.requests).toEqual([true])
     const started = join(where.projects, project, 'started')
-    while (!existsSync(started)) await Bun.sleep(25)
+    await eventually("the turn's tool started", () => existsSync(started))
     expect(app.gate.requests).toEqual([true])
     writeFileSync(join(where.projects, project, 'go'), '')
     await app.until((event) => event.type === 'chat' && (event.entries as ChatEntry[]).some((entry) => entry.kind === 'assistant'))
-    while (app.gate.requests.at(-1) !== false) await Bun.sleep(25)
+    await eventually('the sidecar gave the pass back', () => app.gate.requests.at(-1) === false)
     expect(app.gate.requests).toEqual([true, false])
 
     app.gate.installing = true
@@ -244,7 +246,7 @@ describe('the update gate', () => {
     expect(view.entries.filter((entry) => entry.kind === 'user')).toHaveLength(1)
     expect(((await app.call('state.get')) as { drafts: Record<string, unknown> }).drafts[project]).toMatchObject({ text: 'make it red', attachments: [] })
     await app.quit()
-  })
+  }, 30_000)
 
   test('after a crash, the sidecar holds the pass before the cut-off work resumes, and leaves the work alone while an update installs', async () => {
     const where = scratch()

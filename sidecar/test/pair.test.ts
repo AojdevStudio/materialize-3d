@@ -293,6 +293,8 @@ describe('a pair', () => {
     await app.quit()
   })
 
+  // `answered` waits for each answer and has its own cap. A sidecar start, two turns, the helper's turn, and its tool
+  // process took over 5 s together beside CPU burners, so the test's limit only caps a hang.
   test('can hold the same model in both roles: the helper runs, and its answer reaches the lead', async () => {
     const where = scratch()
     const app = await start(where, 'helper')
@@ -302,7 +304,7 @@ describe('a pair', () => {
     expect(readFileSync(join(where.projects, id, 'helper.txt'), 'utf8')).toBe('faux-a\n')
     expect((await view(app, id)).turn).toMatchObject({ model: FAUX_A, helper: FAUX_A })
     await app.quit()
-  })
+  }, 60_000)
 
   test("runs the chat's own helper whatever the Settings Astra switch says, which picks only a new chat's default", async () => {
     const where = scratch()
