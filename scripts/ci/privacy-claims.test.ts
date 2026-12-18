@@ -65,11 +65,12 @@ function unmatched(names: readonly string[], phrases: Record<string, string>, te
 
 /**
  * Code that opens the camera on iOS: the barcode plugin's scan, and a file input, which offers Take Photo. A file input
- * counts in any spelling: `type="file"`, `type='file'`, `type={"file"}`, `type: 'file'`, or `input.type = 'file'`.
+ * counts in any spelling: `type="file"`, `type='file'`, `type={"file"}`, `type: 'file'`, `input.type = 'file'`, or
+ * `input.setAttribute('type', 'file')`.
  */
 const CAMERA_PATTERNS = {
   'scan(': /\bscan\(/g,
-  'file input': /\btype\s*[=:]\s*\{?\s*(["'`])file\1/g,
+  'file input': /\btype\s*[=:]\s*\{?\s*(["'`])file\1|\bsetAttribute\(\s*(["'`])type\2\s*,\s*(["'`])file\3/g,
   getUserMedia: /getUserMedia/g,
   capture: /\bcapture\s*[=:]/g,
 }
