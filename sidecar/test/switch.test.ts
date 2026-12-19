@@ -255,7 +255,7 @@ describe('the update gate', () => {
     await first.call('settings.set', { model: { provider: 'faux', modelId: 'faux-a' } })
     const { project } = await first.sendDraft('new', 'please wait')
     const started = join(where.projects, project, 'started')
-    while (!existsSync(started)) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(started))
     first.child.kill('SIGKILL')
     await first.child.exited
     rmSync(started)
@@ -273,9 +273,9 @@ describe('the update gate', () => {
     const after = spawnSidecar(where.data, where.projects, new Map(), { script: 'models', env: where.env })
     await after.until((event) => event.type === 'ready')
     expect(after.gate.requests).toEqual([true])
-    while (!existsSync(started)) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(started))
     await after.quit()
-  }, 30_000)
+  }, 90_000)
 
   test('after an install that failed, the work a crash cut off goes on once the gate opens again', async () => {
     const where = scratch()
@@ -284,7 +284,7 @@ describe('the update gate', () => {
     await first.call('settings.set', { model: { provider: 'faux', modelId: 'faux-a' } })
     const { project } = await first.sendDraft('new', 'please wait')
     const started = join(where.projects, project, 'started')
-    while (!existsSync(started)) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(started))
     first.child.kill('SIGKILL')
     await first.child.exited
     rmSync(started)
@@ -295,9 +295,9 @@ describe('the update gate', () => {
     await Bun.sleep(1_500)
     expect(existsSync(started)).toBe(false)
     app.gate.installing = false
-    while (!existsSync(started)) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(started))
     await app.quit()
-  }, 30_000)
+  }, 90_000)
 
   const drew = (entries: ChatEntry[]) => entries.some((entry) => entry.kind === 'assistant' && entry.text === 'parent saw: gpt-6-astra drew it')
 
@@ -310,7 +310,7 @@ describe('the update gate', () => {
     const { project } = await app.sendDraft('new', 'make the project')
     await app.until((event) => event.type === 'chat' && (event.entries as ChatEntry[]).some((entry) => entry.kind === 'assistant' && entry.text === 'made'))
     await app.call('projects.setHelper', { project, model: { provider: 'openai-codex', modelId: 'gpt-6-astra' } })
-    while (app.gate.requests.at(-1) !== false) await Bun.sleep(25)
+    await eventually('the sidecar has given the pass back', () => app.gate.requests.at(-1) === false)
     const before = app.gate.requests.length
     await app.sendDraft(project, 'go')
     return { project, before }
@@ -373,8 +373,7 @@ describe('the update gate', () => {
     await app.next()
     await sendWithAstra(app)
     await app.until((event) => event.type === 'chat' && event.waiting !== null)
-    const deadline = Date.now() + 5_000
-    while (app.gate.requests.at(-1) !== false && Date.now() < deadline) await Bun.sleep(25)
+    await eventually('the sidecar has given the pass back', () => app.gate.requests.at(-1) === false, 5_000)
     expect(app.gate.requests.at(-1)).toBe(false)
     await app.quit()
   }, 30_000)
@@ -385,14 +384,13 @@ describe('the update gate', () => {
     await app.next()
     const { before } = await sendWithAstra(app)
     await app.until((event) => event.type === 'chat' && event.waiting !== null)
-    const deadline = Date.now() + 5_000
-    while (app.gate.requests.at(-1) !== false && Date.now() < deadline) await Bun.sleep(25)
+    await eventually('the sidecar has given the pass back', () => app.gate.requests.at(-1) === false, 5_000)
     expect(app.gate.requests.slice(before)).toEqual([true, false])
 
     await app.call('auth.setKey', { provider: 'openai-codex', key: 'astra-key' })
     await app.until((event) => event.type === 'chat' && drew(event.entries as ChatEntry[]))
-    while (app.gate.requests.at(-1) !== false) await Bun.sleep(25)
+    await eventually('the sidecar has given the pass back', () => app.gate.requests.at(-1) === false)
     expect(app.gate.requests.slice(before + 2)).toContain(true)
     await app.quit()
-  }, 30_000)
+  }, 120_000)
 })

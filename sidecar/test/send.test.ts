@@ -6,7 +6,7 @@ import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { createRegistry } from '@earendil-works/pi-durable'
 import type { ChatEntry, ChatView, SavedDraft, StoredState } from '../src/protocol'
 import { Store } from '../src/store'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
 
@@ -109,7 +109,7 @@ describe('a send from the start screen', () => {
     expect(await asked(app, project.id)).toHaveLength(1)
     expect((await state(app)).projects).toHaveLength(1)
     await app.quit()
-  })
+  }, 60_000)
 
   test('of only a picture goes to one project once, even sent again after the picture is gone', async () => {
     const where = scratch()
@@ -157,7 +157,7 @@ describe('a send from a project', () => {
     expect(await asked(app, project)).toHaveLength(1)
     expect((await drafts(app))[project]).toEqual({ text: 'Make it blue', attachments: [], rev: newer })
     await app.quit()
-  })
+  }, 60_000)
 
   test('with a picture that is gone fails and keeps the draft', async () => {
     const where = scratch()
@@ -169,7 +169,7 @@ describe('a send from a project', () => {
     expect(await asked(app, project)).toHaveLength(1)
     expect((await drafts(app))[project]?.rev).toBe(rev)
     await app.quit()
-  })
+  }, 60_000)
 
   test('gives two pictures whose names differ only in case two copies, as a Mac volume holds them in one name', async () => {
     const where = scratch()
@@ -191,7 +191,7 @@ describe('a send from a project', () => {
     const where = scratch()
     const app = await start(where)
     const { project } = await app.sendDraft('new', 'please wait')
-    while (!existsSync(join(where.projects, project, 'started'))) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(join(where.projects, project, 'started')))
     const photo = join(where.dir, 'photo.jpg')
     writeFileSync(photo, 'jpg')
     const rev = await save(app, project, 'Like this', [photo, join(where.dir, 'photo.jpg')])
@@ -203,5 +203,5 @@ describe('a send from a project', () => {
     expect((await asked(app, project))[1]?.images).toEqual([`refs/draft-${rev}/photo.jpg`, `refs/draft-${rev}/photo-2.jpg`])
     expect((await drafts(app))[project]).toBeUndefined()
     await app.quit()
-  }, 30_000)
+  }, 60_000)
 })

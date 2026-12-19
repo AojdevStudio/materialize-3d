@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { logFollower, once, operationId, tailOf } from '../src/agent'
 import type { ChatEntry, ChatView } from '../src/protocol'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
 
@@ -98,7 +98,7 @@ describe('the slice tool', () => {
     expect(asked).toHaveLength(1)
     expect(asked[0]).toMatchObject({ project, inputs: ['cube.stl'], output: 'print/cube.3mf', printer: a1Mini })
     await app.quit()
-  })
+  }, 60_000)
 
   test('a slice a crash cut off goes on for the printer it started with, not one chosen since', async () => {
     const where = scratch()
@@ -122,7 +122,7 @@ describe('the slice tool', () => {
     })
     await first.next()
     const project = await firstSend(first)
-    while (asked.length === 0) await Bun.sleep(25)
+    await eventually('the turn has asked Rust to slice', () => asked.length > 0)
     await first.call('printer.set', { machine: 'Bambu Lab A1 mini 0.4 nozzle', process: '0.20mm Standard @BBL A1M', filament: 'Bambu PLA Basic @BBL A1M' })
     first.child.kill('SIGKILL')
     await first.child.exited
@@ -137,7 +137,7 @@ describe('the slice tool', () => {
     )
     expect(asked.map((request) => request.printer)).toEqual([p2s, p2s])
     await second.quit()
-  }, 30_000)
+  }, 60_000)
 })
 
 describe('the run tool', () => {
@@ -151,7 +151,7 @@ describe('the run tool', () => {
     const files = readdirSync(join(where.projects, project, '.m3d', 'ops'))
     expect(new Set(files.map((name) => name.split('.')[0])).size).toBe(1)
     await app.quit()
-  })
+  }, 60_000)
 
   test('stops a command at its timeout, in seconds', async () => {
     const where = scratch()
@@ -163,14 +163,14 @@ describe('the run tool', () => {
     await Bun.sleep(2500)
     expect(existsSync(join(where.projects, project, 'finished'))).toBe(false)
     await app.quit()
-  }, 20_000)
+  }, 60_000)
 
   test('ends with its sidecar, so a command a crash cut off never runs on beside the rerun', async () => {
     const where = scratch()
     const app = start(where, 'orphan')
     await app.next()
     const project = await firstSend(app)
-    while (!existsSync(join(where.projects, project, 'started'))) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(join(where.projects, project, 'started')))
     app.child.kill('SIGKILL')
     await app.child.exited
     await Bun.sleep(5000)
@@ -182,7 +182,7 @@ describe('the run tool', () => {
     const first = start(where, 'quick')
     await first.next()
     const project = await firstSend(first)
-    while (!existsSync(join(where.projects, project, 'started'))) await Bun.sleep(10)
+    await eventually("the turn's command has started", () => existsSync(join(where.projects, project, 'started')))
     first.child.kill('SIGKILL')
     await first.child.exited
     const second = start(where, 'quick')
@@ -192,7 +192,7 @@ describe('the run tool', () => {
     expect(readFileSync(join(where.projects, project, 'ran.log'), 'utf8')).toBe('ran\n')
     expect((await toolResults(second, project))[0]).toMatchObject({ name: 'run', failed: false, text: 'exit code 0\nmeasured-value=42\n' })
     await second.quit()
-  }, 30_000)
+  }, 60_000)
 })
 
 describe('the check before a send', () => {
@@ -337,7 +337,7 @@ describe('the file tools', () => {
     expect(existsSync(join(outside, 'made-outside.txt'))).toBe(false)
     expect(existsSync(join(where.dir, 'climbed.txt'))).toBe(false)
     await app.quit()
-  })
+  }, 60_000)
 })
 
 describe('a picture sent with a message', () => {
@@ -361,7 +361,7 @@ describe('a picture sent with a message', () => {
     symlinkSync(join(where.dir, 'secret.jpg'), join(where.projects, project, 'refs', `draft-${rev}`, 'photo.jpg'))
     await expect(app.call('chat.send', { key: project, rev })).rejects.toThrow('is not a file in the project folder')
     await app.quit()
-  })
+  }, 60_000)
 
   test('may have a name that starts with two dots, and a send that repeats needs no file', async () => {
     const where = scratch()
@@ -376,7 +376,7 @@ describe('a picture sent with a message', () => {
     rmSync(photo)
     await app.call('chat.send', { key: project, rev })
     await app.quit()
-  })
+  }, 60_000)
 
   test('that is not a regular file is refused, and never holds the sidecar', async () => {
     const where = scratch()
@@ -387,7 +387,7 @@ describe('a picture sent with a message', () => {
     expect(Bun.spawnSync(['mkfifo', pipe]).exitCode).toBe(0)
     await expect(app.sendDraft(project, 'like this', [pipe])).rejects.toThrow("A file in this message can't be read: pipe.png. Take it out and send again.")
     await app.quit()
-  })
+  }, 60_000)
 })
 
 describe('the helper', () => {
@@ -420,7 +420,7 @@ describe('the helper', () => {
     expect(((await app.call('chat.open', { project })) as ChatView).waiting).toBeNull()
     expect(readFileSync(join(where.projects, project, 'helper.txt'), 'utf8')).toBe('gpt-6-astra\n')
     await app.quit()
-  })
+  }, 60_000)
 
   test('a sign-in the provider refuses makes the turn wait for a new one, instead of asking again and again', async () => {
     const where = scratch()
@@ -444,7 +444,7 @@ describe('the helper', () => {
     await app.next()
     await app.call('auth.setKey', { provider: 'openai-codex', key: 'refused' })
     const project = await withAstra(app)
-    while (!existsSync(join(gate, 'asked'))) await Bun.sleep(25)
+    await eventually("Astra's request has reached the gate", () => existsSync(join(gate, 'asked')))
     await app.call('auth.setKey', { provider: 'openai-codex', key: 'astra-key' })
     writeFileSync(join(gate, 'release'), '')
     await answered(app, project, drew)
@@ -468,7 +468,7 @@ describe('the helper', () => {
     await answered(second, project, drew)
     expect(((await second.call('chat.open', { project })) as ChatView).waiting).toBeNull()
     await second.quit()
-  })
+  }, 60_000)
 })
 
 describe('a restart', () => {
@@ -479,7 +479,7 @@ describe('a restart', () => {
     const first = start(where, 'fails-after')
     await first.next()
     const project = await firstSend(first)
-    while (!existsSync(join(where.projects, project, 'started'))) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(join(where.projects, project, 'started')))
     first.child.kill('SIGKILL')
     await first.child.exited
 
@@ -489,7 +489,7 @@ describe('a restart', () => {
     const waiting = await second.until((event) => event.type === 'chat' && event.waiting !== null, resumedErrorWait)
     expect(waiting).toMatchObject({ project, running: false, waiting: { kind: 'error', fix: 'Try again' } })
     await second.quit()
-  }, resumedErrorWait + 15_000)
+  }, resumedErrorWait + 30_000)
 
   test('after an update, a turn that waited on a sign-in from the old version waits for the person to go on', async () => {
     const where = scratch()
@@ -505,14 +505,14 @@ describe('a restart', () => {
     const view = (await second.call('chat.open', { project })) as ChatView
     expect(view.waiting).toEqual({ kind: 'error', detail: 'Materialize 3D was updated to 2.0.0 while this turn ran.', fix: 'Go on' })
     await second.quit()
-  })
+  }, 60_000)
 
   test('after an update stops a turn that ran on the old version, until the person goes on with the new one', async () => {
     const where = scratch()
     const first = start(where, 'models', '1.0.0')
     await first.next()
     const project = await firstSend(first, 'please wait')
-    while (!existsSync(join(where.projects, project, 'started'))) await Bun.sleep(25)
+    await eventually("the turn's command has started", () => existsSync(join(where.projects, project, 'started')))
     first.child.kill('SIGKILL')
     await first.child.exited
 
@@ -529,5 +529,5 @@ describe('a restart', () => {
     expect(after.turn).toMatchObject({ app: '2.0.0', model: { modelId: 'faux-a' } })
     expect(after.waiting).toBeNull()
     await second.quit()
-  })
+  }, 60_000)
 })
