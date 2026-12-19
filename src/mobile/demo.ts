@@ -177,6 +177,6 @@ export function demoDevice(): Device {
     // The bracket is the one file the sample holds.
     url: () => BRACKET_URL,
     // The demo keeps no chat list, so nothing of it is left after it ends, even when the app quits during it.
-    storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    storage: { get: () => null, set: () => {}, remove: () => {} },
   }
 }

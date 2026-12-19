@@ -1,5 +1,6 @@
 import posthog, { type CaptureResult } from 'posthog-js/dist/module.slim.no-external'
 import { version } from '../../package.json'
+import { local } from '../storage'
 import { FEATURES, SCREENS } from './fields'
 
 /**
@@ -148,13 +149,10 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
         client.opt_in_capturing({ captureEventName: false })
       } else {
         // When storage was full at launch, posthog-js keeps the answer and the id in memory only, and a saved Share and
-        // id would come back on the next launch. Removing a key works on a full quota, so both go first.
-        try {
-          localStorage.removeItem(CONSENT_KEY)
-          localStorage.removeItem(`ph_${PERSISTENCE_NAME}`)
-        } catch {
-          // Storage that refuses the removal must not stop the off or the screen that waits on it.
-        }
+        // id would come back on the next launch. Removing a key works on a full quota, so both go first. Storage that
+        // refuses a removal does not throw here, so it cannot stop the off or the screen that waits on it.
+        local.remove(CONSENT_KEY)
+        local.remove(`ph_${PERSISTENCE_NAME}`)
         // reset() clears the consent with the id, so it goes before the off, and the off is the answer that stays.
         client.reset(true)
         client.opt_out_capturing()
