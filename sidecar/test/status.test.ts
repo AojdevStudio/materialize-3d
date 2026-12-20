@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatEntry, ChatView, ProjectStatus } from '../src/protocol'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
 
@@ -32,11 +32,10 @@ async function status(app: App, project: string): Promise<ProjectStatus> {
 
 /** Waits until the project's turn has answered and ended. */
 async function idle(app: App, project: string) {
-  for (;;) {
+  await eventually("the project's turn has answered and ended", async () => {
     const view = (await app.call('chat.open', { project })) as ChatView
-    if (!view.running && view.entries.some((entry: ChatEntry) => entry.kind === 'assistant')) return
-    await Bun.sleep(100)
-  }
+    return !view.running && view.entries.some((entry: ChatEntry) => entry.kind === 'assistant')
+  })
 }
 
 describe('project status', () => {

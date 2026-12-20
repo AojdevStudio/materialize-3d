@@ -16,6 +16,7 @@ import { installBlenderMcp } from '../src/blender/install'
 import { type Called, McpClient } from '../src/blender/mcp'
 import { BlenderSessions, sweepPrivateFolders } from '../src/blender/session'
 import { blenderTools } from '../src/blender/tools'
+import { eventually } from './eventually'
 
 const blender = process.env.M3D_TEST_BLENDER
 const slicer = process.env.BAKEOFF_SLICER
@@ -37,11 +38,7 @@ const gone = (pid: number) => {
   }
 }
 /** Waits until `pid` has ended, for at most `ms`. */
-async function ended(pid: number, ms = 10_000) {
-  const until = Date.now() + ms
-  while (!gone(pid) && Date.now() < until) await Bun.sleep(50)
-  return gone(pid)
-}
+const ended = (pid: number, ms = 10_000) => eventually(`process ${pid} has ended`, () => gone(pid), ms)
 
 /** The size of a binary STL's bounding box, in the file's own units. */
 function stlSize(path: string): [number, number, number] {
@@ -180,32 +177,32 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       writeFileSync(join(project, 'params.json'), JSON.stringify({ width: 24, depth: 30, height: 10 }))
       writeFileSync(join(project, 'build', 'scene.py'), SCENE)
       process.kill(started.blender, 'SIGKILL')
-      expect(await ended(started.blender)).toBe(true)
+      await ended(started.blender)
       const after = await session.call('measure', { action: 'bounds', objects: ['Part'] })
       expect(textOf(after)).toContain('Blender stopped, so a new Blender was started. The scene was rebuilt with build/scene.py from params.json.')
       expect(after.isError).toBe(false)
       const rebuilt = session.pids!
       expect(rebuilt.blender).not.toBe(started.blender)
       // The old server ended with its Blender.
-      expect(await ended(started.server)).toBe(true)
+      await ended(started.server)
       await session.call('file', { action: 'export', path: 'export/rebuilt.stl', preset: 'print', objects: ['Part'] })
       expect(stlSize(join(project, 'export', 'rebuilt.stl')).map((mm) => Math.round(mm * 1000) / 1000)).toEqual([24, 30, 10])
 
       // A dead server counts as a crash too. Without the script, the result says the scene must be rebuilt.
       rmSync(join(project, 'build', 'scene.py'))
       process.kill(rebuilt.server, 'SIGKILL')
-      expect(await ended(rebuilt.server)).toBe(true)
+      await ended(rebuilt.server)
       const empty = await session.call('scene', {})
       expect(textOf(empty)).toContain('The scene is empty and must be rebuilt: build/scene.py does not exist.')
       // Its Blender is ended at once, not left to quit on its own.
-      expect(await ended(rebuilt.blender, 1000)).toBe(true)
+      await ended(rebuilt.blender, 1000)
 
       // A rebuild script that fails, after it changed the scene, is not trusted: the call says why and does not run,
       // its Blender goes, and the next call gets an empty Blender without running the script again.
       writeFileSync(join(project, 'build', 'scene.py'), 'import bpy\nbpy.ops.mesh.primitive_cube_add()\nraise ValueError("no such part size")\n')
       const failing = session.pids!
       process.kill(failing.blender, 'SIGKILL')
-      expect(await ended(failing.blender)).toBe(true)
+      await ended(failing.blender)
       const failed = await session.call('scene', {})
       expect(failed.isError).toBe(true)
       expect(textOf(failed)).toContain('Blender stopped, so a new Blender was started. Rebuilding the scene with build/scene.py failed, so this call did not run, and the scene is empty.')
@@ -253,11 +250,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
           const found = join(tmpdir(), name, 'home', ...data, 'rust-blender-mcp', 'instances')
           return existsSync(found) && readdirSync(found).length > 0
         })
-      const bridgeBy = Date.now() + 30_000
-      while (!instances()) {
-        expect(Date.now()).toBeLessThan(bridgeBy)
-        await Bun.sleep(50)
-      }
+      await eventually('the Blender bridge has listed an instance', instances, 30_000)
       await Bun.sleep(1000)
       const slowAt = Date.now()
       await sessions.close(project)
@@ -285,7 +278,8 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       stopping.abort()
       await expect(cut).rejects.toThrow('stopped')
       expect(Date.now() - stoppedAt).toBeLessThan(5000)
-      expect([await ended(busy.blender), await ended(busy.server)]).toEqual([true, true])
+      await ended(busy.blender)
+      await ended(busy.server)
       expect(textOf(await sessions.of(project).call('scene', {}))).toContain('Blender stopped, so a new Blender was started.')
 
       // A stop that comes while a crashed Blender is being replaced keeps the call from running. (A stop during the
@@ -293,7 +287,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       // stopped call is never sent. This test cannot time that window.)
       const crashedPids = sessions.of(project).pids!
       process.kill(crashedPids.blender, 'SIGKILL')
-      expect(await ended(crashedPids.blender)).toBe(true)
+      await ended(crashedPids.blender)
       const replacing = new AbortController()
       const late = sessions.of(project).call('file', { action: 'export', path: join(project, 'export', 'late.stl'), preset: 'print' }, replacing.signal)
       await Bun.sleep(300)
@@ -310,7 +304,7 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       symlinkSync(join(elsewhere, 'scene.py'), join(project, 'build', 'scene.py'))
       const linked = sessions.of(project).pids!
       process.kill(linked.blender, 'SIGKILL')
-      expect(await ended(linked.blender)).toBe(true)
+      await ended(linked.blender)
       expect(textOf(await sessions.of(project).call('scene', {}))).toContain('The scene is empty: build/scene.py was not read, as it is outside the project folder.')
       const away = join(root, 'away')
       mkdirSync(join(away, 'build'), { recursive: true })
@@ -354,8 +348,8 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
       writeFileSync(join(own, 'params.json'), JSON.stringify({ width: 24, depth: 30, height: 12 }))
       expect((await rebuild()).isError).toBe(false)
       expect(sessions.of(own).pids!.blender).not.toBe(before.blender)
-      expect(await ended(before.blender)).toBe(true)
-      expect(await ended(before.server)).toBe(true)
+      await ended(before.blender)
+      await ended(before.server)
       expect(await exportedSize('changed.stl')).toEqual([24, 30, 12])
       const scene = await tool('scene').execute({}, api, BACKGROUND_CONTEXT)
       expect([scene.isError, said(scene).includes('Part'), said(scene).includes('Stray')]).toEqual([false, true, false])
@@ -465,7 +459,8 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
         const pids = JSON.parse(said.trim()) as { blender: number; server: number; sidecar: number }
         // A killed sidecar ends nothing itself: its server reads the end of its input, and the watch in Blender's
         // group ends Blender within a second, though Blender is busy and never looks for its client.
-        expect([how, await ended(pids.server, 3000), await ended(pids.blender, 3000)]).toEqual([how, true, true])
+        await eventually(`the server has ended after the sidecar's ${how}`, () => gone(pids.server), 3000)
+        await eventually(`Blender has ended after the sidecar's ${how}`, () => gone(pids.blender), 3000)
         // An exit removes the pair's private folder at once. A kill cannot, and the next sidecar's sweep removes it.
         const theirs = () => readdirSync(tmpdir()).filter((name) => name.startsWith(`m3d-blender-${pids.sidecar}-`))
         expect([how, theirs().length]).toEqual([how, how === 'is killed' ? 1 : 0])

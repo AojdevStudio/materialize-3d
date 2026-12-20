@@ -7,11 +7,14 @@ The iPhone and iPad window (`src/mobile`) pairs with the computer, lists its cha
 - Each test's title in `src/mobile/layout.spec.ts` names what it covers, once per size: 375x667, 390x844, 667x340 (a phone on its side), and 820x1180 (a tablet). `bunx playwright test --config playwright.mobile.config.ts --list` prints them.
 - The chat list: the last of 40 chats scrolls into view with a finger swipe and opens with a tap. This is the #358 bug.
 - The role menus: with a picture in the draft and a 16-model catalog, every option of the Lead and Helper menus sits inside the viewport once a finger swipe scrolls the menu to it. This is the #368 bug on a phone on its side.
+- The demo: Try a demo on the pairing screen opens the sample computer (`src/mobile/demo.ts`) with its banner on every screen. Its chat shows the bracket model, and Leave demo returns to pairing. The test also fails if the demo calls any Rust command after the launch's `paired_computer` or fetches anything but the model it holds. A phone on its side swipes the pairing screen to reach the button.
+- Usage data: the build has a PostHog key and PostHog US Cloud as its host (`playwright.mobile.config.ts`), runs the real posthog-js, and every test answers each request to that host in the page, so nothing leaves the machine. With no answer, through the demo, the first pairing (a scan the fake device answers), the ask, Don't share, and a relaunch, no request reaches the host. After Share, each request holds one event with only the allowed fields. Off stops new requests, and Share again sends under a new id. An event whose request failed before Off is never sent again after it, since each event goes as one beacon that posthog-js never retries. These run as the iPhone's Safari with `navigator.webdriver` false, since posthog-js drops events from a browser a script drives. The other tests start with the ask answered.
 - The newest line: a reply that arrives while the Model tab hides the chat is in view on the way back to Chat. A tablet has no tabs, so there the reply arrives with the chat in sight. Each size says whether it is a tablet, so a phone that lost its tabs fails instead of taking the tablet path. This is the #368 bug on the small phone.
 
 ## How to get to it (user POV)
 
 - A person opens Materialize 3D on an iPhone or iPad that is already paired. The chat list shows, and a tap opens a chat.
+- A person with no computer to pair, as App Review, taps Try a demo on the pairing screen.
 - For verification, the tests serve the mobile build at `http://127.0.0.1:<port>/`, on a port the system says is free. The real app loads the same build in its iOS web view.
 
 ## Driving it with wd.ts

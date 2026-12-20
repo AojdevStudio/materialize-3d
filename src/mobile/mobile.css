@@ -27,6 +27,9 @@ body,
   flex-direction: column;
   gap: 12px;
   margin-top: 15vh;
+  /* The page never scrolls, so on a phone on its side the screen scrolls inside itself to its last button. */
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .mobile-primary,
@@ -316,6 +319,16 @@ body,
   color: var(--s-error);
 }
 
+/* The demo's line on every paired screen. A chat runs to the screen's sides, so there it keeps the page's margin itself. */
+.mobile-demo {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.mobile:has(.mobile-chat) .mobile-demo {
+  padding: 0 16px;
+}
+
 /* While the native camera scans, the window is see-through over it, with only Cancel on top. */
 html:has(.mobile-scanning),
 html:has(.mobile-scanning) body,
@@ -392,4 +405,84 @@ html:has(.mobile-scanning) #root,
 .mobile .model-menu {
   max-height: calc(var(--menu-room, 50dvh) - env(safe-area-inset-top));
   overflow-y: auto;
+}
+
+/* Settings: the usage data switch, then the paired computer with Forget. */
+.mobile-settings {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mobile-settings h2 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 20px 0 4px;
+}
+
+.mobile-settings .setup-switch {
+  margin-top: 8px;
+}
+
+.mobile-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--s-line);
+}
+
+/* The usage data ask: a sheet over the foot of the chat list, which stays until it is answered. */
+.mobile-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 30%);
+}
+
+.mobile-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--s-line);
+  border-radius: 16px 16px 0 0;
+  background: var(--s-raised);
+}
+
+.mobile-sheet:focus,
+.mobile-chats h1:focus {
+  outline: none;
+}
+
+.mobile-sheet h2 {
+  font-size: 17px;
+  margin: 0 0 8px;
+}
+
+.mobile-sheet p {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.mobile-sheet-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mobile-sheet .mobile-sheet-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--s-muted);
+}
+
+.mobile-sheet-note .mobile-link {
+  padding: 0;
 }

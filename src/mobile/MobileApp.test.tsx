@@ -49,7 +49,7 @@ const chats = () =>
       createdMs: 0,
       lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
       helper: null,
-      status: { running: false, printed: false, printFiles: 0, lastMs: 0 },
+      status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
     },
   ])
 const deskClip = {
@@ -102,6 +102,14 @@ const choosePicture = () =>
   fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
 
 describe('MobileApp', () => {
+  it('drops a chat list that an unfinished Forget left when the launch finds no pairing', async () => {
+    localStorage.setItem('m3d.chats', JSON.stringify({ pairing: 'a70bf50e531ce1a8', chats: [] }))
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    await screen.findByText('Pair with your computer')
+    expect(localStorage.getItem('m3d.chats')).toBeNull()
+  })
+
   it('pairs with the computer in a picture of its code, then lists that computer’s chats', async () => {
     answer({ paired_computer: null, pair: computer })
     render(<MobileApp />)
@@ -817,7 +825,7 @@ const asListed = (chat: { id: string; title: string }) => ({
   createdMs: 0,
   lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
   helper: null,
-  status: { running: false, printed: false, printFiles: 0, lastMs: 0 },
+  status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
   ...chat,
 })
 
@@ -861,6 +869,12 @@ const quietSpell = () => new Promise((resolve) => setTimeout(resolve, 2_100))
 const writes = () => computerSide.requests.filter((r) => r.startsWith('PUT') || r.startsWith('POST'))
 const puts = () => writes().filter((r) => r.startsWith('PUT'))
 const backToChats = () => fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
+/** Forget is in Settings, which the chat list's bar opens. Back leaves Settings for the chat list. */
+const forget = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+}
+const backFromSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Back' }))
 const reopen = async () => {
   fireEvent.click(await screen.findByText('Desk cable clip'))
   return screen.findByLabelText<HTMLTextAreaElement>('Message')
@@ -1158,7 +1172,7 @@ describe('a draft and the link to the computer', () => {
     fireEvent.click(sendButton())
     await screen.findByText('Sending')
     backToChats()
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
     await screen.findByText('Pair with your computer')
     release()
     await waitFor(() => expect(computerSide.requests).toContain('PUT /chats/desk-clip/draft'))
@@ -1171,7 +1185,7 @@ describe('a draft and the link to the computer', () => {
     answerWithDrafts({ paired_computer: computer })
     const release = hold('GET /chats')
     render(<MobileApp />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
     await screen.findByText('Pair with your computer')
     release()
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1200,7 +1214,7 @@ describe('a draft and the link to the computer', () => {
     fireEvent.click(sendButton())
     await screen.findByText('Sending')
     backToChats()
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
     release()
     await screen.findByText('Pair with your computer')
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1215,7 +1229,8 @@ describe('a draft and the link to the computer', () => {
     fireEvent.change(message, { target: { value: 'Make the clip' } })
     const release = holdSave()
     backToChats()
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
+    backFromSettings()
     fireEvent.click(screen.getByText('Desk drawer'))
     expect(screen.queryByLabelText('Message')).toBeNull()
     release()
@@ -1231,9 +1246,10 @@ describe('a draft and the link to the computer', () => {
     fireEvent.change(message, { target: { value: 'Make the clip' } })
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
 
     expect(await screen.findByText(/The Keychain refused the pairing/)).toBeTruthy()
+    backFromSettings()
     expect((await reopen()).value).toBe('Make the clip')
   })
 
@@ -1243,6 +1259,7 @@ describe('a draft and the link to the computer', () => {
     const release = holdSave()
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
     const forgetButton = await screen.findByRole('button', { name: 'Forget' })
     fireEvent.click(forgetButton)
     fireEvent.click(forgetButton)
@@ -1250,6 +1267,7 @@ describe('a draft and the link to the computer', () => {
 
     expect(await screen.findByText(/The Keychain refused the pairing/)).toBeTruthy()
     expect(invoke.mock.calls.filter(([command]) => command === 'forget')).toHaveLength(1)
+    backFromSettings()
     expect((await reopen()).value).toBe('Make the clip')
   })
 
@@ -1262,10 +1280,11 @@ describe('a draft and the link to the computer', () => {
     fireEvent.change(message, { target: { value: 'Make the clip 3 mm thicker' } })
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
     release()
 
     expect(await screen.findByText(/The Keychain refused the pairing/)).toBeTruthy()
+    backFromSettings()
     expect((await reopen()).value).toBe('Make the clip 3 mm thicker')
     await waitFor(() => expect(kept.get('desk-clip')?.text).toBe('Make the clip 3 mm thicker'))
   })
@@ -1278,7 +1297,7 @@ describe('a draft and the link to the computer', () => {
     const listed = hold('GET /chats')
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
     computerSide.list = [...computerSide.list, { id: 'desk-drawer', title: 'Desk drawer' }]
     // The computer answers while Forget waits, and that list is dropped.
     listed()
@@ -1287,6 +1306,9 @@ describe('a draft and the link to the computer', () => {
 
     // The list also reads again each time it shows, so the new chat can appear before or after the failure.
     expect((await screen.findByRole('alert')).textContent).toContain('The Keychain refused the pairing')
+    backFromSettings()
+    // The chat list says so too, so Back never hides that the device is still paired.
+    expect(screen.getByRole('alert').textContent).toContain('The Keychain refused the pairing')
     expect(await screen.findByText('Desk drawer')).toBeTruthy()
   })
 
@@ -1296,12 +1318,13 @@ describe('a draft and the link to the computer', () => {
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
     const release = holdForget()
-    fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+    await forget()
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('forget'))
     await linkIs({ kind: 'connected' })
     release()
 
     expect(await screen.findByText(/The Keychain refused the pairing/)).toBeTruthy()
+    backFromSettings()
     await reopen()
     expect(screen.getByText('Connected')).toBeTruthy()
     await waitFor(() => expect(sendButton().disabled).toBe(false))

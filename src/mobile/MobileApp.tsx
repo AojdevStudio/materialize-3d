@@ -3,10 +3,14 @@ import { flushSync } from 'react-dom'
 import { cancel, checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
 import { useWindowTheme } from '../studio/theme'
 import ChatScreen from './ChatScreen'
-import { errorText, pairing, type Computer } from './remote'
+import { errorText, pairing, runOn, type Computer } from './remote'
+import { DEMO_COMPUTER, demoDevice } from './demo'
 import { deviceName, SessionContext, type Session } from './live'
-import { PairedComputer } from './paired'
+import { dropKeptChats, PairedComputer } from './paired'
 import { readQrPicture } from './qr'
+import { analytics } from './usage'
+import type { Screen as UsageScreen } from '../analytics/analytics'
+import { ASK_TEXT, AskButtons, PrivacyLink, UsageSwitch, useConsent } from '../analytics/UsageViews'
 import '../studio/studio.css'
 import './mobile.css'
 
@@ -15,7 +19,8 @@ import './mobile.css'
  * `scanning` makes the window see-through over the native camera, with only Cancel on it.
  */
 type PairStep = 'idle' | 'reading' | 'scanning' | 'redeeming'
-type Screen = { kind: 'loading' } | { kind: 'unpaired'; step: PairStep } | { kind: 'paired'; computer: Computer }
+/** `demo` runs the paired screens on the demo's sample computer (`demo.ts`) rather than the phone. */
+type Screen = { kind: 'loading' } | { kind: 'unpaired'; step: PairStep } | { kind: 'paired'; computer: Computer; demo: boolean }
 
 /** The text of the QR code the camera sees, once the person allows the camera. A Cancel while iOS asks starts no scan. */
 async function scanCode(cancelled: () => boolean): Promise<string | null> {
@@ -36,13 +41,30 @@ export default function MobileApp() {
 
   useEffect(() => {
     pairing.current().then(
-      (computer) => setScreen(computer ? { kind: 'paired', computer } : { kind: 'unpaired', step: 'idle' }),
+      (computer) => {
+        if (computer) {
+          analytics.track({ name: 'app_opened' })
+          return showPaired(computer, false)
+        }
+        dropKeptChats()
+        setScreen({ kind: 'unpaired', step: 'idle' })
+      },
       (err) => {
         setScreen({ kind: 'unpaired', step: 'idle' })
         setError(errorText(err))
       },
     )
   }, [])
+
+  /**
+   * Shows the paired screens on their device: the phone for a real pairing, a fresh sample for the demo. The device is
+   * picked with the screen, so no later step can hand it to the wrong one. It stays in place after the screens go,
+   * which leaves the calls they make on the way out on the device they ran on. The pairing screen uses none.
+   */
+  const showPaired = (computer: Computer, demo: boolean) => {
+    runOn(demo ? demoDevice() : null)
+    setScreen({ kind: 'paired', computer, demo })
+  }
 
   /** Reads a link with `read`, then redeems it. A read already under way makes this a no-op. */
   const pairFrom = async (step: 'reading' | 'scanning', read: () => Promise<string | null>) => {
@@ -57,13 +79,20 @@ export default function MobileApp() {
       if (cancelled.current) return setScreen({ kind: 'unpaired', step: 'idle' })
       if (link === null) throw new Error('No pairing code was found in that picture.')
       setScreen({ kind: 'unpaired', step: 'redeeming' })
-      setScreen({ kind: 'paired', computer: await pairing.pair(link, deviceName()) })
+      showPaired(await pairing.pair(link, deviceName()), false)
+      analytics.track({ name: 'feature_used', feature: 'paired' })
     } catch (err) {
       setScreen({ kind: 'unpaired', step: 'idle' })
       if (!cancelled.current) setError(errorText(err))
     } finally {
       busy.current = false
     }
+  }
+
+  /** Starts the demo. The pairing screen offers it only while no code is being read, so it never races a pairing. */
+  const startDemo = () => {
+    setError(null)
+    showPaired(DEMO_COMPUTER, true)
   }
 
   const stopScan = () => {
@@ -86,17 +115,18 @@ export default function MobileApp() {
           step={screen.step}
           onScan={() => pairFrom('scanning', () => scanCode(() => cancelled.current))}
           onPicture={(picture) => pairFrom('reading', () => readQrPicture(picture))}
+          onDemo={startDemo}
         />
       )}
       {screen.kind === 'paired' && (
-        <Paired computer={screen.computer} onForgot={() => setScreen({ kind: 'unpaired', step: 'idle' })} />
+        <Paired computer={screen.computer} demo={screen.demo} onForgot={() => setScreen({ kind: 'unpaired', step: 'idle' })} />
       )}
       {error && <p className="mobile-error" role="alert">{error}</p>}
     </main>
   )
 }
 
-function Pair({ step, onScan, onPicture }: { step: PairStep; onScan: () => void; onPicture: (picture: File) => void }) {
+function Pair({ step, onScan, onPicture, onDemo }: { step: PairStep; onScan: () => void; onPicture: (picture: File) => void; onDemo: () => void }) {
   const busy = step !== 'idle'
   // A real button opens the native chooser, so the photo path is reachable by keyboard too.
   const picker = useRef<HTMLInputElement>(null)
@@ -109,6 +139,9 @@ function Pair({ step, onScan, onPicture }: { step: PairStep; onScan: () => void;
       </button>
       <button type="button" className="mobile-secondary" disabled={busy} onClick={() => picker.current?.click()}>
         Choose a picture of the code
+      </button>
+      <button type="button" className="mobile-link" disabled={busy} onClick={onDemo}>
+        Try a demo
       </button>
       <input
         ref={picker}
@@ -129,11 +162,22 @@ function Pair({ step, onScan, onPicture }: { step: PairStep; onScan: () => void;
   )
 }
 
-/** The paired computer's screens: its chat list, or one chat. `PairedComputer` owns what they show and every write. */
-function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => void }) {
-  const [paired] = useState(() => new PairedComputer(computer, onForgot, flushSync))
+/**
+ * The paired computer's screens: its chat list, one chat, or Settings. `PairedComputer` owns what they show and every
+ * write. Only a real pairing tracks usage data. The demo never does, and it never asks.
+ */
+function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolean; onForgot: () => void }) {
+  // Each message the computer took is one event, counted where the computer takes it, not from a render.
+  const [paired] = useState(
+    () => new PairedComputer(computer, onForgot, flushSync, () => {
+      if (!demo) analytics.track({ name: 'feature_used', feature: 'message_sent' })
+    }),
+  )
   const { chats, link, sends, reconnects, held, error, forgetError } = useSyncExternalStore(paired.subscribe, paired.view)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [settings, setSettings] = useState(false)
+  const listTitle = useRef<HTMLHeadingElement>(null)
+  const consent = useConsent(analytics)
   useEffect(() => paired.watch(), [paired])
 
   // The list reads the computer again each time it shows, after a chat or Refresh, so a chat made on the computer
@@ -151,10 +195,26 @@ function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => vo
     [paired, link, sends, reconnects],
   )
 
+  // Leaving the demo forgets its sample computer, so it closes the way Forget does and leaves nothing behind.
+  const banner = demo && (
+    <p className="mobile-demo" role="status">
+      Demo with sample chats. Nothing here reaches a computer.{' '}
+      <button type="button" className="mobile-link" onClick={paired.forget}>
+        Leave demo
+      </button>
+    </p>
+  )
+
   const open = chats?.find((chat) => chat.id === openId)
+  const shown: UsageScreen = open !== undefined ? 'chat' : settings ? 'settings' : 'chats'
+  useEffect(() => {
+    if (!demo) analytics.track({ name: 'screen_viewed', screen: shown })
+  }, [demo, shown])
+
   if (open !== undefined)
     return (
       <SessionContext.Provider value={session}>
+        {banner}
         <ChatScreen
           chat={open}
           writing={held}
@@ -172,24 +232,63 @@ function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => vo
         )}
       </SessionContext.Provider>
     )
+  if (settings)
+    return (
+      <section className="mobile-settings">
+        {banner}
+        <header className="mobile-bar">
+          <button type="button" className="mobile-link" onClick={() => setSettings(false)}>
+            Back
+          </button>
+          <h1>Settings</h1>
+        </header>
+        {/* The demo changes nothing on the device, so the real choice is made outside it. */}
+        {analytics.enabled && !demo && (
+          <section aria-labelledby="mobile-usage-title">
+            <h2 id="mobile-usage-title">Usage data</h2>
+            <UsageSwitch id="mobile-usage" analytics={analytics} linkClass="mobile-link" />
+          </section>
+        )}
+        <section aria-labelledby="mobile-computer-title">
+          <h2 id="mobile-computer-title">Computer</h2>
+          <div className="mobile-setting-row">
+            <span>{computer.name}</span>
+            <button type="button" className="mobile-link" onClick={paired.forget}>
+              Forget
+            </button>
+          </div>
+          {forgetError && (
+            <p className="mobile-error" role="alert">
+              {forgetError}
+            </p>
+          )}
+        </section>
+      </section>
+    )
+  // The ask takes the screen until it is answered: the controls behind it take no tap, focus, or key.
+  const asking = !demo && analytics.enabled && consent === 'pending'
   return (
     <section className="mobile-chats">
-      <header className="mobile-bar">
-        <h1>{computer.name}</h1>
+      {banner}
+      <header className="mobile-bar" inert={asking}>
+        <h1 ref={listTitle} tabIndex={-1}>
+          {computer.name}
+        </h1>
         <button type="button" className="mobile-link" onClick={paired.retry}>
           Refresh
         </button>
-        <button type="button" className="mobile-link" onClick={paired.forget}>
-          Forget
+        <button type="button" className="mobile-link" onClick={() => setSettings(true)}>
+          Settings
         </button>
       </header>
+      {/* A Forget that failed after the person left Settings still says so here. The device stays paired. */}
       {forgetError && (
         <p className="mobile-error" role="alert">
           {forgetError}
         </p>
       )}
       {error && (
-        <p className="mobile-error">
+        <p className="mobile-error" inert={asking}>
           {error}{' '}
           <button type="button" className="mobile-link" onClick={paired.retry}>
             Try again
@@ -197,7 +296,7 @@ function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => vo
         </p>
       )}
       {chats === null && !error && <p className="preview-note">{link === 'offline' ? 'Computer not reachable' : 'Loading chats'}</p>}
-      <ul>
+      <ul inert={asking}>
         {chats?.map((chat) => (
           <li key={chat.id}>
             <button type="button" onClick={() => !paired.forgetting() && setOpenId(chat.id)}>
@@ -206,6 +305,34 @@ function Paired({ computer, onForgot }: { computer: Computer; onForgot: () => vo
           </li>
         ))}
       </ul>
+      {/* Asked over the chat list of a real pairing until it is answered. The demo never asks. */}
+      {asking && <UsageAsk onClosed={() => listTitle.current?.focus()} />}
     </section>
+  )
+}
+
+/**
+ * The usage data ask, a sheet over the chat list. Focus moves into it, as the screen behind it is inert, and back to the
+ * chat list once an answer closes it.
+ */
+function UsageAsk({ onClosed }: { onClosed: () => void }) {
+  const sheet = useRef<HTMLElement>(null)
+  useEffect(() => {
+    sheet.current?.focus()
+    return onClosed
+  }, [])
+  return (
+    <div className="mobile-sheet-scrim">
+      <section ref={sheet} tabIndex={-1} className="mobile-sheet" role="dialog" aria-modal="true" aria-labelledby="mobile-ask-title">
+        <h2 id="mobile-ask-title">Help improve Materialize 3D?</h2>
+        <p>{ASK_TEXT}</p>
+        <div className="mobile-sheet-buttons">
+          <AskButtons analytics={analytics} className="mobile-secondary" />
+        </div>
+        <p className="mobile-sheet-note">
+          Change it any time in Settings. <PrivacyLink className="mobile-link" />
+        </p>
+      </section>
+    </div>
   )
 }

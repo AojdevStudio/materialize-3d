@@ -10,7 +10,7 @@
   "app": {
     "windows": [{ "label": "main", "title": "Materialize 3D" }],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost m3dremote: data: blob:"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost m3dremote: data: blob: https://us.i.posthog.com"
     }
   },
   "bundle": {

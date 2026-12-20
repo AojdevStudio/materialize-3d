@@ -81,7 +81,9 @@ The tags and files go live with the next production deployment.
 
 ## Privacy page
 
-`privacy.html` is the second page the build makes, with `src/privacy.tsx` as its entry. It shares the header and footer components with the landing page. The build writes `dist/privacy.html`, which Cloudflare Pages and `vite preview` both serve at `/privacy`. Each claim on it holds in the code: the site sets no cookies and loads no analytics, the theme toggle is the one thing it stores in the browser (`localStorage`), Cloudflare Pages hosts it, and the download links point at GitHub releases. Check them again before you add a script, a font host, or a form.
+`privacy.html` is the second page the build makes, with `src/privacy.tsx` as its entry. It shares the header and footer components with the landing page. The build writes `dist/privacy.html`, which Cloudflare Pages and `vite preview` both serve at `/privacy`.
+
+The page makes claims about the site, the iPhone and iPad app, and usage data. This file does not restate them. The claims walk in `.agents/skills/verify-materialize-3d/features/site.md` maps each sentence to the code, recipe, or check that shows it. `scripts/ci/privacy-claims.test.ts` fails when a usage data field, screen, or feature has no phrase on the page, when the camera entry points it finds in the code of `src/mobile` differ from the uses the page names, when the two iOS camera usage strings differ, or when a file the claims rest on (listed in `scripts/ci/privacy-claims.sha256`) changes. Walk the claims before you add a script, a font host, a form, or a stored value to the site. When the check fails on a hash, walk the claims against your change, fix the page or the code where they split, and record the new hashes with the command it prints. No static check catches a claim that is false when it is written, so walk the claims for every change to the page too.
 
 ## Tests
 

@@ -3,6 +3,8 @@ import { ENTRY } from './bundle'
 
 type Message = Record<string, unknown>
 
+export { eventually } from './eventually'
+
 /**
  * The sidecar as Rust runs it: a child process spoken to over stdin and stdout, one JSON object per line. The test
  * plays Rust. Like Rust, it reads stdout all the time, since the sidecar stops when no one drains it. It answers the

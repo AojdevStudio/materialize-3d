@@ -7,7 +7,12 @@
     <title>Materialize 3D</title>
     <!-- The saved theme before the first paint, so a dark choice never flashes light. src/studio/theme.ts owns it after, and a test holds this script to its key. -->
     <script>
-      document.documentElement.dataset.theme = localStorage.getItem('materialize-3d.theme') === 'dark' ? 'dark' : 'light'
+      // Storage the webview refuses throws, and the page then starts light.
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('materialize-3d.theme') === 'dark' ? 'dark' : 'light'
+      } catch {
+        document.documentElement.dataset.theme = 'light'
+      }
     </script>
     <!-- The page is black from the first paint in dark, before studio.css loads. -->
     <style>

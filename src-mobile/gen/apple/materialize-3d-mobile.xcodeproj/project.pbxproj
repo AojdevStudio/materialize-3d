@@ -12,6 +12,7 @@
 		496C50EB58C76DBFB00B64CA /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0F65D8DCEC6186608A342A25 /* libapp.a */; };
 		98E03ADDA8EDC2D8E4F2E32C /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 195DBEA1E1E06F9613DCB0D9 /* MetalKit.framework */; };
 		9B482CC2522921E983744F6F /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B66F1F2092BE8CE9270BCFB /* Metal.framework */; };
+		C743F904825D18155F02F86B /* DraftAndReconnectUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36AA583A1B78C19687933396 /* DraftAndReconnectUITests.swift */; };
 		D15CEAA7A45480A14A510959 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 23C05D2B65B16F8931E39012 /* assets */; };
 		D9A6D0158C147D051BD3AEEC /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7FE61AC9884AB9C748BF703B /* CoreGraphics.framework */; };
 		DB994F697AD89C73B32F2880 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B242456B8E1AA4864805F3F0 /* Assets.xcassets */; };
@@ -36,11 +37,14 @@
 /* Begin PBXFileReference section */
 		01E87958EE407D2F779B6B19 /* PairAndViewUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairAndViewUITests.swift; sourceTree = "<group>"; };
 		0B66F1F2092BE8CE9270BCFB /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		0C60CA885768BDD53B541C1C /* events.rs */ = {isa = PBXFileReference; path = events.rs; sourceTree = "<group>"; };
 		0F65D8DCEC6186608A342A25 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
 		191B7B6104FA9D1683302AB8 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		195DBEA1E1E06F9613DCB0D9 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		1D612E2DC66E0E93133C871F /* materialize-3d-mobile_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "materialize-3d-mobile_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		23C05D2B65B16F8931E39012 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		36AA583A1B78C19687933396 /* DraftAndReconnectUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraftAndReconnectUITests.swift; sourceTree = "<group>"; };
+		420383FB6E40F763F11E5BF7 /* drafts.rs */ = {isa = PBXFileReference; path = drafts.rs; sourceTree = "<group>"; };
 		493D4AAD38637FDD54DF05C7 /* LayoutsAndRolesUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutsAndRolesUITests.swift; sourceTree = "<group>"; };
 		55909093CC6C9D82F27BB8FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		7FE61AC9884AB9C748BF703B /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
@@ -112,6 +116,7 @@
 		3D2774FEED813AAA1E60E4D9 /* UITests */ = {
 			isa = PBXGroup;
 			children = (
+				36AA583A1B78C19687933396 /* DraftAndReconnectUITests.swift */,
 				493D4AAD38637FDD54DF05C7 /* LayoutsAndRolesUITests.swift */,
 				01E87958EE407D2F779B6B19 /* PairAndViewUITests.swift */,
 			);
@@ -121,6 +126,8 @@
 		59DE07B76D0525FB2D2E233F /* src */ = {
 			isa = PBXGroup;
 			children = (
+				420383FB6E40F763F11E5BF7 /* drafts.rs */,
+				0C60CA885768BDD53B541C1C /* events.rs */,
 				CBC70D381FC29FE265F52AE9 /* lib.rs */,
 				EA9DF2C749D12C0383587F97 /* paired.rs */,
 				EA88559C9CA6DC914DCC66E6 /* remote.rs */,
@@ -178,20 +185,6 @@
 			path = Externals;
 			sourceTree = "<group>";
 		};
-		"TEMP_33E2D10E-B472-4621-8D23-AA742CD33276" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_C092A723-D984-45B2-94CC-C9B729103584" /* arm64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = arm64;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -242,6 +235,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					2CE5A901C6333D66F627A2E9 = {
+						DevelopmentTeam = 8A4Y276VK7;
+						ProvisioningStyle = Automatic;
+					};
 					9018FD817A7F8D9DBE11638F = {
 						TestTargetID = 2CE5A901C6333D66F627A2E9;
 					};
@@ -317,6 +314,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C743F904825D18155F02F86B /* DraftAndReconnectUITests.swift in Sources */,
 				F278DF4BFD3BAEB73629AA56 /* LayoutsAndRolesUITests.swift in Sources */,
 				EDFE677237F1F37673B6EA4F /* PairAndViewUITests.swift in Sources */,
 			);
@@ -406,6 +404,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "materialize-3d-mobile_iOS/materialize-3d-mobile_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 8A4Y276VK7;
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -454,6 +454,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "materialize-3d-mobile_iOS/materialize-3d-mobile_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 8A4Y276VK7;
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (

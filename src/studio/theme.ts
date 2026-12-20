@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
+import { local } from '../storage'
 
 export type Theme = 'light' | 'dark'
 
@@ -24,10 +25,10 @@ type ThemeState = { theme: Theme; toggle: () => void }
  * React with `useTheme.subscribe`.
  */
 export const useTheme = create<ThemeState>()((set, get) => ({
-  theme: parse(window.localStorage.getItem(KEY)),
+  theme: parse(local.get(KEY)),
   toggle: () => {
     const theme = get().theme === 'dark' ? 'light' : 'dark'
-    window.localStorage.setItem(KEY, theme)
+    local.set(KEY, theme)
     set({ theme })
   },
 }))
@@ -39,7 +40,7 @@ export const useTheme = create<ThemeState>()((set, get) => ({
 export function useWindowTheme() {
   useEffect(() => {
     // Another window may have saved a choice after this module loaded and before this listener starts.
-    useTheme.setState({ theme: parse(window.localStorage.getItem(KEY)) })
+    useTheme.setState({ theme: parse(local.get(KEY)) })
     const root = document.documentElement
     root.dataset.theme = useTheme.getState().theme
     const unsubscribe = useTheme.subscribe(({ theme }) => {

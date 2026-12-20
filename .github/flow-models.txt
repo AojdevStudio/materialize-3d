@@ -63,3 +63,26 @@ Fails: bakeoff/flow/MeshAttributionOverlapping.cfg
 Model: bakeoff/flow/ObserverAppend.tla
 Passes: bakeoff/flow/ObserverAppendHolds.cfg
 Fails: bakeoff/flow/ObserverAppendPartialLine.cfg
+
+# Forget on the iPhone and iPad app: iOS can stop it at any step, and the next launch finishes what the Keychain says is forgotten (src/mobile/paired.ts, src/mobile/MobileApp.tsx).
+Model: src/mobile/flow/Forget.tla
+Passes: src/mobile/flow/ForgetHolds.cfg
+Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
+Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
+
+# The usage data answer across launches: a full storage quota makes posthog-js keep it in memory, and Don't share must hold through every later launch until Share (src/analytics/analytics.ts).
+Model: src/analytics/flow/ConsentRestart.tla
+Passes: src/analytics/flow/ConsentRestartHolds.cfg
+Fails: src/analytics/flow/ConsentRestartMemoryOnly.cfg
+Fails: src/analytics/flow/ConsentRestartKeepId.cfg
+
+# The Privacy page link: tries to open the page can answer in any order, also after the screen closed (src/analytics/UsageViews.tsx).
+Model: src/analytics/flow/PrivacyLink.tla
+Passes: src/analytics/flow/PrivacyLinkHolds.cfg
+Fails: src/analytics/flow/PrivacyLinkAnyTry.cfg
+
+# The desktop's usage data bar: a part built in any chat makes it ask, whatever chat is on screen, across relaunches (src/studio/StudioApp.tsx).
+Model: src/studio/flow/FirstPart.tla
+Passes: src/studio/flow/FirstPartHolds.cfg
+Fails: src/studio/flow/FirstPartView.cfg
+Fails: src/studio/flow/FirstPartUnsaved.cfg

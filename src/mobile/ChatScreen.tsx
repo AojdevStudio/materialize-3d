@@ -8,7 +8,7 @@ import { merge } from '../studio/chatView'
 import { buildChat, type HandoffItem } from '../studio/transcript'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
-import { PREVIEW_LIMIT, remoteJson, remoteUrl, stopModelReads, type Picture } from './remote'
+import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture } from './remote'
 
 /** The models a chat's next message runs with: its lead, and its helper or null for none. */
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
@@ -37,7 +37,7 @@ async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
  */
 function RemoteModelView(props: { url: string; ext: string; reset: number }) {
-  useEffect(() => () => void stopModelReads(), [])
+  useEffect(() => modelReadsStopper(), [])
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
   return <ModelView key={props.url} {...props} />
 }

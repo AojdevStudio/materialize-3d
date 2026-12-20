@@ -1,6 +1,6 @@
 import { chatEvent, type ChatListener } from './live'
 import { Sender, type Link } from './outbox'
-import { errorText, pairing, remoteJson, Unreachable, watchLink, type Computer } from './remote'
+import { errorText, pairing, remoteJson, storage, Unreachable, watchLink, type Computer } from './remote'
 import type { Roles } from './ChatScreen'
 import type { MobileChat } from '../../sidecar/src/protocol'
 
@@ -30,15 +30,24 @@ const api = (path: string) => `/api/v1${path}`
 const CHATS_KEY = 'm3d.chats'
 
 function savedChats(pairing: string): MobileChat[] | null {
+  // No storage, as in a private window, reads as nothing kept: the list waits for the computer.
+  const saved = storage().get(CHATS_KEY)
+  if (saved === null) return null
   try {
-    const saved = localStorage.getItem(CHATS_KEY)
-    if (saved === null) return null
     const kept = JSON.parse(saved) as { pairing: string; chats: MobileChat[] }
     return kept.pairing === pairing ? kept.chats : null
   } catch {
-    // No storage, as in a private window: the list waits for the computer.
+    // A list this device cannot read waits for the computer too.
     return null
   }
+}
+
+/**
+ * Drops the kept chat list, once the device forgot its computer, and at a launch that finds no pairing, as after a
+ * Forget the app closed in the middle of.
+ */
+export function dropKeptChats() {
+  storage().remove(CHATS_KEY)
 }
 
 /**
@@ -88,14 +97,18 @@ export class PairedComputer {
   /** Called once Forget worked, after the computer and this device's list of its chats are gone. */
   readonly #forgot: () => void
   readonly #commit: (change: () => void) => void
+  /** Called once for each message the computer took. */
+  readonly #sent: () => void
 
   constructor(
     readonly computer: Computer,
     forgot: () => void,
     commit: (change: () => void) => void = (change) => change(),
+    sent: () => void = () => {},
   ) {
     this.#forgot = forgot
     this.#commit = commit
+    this.#sent = sent
     this.#view = { chats: savedChats(computer.id), link: 'connecting', sends: 0, reconnects: 0, held: false, error: null, forgetError: null }
   }
 
@@ -187,11 +200,8 @@ export class PairedComputer {
           this.#listFailed = false
           this.#set({ error: null })
         }
-        try {
-          localStorage.setItem(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
-        } catch {
-          // No storage: the next launch reads the list from the computer.
-        }
+        // With no storage the save is lost, and the next launch reads the list from the computer.
+        storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
       },
       (err) => {
         if (request !== this.#lists || !(this.#view.held || this.#connected || !(err instanceof Unreachable))) return
@@ -247,7 +257,15 @@ export class PairedComputer {
     if (sender === undefined) {
       if (this.#closing) throw new Error('This device is forgetting the computer, so it opens no chat.')
       // A send takes the lane, so it goes out after every pick before it and before every pick after it.
-      sender = new Sender(project, this.#view.link, () => this.#set({ sends: this.#view.sends + 1 }), (work) => this.#write(work))
+      sender = new Sender(
+        project,
+        this.#view.link,
+        () => {
+          this.#set({ sends: this.#view.sends + 1 })
+          this.#sent()
+        },
+        (work) => this.#write(work),
+      )
       this.#senders.set(project, sender)
     }
     return sender
@@ -287,11 +305,7 @@ export class PairedComputer {
       void this.#lane.then(this.refresh)
       return
     }
-    try {
-      localStorage.removeItem(CHATS_KEY)
-    } catch {
-      // No storage, so no list was kept.
-    }
+    dropKeptChats()
     for (const sender of paused) sender.close()
     this.#senders.clear()
     this.#forgot()

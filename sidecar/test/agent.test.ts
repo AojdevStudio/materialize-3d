@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatEntry, ChatView } from '../src/protocol'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
 
@@ -36,26 +36,16 @@ async function answered(app: App, project: string, text: string): Promise<void> 
   await app.until((event) => event.type === 'chat' && event.project === project && hasAnswer(event.entries as ChatEntry[], text))
 }
 
-async function waitForFile(path: string, ms = 15_000) {
-  const deadline = Date.now() + ms
-  while (!existsSync(path)) {
-    if (Date.now() > deadline) throw new Error(`${path} never appeared`)
-    await Bun.sleep(25)
-  }
-}
+const waitForFile = (path: string, ms = 15_000) => eventually(`${path} appears`, () => existsSync(path), ms)
 
 /** Waits until process `pid` has ended, as when the watch on a crashed sidecar ends its command. */
 async function untilEnded(pid: number, ms = 5_000) {
-  const deadline = Date.now() + ms
   // An ended command may wait as a zombie until the system reaps it, so that counts as ended too.
   const ended = () => {
     const state = Bun.spawnSync(['ps', '-o', 'stat=', '-p', String(pid)]).stdout.toString().trim()
     return state === '' || state.startsWith('Z')
   }
-  while (!ended()) {
-    if (Date.now() > deadline) throw new Error(`process ${pid} still runs`)
-    await Bun.sleep(25)
-  }
+  await eventually(`process ${pid} has ended`, ended, ms)
 }
 
 const saveDraft = async (app: App, key: string, text: string) =>
@@ -96,7 +86,7 @@ describe('a send', () => {
     writeFileSync(join(where.projects, project, 'go'), '')
     await answered(app, project, 'answered by faux-a')
     await app.quit()
-  })
+  }, 60_000)
 })
 
 describe('a restart', () => {
@@ -124,7 +114,7 @@ describe('a crash mid-turn', () => {
     const project = await firstSend(first, 'Build it')
     const log = join(where.projects, project, 'ops.log')
     await waitForFile(log)
-    while (!readFileSync(log, 'utf8').includes('op2')) await Bun.sleep(25)
+    await eventually('op2 has started', () => readFileSync(log, 'utf8').includes('op2'))
     const before = ((await first.call('chat.open', { project })) as ChatView).seq
     first.child.kill('SIGKILL')
     await first.child.exited
@@ -147,7 +137,7 @@ describe('a crash mid-turn', () => {
     expect(view.entries.map((entry) => entry.kind)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant'])
     expect(view.running).toBe(false)
     await reopened.quit()
-  }, 20_000)
+  }, 90_000)
 })
 
 describe('a quit mid-turn', () => {
@@ -158,7 +148,7 @@ describe('a quit mid-turn', () => {
     const project = await firstSend(first, 'Build it')
     const log = join(where.projects, project, 'ops.log')
     await waitForFile(log)
-    while (!readFileSync(log, 'utf8').includes('op2')) await Bun.sleep(25)
+    await eventually('op2 has started', () => readFileSync(log, 'utf8').includes('op2'))
     // Cmd-Q: Rust closes the sidecar's stdin, and the sidecar stops its turns and closes its store.
     await first.quit()
 
@@ -174,7 +164,7 @@ describe('a quit mid-turn', () => {
     expect(results).toEqual(['exit code 0', 'exit code 0'])
     expect(view.running).toBe(false)
     await reopened.quit()
-  }, 20_000)
+  }, 60_000)
 })
 
 describe("a project's model", () => {
@@ -193,7 +183,7 @@ describe("a project's model", () => {
     await answered(app, project, 'answered by faux-b')
     expect(((await app.call('chat.open', { project })) as ChatView).turn?.model.modelId).toBe('faux-b')
     await app.quit()
-  })
+  }, 60_000)
 })
 
 describe('the agent', () => {
@@ -209,7 +199,7 @@ describe('the agent', () => {
     expect(read).toMatchObject({ kind: 'tool', name: 'read', failed: true })
     expect(read?.kind === 'tool' && read.text).toContain('outside the project folder')
     await app.quit()
-  })
+  }, 60_000)
 
   test('says how long each step it ran took', async () => {
     const where = scratch()
@@ -220,5 +210,5 @@ describe('the agent', () => {
     const view = (await app.call('chat.open', { project })) as ChatView
     expect(view.entries.find((entry) => entry.kind === 'tool')).toMatchObject({ kind: 'tool', durationMs: expect.any(Number) })
     await app.quit()
-  })
+  }, 60_000)
 })

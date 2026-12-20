@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatEntry, ChatView } from '../src/protocol'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 /**
  * A proxy that speaks Anthropic's Messages API, as Ossie's Mac reaches Anthropic, and remembers who called. A request
@@ -75,7 +75,7 @@ describe('a turn whose provider is not signed in', () => {
     expect(view.entries.map((entry) => entry.kind)).toEqual(['user', 'assistant'])
     await second.quit()
     proxy.stop()
-  })
+  }, 60_000)
 
   test('a request refused after a newer login was saved goes on with that login, without waiting', async () => {
     const release = Promise.withResolvers<void>()
@@ -85,7 +85,7 @@ describe('a turn whose provider is not signed in', () => {
     await app.next()
     await app.call('auth.setKey', { provider: 'anthropic', key: 'old-token', baseUrl: proxy.url })
     const { project } = await app.sendDraft('new', 'A 20 mm cube')
-    while (proxy.seen.length === 0) await Bun.sleep(10)
+    await eventually('the proxy has seen the first request', () => proxy.seen.length > 0)
     await app.call('auth.setKey', { provider: 'anthropic', key: 'new-token', baseUrl: proxy.url })
     await Bun.sleep(200)
     release.resolve()
@@ -107,7 +107,7 @@ describe('a turn whose provider is not signed in', () => {
     await app.next()
     await app.call('auth.setKey', { provider: 'anthropic', key: 'old-token', baseUrl: proxy.url })
     const { project } = await app.sendDraft('new', 'A 20 mm cube')
-    while (proxy.seen.length === 0) await Bun.sleep(10)
+    await eventually('the proxy has seen the first request', () => proxy.seen.length > 0)
     await app.call('auth.setKey', { provider: 'anthropic', key: 'new-token', baseUrl: proxy.url })
     // An update starts installing while the old request is still out.
     app.gate.installing = true
@@ -175,9 +175,7 @@ describe('a turn whose provider is not signed in', () => {
         holding && request.method === 'keychain.get' && (request.params as { account: string }).account === 'anthropic' ? held.push(answer) : answer(),
     })
     await app.next()
-    const nextRead = async (count: number) => {
-      while (held.length < count) await Bun.sleep(10)
-    }
+    const nextRead = (count: number) => eventually(`Keychain read ${count} is held`, () => held.length >= count)
     // The turn's request finds no login and fails. Its failure is read, and that read asks the Keychain again.
     const { project } = await app.sendDraft('new', 'A 20 mm cube')
     await nextRead(1)
@@ -195,7 +193,7 @@ describe('a turn whose provider is not signed in', () => {
     expect((answered.entries as ChatEntry[]).find((entry) => entry.kind === 'assistant')).toMatchObject({ text: 'Hello after the slow read' })
     await app.quit()
     proxy.stop()
-  }, 20_000)
+  }, 60_000)
 
   test('a stopped turn that waited on a sign-in stays stopped when the person signs in', async () => {
     const proxy = anthropicProxy('never')

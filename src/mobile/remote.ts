@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { local, type SafeStorage } from '../storage'
 
 /** The paired computer as Rust shows it to the window. The device token stays in Rust. */
 export interface Computer {
@@ -8,11 +9,61 @@ export interface Computer {
   origin: string
 }
 
+/**
+ * What the paired screens reach: the phone's Rust side and, through it, the paired computer. The demo (`demo.ts`) is
+ * another device, which answers from memory, so it reaches no network, Keychain, or file.
+ */
+export interface Device {
+  /** Forgets the computer and every draft this device keeps for it. */
+  forget: () => Promise<void>
+  drafts: {
+    load: (project: string) => Promise<DeviceDraft | null>
+    save: (project: string, draft: DeviceDraft) => Promise<void>
+  }
+  /** Follows the link to the computer's event stream. A later call replaces the earlier one. */
+  watchLink: (heard: (message: LinkMessage) => void) => Promise<void>
+  /** Stops the model download a chat left behind. */
+  stopModelReads: () => Promise<void>
+  /** One request to the computer's service at `path`. */
+  request: (path: string, init?: RequestInit) => Promise<Response>
+  /** The address the model viewer loads the computer's file at `path` from. */
+  url: (path: string) => string
+  /** Where the chat list waits between launches. Its calls never throw. */
+  storage: SafeStorage
+}
+
+/**
+ * The phone itself. Rust's `m3dremote://` protocol (`src-mobile/src/remote.rs`) adds the device token. iOS serves a
+ * custom scheme on `localhost`.
+ */
+const phone: Device = {
+  forget: () => invoke<void>('forget'),
+  drafts: {
+    load: (project) => invoke<DeviceDraft | null>('draft_load', { project }),
+    save: (project, draft) => invoke<void>('draft_save', { project, draft }),
+  },
+  watchLink: (heard) => invoke<void>('link_watch', { channel: new Channel<LinkMessage>(heard) }),
+  stopModelReads: () => invoke<void>('stop_model_reads'),
+  request: (path, init) => fetch(`m3dremote://localhost${path}`, init),
+  url: (path) => `m3dremote://localhost${path}`,
+  storage: local,
+}
+
+let device = phone
+
+/** Runs the paired screens on `next`, as the demo does. Null runs them on the phone. */
+export function runOn(next: Device | null) {
+  device = next ?? phone
+}
+
 export const pairing = {
   current: () => invoke<Computer | null>('paired_computer'),
-  pair: (link: string, device: string) => invoke<Computer>('pair', { link, device }),
-  forget: () => invoke<void>('forget'),
+  pair: (link: string, name: string) => invoke<Computer>('pair', { link, device: name }),
+  forget: () => device.forget(),
 }
+
+/** Where the chat list waits between launches, on the device the screens run on. */
+export const storage = () => device.storage
 
 /** A rejection's words. Rust commands reject with a string, and a native plugin with an object that holds a message. */
 export function errorText(err: unknown): string {
@@ -23,7 +74,14 @@ export function errorText(err: unknown): string {
 }
 
 /** Stops the model download a chat left behind, in Rust, where the download runs. */
-export const stopModelReads = () => invoke<void>('stop_model_reads')
+/**
+ * Stops, when called, the model download a chat starts now. It goes to the device the download started on, even if the
+ * screens run on another by the time it is called.
+ */
+export function modelReadsStopper(): () => void {
+  const startedOn = device
+  return () => void startedOn.stopModelReads()
+}
 
 /** A picture in a draft. `data` is its bytes in base64, as the computer's draft route takes them. */
 export interface Picture {
@@ -39,27 +97,23 @@ export interface DeviceDraft {
 }
 
 export const deviceDrafts = {
-  load: (project: string) => invoke<DeviceDraft | null>('draft_load', { project }),
-  save: (project: string, draft: DeviceDraft) => invoke<void>('draft_save', { project, draft }),
+  load: (project: string) => device.drafts.load(project),
+  save: (project: string, draft: DeviceDraft) => device.drafts.save(project, draft),
 }
 
 /** What Rust hears of the link to the computer's event stream (`src-mobile/src/events.rs`). */
 export type LinkMessage = { kind: 'connected' } | { kind: 'offline'; detail: string } | { kind: 'event'; event: unknown }
 
 /** Follows the link. A later call replaces the earlier one, so a reload of the window leaves one watcher. */
-export const watchLink = (heard: (message: LinkMessage) => void) => invoke<void>('link_watch', { channel: new Channel<LinkMessage>(heard) })
+export const watchLink = (heard: (message: LinkMessage) => void) => device.watchLink(heard)
 
-/**
- * The paired computer's service, through Rust's `m3dremote://` protocol (`src-mobile/src/remote.rs`). Rust adds the
- * device token. iOS serves a custom scheme on `localhost`.
- */
 /**
  * The largest answer Rust's `m3dremote://` protocol holds, `ANSWER_LIMIT` in `src-mobile/src/remote.rs`. A model file the
  * list says is larger is not fetched at all. A test holds the two equal.
  */
 export const PREVIEW_LIMIT = 64 * 1024 * 1024
 
-export const remoteUrl = (path: string) => `m3dremote://localhost${path}`
+export const remoteUrl = (path: string) => device.url(path)
 
 /** The computer did not answer, so whether the request reached it is not known. Rust answers 502 for this. */
 export class Unreachable extends Error {}
@@ -86,9 +140,9 @@ function errorWords(body: string): string | null {
 export async function remoteJson<T>(path: string, write?: { method: 'PUT' | 'POST'; body: unknown }): Promise<T> {
   let response: Response
   try {
-    response = await fetch(
-      remoteUrl(path),
-      write && { method: write.method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(write.body) },
+    response = await device.request(
+      path,
+      write &&{ method: write.method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(write.body) },
     )
   } catch (err) {
     throw new Unreachable(`The computer did not answer. ${err instanceof Error ? err.message : String(err)}`)
