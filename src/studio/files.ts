@@ -1,3 +1,4 @@
+import { isPrintFile, REFS_DIR } from '../../sidecar/src/protocol'
 import EXTENSIONS from './extensions.json'
 import type { ProjectFile } from './native-types'
 
@@ -21,7 +22,7 @@ export const is3mf = (rel: string) => rel.toLowerCase().endsWith('.3mf')
 export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 /** The sidecar saves the person's attachments in `refs/`. Every other file in a project is the agent's. */
-export const isAgentFile = (rel: string) => !rel.startsWith('refs/')
+export const isAgentFile = (rel: string) => !rel.startsWith(`${REFS_DIR}/`)
 
 /** The right panel's views, in the order its tabs show them. */
 export const VIEWS = ['guide', 'model', 'drawing', 'files'] as const
@@ -50,7 +51,7 @@ export function panelFiles(files: ProjectFile[]) {
   const agents = files.filter((f) => isAgentFile(f.rel)).sort((a, b) => b.modifiedMs - a.modifiedMs)
   const shows = agents.filter((f) => viewOf(f.rel) !== 'files' && !is3mf(f.rel))
   const newest = (view: PanelView) => shows.find((f) => viewOf(f.rel) === view)
-  const prints = agents.filter((f) => is3mf(f.rel))
+  const prints = agents.filter((f) => isPrintFile(f.rel))
   return { guide: newest('guide'), model: newest('model') ?? prints[0], drawing: newest('drawing'), prints, latest: shows[0] }
 }
 export type PanelFiles = ReturnType<typeof panelFiles>

@@ -466,5 +466,14 @@ export const KEPT_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'TMPDIR'] as const
 /** The app's own folder in each project. The preview and the file list never show it. */
 export const META_DIR = '.m3d'
 
+/** The folder in each project where a send copies the person's attachments. Every other file in a project is the agent's. */
+export const REFS_DIR = 'refs'
+
+/**
+ * Whether a file is a print file: a 3MF the agent made, so one outside the top `refs/` folder. `rel` is its path in the
+ * project, with `/` between folders. The sidebar's count, the print files bar, and the Files tab all read this one rule.
+ */
+export const isPrintFile = (rel: string) => !rel.startsWith(`${REFS_DIR}/`) && rel.toLowerCase().endsWith('.3mf')
+
 /** Names the file list skips at any depth, beside every name that starts with a dot. */
 export const SKIPPED = ['__pycache__', 'node_modules', 'venv'] as const
