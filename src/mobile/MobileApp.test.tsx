@@ -317,6 +317,33 @@ describe('MobileApp', () => {
     expect(screen.queryByTestId('model-view')).toBeNull()
   })
 
+  it('opens the agent’s newest model, not a newer one the person attached, as the desktop’s Model view does', async () => {
+    answerWithDrafts({ paired_computer: computer })
+    let files = [
+      { rel: 'refs/draft-5/theirs.stl', size: 1000, modifiedMs: 3 },
+      { rel: 'clip.stl', size: 1000, modifiedMs: 2 },
+      { rel: 'refs/draft-4/huge.stl', size: PREVIEW_LIMIT + 1, modifiedMs: 1 },
+    ]
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => Response.json(deskClip),
+      '/api/v1/chats/desk-clip/files': () => Response.json(files),
+    })
+    render(<MobileApp />)
+    const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(opens)
+
+    expect(await screen.findByRole('button', { name: 'clip.stl', pressed: true })).toBeTruthy()
+    // The person’s own file stays in the list to pick.
+    expect(screen.getByRole('button', { name: 'refs/draft-5/theirs.stl', pressed: false })).toBeTruthy()
+
+    // With no model of the agent’s, the person’s newest file that fits is shown, so the list and viewer stay.
+    files = files.filter((f) => f.rel !== 'clip.stl')
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    await linkIs({ kind: 'connected' })
+    expect(await screen.findByRole('button', { name: 'refs/draft-5/theirs.stl', pressed: true })).toBeTruthy()
+  })
+
   it('refuses the same answer size in Rust as the window does', () => {
     expect(remoteRs).toContain(`const ANSWER_LIMIT: usize = ${PREVIEW_LIMIT / (1024 * 1024)} * 1024 * 1024;`)
   })
