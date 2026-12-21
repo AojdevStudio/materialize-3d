@@ -5,6 +5,7 @@ import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
 import { Handoff } from '../studio/Trace'
 import { merge } from '../studio/chatView'
+import { isAgentFile } from '../studio/files'
 import { buildChat, type HandoffItem } from '../studio/transcript'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
@@ -17,6 +18,20 @@ const chatPath = (project: string) => `/api/v1/chats/${encodeURIComponent(projec
 const extOf = (rel: string) => rel.slice(rel.lastIndexOf('.') + 1).toLowerCase()
 /** Whether this device can show the file: the bridge refuses an answer larger than this, so a larger one is not fetched. */
 const fits = (file: ModelFile) => file.size <= PREVIEW_LIMIT
+
+/**
+ * The model file a chat shows, from its files newest first: the one the person chose while it is listed, or else the
+ * agent's newest that this device can show, as the desktop's Model view shows the agent's (`isAgentFile`). The
+ * person's own files in `refs/` stay listed, and are shown only while the agent has made none.
+ */
+function shownModel(files: ModelFile[], chosen: string | null): ModelFile | undefined {
+  const picked = files.find((f) => f.rel === chosen)
+  if (picked !== undefined) return picked
+  const agents = files.filter((f) => isAgentFile(f.rel))
+  const from = agents.length > 0 ? agents : files
+  return from.find(fits) ?? from[0]
+}
+
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** A picture the person picked, as the computer's draft route takes it. A name the computer would refuse is replaced. */
@@ -118,7 +133,7 @@ export default function ChatScreen({
       window.removeEventListener('resize', measure)
     }
   }, [composerShown])
-  /** The model file the person chose. Until then, the newest this device can show, so a sliced file takes over from its draft part. */
+  /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
   /** Bumped by Reset view, which turns the viewer back to its first angle without loading the model again. */
   const [viewing, setViewing] = useState(0)
@@ -190,7 +205,7 @@ export default function ChatScreen({
 
   const items = useMemo(() => buildChat(view?.entries ?? [], view === null || running, view?.handoffs ?? []), [view, running])
   const newest = [...items].reverse().find((item): item is HandoffItem => item.kind === 'handoff')
-  const file = files.find((f) => f.rel === chosenFile) ?? files.find(fits) ?? files[0]
+  const file = shownModel(files, chosenFile)
   const editable = outbox.kind === 'draft'
   const message = outbox.kind === 'loading' || outbox.kind === 'broken' ? null : outbox.message
   const shownLink = linkLine(link, kept)
