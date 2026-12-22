@@ -11,6 +11,7 @@ import { installBlenderMcp } from '../src/blender/install'
 import { type AppState, type ChatEntry, type ChatView, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { EngineChanged, Store } from '../src/store'
 import { workflowFor } from '../src/engines'
+import { stubBlender } from './blender'
 import { spawnSidecar } from './sidecar'
 
 /** The scripted lead, which answers with the engine whose workflow it received (`test/fixtures/scripted-sidecar.ts`). */
@@ -105,7 +106,7 @@ test('a Blender version passes the minimum exactly when its numbers are not belo
 test('a sidecar without the Blender server names its fix, and a start screen send on Blender makes no project and keeps the draft', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-off-'))
   // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow' })
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: stubBlender(dir) } })
   try {
     await app.next()
     const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
@@ -132,10 +133,28 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
   }
 }, 60_000)
 
+test('a Blender slow on its first start is found, so the check and the send after it name the same first fix', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-slow-'))
+  // Its first start takes longer than a command line tool's check may, and none after.
+  const PATH = stubBlender(dir, `[ -e '${dir}/started' ] || { : >'${dir}/started'; sleep 6; }`)
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH } })
+  try {
+    await app.next()
+    const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
+    const { rev } = (await app.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
+    const first = needs.find((need) => need.kind.startsWith('blender'))!
+    await expect(app.call('chat.send', { key: 'new', rev, engine: 'blender' })).rejects.toThrow(first.fix)
+    expect(needs.map((need) => need.kind)).not.toContain('blender')
+  } finally {
+    await app.quit()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
+
 test('a start screen send an update refused goes out on the engine picked since, not the one its first try made the chat on', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-retry-'))
   // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow' })
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: stubBlender(dir) } })
   try {
     await app.next()
     const fix = ((await app.call('setup.check', { engine: 'blender' })) as Need[]).find((need) => need.kind.startsWith('blender'))!.fix
