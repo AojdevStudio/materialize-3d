@@ -25,8 +25,10 @@ export type SentRoles = { lead?: ModelChoice; helper?: ModelChoice | null }
  */
 export type Retired = { role: Role; model: ModelChoice; replacement: ModelChoice | null }
 
+export type NamedModel = ModelChoice & { name: string }
+
 /** A model the picker offers, with the short name the app shows and one line on what it suits. */
-export type ModelOption = ModelChoice & { name: string; description: string }
+export type ModelOption = NamedModel & { description: string; defaultHelper?: boolean }
 
 export const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Thinking = (typeof THINKING)[number]
@@ -302,6 +304,8 @@ export type MobilePairing =
   | { kind: 'ready'; url: string; svg: string; expiresMs: number }
   | { kind: 'setup'; command: string; reason?: string }
   | { kind: 'off'; detail: string }
+
+export type MobileChatView = ChatView & { modelNames?: NamedModel[] }
 
 /** A chat as the phone lists it: its pair and its status. */
 export type MobileChat = { id: string; title: string; createdMs: number; lead: ModelChoice; helper: ModelChoice | null; status: ProjectStatus }

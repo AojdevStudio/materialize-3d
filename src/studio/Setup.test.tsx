@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: () => Promise.resolve() }))
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }) }))
 
-import { CATALOG, offered } from '../../sidecar/src/offered'
+import { CATALOG, DEFAULT_MODEL as opus, offered } from '../../sidecar/src/offered'
 import type { Login, Printer, Settings, Setup, Toolchain } from '../../sidecar/src/protocol'
 import type { BambuLastUsed, PrinterChoice, SlicerCheck } from './api'
 import StudioApp from './StudioApp'
@@ -34,7 +34,8 @@ const signedOut: Login[] = [
 const signIn = (logins: Login[], provider: Login['provider']) => logins.map((login) => (login.provider === provider ? { ...login, login: 'oauth' as const } : login))
 const claudeIn = signedOut.map((login) => (login.provider === 'anthropic' ? { ...login, login: 'api_key' as const } : login))
 const bothIn = signIn(claudeIn, 'openai-codex')
-const opus = { provider: 'anthropic', modelId: 'claude-opus-5-5' }
+const [lead, sonnet, fable, sol, helper] = offered(CATALOG)
+const named = (name: string) => ({ name: (label: string) => label.startsWith(name) })
 
 const P2S: Printer = { machine: 'Bambu Lab P2S 0.4 nozzle', process: '0.20mm Standard @BBL P2S', filament: 'Bambu PETG Basic @BBL P2S 0.4 nozzle' }
 const printers: PrinterChoice[] = [
@@ -134,7 +135,7 @@ const saved = () => calls('setup.set')
 const row = (name: string) => within(screen.getByTestId(`check-${name}`))
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
 const astra = () => screen.getByRole('switch', { name: 'New chats start with Astra as the helper' }) as HTMLInputElement
-const radio = (name: string) => screen.getByRole('radio', { name: new RegExp(`^${name}`) }) as HTMLInputElement
+const radio = (name: string) => screen.getByRole('radio', named(name)) as HTMLInputElement
 const radios = () => screen.getAllByRole('radio').map((input) => input.closest('label')?.querySelector('.setup-name')?.textContent)
 const summary = (name: string) => screen.getByTestId(`ready-${name}`).querySelector('dd')?.textContent
 const emit = (event: object) => act(async () => listeners.forEach((listener) => listener({ payload: event })))
@@ -153,7 +154,7 @@ describe('setup', () => {
     fireEvent.click(screen.getByText('Continue'))
     expect(await screen.findByText('Pick your default model')).toBeTruthy()
     expect(screen.getByRole('listitem', { current: 'step' }).textContent).toBe('2 Pick a model')
-    await screen.findByText('Opus 5.5')
+    await screen.findByText(lead.name)
     fireEvent.click(screen.getByText('Continue'))
     expect(await screen.findByText('Is this your printer?')).toBeTruthy()
     expect(screen.getByRole('listitem', { current: 'step' }).textContent).toBe('3 Your printer')
@@ -230,7 +231,7 @@ describe('setup', () => {
     expect(row('bambu').getByText('Not found')).toBeTruthy()
     fireEvent.click(button('Continue without a slicer'))
     expect(await screen.findByRole('heading', { name: 'Pick your default model' })).toBeTruthy()
-    await screen.findByRole('radio', { name: /^Opus 5.5/ })
+    await screen.findByRole('radio', named(lead.name))
     fireEvent.click(button('Continue'))
     fireEvent.click(await screen.findByRole('button', { name: 'Start a project' }))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
@@ -312,7 +313,7 @@ describe('setup', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Start setup' }))
     expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
     fireEvent.click(button('Continue'))
-    await screen.findByRole('radio', { name: /^Opus 5.5/ })
+    await screen.findByRole('radio', named(lead.name))
     fireEvent.click(button('Continue'))
     fireEvent.click(await screen.findByRole('button', { name: 'Looks right' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Start a project' }))
@@ -326,12 +327,12 @@ describe('setup: pick a model', () => {
   it('offers the signed-in agents’ models by short name and line, with Astra off and disabled without ChatGPT', async () => {
     mockApp({ step: 'model', done: false }, ready)
     render(<StudioApp />)
-    expect(await screen.findByRole('radio', { name: /^Opus 5.5/ })).toBeTruthy()
-    expect(radios()).toEqual(['Opus 5.5', 'Sonnet 5.5', 'Fable 5.2'])
+    expect(await screen.findByRole('radio', named(lead.name))).toBeTruthy()
+    expect(radios()).toEqual([lead.name, sonnet.name, fable.name])
     expect(screen.getByRole('group', { name: 'Claude' })).toBeTruthy()
     expect(screen.queryByRole('group', { name: 'ChatGPT' })).toBeNull()
     expect(screen.getByText('Best for design and checks. Recommended.')).toBeTruthy()
-    expect(radio('Opus 5.5').checked).toBe(true)
+    expect(radio(lead.name).checked).toBe(true)
     expect(astra().checked).toBe(false)
     expect(astra().disabled).toBe(true)
     fireEvent.click(button('Continue'))
@@ -342,29 +343,29 @@ describe('setup: pick a model', () => {
   it('saves the pick as the default new projects take, and Astra as the person left it', async () => {
     mockApp({ step: 'model', done: false }, { ...ready, logins: bothIn })
     render(<StudioApp />)
-    fireEvent.click(await screen.findByRole('radio', { name: /^Sonnet 5.5/ }))
+    fireEvent.click(await screen.findByRole('radio', named(sonnet.name)))
     expect(screen.getByRole('group', { name: 'ChatGPT' })).toBeTruthy()
     expect(astra().checked).toBe(true)
     fireEvent.click(astra())
     fireEvent.click(button('Continue'))
     fireEvent.click(await screen.findByRole('button', { name: 'Looks right' }))
     expect(await screen.findByRole('heading', { name: 'You’re set up' })).toBeTruthy()
-    expect(calls('settings.set')).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' }, astra: false }])
-    expect(await screen.findByText('Claude, Sonnet 5.5.')).toBeTruthy()
+    expect(calls('settings.set')).toEqual([{ model: { provider: 'anthropic', modelId: sonnet.modelId }, astra: false }])
+    expect(await screen.findByText(`Claude, ${sonnet.name}.`)).toBeTruthy()
     fireEvent.click(button('Start a project'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
-    expect(screen.getByTestId('model-picker').textContent).toBe('Sonnet 5.5')
+    expect(screen.getByTestId('model-picker').textContent).toBe(sonnet.name)
   })
 
   it('picks a ChatGPT model for a person signed in only to ChatGPT', async () => {
     mockApp({ step: 'model', done: false }, { ...ready, logins: signIn(signedOut, 'openai-codex') })
     render(<StudioApp />)
-    expect((await screen.findByRole('radio', { name: /^GPT 6.1 Sol/ }) as HTMLInputElement).checked).toBe(true)
-    expect(radios()).toEqual(['GPT 6.1 Sol', 'Astra'])
+    expect((await screen.findByRole('radio', named(sol.name)) as HTMLInputElement).checked).toBe(true)
+    expect(radios()).toEqual([sol.name, helper.name])
     fireEvent.click(button('Continue'))
     fireEvent.click(await screen.findByRole('button', { name: 'Looks right' }))
-    expect(await screen.findByText('ChatGPT, GPT 6.1 Sol. New chats start with Astra as the helper.')).toBeTruthy()
-    expect(calls('settings.set')).toEqual([{ model: { provider: 'openai-codex', modelId: 'gpt-6.1-sol' }, astra: true }])
+    expect(await screen.findByText(`ChatGPT, ${sol.name}. New chats start with Astra as the helper.`)).toBeTruthy()
+    expect(calls('settings.set')).toEqual([{ model: { provider: 'openai-codex', modelId: sol.modelId }, astra: true }])
   })
 
   it('keeps Back and the choices off while Continue saves, so a slow save cannot undo Back', async () => {
@@ -375,8 +376,8 @@ describe('setup: pick a model', () => {
       'setup.set': (_, real) => new Promise((resolve) => (releaseStep = () => resolve(real()))),
     })
     render(<StudioApp />)
-    await screen.findByRole('radio', { name: /^Opus 5.5/ })
-    const locked = () => button('Back').disabled && radio('Sonnet 5.5').matches(':disabled')
+    await screen.findByRole('radio', named(lead.name))
+    const locked = () => button('Back').disabled && radio(sonnet.name).matches(':disabled')
     fireEvent.click(button('Continue'))
     expect(locked()).toBe(true)
     await act(async () => releaseSettings())
@@ -392,9 +393,9 @@ describe('setup: pick a model', () => {
       'setup.set': (_, real) => new Promise((resolve) => (releaseStep = () => resolve(real()))),
     })
     render(<StudioApp />)
-    await screen.findByRole('radio', { name: /^Opus 5.5/ })
+    await screen.findByRole('radio', named(lead.name))
     fireEvent.click(button('Back'))
-    expect(button('Continue').disabled && radio('Sonnet 5.5').matches(':disabled')).toBe(true)
+    expect(button('Continue').disabled && radio(sonnet.name).matches(':disabled')).toBe(true)
     await act(async () => releaseStep())
     expect(await screen.findByRole('region', { name: 'Check your Mac' })).toBeTruthy()
     expect(calls('settings.set')).toEqual([])
@@ -403,15 +404,15 @@ describe('setup: pick a model', () => {
   it('keeps a running sign-in, and a sign-in that ends there adds its models and Astra, keeping the pick', async () => {
     const store = mockApp({ step: 'model', done: false }, ready)
     render(<StudioApp />)
-    fireEvent.click(await screen.findByRole('radio', { name: /^Sonnet 5.5/ }))
+    fireEvent.click(await screen.findByRole('radio', named(sonnet.name)))
     await emit({ type: 'login', provider: 'openai-codex', step: 'open', url: 'https://auth.example/device', code: 'ABCD-1234' })
     expect(screen.getByTestId('sign-in').textContent).toContain('ABCD-1234')
     store.logins = bothIn
     await emit({ type: 'login', provider: 'openai-codex', step: 'done' })
-    expect(await screen.findByRole('radio', { name: /^GPT 6.1 Sol/ })).toBeTruthy()
+    expect(await screen.findByRole('radio', named(sol.name))).toBeTruthy()
     expect(astra().disabled).toBe(false)
     expect(astra().checked).toBe(true)
-    expect(radio('Sonnet 5.5').checked).toBe(true)
+    expect(radio(sonnet.name).checked).toBe(true)
   })
 
   it('goes Back to Check your Mac', async () => {
@@ -428,12 +429,12 @@ describe('setup: ready', () => {
   it('sums up the agent, the slicer, the printer, and the build tools, with no agent tools line', async () => {
     mockApp({ step: 'ready', done: false }, { ...ready, logins: bothIn })
     render(<StudioApp />)
-    expect(await screen.findByText('Claude, Opus 5.5. New chats start with Astra as the helper.')).toBeTruthy()
+    expect(await screen.findByText(`Claude, ${lead.name}. New chats start with Astra as the helper.`)).toBeTruthy()
     expect(await screen.findByText('Bambu Studio')).toBeTruthy()
     expect(await screen.findByText('uv 0.9.2, Python 3.12.1')).toBeTruthy()
     expect(await screen.findByText('Bambu Lab P2S, 0.4 mm, PETG Basic')).toBeTruthy()
     expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(['Agent', 'Slicer', 'Printer', 'Build tools'])
-    expect(summary('agent')).toBe('Claude, Opus 5.5. New chats start with Astra as the helper.')
+    expect(summary('agent')).toBe(`Claude, ${lead.name}. New chats start with Astra as the helper.`)
   })
 
   it('names a Bambu Studio that cannot slice, with the reason', async () => {

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DEFAULT_MODEL } from '../src/offered'
 import type { ChatEntry, ChatView } from '../src/protocol'
 import { eventually, spawnSidecar } from './sidecar'
 
@@ -12,6 +13,7 @@ import { eventually, spawnSidecar } from './sidecar'
 function anthropicProxy(reply: string, refuse: { token: string; release: Promise<void> } | undefined = undefined) {
   const seen: { authorization: string | null; path: string }[] = []
   const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
+  const requests: string[] = []
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
@@ -21,10 +23,12 @@ function anthropicProxy(reply: string, refuse: { token: string; release: Promise
         await refuse.release
         return Response.json({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, { status: 401 })
       }
+      const { model } = (await request.json()) as { model: string }
+      requests.push(model)
       const body =
         event('message_start', {
           type: 'message_start',
-          message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } },
+          message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } },
         }) +
         event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }) +
         event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } }) +
@@ -34,16 +38,17 @@ function anthropicProxy(reply: string, refuse: { token: string; release: Promise
       return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
     },
   })
-  return { url: `http://127.0.0.1:${server.port}`, seen, stop: () => server.stop(true) }
+  return { url: `http://127.0.0.1:${server.port}`, seen, requests, stop: () => server.stop(true) }
 }
 
 describe('a turn whose provider is not signed in', () => {
-  test('waits with the fix named, through a restart, and goes on once the person signs in', async () => {
+  test.each([DEFAULT_MODEL, { provider: 'anthropic', modelId: 'claude-opus-5-5' }])('keeps the saved lead $modelId through a restart and sign-in', async (lead) => {
     const proxy = anthropicProxy('Hello from the proxy')
     const dir = mkdtempSync(join(tmpdir(), 'm3d-wait-'))
     const keychain = new Map<string, string>()
     const first = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), keychain)
     await first.next()
+    if (lead !== DEFAULT_MODEL) await first.call('settings.set', { model: lead })
     const { project } = await first.sendDraft('new', 'A 20 mm cube')
     const waiting = await first.until((event) => event.type === 'chat' && event.waiting !== null)
     expect(waiting.waiting).toEqual({
@@ -66,8 +71,9 @@ describe('a turn whose provider is not signed in', () => {
     )
     expect((answered.entries as ChatEntry[]).find((entry) => entry.kind === 'assistant')).toMatchObject({
       text: 'Hello from the proxy',
-      model: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
+      model: lead,
     })
+    expect(proxy.requests).toEqual([lead.modelId])
     expect(answered.waiting).toBeNull()
     expect(proxy.seen).toEqual([{ authorization: 'Bearer proxy-token', path: '/v1/messages' }])
 

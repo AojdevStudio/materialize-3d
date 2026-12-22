@@ -731,7 +731,7 @@ describe('StudioApp', () => {
   })
 
   it("starts the start screen's helper at the newest Astra, sends its pick with the first message only, and saves a project's own pick", async () => {
-    const astra = { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra' }
+    const astra = { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra', defaultHelper: true }
     mockSidecar({
       'state.get': (_, real) => real().then((state) => ({ ...(state as AppState), settings: { ...(state as AppState).settings, astra: true } })),
       'models.list': () => Promise.resolve([...models, astra]),
@@ -788,7 +788,7 @@ describe('StudioApp', () => {
   ])('leaves the default helper the start screen shows to the saved setting: $shown', async ({ shown, astra }) => {
     mockSidecar({
       'state.get': (_, real) => real().then((state) => ({ ...(state as AppState), settings: { ...(state as AppState).settings, astra } })),
-      'models.list': () => Promise.resolve([...models, { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra' }]),
+      'models.list': () => Promise.resolve([...models, { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra', defaultHelper: true }]),
     })
     render(<StudioApp />)
     await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe(shown))

@@ -520,7 +520,7 @@ describe('MobileApp', () => {
       const { saves } = computerWithRoles()
       await openBracket({ forget: null })
 
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Astra'))
       fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
@@ -549,7 +549,7 @@ describe('MobileApp', () => {
       const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       // The desktop clears the helper while the pick is out, so this device does not apply its event.
       desktopSets({ helper: null })
       const desktop = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: SOL, helper: null }
@@ -572,7 +572,7 @@ describe('MobileApp', () => {
       const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
 
       // The phone saves Astra, and the list read after it confirms Astra.
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       await waitFor(() => expect(send().disabled).toBe(false))
       expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
 
@@ -758,7 +758,7 @@ describe('MobileApp', () => {
       const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       expect(await screen.findByRole('alert')).toBeTruthy()
       await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol'))
       await waitFor(() => expect(send().disabled).toBe(false))
@@ -771,7 +771,7 @@ describe('MobileApp', () => {
       fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
 
       failLists.next = 1
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
       expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
 
@@ -788,7 +788,7 @@ describe('MobileApp', () => {
       fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
       fireEvent.click(screen.getByRole('button', { name: 'Send' }))
       await waitFor(() => expect(log).toEqual(['PUT /chats/bracket/draft']))
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       answerNext()
 
       await waitFor(() => expect(log).toEqual(['PUT /chats/bracket/draft', 'POST /chats/bracket/send', 'PUT /chats/bracket/roles']))

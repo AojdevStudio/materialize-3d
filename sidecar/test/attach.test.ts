@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatEntry, ChatView, Need, ProjectStatus, StoredState } from '../src/protocol'
+import { CATALOG, offered } from '../src/offered'
 import { spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
@@ -151,18 +152,14 @@ describe('the model', () => {
     const app = await start(where, 'models')
     expect(await app.call('models.list')).toEqual([])
     await app.call('auth.setKey', { provider: 'anthropic', key: 'sk-test-dummy-0000' })
-    // pi-ai 1.5.0 has no Fable 5.2, so its row waits until the catalog lists it.
-    const anthropic = [
-      { provider: 'anthropic', modelId: 'claude-opus-5-5', name: 'Opus 5.5', description: 'Best for design and checks. Recommended.' },
-      { provider: 'anthropic', modelId: 'claude-sonnet-5-5', name: 'Sonnet 5.5', description: 'Faster, a little less careful.' },
-    ]
+    const anthropic = offered(CATALOG).filter((model) => model.provider === 'anthropic')
     expect(await app.call('models.list')).toEqual(anthropic)
     await app.call('auth.setKey', { provider: 'openai-codex', key: 'sk-test-dummy-0000' })
     // The test catalog's Sol family has a newer version than the app ships, which takes the older one's place.
     expect(await app.call('models.list')).toEqual([
       ...anthropic,
       { provider: 'openai-codex', modelId: 'gpt-6.3-sol', name: 'GPT 6.3 Sol', description: 'Use GPT as the main agent instead.' },
-      { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra', description: 'GPT on your ChatGPT plan, good for drawings.' },
+      offered(CATALOG)[CATALOG.helper],
     ])
     await app.quit()
   }, 30_000)
@@ -171,10 +168,7 @@ describe('the model', () => {
     const where = scratch()
     const app = await start(where, 'models')
     await app.call('auth.setKey', { provider: 'opencode-go', key: 'sk-test-dummy-0000' })
-    expect(await app.call('models.list')).toEqual([
-      { provider: 'opencode-go', modelId: 'glm-5.3', name: 'GLM 5.3', description: 'An open model on your OpenCode Go plan.' },
-      { provider: 'opencode-go', modelId: 'kimi-k3.1-pro', name: 'Kimi K3.1 Pro', description: 'An open model on your OpenCode Go plan.' },
-    ])
+    expect(await app.call('models.list')).toEqual(offered(CATALOG).filter((model) => model.provider === 'opencode-go'))
     await app.quit()
   }, 30_000)
 })

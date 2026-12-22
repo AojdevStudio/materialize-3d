@@ -52,7 +52,7 @@ const steps = fc.array(fc.tuple(action, fc.nat({ max: 3 })), { minLength: 1, max
 
 /** What a picker shows for a model: the short name, or None for no helper. */
 const shownOf = (model: ModelChoice | null) => (model === null ? 'None' : model.modelId === ASTRA.modelId ? 'Astra' : 'GPT 6.1 Sol')
-const menuItem = (model: ModelChoice | null) => (model === null ? 'No helper' : model.modelId === ASTRA.modelId ? 'GPT 6 Astra' : 'GPT 6.1 Sol')
+const menuItem = (model: ModelChoice | null) => (model === null ? 'No helper' : model.modelId === ASTRA.modelId ? 'Astra' : 'GPT 6.1 Sol')
 // Text queries, not role queries: the checks run after every answer, and jsdom computes roles slowly.
 const sendButton = () => screen.queryByText<HTMLButtonElement>('Send', { selector: 'button' })
 const shownPair = () => ({ lead: screen.getByTestId('model-picker').textContent, helper: screen.getByTestId('helper-picker').textContent })

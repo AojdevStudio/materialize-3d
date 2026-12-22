@@ -34,7 +34,7 @@ vi.stubGlobal('fetch', async (url: string) => {
   const path = url.replace('m3dremote://localhost', '')
   if (path === '/api/v1/chats/bracket') return Response.json(saved)
   if (path === '/api/v1/chats/bracket/files') return Response.json([])
-  if (path === '/api/v1/models') return Response.json([{ ...ASTRA, name: 'GPT 6 Astra', description: '' }, { ...SOL, name: 'GPT 6.1 Sol', description: '' }])
+  if (path === '/api/v1/models') return Response.json([{ ...ASTRA, name: 'Astra', description: '' }, { ...SOL, name: 'GPT 6.1 Sol', description: '' }])
   return new Response('Not found', { status: 404 })
 })
 
@@ -58,6 +58,31 @@ afterEach(() => {
 })
 
 describe('ChatScreen', () => {
+  it('uses the Mac’s names for unknown versions, including past replies and handoffs outside the picker', async () => {
+    const lead = { provider: 'anthropic', modelId: 'next-lead' }
+    const helper = { provider: 'openai-codex', modelId: 'previous-helper' }
+    const modelNames = [{ ...lead, name: 'Next lead' }, { ...helper, name: 'Previous helper' }]
+    const entries: ChatEntry[] = [...handedOff(1, lead, helper), { id: 4, kind: 'assistant', text: 'Done', calls: [], model: lead }]
+    const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/models')) return Response.json([{ ...lead, name: 'Next lead', description: '' }])
+      if (String(url).endsWith('/files')) return Response.json([])
+      return Response.json({ ...saved, modelNames, entries })
+    })
+    try {
+      render(
+        <SessionContext.Provider value={session()}>
+          <ChatScreen chat={{ ...chat, lead, helper }} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+        </SessionContext.Provider>,
+      )
+      expect((await screen.findByTestId('byline')).textContent).toBe('Next lead')
+      expect(screen.getByTestId('model-picker').textContent).toBe('Next lead')
+      expect(screen.getByTestId('helper-picker').textContent).toBe('Previous helper')
+      for (const row of screen.getAllByTestId('handoff')) expect(row.textContent).toContain('LeadNext leadaskedhelperPrevious helper')
+    } finally {
+      remote.mockRestore()
+    }
+  })
+
   it('names each saved handoff by the pair it ran with, and asks to save a lead picked for the next message', async () => {
     const picks: unknown[] = []
     const { container } = render(
@@ -70,7 +95,7 @@ describe('ChatScreen', () => {
     expect(pairs).toEqual(['LeadAstraaskedhelperGPT 6.1 Sol', 'LeadGPT 6.1 SolaskedhelperAstra'])
 
     fireEvent.click(await screen.findByTestId('model-picker'))
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByRole('menuitemradio', { name: 'GPT 6 Astra' }))
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByRole('menuitemradio', { name: 'Astra' }))
     expect(picks).toEqual([{ lead: ASTRA }])
   })
 
@@ -170,14 +195,13 @@ describe('ChatScreen', () => {
     const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.tagName === 'FORM' ? DOMRect.fromRect({ x: 0, y: 150, width: 300, height: 120 }) : DOMRect.fromRect()
     })
-    const { container } = render(
+    render(
       <SessionContext.Provider value={session()}>
         <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
       </SessionContext.Provider>,
     )
-    await screen.findByTestId('helper-picker')
-    const shown = container.querySelector<HTMLElement>('.mobile-chat')
-    await waitFor(() => expect(shown?.style.getPropertyValue('--menu-room')).toBe('146px'))
+    fireEvent.click(await screen.findByTestId('helper-picker'))
+    expect(screen.getByRole('menu').style.getPropertyValue('--menu-room')).toBe('146px')
     measured.mockRestore()
   })
 

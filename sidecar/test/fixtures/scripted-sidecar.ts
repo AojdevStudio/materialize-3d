@@ -264,7 +264,10 @@ await runSidecar({
     const faux = fauxProvider({ provider: 'faux', models: [{ id: 'faux-a' }, { id: 'faux-b' }] })
     faux.setResponses(Array.from({ length: 200 }, () => (context, _options, _state, model) => answer(context, model)))
     models.setProvider(faux.provider)
-    const codex = fauxProvider({ provider: 'openai-codex', models: [{ id: 'gpt-6-astra' }, { id: 'gpt-6.1-sol' }, { id: 'gpt-6.3-sol' }] })
+    const codex = fauxProvider({
+      provider: 'openai-codex',
+      models: catalog.families.filter((family) => family.provider === 'openai-codex').flatMap((family) => family.versions.map(({ modelId }) => ({ id: modelId }))),
+    })
     // The provider refuses the key `refused`, and with M3D_ASTRA_GATE set, it holds that request open until the test
     // writes `release` there.
     const gate = process.env.M3D_ASTRA_GATE
