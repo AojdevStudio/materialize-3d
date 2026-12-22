@@ -1,4 +1,4 @@
-import { modelName } from '../../sidecar/src/offered'
+import { CATALOG, familyOf, modelName } from '../../sidecar/src/offered'
 import { ASTRA_MODEL, type Login, type ModelChoice, type ModelOption, type ProviderId } from '../../sidecar/src/protocol'
 import claude from '../assets/icons/claude.svg?raw'
 import openai from '../assets/icons/openai.svg?raw'
@@ -15,9 +15,13 @@ export const sameModel = (a: ModelChoice, b: ModelChoice) => a.provider === b.pr
 
 /**
  * The models to pick a default from: the offered ones, then the saved default when a newer version took its place, so
- * the list always shows what new chats start with. A provider with no offered model is signed out, and adds nothing.
+ * the list shows what new chats start with. A provider with no offered model is signed out, and adds nothing. Neither
+ * does a model this app has no definition for, such as one a newer app saved, because it cannot run.
  */
 export const withSaved = (models: ModelOption[], saved: ModelChoice | undefined): ModelOption[] =>
-  saved === undefined || models.some((model) => sameModel(model, saved)) || !models.some((model) => model.provider === saved.provider)
+  saved === undefined ||
+  models.some((model) => sameModel(model, saved)) ||
+  !models.some((model) => model.provider === saved.provider) ||
+  familyOf(CATALOG, saved) === undefined
     ? models
     : [...models, { provider: saved.provider, modelId: saved.modelId, name: modelName(saved), description: 'Your current default.' }]

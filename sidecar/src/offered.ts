@@ -126,7 +126,7 @@ export const offered = (catalog: Catalog): ModelOption[] => catalog.families.map
   index === catalog.helper ? { ...newest(family), defaultHelper: true } : newest(family),
 )
 
-const familyOf = (catalog: Catalog, { provider, modelId }: ModelChoice) =>
+export const familyOf = (catalog: Catalog, { provider, modelId }: ModelChoice) =>
   catalog.families.find((family) => family.provider === provider && family.versions.some((v) => v.modelId === modelId))
 
 /** What takes a removed version's place: the newest version of its family, or null when that is the removed one. */
