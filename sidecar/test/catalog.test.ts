@@ -17,7 +17,7 @@ test('any run of new versions in a family leaves every earlier version as it was
   const now = inferenceModels(new InMemoryCredentialStore())
   fc.assert(
     fc.property(fc.nat(CATALOG.families.length - 1), fc.array(fc.option(fc.integer({ min: 1 }), { nil: undefined }), { minLength: 1, maxLength: 4 }), (at, windows) => {
-      const added = windows.map((contextWindow, i) => ({ modelId: `next-${i}`, name: `Next ${i}`, ...(contextWindow && { overrides: { contextWindow } }) }))
+      const added = windows.map((contextWindow, i) => ({ modelId: `next-${i}`, name: `Next ${i}`, ...(contextWindow && { overrides: { contextWindow, compat: { supportsStore: true } } }) }))
       const [first, ...older] = [...added.toReversed(), ...CATALOG.families[at]!.versions]
       const future: Catalog = { ...CATALOG, families: CATALOG.families.map((family, i) => (i === at ? { ...family, versions: [first!, ...older] } : family)) }
       const then = inferenceModels(new InMemoryCredentialStore(), future)
@@ -27,7 +27,7 @@ test('any run of new versions in a family leaves every earlier version as it was
       const { provider, versions } = CATALOG.families[at]!
       let previous = now.getModel(provider, versions[0].modelId)!
       for (const { modelId, name, overrides } of added) {
-        previous = { ...previous, ...overrides, id: modelId, name }
+        previous = { ...previous, ...overrides, compat: { ...previous.compat, ...overrides?.compat }, id: modelId, name }
         expect(then.getModel(provider, modelId)).toEqual(previous)
       }
       expect(offered(future).map((model) => model.name)).toEqual(offered(CATALOG).map((model, i) => (i === at ? added.at(-1)!.name : model.name)))
