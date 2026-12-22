@@ -4,7 +4,9 @@
  * Nothing of the person's environment or files is read: no env var, no `auth.json`, no CLI config.
  */
 import {
+  type Api,
   type ApiKeyAuth,
+  type Model,
   type AuthInteraction,
   type AuthOperationOptions,
   type AuthContext,
@@ -21,6 +23,7 @@ import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-code
 import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go'
 import { compile, lit, map, num, obj, opt, str, union } from '@earendil-works/pi-schema'
 import type { Host } from './host'
+import { CATALOG, type Catalog } from './offered'
 import { type Login, type LoginEvent, type LoginKind, type ModelChoice, type ModelOption, type Need, PROVIDERS, type ProviderId } from './protocol'
 
 /** Auth sees an empty world: every env var is unset and no file exists. */
@@ -156,15 +159,39 @@ export class KeychainCredentials implements CredentialStore {
   }
 }
 
+function withVersions(provider: Provider, catalog: Catalog): Provider {
+  const builtins = provider.getModels()
+  const extra: Model<Api>[] = []
+  for (const family of catalog.families) {
+    if (family.provider !== provider.id) continue
+    let previous = builtins.find((model) => model.id === family.template)
+    for (const { modelId, name, overrides } of family.versions.toReversed()) {
+      const known = builtins.find((model) => model.id === modelId)
+      if (known) {
+        previous = known
+        continue
+      }
+      if (!previous) throw new Error(`No inference definition for ${provider.id}/${modelId}`)
+      previous = { ...previous, ...overrides, id: modelId, name }
+      extra.push(previous)
+    }
+  }
+  return {
+    ...provider,
+    getModels: () => [...provider.getModels(), ...extra],
+    getAllModels: () => [...(provider.getAllModels?.() ?? provider.getModels()), ...extra],
+  }
+}
+
 /** The models the agent can run on: the app's providers, on the person's own logins. */
-export function inferenceModels(credentials: CredentialStore): MutableModels {
+export function inferenceModels(credentials: CredentialStore, catalog: Catalog = CATALOG): MutableModels {
   // pi-ai loads a provider's sign-in with an import a bundler cannot follow, so the compiled sidecar would have none.
   // Registering them statically puts both subscription sign-ins in the binary.
   registerBunOAuthFlows()
   const models = createModels({ credentials, authContext: noAmbient, identity: { attribution: null } })
-  models.setProvider(anthropic())
-  models.setProvider(openaiCodexProvider())
-  models.setProvider(opencodeGoProvider())
+  for (const provider of [anthropic(), openaiCodexProvider(), opencodeGoProvider()]) {
+    models.setProvider(withVersions(provider, catalog))
+  }
   return models
 }
 
@@ -229,10 +256,7 @@ export class Logins {
     return []
   }
 
-  /**
-   * The models of `options` the person can run: each of a provider they signed in to. The pi-ai catalog can lack a
-   * model the app's catalog lists. That model cannot run, so it stays out.
-   */
+  /** Offer only models the person signed in to and this provider can run. */
   async runnable(options: readonly ModelOption[]): Promise<ModelOption[]> {
     const signedIn = new Set<string>((await this.status()).flatMap((login) => (login.login === null ? [] : [login.provider])))
     return options.filter((m) => signedIn.has(m.provider) && this.#models.getModel(m.provider, m.modelId) !== undefined)

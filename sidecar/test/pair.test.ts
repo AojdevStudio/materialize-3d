@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { AgentDoc, type ConversationId, createRegistry, defineDoc, type TaskId } from '@earendil-works/pi-durable'
 import type { AppState, ChatEntry, ChatView, HandoffProgress, ModelChoice, Need, Project, Turn } from '../src/protocol'
-import { CATALOG, type Catalog } from '../src/offered'
+import { CATALOG, type Catalog, DEFAULT_MODEL as OPUS } from '../src/offered'
 import { Store } from '../src/store'
 import { eventually, spawnSidecar } from './sidecar'
 
@@ -18,7 +18,8 @@ const FAUX_B = { provider: 'faux', modelId: 'faux-b' }
 const ASTRA = { provider: 'openai-codex', modelId: 'gpt-6-astra' }
 const SOL_6_1 = { provider: 'openai-codex', modelId: 'gpt-6.1-sol' }
 const SOL_6_3 = { provider: 'openai-codex', modelId: 'gpt-6.3-sol' }
-const OPUS = { provider: 'anthropic', modelId: 'claude-opus-5-5' }
+const helper = CATALOG.families[CATALOG.helper]!
+const newestHelper = { provider: helper.provider, modelId: helper.versions[0].modelId }
 const CODEX_KEY = JSON.stringify({ type: 'api_key', key: 'codex-key' })
 /** The scripted helper task that takes two steps, as `STEPS` in the scripted sidecar. Importing that file would run it. */
 const STEPS = 'Take two steps.'
@@ -80,7 +81,7 @@ describe('a new chat', () => {
     await app.call('auth.setKey', { provider: 'openai-codex', key: 'codex-key' })
     const { project: paired } = await app.sendDraft('new', 'a knob')
     expect(await projectIn(app, alone)).toMatchObject({ model: OPUS, helper: null })
-    expect(await projectIn(app, paired)).toMatchObject({ model: OPUS, helper: ASTRA })
+    expect(await projectIn(app, paired)).toMatchObject({ model: OPUS, helper: newestHelper })
     await app.quit()
   })
 
@@ -94,7 +95,7 @@ describe('a new chat', () => {
     }
     expect(await projectIn(app, await startWith('a clip', { helper: FAUX_B }))).toMatchObject({ model: OPUS, helper: FAUX_B })
     expect(await projectIn(app, await startWith('a knob', { helper: null }))).toMatchObject({ model: OPUS, helper: null })
-    expect(await projectIn(app, await startWith('a cap', {}))).toMatchObject({ model: OPUS, helper: ASTRA })
+    expect(await projectIn(app, await startWith('a cap', {}))).toMatchObject({ model: OPUS, helper: newestHelper })
     // The window showed Astra, then the Astra setting went off before the send arrived. With no pick, the saved setting
     // decides, and the chat starts with no helper. Astra picked there still runs.
     await app.call('settings.set', { astra: false })
@@ -599,7 +600,7 @@ describe('the catalog', () => {
     const where = scratch()
     where.keychain.set('openai-codex', CODEX_KEY)
     const first = await start(where, 'models')
-    expect(((await first.call('models.list')) as ModelChoice[]).map((m) => m.modelId)).toEqual(['gpt-6.3-sol', 'gpt-6-astra'])
+    expect(((await first.call('models.list')) as ModelChoice[]).map((m) => m.modelId)).toEqual(['gpt-6.3-sol', newestHelper.modelId])
     const id = await project(first, SOL_6_1, null)
     await first.sendDraft(id, 'which model?')
     await answered(first, id, 'answered by gpt-6.1-sol')
@@ -617,7 +618,7 @@ describe('the catalog', () => {
     })
     const fix = 'GPT 6.1 Sol, the lead model, was retired. Choose GPT 6.3 Sol or another lead model.'
     expect(await needs(second, id)).toContainEqual({ kind: 'model', fix, retired: { role: 'lead', model: SOL_6_1, replacement: SOL_6_3 } })
-    expect(((await second.call('models.list')) as ModelChoice[]).map((m) => m.modelId)).toEqual(['gpt-6.3-sol', 'gpt-6-astra'])
+    expect(((await second.call('models.list')) as ModelChoice[]).map((m) => m.modelId)).toEqual(['gpt-6.3-sol', newestHelper.modelId])
     await expect(second.call('chat.retry', { project: id })).rejects.toThrow(fix)
 
     await second.call('projects.setLead', { project: id, model: SOL_6_3 })
@@ -646,7 +647,7 @@ describe('the catalog', () => {
     // The removal holds this chat only: the list still offers every family, and another chat on 6.1 sends.
     const other = await project(app, FAUX_A, SOL_6_1)
     expect(await retiredRoles(app, other)).toEqual([])
-    expect(((await app.call('models.list')) as ModelChoice[]).map((m) => m.modelId)).toEqual(['gpt-6.3-sol', 'gpt-6-astra'])
+    expect(((await app.call('models.list')) as ModelChoice[]).map((m) => m.modelId)).toEqual(['gpt-6.3-sol', newestHelper.modelId])
 
     await app.call('projects.setHelper', { project: id, model: null })
     await app.call('chat.send', { key: id, rev })
@@ -669,24 +670,22 @@ describe('the catalog', () => {
 
   test('names the replacement from the catalog the app runs now, not the one that saw the removal', async () => {
     const where = scratch()
-    const opus = { provider: 'anthropic', modelId: 'claude-opus-5-5' }
     const before = await openStore(where)
-    await before.setSettings({ model: opus })
+    await before.setSettings({ model: OPUS })
     const rev = await before.setDraft('new', { text: 'a clip', attachments: [] })
     const { project } = await before.startProject(rev, undefined, null, 'manifold')
-    await before.harness.commit((tx) => before.retire(tx, project.id, 'lead', opus), BACKGROUND_CONTEXT)
-    expect(await before.retiredFor(project.id)).toEqual([{ role: 'lead', model: opus, replacement: null }])
+    await before.harness.commit((tx) => before.retire(tx, project.id, 'lead', OPUS), BACKGROUND_CONTEXT)
+    expect(await before.retiredFor(project.id)).toEqual([{ role: 'lead', model: OPUS, replacement: null }])
     await before.close()
 
-    // An update ships Opus 5.6.
     const newer: Catalog = {
       ...CATALOG,
       families: CATALOG.families.map((family) =>
-        family.name === 'Opus' ? { ...family, versions: [{ modelId: 'claude-opus-5-6', name: 'Opus 5.6' }, ...family.versions] } : family,
+        family.name === 'Opus' ? { ...family, versions: [{ modelId: 'future-lead', name: 'Next Opus' }, ...family.versions] } : family,
       ),
     }
     const after = await openStore(where, newer)
-    expect(await after.retiredFor(project.id)).toEqual([{ role: 'lead', model: opus, replacement: { provider: 'anthropic', modelId: 'claude-opus-5-6' } }])
+    expect(await after.retiredFor(project.id)).toEqual([{ role: 'lead', model: OPUS, replacement: { provider: 'anthropic', modelId: 'future-lead' } }])
     await after.close()
   })
 

@@ -1,7 +1,8 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
-import type { ChatView as SavedChat, MobileChat, ModelChoice, ModelFile, ModelOption } from '../../sidecar/src/protocol'
+import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ChatView } from '../studio/Chat'
+import { ComputerModelNames } from '../studio/ModelName'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
 import { Handoff } from '../studio/Trace'
@@ -102,6 +103,7 @@ export default function ChatScreen({
   const [error, setError] = useState<string | null>(null)
   const [files, setFiles] = useState<ModelFile[]>([])
   const [filesError, setFilesError] = useState<string | null>(null)
+  const [names, setNames] = useState<NamedModel[]>()
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsError, setModelsError] = useState<string | null>(null)
   const [tab, setTab] = useState<'chat' | 'model'>('chat')
@@ -110,28 +112,6 @@ export default function ChatScreen({
   const tablet = useSyncExternalStore(watchTablet, isTablet)
   const [modelOpened, setModelOpened] = useState(false)
   if (tablet && !modelOpened) setModelOpened(true)
-  // A role menu opens 4 px above the composer, which `studio.css` positions it from. The room it has there is measured,
-  // as the composer grows with pictures and a phone on its side is short, and `mobile.css` caps the menu to it, so the
-  // menu scrolls rather than leave the screen. A composer the Model tab hides has no box, and keeps the last room.
-  const composer = useRef<HTMLFormElement>(null)
-  const [menuRoom, setMenuRoom] = useState<number | null>(null)
-  const composerShown = outbox.kind !== 'loading' && outbox.kind !== 'broken'
-  useEffect(() => {
-    const form = composer.current
-    if (form === null) return
-    const measure = () => {
-      const box = form.getBoundingClientRect()
-      if (box.height > 0) setMenuRoom(Math.max(0, Math.floor(box.top) - 4))
-    }
-    measure()
-    const watcher = new ResizeObserver(measure)
-    watcher.observe(form)
-    window.addEventListener('resize', measure)
-    return () => {
-      watcher.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [composerShown])
   /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
   /** Bumped by Reset view, which turns the viewer back to its first angle without loading the model again. */
@@ -164,9 +144,10 @@ export default function ChatScreen({
   useEffect(() => {
     if (link !== 'connected') return
     let current = true
-    remoteJson<SavedChat>(chatPath(chat.id)).then(
+    remoteJson<MobileChatView>(chatPath(chat.id)).then(
       (opened) => {
         if (!current) return
+        setNames(opened.modelNames)
         setView((shown) => merge(shown, opened))
         sender.setRunning(opened.running, opened.seq)
         setError(null)
@@ -209,8 +190,8 @@ export default function ChatScreen({
   const message = outbox.kind === 'loading' || outbox.kind === 'broken' ? null : outbox.message
   const shownLink = linkLine(link, kept)
 
-  return (
-    <section className="mobile-chat" data-tab={tab} style={menuRoom === null ? undefined : ({ '--menu-room': `${menuRoom}px` } as CSSProperties)}>
+  const screen = (
+    <section className="mobile-chat" data-tab={tab}>
       <header className="mobile-chat-bar">
         <button type="button" className="mobile-back" aria-label="Chats" onClick={onBack}>
           <svg viewBox="0 0 16 16" width={18} height={18} aria-hidden="true">
@@ -299,7 +280,6 @@ export default function ChatScreen({
         )}
         {message && (
           <form
-            ref={composer}
             className="composer"
             onSubmit={(event) => {
               event.preventDefault()
@@ -361,4 +341,5 @@ export default function ChatScreen({
       </div>
     </section>
   )
+  return <ComputerModelNames.Provider value={names ?? models}>{screen}</ComputerModelNames.Provider>
 }

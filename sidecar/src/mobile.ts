@@ -281,7 +281,17 @@ export class Mobile {
           return json(listed.sort((a, b) => b.status.lastMs - a.status.lastMs))
         },
       },
-      { method: 'GET', path: '/api/v1/chats/:project', run: async (_, params) => json(await chats.open((await project(params)).id)) },
+      {
+        method: 'GET',
+        path: '/api/v1/chats/:project',
+        run: async (_, params) => {
+          const view = await chats.open((await project(params)).id)
+          const modelNames = store.catalog.families.flatMap(({ provider, versions }) =>
+            versions.map(({ modelId, name }) => ({ provider, modelId, name })),
+          )
+          return json({ ...view, modelNames })
+        },
+      },
       { method: 'GET', path: EVENTS, run: async (_, __, device) => this.#o.events.open(device.id) },
       {
         method: 'PUT',

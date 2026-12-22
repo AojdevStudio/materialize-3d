@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { handlers, type Services } from '../src/methods'
-import type { ChatEntry, ChatView, MobileChat, MobilePairing, ModelFile, PairedDevice, StoredState } from '../src/protocol'
+import type { ChatEntry, ChatView, MobileChat, MobileChatView, MobilePairing, ModelFile, PairedDevice, StoredState } from '../src/protocol'
 import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
@@ -237,7 +237,9 @@ describe('a paired device', () => {
     expect(Array.isArray(await (await call('/models')).json())).toBe(true)
 
     const stream = eventStream(await call('/events'))
-    const opened = (await (await call(`/chats/${project}`)).json()) as ChatView
+    const opened = (await (await call(`/chats/${project}`)).json()) as MobileChatView
+    expect(opened.modelNames).toContainEqual({ provider: 'openai-codex', modelId: 'gpt-6.3-sol', name: 'GPT 6.3 Sol' })
+    expect(opened.modelNames).toContainEqual({ provider: 'openai-codex', modelId: 'gpt-6.1-sol', name: 'GPT 6.1 Sol' })
     expect(opened.entries.map((e) => e.kind)).toEqual(['user', 'assistant'])
 
     const saved = await call(`/chats/${project}/draft`, { method: 'PUT', body: { text: 'From the phone', pictures: [{ name: 'shot.png', data: PNG }] } })

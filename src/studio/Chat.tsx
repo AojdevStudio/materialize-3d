@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { modelName } from '../../sidecar/src/offered'
+import { useModelName } from './ModelName'
 import { fileName } from './files'
 import Markdown from './Markdown'
 import { Mark } from './marks'
@@ -25,6 +25,7 @@ interface ChatViewProps {
  * very render that hid the chat still counts as missed.
  */
 export function ChatView({ pictureUrl, items, running, startedMs, hidden = false, onError }: ChatViewProps) {
+  const modelName = useModelName()
   const end = useRef<HTMLDivElement>(null)
   // What the chat shows, in the measure it follows its newest line by. A new step joins its trace, and a helper's step
   // its handoff, so the steps count as lines too. A handoff that ends keeps its line count but changes its state and
