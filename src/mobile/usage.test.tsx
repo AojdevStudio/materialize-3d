@@ -34,20 +34,25 @@ afterEach(() => {
 
 it('sends one message_sent event for each message the computer took, even when two land in one render', async () => {
   const watch = vi.spyOn(PairedComputer.prototype, 'watch')
-  answerWithDrafts({ paired_computer: computer })
-  render(<MobileApp />)
-  await screen.findByRole('heading', { name: computer.name })
-  const paired = watch.mock.contexts[watch.mock.contexts.length - 1] as PairedComputer
-  paired.sender('desk-clip')
-  paired.sender('shelf-bracket')
+  try {
+    answerWithDrafts({ paired_computer: computer })
+    render(<MobileApp />)
+    await screen.findByRole('heading', { name: computer.name })
+    await vi.waitFor(() => expect(watch).toHaveBeenCalled())
+    const paired = watch.mock.contexts[watch.mock.contexts.length - 1] as PairedComputer
+    paired.sender('desk-clip')
+    paired.sender('shelf-bracket')
 
-  // Two chats' sends settle in the same task, as a reconnect can make them, so React draws them once.
-  act(() => {
-    for (const took of sent) took()
-  })
+    // Two chats' sends settle in the same task, as a reconnect can make them, so React draws them once.
+    act(() => {
+      for (const took of sent) took()
+    })
 
-  expect(track.mock.calls.filter(([event]) => event.name === 'feature_used')).toEqual([
-    [{ name: 'feature_used', feature: 'message_sent' }],
-    [{ name: 'feature_used', feature: 'message_sent' }],
-  ])
+    expect(track.mock.calls.filter(([event]) => event.name === 'feature_used')).toEqual([
+      [{ name: 'feature_used', feature: 'message_sent' }],
+      [{ name: 'feature_used', feature: 'message_sent' }],
+    ])
+  } finally {
+    watch.mockRestore()
+  }
 })
