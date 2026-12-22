@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -126,6 +126,26 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
     const { turn } = (await app.call('chat.open', { project: project.id })) as ChatView
     expect([turn?.engine, turn?.instructions]).toEqual(['manifold', workflowFor('manifold').version])
     expect(await answered(app, project.id)).toBe('manifold')
+  } finally {
+    await app.quit()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
+
+test('a Blender slow on its first start is found, so the check and the send after it name the same first fix', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-slow-'))
+  // A `blender` first on the PATH whose first start takes longer than a command line tool's check may, and none after.
+  const blender = join(dir, 'blender')
+  writeFileSync(blender, `#!/bin/sh\n[ -e '${dir}/started' ] || { : >'${dir}/started'; sleep 6; }\necho 'Blender 5.2.3'\n`)
+  chmodSync(blender, 0o755)
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: `${dir}:${process.env.PATH}` } })
+  try {
+    await app.next()
+    const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
+    const { rev } = (await app.call('drafts.set', { key: 'new', text: 'A vase', attachments: [] })) as { rev: number }
+    const first = needs.find((need) => need.kind.startsWith('blender'))!
+    await expect(app.call('chat.send', { key: 'new', rev, engine: 'blender' })).rejects.toThrow(first.fix)
+    expect(needs.map((need) => need.kind)).not.toContain('blender')
   } finally {
     await app.quit()
     rmSync(dir, { recursive: true, force: true })

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineTool } from '@earendil-works/pi-durable'
@@ -49,3 +49,21 @@ test('the manifold engine is always ready, and a Blender engine without its serv
     rmSync(folder, { recursive: true, force: true })
   }
 })
+
+test('a Blender that does not start in time is not called missing, and the check and ready say the same', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'm3d-engines-slow-'))
+  const blender = join(folder, 'blender')
+  writeFileSync(blender, '#!/bin/sh\nexec sleep 30\n')
+  chmodSync(blender, 0o755)
+  const path = process.env.PATH
+  process.env.PATH = `${folder}:${path}`
+  try {
+    const engines = new Engines([tool('run')], { folder, own: null, startMs: 200 })
+    const [first] = (await engines.needs('blender')).filter((need) => need.kind.startsWith('blender'))
+    expect(first).toEqual({ kind: 'blender', fix: 'Blender did not start within 0.2 seconds. Open Blender once, then check again.' })
+    expect(await engines.ready('blender')).toEqual({ need: first! })
+  } finally {
+    process.env.PATH = path
+    rmSync(folder, { recursive: true, force: true })
+  }
+}, 30_000)
