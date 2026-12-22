@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { modelName } from '../../sidecar/src/offered'
+import { useModelName } from './ModelName'
 import type { ModelChoice } from '../../sidecar/src/protocol'
 import Markdown from './Markdown'
 import { Icon, Mark, WorkingRing } from './marks'
@@ -168,13 +168,16 @@ export default function Trace({ trace, startedMs, onError }: { trace: TraceItem;
 }
 
 /** A role's word, then its model's mark and name, so the same model in both roles still reads apart. */
-const Role = ({ word, model }: { word: string; model: ModelChoice }) => (
-  <>
-    <span className="handoff-role">{word}</span>
-    <Mark modelId={model.modelId} />
-    <b>{modelName(model)}</b>
-  </>
-)
+const Role = ({ word, model }: { word: string; model: ModelChoice }) => {
+  const modelName = useModelName()
+  return (
+    <>
+      <span className="handoff-role">{word}</span>
+      <Mark modelId={model.modelId} />
+      <b>{modelName(model)}</b>
+    </>
+  )
+}
 
 /**
  * A task the lead handed its helper: one line like a trace head, which names both models and how long the helper has

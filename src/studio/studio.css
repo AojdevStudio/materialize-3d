@@ -956,6 +956,8 @@ pre {
 
 .model-menu {
   position: absolute;
+  max-height: calc(var(--menu-room, 50dvh) - env(safe-area-inset-top));
+  overflow-y: auto;
   left: 0;
   bottom: calc(100% + 4px);
   z-index: 10;

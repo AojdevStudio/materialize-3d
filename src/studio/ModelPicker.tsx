@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { modelName } from '../../sidecar/src/offered'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useModelName } from './ModelName'
 import type { ModelChoice, ModelOption } from '../../sidecar/src/protocol'
 import { sameModel } from './agents'
 import { Mark } from './marks'
@@ -24,9 +24,29 @@ const Check = () => (
 
 /** A role's model, with the role's word before it. The menu offers the short list for the signed-in providers. */
 export default function ModelPicker(props: Props) {
+  const modelName = useModelName()
   const { models, chosen, role } = props
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = menu.current
+    const composer = list?.offsetParent
+    if (!list || !composer) return
+    const measure = () => {
+      const bottom = list.getBoundingClientRect().bottom
+      if (bottom > 0) list.style.setProperty('--menu-room', `${bottom}px`)
+    }
+    measure()
+    const watcher = new ResizeObserver(measure)
+    watcher.observe(composer)
+    window.addEventListener('resize', measure)
+    return () => {
+      watcher.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [open])
+
   const helper = props.role === 'Helper'
   const isChosen = (model: ModelChoice) => chosen !== null && chosen !== 'default' && sameModel(model, chosen)
   // The chosen model picks again too: that is how a chat chooses again a model it found retired.
@@ -42,7 +62,7 @@ export default function ModelPicker(props: Props) {
   return (
     <div className={`model-picker${helper ? ' helper-picker' : ''}`} ref={box}>
       {open && (
-        <div className="model-menu" role="menu" aria-label={`${role} models`}>
+        <div ref={menu} className="model-menu" role="menu" aria-label={`${role} models`}>
           {helper && (
             <button type="button" className="menu-none" role="menuitemradio" aria-checked={chosen === null} onClick={() => pick(null)}>
               <span className="model-mark" aria-hidden="true" />

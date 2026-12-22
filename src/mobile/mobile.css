@@ -401,12 +401,6 @@ html:has(.mobile-scanning) #root,
   border-radius: 8px;
 }
 
-/* A role menu takes at most the room measured above its picker, less the top safe area, and scrolls past that. */
-.mobile .model-menu {
-  max-height: calc(var(--menu-room, 50dvh) - env(safe-area-inset-top));
-  overflow-y: auto;
-}
-
 /* Settings: the usage data switch, then the paired computer with Forget. */
 .mobile-settings {
   flex: 1;

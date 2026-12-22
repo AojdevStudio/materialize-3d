@@ -103,7 +103,7 @@ export function computerWithRoles(hold: string[] = [], refuse: (change: object) 
     if (path === '/chats') return Response.json([{ id: 'bracket', title: 'Shelf bracket', createdMs: 0, ...roles, status }])
     if (path === '/chats/bracket') return Response.json({ project: 'bracket', entries: [], running: false, waiting: null, turn: null, handoffs: [], seq: 1 })
     if (path === '/chats/bracket/files') return Response.json([])
-    if (path === '/models') return Response.json([{ ...ASTRA, name: 'GPT 6 Astra', description: '' }, { ...SOL, name: 'GPT 6.1 Sol', description: '' }])
+    if (path === '/models') return Response.json([{ ...ASTRA, name: 'Astra', description: '' }, { ...SOL, name: 'GPT 6.1 Sol', description: '' }])
     return new Response('Not found', { status: 404 })
   })
   /** A pair the desktop saved on the computer. */

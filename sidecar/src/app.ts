@@ -64,7 +64,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // A call waits until the sidecar has made them.
   const opened = Promise.withResolvers<{ store: Store; chats: Chats }>()
   const credentials = new KeychainCredentials(host, async (provider) => (await opened.promise).store.loginSaved(provider))
-  const models = inferenceModels(credentials)
+  const models = inferenceModels(credentials, catalog)
   addProviders?.(models)
 
   const registry = createRegistry()
