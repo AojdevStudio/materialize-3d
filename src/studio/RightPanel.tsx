@@ -1,8 +1,8 @@
-import { isPrintFile } from '../../sidecar/src/protocol'
+import { fileKind, isPrintFile } from '../../sidecar/src/fileKinds'
 import { studio, type ProjectFile } from './api'
 import FileBody from './FileBody'
 import { RevealButton, reporting } from './fileActions'
-import { fileKind, formatSize, is3mf, panelFiles, viewOf, VIEWS, type PanelView } from './files'
+import { formatSize, is3mf, panelFiles, viewOf, VIEWS, type PanelView } from './files'
 import PrintFiles from './PrintFiles'
 
 const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', drawing: 'Drawing', files: 'Files' }

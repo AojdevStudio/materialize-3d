@@ -1,28 +1,10 @@
-import { isPrintFile, REFS_DIR } from '../../sidecar/src/protocol'
-import EXTENSIONS from './extensions.json'
+import { extensionOf, fileKind, isAgentFile, isPrintFile } from '../../sidecar/src/fileKinds'
 import type { ProjectFile } from './native-types'
 
-/**
- * How the window shows a file, by its extension. The lists are in `extensions.json`, which a test in
- * `src-tauri/src/studio/files.rs` holds Rust's served content types to.
- */
-const KINDS = ['html', 'model', 'image', 'text'] as const satisfies readonly (keyof typeof EXTENSIONS)[]
-export type FileKind = (typeof KINDS)[number] | 'other'
-
-export const extensionOf = (rel: string) => rel.split('.').pop()?.toLowerCase() ?? ''
-
-export function fileKind(rel: string): FileKind {
-  const ext = extensionOf(rel)
-  return KINDS.find((kind) => EXTENSIONS[kind].includes(ext)) ?? 'other'
-}
-
-export const is3mf = (rel: string) => rel.toLowerCase().endsWith('.3mf')
+export const is3mf = (rel: string) => extensionOf(rel) === '3mf'
 
 /** The last part of a path. */
 export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
-
-/** The sidecar saves the person's attachments in `refs/`. Every other file in a project is the agent's. */
-export const isAgentFile = (rel: string) => !rel.startsWith(`${REFS_DIR}/`)
 
 /** The right panel's views, in the order its tabs show them. */
 export const VIEWS = ['guide', 'model', 'drawing', 'files'] as const

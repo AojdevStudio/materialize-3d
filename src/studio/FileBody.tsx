@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fileUrl } from './api'
-import { extensionOf, fileKind } from './files'
+import { extensionOf, fileKind } from '../../sidecar/src/fileKinds'
 import ModelView from './ModelView'
 import { FRAME_THEME, useTheme, type Theme } from './theme'
 

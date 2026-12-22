@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import workflow from '../../sidecar/src/workflow.md?raw'
-import { fileKind, fileName, firstView, formatSize, is3mf, PAGE_VIEWS, panelFiles, viewOf } from './files'
+import { fileKind } from '../../sidecar/src/fileKinds'
+import { fileName, firstView, formatSize, is3mf, PAGE_VIEWS, panelFiles, viewOf } from './files'
 import type { ProjectFile } from './native-types'
 
 const file = (rel: string, modifiedMs: number): ProjectFile => ({ rel, size: 1, modifiedMs })
@@ -23,6 +24,9 @@ describe('the file rules the panel and the file list share', () => {
     ['Makefile', 'other'],
     ['.env', 'other'],
     ['model.tar.gz', 'other'],
+    ['stl', 'other'],
+    ['notes/glb', 'other'],
+    ['parts.stl/readme', 'other'],
   ])('fileKind(%s) is %s', (rel, kind) => {
     expect(fileKind(rel)).toBe(kind)
   })

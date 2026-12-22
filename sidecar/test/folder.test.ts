@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { chatFolder, folderSummary, modelFiles, openModelFile, PART_EXTENSIONS } from '../src/folder'
+import { isPart } from '../src/fileKinds'
+import { chatFolder, folderSummary, modelFiles, openModelFile } from '../src/folder'
 import EXTENSIONS from '../../src/studio/extensions.json'
 
 let dir: string
@@ -23,8 +24,12 @@ function put(project: string, rel: string, seconds: number) {
   utimesSync(path, seconds, seconds)
 }
 
-test('a part is any model file the desktop shows', () => {
-  expect(PART_EXTENSIONS).toEqual(EXTENSIONS.model.map((ext) => `.${ext}`))
+test('a part is any model file the desktop shows, outside refs/', () => {
+  for (const ext of EXTENSIONS.model) {
+    expect(isPart(`parts/arm.${ext.toUpperCase()}`)).toBe(true)
+    expect(isPart(`refs/theirs.${ext}`)).toBe(false)
+    expect(isPart(ext)).toBe(false)
+  }
 })
 
 describe('folderSummary', () => {

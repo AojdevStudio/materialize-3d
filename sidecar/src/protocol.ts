@@ -86,8 +86,8 @@ export type Project = {
 }
 
 /**
- * What the sidebar groups a project by. `printFiles` counts the `.3mf` files in its folder, outside `refs/`. `parts`
- * counts the model files there, STL, 3MF, GLB, and glTF, so the desktop asks about usage data once any project holds
+ * What the sidebar groups a project by. `printFiles` counts the print files in its folder (`isPrintFile` in
+ * `fileKinds.ts`). `parts` counts its parts (`isPart`), so the desktop asks about usage data once any project holds
  * one, such as one the agent built. `lastMs` is its last activity: when it was made, when its last turn started, or
  * when a file in its folder last changed.
  */
@@ -466,14 +466,11 @@ export const KEPT_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'TMPDIR'] as const
 /** The app's own folder in each project. The preview and the file list never show it. */
 export const META_DIR = '.m3d'
 
-/** The folder in each project where a send copies the person's attachments. Every other file in a project is the agent's. */
-export const REFS_DIR = 'refs'
-
 /**
- * Whether a file is a print file: a 3MF the agent made, so one outside the top `refs/` folder. `rel` is its path in the
- * project, with `/` between folders. The sidebar's count, the print files bar, and the Files tab all read this one rule.
+ * The folder in each project where a send copies the person's attachments. Every other file in a project is the agent's
+ * (`isAgentFile` in `fileKinds.ts`).
  */
-export const isPrintFile = (rel: string) => !rel.startsWith(`${REFS_DIR}/`) && rel.toLowerCase().endsWith('.3mf')
+export const REFS_DIR = 'refs'
 
 /** Names the file list skips at any depth, beside every name that starts with a dot. */
 export const SKIPPED = ['__pycache__', 'node_modules', 'venv'] as const

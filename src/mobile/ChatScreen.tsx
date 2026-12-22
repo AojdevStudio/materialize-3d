@@ -1,11 +1,11 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, ModelChoice, ModelFile, ModelOption } from '../../sidecar/src/protocol'
 import { ChatView } from '../studio/Chat'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
 import { Handoff } from '../studio/Trace'
 import { merge } from '../studio/chatView'
-import { isAgentFile } from '../studio/files'
 import { buildChat, type HandoffItem } from '../studio/transcript'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
@@ -15,7 +15,6 @@ import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture }
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
 
 const chatPath = (project: string) => `/api/v1/chats/${encodeURIComponent(project)}`
-const extOf = (rel: string) => rel.slice(rel.lastIndexOf('.') + 1).toLowerCase()
 /** Whether this device can show the file: the bridge refuses an answer larger than this, so a larger one is not fetched. */
 const fits = (file: ModelFile) => file.size <= PREVIEW_LIMIT
 
@@ -256,7 +255,7 @@ export default function ChatScreen({
             {fits(file) ? (
               modelOpened && <RemoteModelView
                 // The version loads a model again when the agent rebuilt it in place, as the desktop's fileUrl does.
-                url={remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)} ext={extOf(file.rel)} reset={viewing} />
+                url={remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)} ext={extensionOf(file.rel)} reset={viewing} />
             ) : (
               <p className="mobile-error mobile-too-large">
                 {file.rel} is too large to show on this device (over {PREVIEW_LIMIT / (1024 * 1024)} MB).
@@ -311,7 +310,7 @@ export default function ChatScreen({
               <ul className="mobile-pictures">
                 {message.pictures.map((picture, at) => (
                   <li key={`${at}-${picture.name}`}>
-                    <img src={`data:image/${extOf(picture.name) === 'png' ? 'png' : 'jpeg'};base64,${picture.data}`} alt={picture.name} />
+                    <img src={`data:image/${extensionOf(picture.name) === 'png' ? 'png' : 'jpeg'};base64,${picture.data}`} alt={picture.name} />
                     {editable && (
                       <button type="button" className="mobile-link" aria-label={`Remove ${picture.name}`} onClick={() => sender.removePicture(at)}>
                         Remove
