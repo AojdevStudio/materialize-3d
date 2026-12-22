@@ -24,6 +24,14 @@ async function answered(app: ReturnType<typeof spawnSidecar>, project: string): 
   return answer?.kind === 'assistant' ? answer.text : undefined
 }
 
+/** Puts a stub `blender` in `dir`, which runs `first` before it prints its version, and gives the PATH that finds it first. */
+function stubBlender(dir: string, first = ''): { PATH: string } {
+  const blender = join(dir, 'blender')
+  writeFileSync(blender, `#!/bin/sh\n${first}\necho 'Blender 5.2.3'\n`)
+  chmodSync(blender, 0o755)
+  return { PATH: `${dir}:${process.env.PATH}` }
+}
+
 const open = (dir: string) =>
   Store.open({
     dataDir: join(dir, 'state'),
@@ -104,8 +112,9 @@ test('a Blender version passes the minimum exactly when its numbers are not belo
 
 test('a sidecar without the Blender server names its fix, and a start screen send on Blender makes no project and keeps the draft', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-off-'))
-  // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow' })
+  // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off. The stub Blender answers at
+  // once, so how long this machine's own takes to start cannot change the first fix between the check and the send.
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: stubBlender(dir) })
   try {
     await app.next()
     const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
@@ -134,11 +143,9 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
 
 test('a Blender slow on its first start is found, so the check and the send after it name the same first fix', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-slow-'))
-  // A `blender` first on the PATH whose first start takes longer than a command line tool's check may, and none after.
-  const blender = join(dir, 'blender')
-  writeFileSync(blender, `#!/bin/sh\n[ -e '${dir}/started' ] || { : >'${dir}/started'; sleep 6; }\necho 'Blender 5.2.3'\n`)
-  chmodSync(blender, 0o755)
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: `${dir}:${process.env.PATH}` } })
+  // Its first start takes longer than a command line tool's check may, and none after.
+  const env = stubBlender(dir, `[ -e '${dir}/started' ] || { : >'${dir}/started'; sleep 6; }`)
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env })
   try {
     await app.next()
     const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
