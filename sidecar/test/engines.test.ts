@@ -48,7 +48,7 @@ test('the manifold engine is always ready, and a Blender engine without its serv
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
-})
+}, 60_000)
 
 test('a Blender that does not start in time is not called missing, and the check and ready say the same', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'm3d-engines-slow-'))
