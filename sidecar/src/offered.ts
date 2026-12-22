@@ -1,7 +1,8 @@
 /**
  * To add a version, prepend { modelId, name } to its family's versions. Keep the old rows for saved chats.
  * Check the ID on this provider route. If pi-ai lacks it, inference copies the preceding release and applies
- * any changed fields in overrides. Current overrides come from pi-ai 1.11.0 dist/providers/data/<provider>.json.
+ * any changed fields in overrides. compat merges, so list only the flags that differ. Current overrides come
+ * from pi-ai 1.11.0 dist/providers/data/<provider>.json.
  * Run bun test test/catalog.test.ts from sidecar. A new install takes the newest lead. Existing defaults keep their saved ID.
  */
 import { ASTRA_MODEL, DEFAULT_PROVIDER, type ModelChoice, type ModelOption, type ProviderId, type Thinking } from './protocol'
@@ -48,11 +49,6 @@ const OPUS: Family = {
 /** The lead a new install starts on: the newest Opus, the catalog's lead family. */
 export const DEFAULT_MODEL: ModelChoice = { provider: OPUS.provider, modelId: OPUS.versions[0].modelId }
 
-const codexCompat = {
-  supportsOpenAIGrammarTools: true, supportsAdditionalTools: true, supportsToolSearch: true,
-  supportsMidConvoSystemMessages: true, supportsMidConvoEffort: true,
-}
-
 export const CATALOG: Catalog = {
   families: [
     OPUS,
@@ -70,11 +66,7 @@ export const CATALOG: Catalog = {
           modelId: 'claude-fable-5-2', name: 'Fable 5.2',
           overrides: {
             cost: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
-            compat: {
-              forceAdaptiveThinking: true, supportsMidConvoEffort: true, supportsMidConvoSystemMessages: true,
-              supportsMidConvoToolChanges: true, supportsStrictTools: true,
-              allowedFallbackModels: [{ provider: 'anthropic', model: 'claude-opus-5', cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }],
-            },
+            compat: { allowedFallbackModels: [{ provider: 'anthropic', model: 'claude-opus-5', cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }] },
           },
         },
       ],
@@ -84,7 +76,7 @@ export const CATALOG: Catalog = {
       versions: [
         {
           modelId: 'gpt-6.2-sol', name: 'GPT 6.2 Sol',
-          overrides: { compat: codexCompat },
+          overrides: { compat: { supportsMidConvoEffort: true } },
         },
         { modelId: 'gpt-6.1-sol', name: 'GPT 6.1 Sol' },
       ],
@@ -96,7 +88,7 @@ export const CATALOG: Catalog = {
           modelId: 'gpt-6.3-astra', name: 'GPT 6.3 Astra',
           overrides: {
             cost: { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, tiers: [{ inputTokensAbove: 272000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 }] },
-            compat: codexCompat,
+            compat: { supportsMidConvoEffort: true },
           },
         },
         { modelId: ASTRA_MODEL.modelId, name: 'Astra' },
@@ -109,7 +101,6 @@ export const CATALOG: Catalog = {
           modelId: 'glm-5.4', name: 'GLM 5.4',
           overrides: {
             input: ['text', 'image'],
-            compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
             inputLimits: { images: { resize: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4718592, jpegQuality: 80 } } },
           },
         },
@@ -135,7 +126,7 @@ export const offered = (catalog: Catalog): ModelOption[] => catalog.families.map
   index === catalog.helper ? { ...newest(family), defaultHelper: true } : newest(family),
 )
 
-const familyOf = (catalog: Catalog, { provider, modelId }: ModelChoice) =>
+export const familyOf = (catalog: Catalog, { provider, modelId }: ModelChoice) =>
   catalog.families.find((family) => family.provider === provider && family.versions.some((v) => v.modelId === modelId))
 
 /** What takes a removed version's place: the newest version of its family, or null when that is the removed one. */

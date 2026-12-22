@@ -340,6 +340,17 @@ describe('setup: pick a model', () => {
     expect(calls('settings.set')).toEqual([{ model: opus, astra: false }])
   })
 
+  it('keeps a saved default that a newer version replaced in the list, so Continue does not switch it', async () => {
+    const next = { ...offered(CATALOG)[0]!, modelId: 'claude-opus-next', name: 'Opus Next' }
+    mockApp({ step: 'model', done: false }, ready, { 'models.list': () => Promise.resolve([next]) })
+    render(<StudioApp />)
+    expect(await screen.findByRole('radio', named(next.name))).toBeTruthy()
+    expect(radio(lead.name).checked).toBe(true)
+    fireEvent.click(button('Continue'))
+    expect(await screen.findByRole('heading', { name: 'Is this your printer?' })).toBeTruthy()
+    expect(calls('settings.set')).toEqual([{ model: opus, astra: false }])
+  })
+
   it('saves the pick as the default new projects take, and Astra as the person left it', async () => {
     mockApp({ step: 'model', done: false }, { ...ready, logins: bothIn })
     render(<StudioApp />)
