@@ -172,7 +172,7 @@ function withVersions(provider: Provider, catalog: Catalog): Provider {
         continue
       }
       if (!previous) throw new Error(`No inference definition for ${provider.id}/${modelId}`)
-      previous = { ...previous, ...overrides, id: modelId, name }
+      previous = { ...previous, ...overrides, compat: { ...previous.compat, ...overrides?.compat }, id: modelId, name }
       extra.push(previous)
     }
   }

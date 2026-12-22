@@ -74,7 +74,7 @@ let printerSaved: Promise<void> | undefined
 const pairing: MobilePairing = { kind: 'ready', url: 'https://computer.tail0000.ts.net:47380/pair?code=abc', svg: '<svg xmlns="http://www.w3.org/2000/svg"/>', expiresMs: 1 }
 const tablet: PairedDevice = { id: 'device-1', name: 'Test iPad', pairedMs: 1 }
 
-function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting: object | null = null) {
+function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting: object | null = null, listed = models) {
   revealMock.mockResolvedValue(undefined)
   const store: { settings: Settings; logins: Login[]; devices: PairedDevice[] } = {
     logins,
@@ -100,7 +100,7 @@ function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting
     'setup.tools': () => machine.toolchain,
     'auth.status': () => store.logins,
     'setup.check': () => [],
-    'models.list': () => models,
+    'models.list': () => listed,
     'projects.status': () => ({}),
     'app.ping': () => ({ version: '1.2.3' }),
     'chat.open': () => ({ project: project.id, entries: [], running: false, waiting, turn: null, handoffs: [], seq: 0 }),
@@ -177,6 +177,18 @@ describe('settings', () => {
     fireEvent.click(button('Close'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Sonnet 5.5/ })).toBeTruthy()
+  })
+
+  it('keeps a saved default checked and named after a newer version takes its place in the list', async () => {
+    const [opus, ...rest] = models
+    mockApp(ready, claudeOnly, null, [{ ...opus!, modelId: 'claude-opus-next', name: 'Opus Next' }, ...rest])
+    render(<StudioApp />)
+    await openSettings()
+    const saved = (await screen.findByRole('radio', { name: /Opus 5.5.*Your current default/ })) as HTMLInputElement
+    await waitFor(() => expect(saved.checked).toBe(true))
+    fireEvent.click(screen.getByRole('radio', { name: /Opus Next/ }))
+    await waitFor(() => expect(saves()).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-opus-next' } satisfies ModelChoice }]))
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /Your current default/ })).toBeNull())
   })
 
   it('turns Astra off through settings.set when ChatGPT is signed in', async () => {
