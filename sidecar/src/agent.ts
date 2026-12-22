@@ -56,20 +56,31 @@ function commandEnv(): Record<string, string> {
 const CHECK_MS = 5_000
 
 /**
- * What `command` prints when it exits 0 within `CHECK_MS`, or null. It prints to a file, not a pipe, because a process
- * it leaves behind would hold a pipe open past its exit.
+ * What a check's command came to: what it printed when it exited 0, or else whether its time ran out, which tells a
+ * program that was still starting from one that cannot run.
  */
-export async function outputOf(command: string[]): Promise<string | null> {
+export type Probed = { output: string } | { output: null; timedOut: boolean }
+
+/**
+ * Runs a check's command for at most `limitMs`. It prints to a file, not a pipe, because a process it leaves behind
+ * would hold a pipe open past its exit.
+ */
+export async function probe(command: string[], limitMs = CHECK_MS): Promise<Probed> {
   const output = join(tmpdir(), `m3d-check-${crypto.randomUUID()}`)
+  const limit = AbortSignal.timeout(limitMs)
   try {
-    const child = Bun.spawn(command, { env: commandEnv(), stdout: Bun.file(output), stderr: 'ignore', timeout: CHECK_MS })
-    return (await child.exited) === 0 ? readFileSync(output, 'utf8').trim() : null
+    const child = Bun.spawn(command, { env: commandEnv(), stdout: Bun.file(output), stderr: 'ignore', signal: limit })
+    if ((await child.exited) === 0) return { output: readFileSync(output, 'utf8').trim() }
   } catch {
-    return null
+    // A command that cannot start failed, as one that exits with an error did.
   } finally {
     rmSync(output, { force: true })
   }
+  return { output: null, timedOut: limit.aborted }
 }
+
+/** What a command line tool prints within `CHECK_MS`, or null. */
+const outputOf = async (command: string[]) => (await probe(command)).output
 
 export const versionIn = (line: string) => line.split(/\s+/)[1] ?? line
 
