@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import fc from 'fast-check'
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { inferenceModels } from '../src/inference'
 import { CATALOG, type Catalog, offered } from '../src/offered'
@@ -12,21 +13,25 @@ test('inference can resolve every picker and saved chat version', () => {
   }
 })
 
-test('each family can ship a new version before pi-ai does', () => {
-  const future: Catalog = {
-    ...CATALOG,
-    families: CATALOG.families.map((family) => ({
-      ...family,
-      versions: [{ modelId: `next-${family.name}`, name: `Next ${family.name}`, overrides: { contextWindow: 12345 } }, ...family.versions],
-    })),
-  }
-  const models = inferenceModels(new InMemoryCredentialStore(), future)
-  for (const [index, option] of offered(future).entries()) {
-    const family = CATALOG.families[index]!
-    const previous = models.getModel(family.provider, family.versions[0].modelId)!
-    expect(option.name).toBe(`Next ${family.name}`)
-    expect(models.getModel(option.provider, option.modelId)).toEqual({
-      ...previous, id: `next-${family.name}`, name: option.name, contextWindow: 12345,
-    })
-  }
+test('any run of new versions in a family leaves every earlier version as it was, and the picker offers the last', () => {
+  const now = inferenceModels(new InMemoryCredentialStore())
+  fc.assert(
+    fc.property(fc.nat(CATALOG.families.length - 1), fc.array(fc.option(fc.integer({ min: 1 }), { nil: undefined }), { minLength: 1, maxLength: 4 }), (at, windows) => {
+      const added = windows.map((contextWindow, i) => ({ modelId: `next-${i}`, name: `Next ${i}`, ...(contextWindow && { overrides: { contextWindow } }) }))
+      const [first, ...older] = [...added.toReversed(), ...CATALOG.families[at]!.versions]
+      const future: Catalog = { ...CATALOG, families: CATALOG.families.map((family, i) => (i === at ? { ...family, versions: [first!, ...older] } : family)) }
+      const then = inferenceModels(new InMemoryCredentialStore(), future)
+      for (const { provider, versions } of CATALOG.families) {
+        for (const { modelId } of versions) expect(then.getModel(provider, modelId)).toEqual(now.getModel(provider, modelId)!)
+      }
+      const { provider, versions } = CATALOG.families[at]!
+      let previous = now.getModel(provider, versions[0].modelId)!
+      for (const { modelId, name, overrides } of added) {
+        previous = { ...previous, ...overrides, id: modelId, name }
+        expect(then.getModel(provider, modelId)).toEqual(previous)
+      }
+      expect(offered(future).map((model) => model.name)).toEqual(offered(CATALOG).map((model, i) => (i === at ? added.at(-1)!.name : model.name)))
+    }),
+    { numRuns: 200 },
+  )
 })
