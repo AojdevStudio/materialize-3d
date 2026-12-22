@@ -31,11 +31,11 @@ export default function ModelPicker(props: Props) {
   const menu = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const list = menu.current
-    const composer = list?.offsetParent
+    const composer = list?.closest('.composer')
     if (!list || !composer) return
     const measure = () => {
-      const bottom = list.getBoundingClientRect().bottom
-      if (bottom > 0) list.style.setProperty('--menu-room', `${bottom}px`)
+      const top = composer.getBoundingClientRect().top
+      if (top > 0) list.style.setProperty('--menu-room', `${top - 4}px`)
     }
     measure()
     const watcher = new ResizeObserver(measure)

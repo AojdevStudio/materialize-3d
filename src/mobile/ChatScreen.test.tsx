@@ -195,14 +195,13 @@ describe('ChatScreen', () => {
     const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this.tagName === 'FORM' ? DOMRect.fromRect({ x: 0, y: 150, width: 300, height: 120 }) : DOMRect.fromRect()
     })
-    const { container } = render(
+    render(
       <SessionContext.Provider value={session()}>
         <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
       </SessionContext.Provider>,
     )
-    await screen.findByTestId('helper-picker')
-    const shown = container.querySelector<HTMLElement>('.mobile-chat')
-    await waitFor(() => expect(shown?.style.getPropertyValue('--menu-room')).toBe('146px'))
+    fireEvent.click(await screen.findByTestId('helper-picker'))
+    expect(screen.getByRole('menu').style.getPropertyValue('--menu-room')).toBe('146px')
     measured.mockRestore()
   })
 

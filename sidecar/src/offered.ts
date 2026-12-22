@@ -4,10 +4,31 @@
  * any changed fields in overrides. Current overrides come from pi-ai 1.11.0 dist/providers/data/<provider>.json.
  * Run bun test test/catalog.test.ts from sidecar. A new install takes the newest lead. Existing defaults keep their saved ID.
  */
-import type { Api, Model } from '@earendil-works/pi-ai'
-import { ASTRA_MODEL, DEFAULT_PROVIDER, type ModelChoice, type ModelOption, type ProviderId } from './protocol'
+import { ASTRA_MODEL, DEFAULT_PROVIDER, type ModelChoice, type ModelOption, type ProviderId, type Thinking } from './protocol'
 
-type Overrides = Partial<Pick<Model<Api>, 'contextWindow' | 'maxTokens' | 'cost' | 'thinkingLevelMap' | 'input' | 'inputLimits' | 'compat'>>
+type Rates = { input: number; output: number; cacheRead: number; cacheWrite: number }
+type Overrides = {
+  contextWindow?: number
+  maxTokens?: number
+  cost?: Rates & { tiers?: (Rates & { inputTokensAbove: number })[] }
+  thinkingLevelMap?: Partial<Record<Thinking, string | null>>
+  input?: ('text' | 'image')[]
+  inputLimits?: { images: { resize: { maxWidth: number; maxHeight: number; maxBytes: number; jpegQuality: number } } }
+  compat?: {
+    forceAdaptiveThinking?: boolean
+    supportsMidConvoEffort?: boolean
+    supportsMidConvoSystemMessages?: boolean
+    supportsMidConvoToolChanges?: boolean
+    supportsStrictTools?: boolean
+    allowedFallbackModels?: { provider: string; model: string; cost: Rates }[]
+    supportsOpenAIGrammarTools?: boolean
+    supportsAdditionalTools?: boolean
+    supportsToolSearch?: boolean
+    supportsStore?: boolean
+    supportsStrictMode?: boolean
+    maxTokensField?: 'max_tokens' | 'max_completion_tokens'
+  }
+}
 type Version = { modelId: string; name: string; overrides?: Overrides }
 
 /** A model family: its provider, the short name and one line the app shows, and its versions, newest first. */
