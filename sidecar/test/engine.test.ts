@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -11,6 +11,7 @@ import { installBlenderMcp } from '../src/blender/install'
 import { type AppState, type ChatEntry, type ChatView, ENGINES, FLAGS, type Engine, type ModelChoice, type Need, type Project } from '../src/protocol'
 import { EngineChanged, Store } from '../src/store'
 import { workflowFor } from '../src/engines'
+import { stubBlender } from './blender'
 import { spawnSidecar } from './sidecar'
 
 /** The scripted lead, which answers with the engine whose workflow it received (`test/fixtures/scripted-sidecar.ts`). */
@@ -22,14 +23,6 @@ async function answered(app: ReturnType<typeof spawnSidecar>, project: string): 
   const event = await app.until((e) => e.type === 'chat' && e.project === project && (e.entries as ChatEntry[]).some(isAnswer), 30_000)
   const answer = (event.entries as ChatEntry[]).find(isAnswer)
   return answer?.kind === 'assistant' ? answer.text : undefined
-}
-
-/** Puts a stub `blender` in `dir`, which runs `first` before it prints its version, and gives the PATH that finds it first. */
-function stubBlender(dir: string, first = ''): { PATH: string } {
-  const blender = join(dir, 'blender')
-  writeFileSync(blender, `#!/bin/sh\n${first}\necho 'Blender 5.2.3'\n`)
-  chmodSync(blender, 0o755)
-  return { PATH: `${dir}:${process.env.PATH}` }
 }
 
 const open = (dir: string) =>
@@ -112,9 +105,8 @@ test('a Blender version passes the minimum exactly when its numbers are not belo
 
 test('a sidecar without the Blender server names its fix, and a start screen send on Blender makes no project and keeps the draft', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-off-'))
-  // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off. The stub Blender answers at
-  // once, so how long this machine's own takes to start cannot change the first fix between the check and the send.
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: stubBlender(dir) })
+  // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: stubBlender(dir) } })
   try {
     await app.next()
     const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
@@ -144,8 +136,8 @@ test('a sidecar without the Blender server names its fix, and a start screen sen
 test('a Blender slow on its first start is found, so the check and the send after it name the same first fix', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-slow-'))
   // Its first start takes longer than a command line tool's check may, and none after.
-  const env = stubBlender(dir, `[ -e '${dir}/started' ] || { : >'${dir}/started'; sleep 6; }`)
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env })
+  const PATH = stubBlender(dir, `[ -e '${dir}/started' ] || { : >'${dir}/started'; sleep 6; }`)
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH } })
   try {
     await app.next()
     const needs = (await app.call('setup.check', { engine: 'blender' })) as Need[]
@@ -162,7 +154,7 @@ test('a Blender slow on its first start is found, so the check and the send afte
 test('a start screen send an update refused goes out on the engine picked since, not the one its first try made the chat on', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'm3d-engine-retry-'))
   // No server or bridge beside the bun that runs this sidecar, so the Blender engine is off.
-  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow' })
+  const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), new Map(), { script: 'workflow', env: { PATH: stubBlender(dir) } })
   try {
     await app.next()
     const fix = ((await app.call('setup.check', { engine: 'blender' })) as Need[]).find((need) => need.kind.startsWith('blender'))!.fix
