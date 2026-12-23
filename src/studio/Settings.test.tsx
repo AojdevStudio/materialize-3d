@@ -133,6 +133,8 @@ async function openSettings() {
   return screen.findByTestId('settings')
 }
 
+const closeSettings = () => fireEvent.click(within(screen.getByTestId('settings')).getByRole('button', { name: 'Close' }))
+
 async function show(name: string) {
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('button', { name }))
   return section(name)
@@ -257,6 +259,36 @@ describe('settings', () => {
     expect(await screen.findByRole('heading', { name: 'Is this your printer?' })).toBeTruthy()
     fireEvent.click(within(screen.getByTestId('setup')).getAllByRole('button', { name: 'Back' })[0])
     expect(await screen.findByRole('region', { name: 'Slicer and printer' })).toBeTruthy()
+  })
+
+  it('stops asking for a slicer once Settings found the Bambu Studio installed since launch', async () => {
+    let installed = false
+    slicerAnswer = () => Promise.resolve(installed ? ready.slicer : { found: 'none' })
+    mockApp()
+    render(<StudioApp />)
+    expect((await screen.findByTestId('setup-needed')).textContent).toContain('No slicer found.')
+
+    installed = true
+    await openSettings()
+    expect(await within(await show('Slicer and printer')).findByText('Version 02.08.02.61.')).toBeTruthy()
+    closeSettings()
+    await screen.findByTestId('start-screen')
+    expect(screen.queryByTestId('setup-needed')).toBeNull()
+  })
+
+  it('asks for a slicer once Settings found Bambu Studio gone since launch, even when it closed before the answer', async () => {
+    mockApp()
+    render(<StudioApp />)
+    await screen.findByTestId('start-screen')
+    let answer = (_: SlicerCheck) => {}
+    slicerAnswer = () => new Promise((resolve) => (answer = resolve))
+    await openSettings()
+    closeSettings()
+    await screen.findByTestId('start-screen')
+    expect(screen.queryByTestId('setup-needed')).toBeNull()
+
+    await act(async () => answer({ found: 'none' }))
+    expect(screen.getByTestId('setup-needed').textContent).toContain('No slicer found.')
   })
 
   it('keeps the printer step open when Bambu Studio is not found', async () => {
