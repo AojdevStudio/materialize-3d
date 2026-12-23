@@ -56,4 +56,7 @@ TypeOK == looks \in 0..MaxLooks /\ flying \subseteq 1..MaxLooks /\ screens \subs
 
 \* Once every look answered, the store holds the newest one's answer, whichever screen asked.
 HoldsNewest == flying = {} => held = looks
+
+\* An older look that answers while a newer one is on its way changes nothing, so no stale banner shows meanwhile.
+OnlyNewestLands == [][held' # held => held' \in {0, looks}]_vars
 =============================================================================
