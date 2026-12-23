@@ -86,3 +86,9 @@ Model: src/studio/flow/FirstPart.tla
 Passes: src/studio/flow/FirstPartHolds.cfg
 Fails: src/studio/flow/FirstPartView.cfg
 Fails: src/studio/flow/FirstPartUnsaved.cfg
+
+# The looks for Bambu Studio: launch, setup, and Settings each start one, and the banner shows the newest answer (src/studio/store.ts findSlicer).
+Model: src/studio/flow/SlicerLook.tla
+Passes: src/studio/flow/SlicerLookHolds.cfg
+Fails: src/studio/flow/SlicerLookOwnAnswer.cfg
+Fails: src/studio/flow/SlicerLookStaleAnswer.cfg
