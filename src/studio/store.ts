@@ -2,7 +2,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
-import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile } from './api'
+import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile, type SlicerCheck } from './api'
 import { viewOf, type PanelView } from './files'
 import { openChat, type OpenChat } from './openChat'
 import { projectFiles, type ProjectFiles } from './projectFiles'
@@ -44,8 +44,8 @@ type StudioState = {
   logins: Login[] | 'failed' | undefined
   /** What a running sign-in needs from the person: the code to enter on its page, or an answer. */
   signIn: Extract<LoginEvent, { step: 'open' | 'ask' }> | null
-  /** Whether the newest look found the Bambu Studio the slice step uses. Null until a look answers. */
-  slicerFound: boolean | null
+  /** What the newest look for the Bambu Studio the slice step uses found, or `failed`. Undefined until a look answers. */
+  slicer: SlicerCheck | 'failed' | undefined
   /** The person went on from setup's check, so a missing slicer gets no banner until the next launch. */
   wentOnInSetup: boolean
 }
@@ -67,7 +67,7 @@ const EMPTY: StudioState = {
   models: [],
   logins: undefined,
   signIn: null,
-  slicerFound: null,
+  slicer: undefined,
   wentOnInSetup: false,
 }
 
@@ -216,11 +216,18 @@ export function loadModels() {
     .catch((err: unknown) => read === modelReads && setError(String(err)))
 }
 
-function findSlicer() {
+/** Looks for Bambu Studio. With `clear`, it shows as being checked until the look answers, as on a screen that opens. */
+export function findSlicer(clear = false) {
   const look = ++looks
-  void checkSlicer()
-    .then(({ found }) => look === looks && set({ slicerFound: found === 'ready' }))
-    .catch((err: unknown) => look === looks && setError(String(err)))
+  if (clear) set({ slicer: undefined })
+  void checkSlicer().then(
+    (slicer) => look === looks && set({ slicer }),
+    (err: unknown) => {
+      if (look !== looks) return
+      set({ slicer: 'failed' })
+      setError(String(err))
+    },
+  )
 }
 
 /** Reads the sign-ins. With `clear`, they show as being checked until it answers, as on a screen that opens. */

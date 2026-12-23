@@ -36,7 +36,7 @@ import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
 import './studio.css'
 
 export default function StudioApp() {
-  const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicerFound, wentOnInSetup } = useStudio()
+  const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -93,6 +93,7 @@ export default function StudioApp() {
   // A chat builds with the engine it started with. The start screen's next chat builds with the one picked there.
   const start = useStartEngine(current === null, engine, setError)
   const engineNeeds = current !== null || start.engine === 'manifold' ? [] : start.needs
+  const slicerFound = slicer === undefined || slicer === 'failed' ? null : slicer.found === 'ready'
   const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
   const composer = (
