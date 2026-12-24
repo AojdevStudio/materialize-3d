@@ -1,9 +1,9 @@
 /*
  * The iPhone and iPad window. A chat follows the Phase 3 pick: tabs on iPhone, the model beside the chat on iPad.
  *
- * An iPhone Duo is both, by size alone. Closed, it is a wide, short phone whose clock and camera take a strip on the
- * right (`data-strip`, set by `screen.ts`), and the app's own controls go in that strip under them. Open, it is a small
- * tablet whose two panes meet at the hinge, which is the middle of the screen.
+ * An iPhone Duo is both, by size alone. Closed, it is a wide, short phone. Open, it is a small tablet whose two panes
+ * meet at the hinge, which is the middle of the screen. Closed, and open on its side, its clock and camera take a strip
+ * on the right (`data-strip`, set by `screen.ts`), and the app's own controls go in that strip under them.
  */
 
 /* iPhone Safari enlarges the text of a wide page, some paragraphs more than others. Sizes here are the ones meant. */
@@ -297,11 +297,6 @@ body,
   color: var(--s-text);
 }
 
-/* A file too large to fetch is named in the viewer's place, below the file buttons. */
-.mobile-too-large {
-  margin: 48px 16px 0;
-}
-
 .mobile-reset {
   position: absolute;
   right: 10px;
@@ -385,6 +380,11 @@ body,
   margin: 10px 12px;
 }
 
+/* Below the row of files, which lies over the viewer. */
+.mobile-chat .mobile-too-large {
+  margin: 48px calc(var(--right) + 16px) 0 16px;
+}
+
 .mobile-chat .composer .mobile-error {
   margin: 6px 0 0;
 }
@@ -400,11 +400,12 @@ body,
 }
 
 /*
- * The strip of a closed iPhone Duo. The system's clock and camera end about 156 px down, and the app's controls go under
- * them: Back first, and the tabs or the list's actions at the foot, as Apple places a bar's items there.
+ * The strip of an iPhone Duo. The system's clock and camera end at most 156 px down, and the app's controls go under
+ * them: Back first, and the tabs or the list's actions at the foot, as Apple places a bar's items there. They keep the
+ * same height closed and open.
  */
 [data-strip] .mobile {
-  --top: 14px;
+  --top: max(14px, env(safe-area-inset-top));
   --rail: calc((var(--right) - 64px) / 2);
 }
 
@@ -580,12 +581,21 @@ body,
     border-left: 1px solid var(--s-line);
   }
 
+  /* The model's row runs to the foot of the screen by itself, and from its top, so its own lines keep the inset. */
+  [data-strip] .mobile-model-pane {
+    margin-bottom: 0;
+  }
+
   .mobile-file {
-    top: calc(env(safe-area-inset-top) + 8px);
+    top: calc(var(--top) + 8px);
   }
 
   .mobile-chat .mobile-model-pane > p {
-    margin-top: calc(env(safe-area-inset-top) + 16px);
+    margin: calc(var(--top) + 8px) calc(var(--right) + 12px) 0 12px;
+  }
+
+  .mobile-chat .mobile-too-large {
+    margin-top: calc(var(--top) + 48px);
   }
 
   .mobile-reset {
@@ -593,7 +603,7 @@ body,
   }
 
   .mobile-pair {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: calc(50vw - 48px) minmax(0, 1fr);
     gap: 64px;
     align-items: center;
   }
@@ -602,16 +612,16 @@ body,
 /* An open iPhone Duo on its side, or an iPad window this narrow: the panes meet at the hinge, in the middle. */
 @media (min-width: 600px) and (max-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
   .mobile:has(.mobile-chat) {
-    --chat: 50%;
+    --chat: 50vw;
   }
 }
 
-/* Two columns, one on each side of the hinge. */
+/* Two columns, one on each side of the hinge, also when the strip makes the right one narrower. */
 @media (min-width: 900px) and (min-height: 600px) {
   .mobile-chats ul,
   .mobile-settings {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: calc(50vw - 32px) minmax(0, 1fr);
     column-gap: 32px;
     align-content: start;
   }
@@ -619,30 +629,6 @@ body,
   .mobile-settings > .mobile-demo,
   .mobile-settings > .mobile-bar {
     grid-column: 1 / -1;
-  }
-}
-
-/*
- * An open iPhone Duo on its side keeps the clock in the top right corner only, yet its top inset of 82 px takes the whole
- * width, and the clock ends 18 px under it. No other screen has a top inset over 64 px at this height, so these add
- * nothing there. Full width, the bars move up beside the clock, clear of its corner. In half the screen there is no room
- * beside it, so the content starts under it.
- */
-@media (min-height: 600px) and (max-height: 700px) {
-  .mobile {
-    --top: calc(env(safe-area-inset-top) + clamp(0px, env(safe-area-inset-top) - 64px, 18px));
-  }
-}
-
-@media (min-width: 900px) and (min-height: 600px) and (max-height: 700px) {
-  .mobile {
-    --beside: clamp(0px, (env(safe-area-inset-top) - 64px) * 10, 90px);
-    --top: calc(env(safe-area-inset-top) - min(var(--beside), 58px));
-  }
-
-  .mobile-chats .mobile-bar {
-    min-height: calc(var(--beside) * 0.85);
-    padding-right: var(--beside);
   }
 }
 
@@ -656,21 +642,39 @@ body,
   display: none;
 }
 
-/* On a phone on its side the keyboard leaves about 170 px: the newest message, the message box, and Send. */
+/*
+ * On a phone on its side the keyboard leaves 110 to 170 px, so the message box is one row: the pictures, the text, and
+ * Send. The title, Add a photo, and the pickers come back when the keyboard goes.
+ */
 [data-short] .mobile-demo,
 [data-short] .mobile-chat-bar,
-[data-short] .mobile .model-roles {
+[data-short] .mobile .model-roles,
+[data-short] .mobile .attach,
+[data-short] .mobile-pictures .mobile-link {
   display: none;
 }
 
-[data-short] .mobile-pictures li {
-  flex-direction: row;
-  gap: 8px;
+[data-short] .mobile-chat .composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-bottom: 4px;
+  padding: 3px 6px;
+}
+
+[data-short] .mobile-chat .composer textarea {
+  flex: 1;
+  width: 0;
+}
+
+[data-short] .mobile-chat .composer > p {
+  flex-basis: 100%;
 }
 
 [data-short] .mobile-pictures img {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
 }
 
 .mobile-error {

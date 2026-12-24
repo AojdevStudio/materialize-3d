@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, type RefObject } from 'react'
+import { useLayoutEffect } from 'react'
 
-/** A side inset at least this wide holds the clock and the camera, as on a closed iPhone Duo, not only a cutout. */
+/** A side inset at least this wide holds the clock and the camera, as on an iPhone Duo, not only a cutout. */
 const STRIP = 72
 /** The keyboard takes more of the page than this. A smaller difference is the page settling. */
 const KEYBOARD = 120
@@ -56,49 +56,9 @@ export function useScreen() {
       view?.removeEventListener('resize', keyboard)
       view?.removeEventListener('scroll', keyboard)
       probe.remove()
+      for (const name of ['data-strip', 'data-keyboard', 'data-short']) root.removeAttribute(name)
+      root.style.removeProperty('--app-top')
+      root.style.removeProperty('--app-height')
     }
   }, [])
-}
-
-/** Within this many pixels of the end, a reader is at the newest line. */
-const AT_END = 24
-
-/**
- * Keeps a reader's place in the chat's messages when a fold, a turn, or the keyboard changes their size. At the newest
- * line, that line stays in view. Further up, the message at the top of the view stays there, since its text wraps anew.
- */
-export function useKeepPlace(pane: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const list = pane.current?.querySelector<HTMLElement>('.messages')
-    if (!list || typeof ResizeObserver === 'undefined') return
-    let place: { row: HTMLElement; into: number } | 'end' = 'end'
-    // A fold changes the size in steps, with scroll events between them. Until the watcher has put the reader back for
-    // the size now on screen, a scroll says where the resize left the list, not where the reader went.
-    const size = () => `${list.clientWidth}x${list.clientHeight}`
-    let settled = size()
-    const topOf = (row: HTMLElement) => row.getBoundingClientRect().top - list.getBoundingClientRect().top
-    const note = () => {
-      if (list.clientHeight === 0 || size() !== settled) return
-      if (list.scrollHeight - list.scrollTop - list.clientHeight <= AT_END) {
-        place = 'end'
-        return
-      }
-      const rows = Array.from(list.children) as HTMLElement[]
-      const row = rows.find((r) => topOf(r) + r.offsetHeight > 0)
-      // How far into the message the view starts, as a share of it, which holds when its text wraps to more lines.
-      if (row) place = { row, into: -topOf(row) / Math.max(row.offsetHeight, 1) }
-    }
-    const watcher = new ResizeObserver(() => {
-      if (list.clientHeight === 0) return
-      settled = size()
-      if (place === 'end' || !place.row.isConnected) list.scrollTop = list.scrollHeight
-      else list.scrollTop += topOf(place.row) + place.into * place.row.offsetHeight
-    })
-    watcher.observe(list)
-    list.addEventListener('scroll', note, { passive: true })
-    return () => {
-      watcher.disconnect()
-      list.removeEventListener('scroll', note)
-    }
-  }, [pane])
 }

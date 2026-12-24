@@ -1,6 +1,6 @@
 import { devices, expect, type Locator, type Page } from '@playwright/test'
 import { asTheApp, expectOnlyAllowed, settle, test } from '../analytics/posthog.fixture'
-import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelOption } from '../../sidecar/src/protocol'
+import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelFile, ModelOption } from '../../sidecar/src/protocol'
 import type { Computer, DeviceDraft, LinkMessage } from './remote'
 
 /**
@@ -17,14 +17,16 @@ type Size = {
   safe?: { top: number; right: number; bottom: number; left: number }
   clock?: [number, number, number, number]
 }
-/** An iPhone Duo's four screens. The insets and the clock's box are what the iOS 27.2 simulator gives the app. */
+/** An iPhone Duo's four screens. The insets and the clock's box are what the iOS 27.2 simulator gives a native app. */
 const duo = {
   closed: { name: 'closed Duo', width: 466, height: 678, tablet: false, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [382, 0, 466, 156] },
   closedOnSide: { name: 'closed Duo on its side', width: 678, height: 466, tablet: false, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [594, 0, 678, 156] },
   open: { name: 'open Duo', width: 669, height: 951, tablet: true, safe: { top: 82, right: 0, bottom: 34, left: 0 }, clock: [535, 0, 669, 72] },
-  openOnSide: { name: 'open Duo on its side', width: 951, height: 669, tablet: true, safe: { top: 82, right: 0, bottom: 34, left: 0 }, clock: [872, 0, 951, 100] },
+  openOnSide: { name: 'open Duo on its side', width: 951, height: 669, tablet: true, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [867, 0, 951, 100] },
 } satisfies Record<string, Size>
 const phone: Size = { name: 'phone', width: 390, height: 844, tablet: false }
+/** A phone on its side with its cutout, whose keyboard leaves the least room of any screen. */
+const cutoutOnSide: Size = { name: 'phone with a cutout on its side', width: 874, height: 402, tablet: false, safe: { top: 0, right: 62, bottom: 20, left: 62 } }
 const sizes: Size[] = [
   { name: 'small phone', width: 375, height: 667, tablet: false },
   phone,
@@ -66,7 +68,19 @@ const computer: Computer = { id: 'pairing-1', name: 'Workshop computer', origin:
  * `computer` is null for a device with no pairing, which opens on the pairing screen. `pairs` is the computer a scan
  * pairs with: the camera is allowed, the scan reads a code at once, and the pairing outlives a reload.
  */
-type Setup = { computer: Computer | null; pairs?: Computer; chats: MobileChat[]; entries: ChatEntry[]; models: ModelOption[]; draft: DeviceDraft }
+type Setup = {
+  computer: Computer | null
+  pairs?: Computer
+  /** The camera sees no code, so a scan lasts until Cancel. */
+  scanWaits?: boolean
+  chats: MobileChat[]
+  entries: ChatEntry[]
+  models: ModelOption[]
+  draft: DeviceDraft
+  files?: ModelFile[]
+}
+/** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
+const files: ModelFile[] = Array.from({ length: 6 }, (_, i) => ({ rel: `parts/bracket-with-a-long-name-v${6 - i}.stl`, size: 100 * 1024 * 1024, modifiedMs: 6 - i }))
 
 /**
  * Stands in for Rust and the paired computer: the `__TAURI_INTERNALS__` the Tauri API calls, and `fetch` for the
@@ -84,7 +98,7 @@ function fakeDevice(setup: Setup) {
     // A pairing outlives a reload, as the Keychain's does a launch.
     paired_computer: () => JSON.parse(sessionStorage.getItem('m3d.fake.paired') ?? 'null') ?? setup.computer,
     'plugin:barcode-scanner|check_permissions': () => ({ camera: 'granted' }),
-    'plugin:barcode-scanner|scan': () => ({ content: 'm3d-pair://code', format: 'QR_CODE' }),
+    'plugin:barcode-scanner|scan': () => (setup.scanWaits ? new Promise(() => {}) : { content: 'm3d-pair://code', format: 'QR_CODE' }),
     pair: () => {
       sessionStorage.setItem('m3d.fake.paired', JSON.stringify(setup.pairs))
       return setup.pairs
@@ -120,7 +134,7 @@ function fakeDevice(setup: Setup) {
   const answers: [RegExp, (path: string) => unknown][] = [
     [/^\/api\/v1\/chats$/, () => setup.chats],
     [/^\/api\/v1\/models$/, () => setup.models],
-    [/^\/api\/v1\/chats\/[^/]+\/files$/, () => []],
+    [/^\/api\/v1\/chats\/[^/]+\/files$/, () => setup.files ?? []],
     [/^\/api\/v1\/chats\/[^/]+$/, (path) => view(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)))],
   ]
   const pageFetch = window.fetch
@@ -152,9 +166,9 @@ async function fold(page: Page, { width, height, safe = { top: 0, right: 0, bott
   await page.setViewportSize({ width, height })
 }
 
-async function open(page: Page, size: Size) {
+async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
   await fold(page, size)
-  await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+  await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft, ...more } satisfies Setup)
   // The usage data ask is answered (Don't share), so the chat list is clear. The usage data tests below ask.
   await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
   await page.goto('./')
@@ -303,14 +317,14 @@ for (const size of sizes) {
 /** The controls and titles in sight that a person cannot use: past the screen's edge, or under the clock and camera. */
 const outOfReach = (page: Page, size: Size) =>
   page.evaluate((clock) => {
-    const seen = Array.from(document.querySelectorAll<HTMLElement>('button, textarea, [role="switch"], h1, h2'))
+    const seen = Array.from(document.querySelectorAll<HTMLElement>('button, textarea, [role="switch"], h1, h2, p, .mobile-file'))
     return seen.flatMap((el) => {
-      // A title's box runs to the end of its row, so what counts is where its words are.
+      // A line's box runs to the end of its row, so what counts is where its words are.
       const range = document.createRange()
       range.selectNodeContents(el)
-      const box = /^H\d$/.test(el.tagName) ? range.getBoundingClientRect() : el.getBoundingClientRect()
-      // A row of a list that scrolls may be cut or under the fold of its list. The swipe test covers those.
-      if (box.width === 0 || el.closest('.mobile-chats ul, .messages, .mobile-file') !== null) return []
+      const box = /^(H\d|P)$/.test(el.tagName) ? range.getBoundingClientRect() : el.getBoundingClientRect()
+      // A row of a list that scrolls may be cut by its list. The swipe test covers those.
+      if (box.width === 0 || el.matches('.mobile-chats ul *, .messages *, .mobile-file *')) return []
       const name = el.getAttribute('aria-label') ?? el.textContent ?? el.tagName
       const outside = box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight
       const covered = clock !== undefined && box.right > clock[0] && box.left < clock[2] && box.top < clock[3] && box.bottom > clock[1]
@@ -321,7 +335,7 @@ const outOfReach = (page: Page, size: Size) =>
 for (const size of Object.values(duo)) {
   test(`${size.name} ${size.width}x${size.height}: no control sits under the clock on any screen`, async ({ page }) => {
     const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
-    await open(page, size)
+    await open(page, size, { files })
     expect(await outOfReach(page, size), 'the chat list').toEqual([])
     await shot('1-chats')
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
@@ -332,13 +346,45 @@ for (const size of Object.values(duo)) {
     await openChat(page)
     expect(await outOfReach(page, size), 'a chat').toEqual([])
     await shot('3-chat')
-    if (!size.tablet) {
-      await tapInPlace(page, page.getByRole('tab', { name: 'Model' }))
-      expect(await outOfReach(page, size), 'the Model tab').toEqual([])
-      await shot('4-model')
-    }
+    if (!size.tablet) await tapInPlace(page, page.getByRole('tab', { name: 'Model' }))
+    const tooLarge = page.getByText('is too large to show on this device')
+    await expect(tooLarge).toBeVisible()
+    expect(await outOfReach(page, size), 'the model').toEqual([])
+    const row = (await page.locator('.mobile-file').boundingBox())!
+    expect((await tooLarge.boundingBox())!.y, 'the line under the row of files').toBeGreaterThanOrEqual(row.y + row.height)
+    await shot('4-model')
+  })
+
+  test(`${size.name} ${size.width}x${size.height}: pairing, a scan, and the usage ask are clear of the clock`, async ({ page }) => {
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await expect(page.getByRole('heading', { name: 'Pair with your computer' })).toBeVisible()
+    expect(await outOfReach(page, size), 'pairing').toEqual([])
+    await tapInPlace(page, page.getByRole('button', { name: 'Scan the code' }))
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    expect(await outOfReach(page, size), 'a scan').toEqual([])
+
+    await page.addInitScript(fakeDevice, { computer, chats: [], entries, models, draft } satisfies Setup)
+    await page.reload()
+    await expect(page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })).toBeVisible()
+    expect(await outOfReach(page, size), 'the usage ask').toEqual([])
   })
 }
+
+test('a scan in progress lives through a fold, and Cancel still ends it', async ({ page }) => {
+  await fold(page, duo.closed)
+  await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Scan the code' }).tap()
+  const cancel = page.getByRole('button', { name: 'Cancel' })
+  for (const size of [duo.openOnSide, duo.open, duo.closedOnSide]) {
+    await fold(page, size)
+    await expect.poll(() => onScreen(cancel), { message: size.name }).toMatchObject(onScreenNow)
+  }
+  const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  expect(calls.filter((call) => call.endsWith('|scan'))).toHaveLength(1)
+})
 
 /** Where the two panes of a chat meet, in pixels from the left or the top. */
 const seam = (page: Page, side: 'left' | 'top') => page.locator(side === 'left' ? '.mobile-model-pane' : '.mobile-chat-pane').evaluate((pane, at) => pane.getBoundingClientRect()[at], side)
@@ -389,11 +435,23 @@ test('a fold keeps a reader at the newest line, or at the message they scrolled 
   await swipeToTouch(page, messages, read)
   for (const size of [duo.openOnSide, duo.closed]) {
     await fold(page, size)
-    await expect.poll(async () => (await onScreen(read)).inside, { message: size.name }).toBe(true)
+    await expect.poll(() => onScreen(read), { message: size.name }).toMatchObject(onScreenNow)
   }
 })
 
-test('the message box and Send stay above the keyboard on every Duo screen', async ({ page }) => {
+test('a reply that came behind the Model tab is in view after an unfold, though the reader had scrolled up', async ({ page }) => {
+  await open(page, duo.closed)
+  await openChat(page)
+  const messages = page.getByTestId('messages')
+  await swipeToTouch(page, messages, messages.locator('.msg-agent').nth(12))
+  await page.getByRole('tab', { name: 'Model' }).tap()
+  const reply = 'The thicker bracket is ready to slice.'
+  await page.evaluate(([project, text]) => (window as unknown as { m3dReply: (p: string, t: string) => void }).m3dReply(project, text), [chats[0].id, reply])
+  await fold(page, duo.openOnSide)
+  await expect.poll(() => onScreen(messages.getByText(reply))).toMatchObject(onScreenNow)
+})
+
+test('the message box and Send stay above the keyboard on every Duo screen and on a phone on its side', async ({ page }) => {
   // iOS slides the keyboard over the page and tells only the visual viewport. Chrome has no keyboard, so this stands in.
   await page.addInitScript(() => {
     const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 })
@@ -408,7 +466,7 @@ test('the message box and Send stay above the keyboard on every Duo screen', asy
   await open(page, duo.closed)
   await openChat(page)
   // What the simulator left free over its keyboard, and how far it slid the page, on each screen.
-  for (const [size, height, offset] of [[duo.closed, 310, 0], [duo.closedOnSide, 168, 114], [duo.openOnSide, 350, 0], [duo.open, 417, 0]] as const) {
+  for (const [size, height, offset] of [[duo.closed, 310, 0], [duo.closedOnSide, 168, 114], [duo.openOnSide, 350, 0], [duo.open, 417, 0], [cutoutOnSide, 110, 0]] as const) {
     await fold(page, size)
     await page.evaluate(([h, o]) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, o), [height, offset] as const)
     for (const target of [page.getByRole('textbox', { name: 'Message' }), page.getByRole('button', { name: 'Send' })]) {
@@ -417,6 +475,11 @@ test('the message box and Send stay above the keyboard on every Duo screen', asy
       expect(box.y + box.height, size.name).toBeLessThanOrEqual(offset + height)
     }
   }
+  // With the keyboard gone, the page is whole again: the pickers are back, and the box is at its foot.
+  await page.evaluate((h) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, 0), cutoutOnSide.height)
+  await expect(page.getByTestId('model-picker')).toBeVisible()
+  const box = (await page.getByRole('button', { name: 'Send' }).boundingBox())!
+  expect(box.y).toBeGreaterThan(cutoutOnSide.height / 2)
 })
 
 /** The pairing screen, then the demo's chat list, a chat, and its model, then back to pairing. Shots land in test-results. */

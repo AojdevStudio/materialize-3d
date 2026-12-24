@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ChatView } from '../studio/Chat'
@@ -12,7 +12,6 @@ import { BackIcon, ChatIcon, ModelIcon } from './icons'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
 import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture } from './remote'
-import { useKeepPlace } from './screen'
 
 /** The models a chat's next message runs with: its lead, and its helper or null for none. */
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
@@ -118,8 +117,6 @@ export default function ChatScreen({
   const [chosenFile, setChosenFile] = useState<string | null>(null)
   /** Bumped by Reset view, which turns the viewer back to its first angle without loading the model again. */
   const [viewing, setViewing] = useState(0)
-  const chatPane = useRef<HTMLDivElement>(null)
-  useKeepPlace(chatPane)
 
   // A text save still waiting is written when the app leaves the screen, as before iOS suspends it.
   useEffect(() => {
@@ -265,8 +262,8 @@ export default function ChatScreen({
           </div>
         )}
       </div>
-      {/* Whoever writes on a wide screen is on the chat, so folding it to a phone keeps the message box in sight. */}
-      <div className="mobile-chat-pane" ref={chatPane} onFocus={() => setTab('chat')}>
+      {/* Whoever last touched or wrote in the chat of a wide screen is on it, so a fold to one pane shows the chat. */}
+      <div className="mobile-chat-pane" onPointerDown={() => setTab('chat')} onFocus={() => setTab('chat')}>
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
@@ -275,7 +272,7 @@ export default function ChatScreen({
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={!tablet && tab === 'model'} onError={setError} />
+        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={!tablet && tab === 'model'} keepPlace onError={setError} />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
             {outbox.detail}{' '}
