@@ -40,18 +40,16 @@ function answer(commands: Record<string, unknown>) {
   invoke.mockImplementation(async (command: string) => commands[command])
 }
 
-/** One chat, in the shape the phone service lists it. */
-const chats = () =>
-  Response.json([
-    {
-      id: 'desk-clip',
-      title: 'Desk cable clip',
-      createdMs: 0,
-      lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
-      helper: null,
-      status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
-    },
-  ])
+/** A chat, in the shape the phone service lists it. */
+const listedChat = (id: string, title: string) => ({
+  id,
+  title,
+  createdMs: 0,
+  lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
+  helper: null,
+  status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
+})
+const chats = () => Response.json([listedChat('desk-clip', 'Desk cable clip')])
 const deskClip = {
   project: 'desk-clip',
   entries: [{ id: 1, kind: 'user', text: 'Make a clip that holds a cable on the edge of my desk.', images: [], files: [] }],
@@ -443,7 +441,7 @@ describe('MobileApp', () => {
 
   it('shows a chat made on the computer meanwhile, after a chat and after Refresh', async () => {
     answerWithDrafts({ paired_computer: computer })
-    let listed = [{ id: 'desk-clip', title: 'Desk cable clip' }]
+    let listed = [listedChat('desk-clip', 'Desk cable clip')]
     computerAnswers(() => Response.json(listed.map(asListed)), { '/api/v1/chats/desk-clip': () => Response.json(deskClip) })
     render(<MobileApp />)
     const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
@@ -452,13 +450,54 @@ describe('MobileApp', () => {
     fireEvent.click(opens)
     await screen.findByText('Make a clip that holds a cable on the edge of my desk.')
 
-    listed = [{ id: 'hook', title: 'Wall hook' }, ...listed]
+    listed = [listedChat('hook', 'Wall hook'), ...listed]
     fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
     expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
 
-    listed = [{ id: 'stand', title: 'Phone stand' }, ...listed]
+    listed = [listedChat('stand', 'Phone stand'), ...listed]
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(await screen.findByRole('button', { name: 'Phone stand' })).toBeTruthy()
+  })
+
+  it('says under each chat where it stands, and that a computer has no chats yet', async () => {
+    const now = Date.now()
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: now }
+    let listed: unknown[] = [
+      { ...listedChat('hook', 'Wall hook'), status: { ...status, running: true, parts: 1 } },
+      { ...listedChat('stand', 'Phone stand'), status: { ...status, printed: true, printFiles: 1, parts: 2, lastMs: now - 3 * 3_600_000 } },
+      { ...listedChat('cup', 'Pen cup'), status: { ...status, printFiles: 2 } },
+      { ...listedChat('tray', 'Tray'), status },
+    ]
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json(listed))
+    render(<MobileApp />)
+    // The row is named by its title alone, and the line under it describes it.
+    const about = async (title: string) => {
+      const row = await screen.findByRole('button', { name: title })
+      return document.getElementById(row.getAttribute('aria-describedby')!)?.textContent
+    }
+    expect(await about('Wall hook')).toBe('Working · 1 part · now')
+    expect(await about('Phone stand')).toBe('Printed · 2 parts · 3h')
+    expect(await about('Pen cup')).toBe('2 print files · now')
+    expect(await about('Tray')).toBe('now')
+
+    listed = []
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByText('No chats yet. Start one on your computer, and it shows here.')).toBeTruthy()
+  })
+
+  it('turns dark from Settings and keeps the choice', async () => {
+    answer({ paired_computer: computer })
+    computerAnswers(chats)
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    const dark = screen.getByRole('switch', { name: 'Dark mode' })
+    expect(document.documentElement.dataset.theme).toBe('light')
+    fireEvent.click(dark)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(localStorage.getItem('materialize-3d.theme')).toBe('dark')
+    fireEvent.click(dark)
+    expect(document.documentElement.dataset.theme).toBe('light')
   })
 
   it('keeps the refreshed list when an earlier, slower read answers last', async () => {
@@ -469,13 +508,13 @@ describe('MobileApp', () => {
       if (!url.endsWith('/api/v1/chats')) return Promise.resolve(new Response('Not found', { status: 404 }))
       reads += 1
       if (reads === 1) return new Promise<Response>((resolve) => (first = resolve))
-      return Promise.resolve(Response.json([{ id: 'hook', title: 'Wall hook' }]))
+      return Promise.resolve(Response.json([listedChat('hook', 'Wall hook')]))
     })
     render(<MobileApp />)
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }))
     expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
 
-    first(Response.json([{ id: 'desk-clip', title: 'Desk cable clip' }]))
+    first(Response.json([listedChat('desk-clip', 'Desk cable clip')]))
     await new Promise((settle) => setTimeout(settle, 50))
     expect(screen.getByRole('button', { name: 'Wall hook' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Desk cable clip' })).toBeNull()
@@ -825,7 +864,7 @@ const computerSide = {
   accepted: new Set<number>(),
   /** The revisions a settle took away, which the computer then refuses to send. */
   retired: new Set<number>(),
-  list: [{ id: 'desk-clip', title: 'Desk cable clip' }],
+  list: [listedChat('desk-clip', 'Desk cable clip')],
   chat: { project: 'desk-clip', entries: [] as unknown[], running: false, waiting: null, turn: null as unknown, seq: 1 },
   files: [] as unknown[],
   /** Requests, as `METHOD /path`, the computer answers only once the test lets them go. */
@@ -942,7 +981,7 @@ describe('a draft and the link to the computer', () => {
       settleAnswer: null,
       accepted: new Set(),
       retired: new Set(),
-      list: [{ id: 'desk-clip', title: 'Desk cable clip' }],
+      list: [listedChat('desk-clip', 'Desk cable clip')],
       chat: view,
       files: [],
       waits: new Map(),
@@ -1250,7 +1289,7 @@ describe('a draft and the link to the computer', () => {
   })
 
   it('opens no chat and writes no draft for it while Forget waits on a write', async () => {
-    computerSide.list = [...computerSide.list, { id: 'desk-drawer', title: 'Desk drawer' }]
+    computerSide.list = [...computerSide.list, listedChat('desk-drawer', 'Desk drawer')]
     const message = await openChat()
     await linkIs({ kind: 'connected' })
     fireEvent.change(message, { target: { value: 'Make the clip' } })
@@ -1325,7 +1364,7 @@ describe('a draft and the link to the computer', () => {
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
     await forget()
-    computerSide.list = [...computerSide.list, { id: 'desk-drawer', title: 'Desk drawer' }]
+    computerSide.list = [...computerSide.list, listedChat('desk-drawer', 'Desk drawer')]
     // The computer answers while Forget waits, and that list is dropped.
     listed()
     await linkIs({ kind: 'connected' })
@@ -1374,7 +1413,7 @@ describe('a draft and the link to the computer', () => {
     expect(screen.getByText('Loading chats')).toBeTruthy()
     expect(screen.queryByText('Desk cable clip')).toBeNull()
 
-    computerSide.list = [{ id: 'desk-clip', title: 'Shelf bracket' }]
+    computerSide.list = [listedChat('desk-clip', 'Shelf bracket')]
     release()
     expect(await screen.findByText('Shelf bracket')).toBeTruthy()
     expect(screen.queryByText('Desk cable clip')).toBeNull()

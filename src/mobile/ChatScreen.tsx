@@ -8,6 +8,7 @@ import ModelView from '../studio/ModelView'
 import { Handoff } from '../studio/Trace'
 import { merge } from '../studio/chatView'
 import { buildChat, type HandoffItem } from '../studio/transcript'
+import { BackIcon, ChatIcon, ModelIcon } from './icons'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
 import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture } from './remote'
@@ -193,10 +194,9 @@ export default function ChatScreen({
   const screen = (
     <section className="mobile-chat" data-tab={tab}>
       <header className="mobile-chat-bar">
-        <button type="button" className="mobile-back" aria-label="Chats" onClick={onBack}>
-          <svg viewBox="0 0 16 16" width={18} height={18} aria-hidden="true">
-            <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+        <button type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label="Chats" onClick={onBack}>
+          <BackIcon />
+          <span>Chats</span>
         </button>
         <div className="mobile-chat-title">
           <h1>{chat.title}</h1>
@@ -207,6 +207,7 @@ export default function ChatScreen({
             <button
               type="button"
               role="tab"
+              className="mobile-nav"
               key={name}
               aria-selected={tab === name}
               onClick={() => {
@@ -214,6 +215,7 @@ export default function ChatScreen({
                 if (name === 'model') setModelOpened(true)
               }}
             >
+              {name === 'chat' ? <ChatIcon /> : <ModelIcon />}
               {name === 'chat' ? 'Chat' : 'Model'}
             </button>
           ))}
@@ -260,7 +262,8 @@ export default function ChatScreen({
           </div>
         )}
       </div>
-      <div className="mobile-chat-pane">
+      {/* Whoever last touched or wrote in the chat of a wide screen is on it, so a fold to one pane shows the chat. */}
+      <div className="mobile-chat-pane" onPointerDown={() => setTab('chat')} onFocus={() => setTab('chat')}>
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
@@ -269,7 +272,7 @@ export default function ChatScreen({
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={!tablet && tab === 'model'} onError={setError} />
+        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={!tablet && tab === 'model'} keepPlace onError={setError} />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
             {outbox.detail}{' '}

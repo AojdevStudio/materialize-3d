@@ -1,6 +1,6 @@
 import { devices, expect, type Locator, type Page } from '@playwright/test'
 import { asTheApp, expectOnlyAllowed, settle, test } from '../analytics/posthog.fixture'
-import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelOption } from '../../sidecar/src/protocol'
+import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelFile, ModelOption } from '../../sidecar/src/protocol'
 import type { Computer, DeviceDraft, LinkMessage } from './remote'
 
 /**
@@ -8,12 +8,33 @@ import type { Computer, DeviceDraft, LinkMessage } from './remote'
  * these are the checks for #358 (the chat list did not scroll) and #368 (a role menu left the screen on a phone on its
  * side, and a reply that came on the Model tab was out of sight on the way back to Chat).
  */
-const sizes = [
+type Size = {
+  name: string
+  width: number
+  height: number
+  tablet: boolean
+  /** The screen's safe area, and the box the clock and camera take in it: left, top, right, bottom. None when absent. */
+  safe?: { top: number; right: number; bottom: number; left: number }
+  clock?: [number, number, number, number]
+}
+/** An iPhone Duo's screens. The insets and the clock's box are what the iOS 27.2 simulator gives a native app. */
+const duo = {
+  closed: { name: 'closed Duo', width: 466, height: 678, tablet: false, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [382, 0, 466, 156] },
+  closedOnSide: { name: 'closed Duo on its side', width: 678, height: 466, tablet: false, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [594, 0, 678, 156] },
+  closedOnOtherSide: { name: 'closed Duo on its other side', width: 678, height: 466, tablet: false, safe: { top: 0, right: 0, bottom: 34, left: 84 }, clock: [0, 0, 84, 156] },
+  open: { name: 'open Duo', width: 669, height: 951, tablet: true, safe: { top: 82, right: 0, bottom: 34, left: 0 }, clock: [535, 0, 669, 72] },
+  openOnSide: { name: 'open Duo on its side', width: 951, height: 669, tablet: true, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [867, 0, 951, 100] },
+} satisfies Record<string, Size>
+const phone: Size = { name: 'phone', width: 390, height: 844, tablet: false }
+/** A phone on its side with its cutout, whose keyboard leaves the least room of any screen. */
+const cutoutOnSide: Size = { name: 'phone with a cutout on its side', width: 874, height: 402, tablet: false, safe: { top: 0, right: 62, bottom: 20, left: 62 } }
+const sizes: Size[] = [
   { name: 'small phone', width: 375, height: 667, tablet: false },
-  { name: 'phone', width: 390, height: 844, tablet: false },
+  phone,
   { name: 'phone on its side', width: 667, height: 340, tablet: false },
   { name: 'tablet', width: 820, height: 1180, tablet: true },
-] as const
+  ...Object.values(duo),
+]
 
 const lead: ModelChoice = { provider: 'anthropic', modelId: 'lead-model' }
 /** A long catalog, so a menu is taller than a phone on its side. */
@@ -48,7 +69,20 @@ const computer: Computer = { id: 'pairing-1', name: 'Workshop computer', origin:
  * `computer` is null for a device with no pairing, which opens on the pairing screen. `pairs` is the computer a scan
  * pairs with: the camera is allowed, the scan reads a code at once, and the pairing outlives a reload.
  */
-type Setup = { computer: Computer | null; pairs?: Computer; chats: MobileChat[]; entries: ChatEntry[]; models: ModelOption[]; draft: DeviceDraft }
+type Setup = {
+  computer: Computer | null
+  pairs?: Computer
+  /** The camera sees no code, so a scan lasts until Cancel. */
+  scanWaits?: boolean
+  chats: MobileChat[]
+  entries: ChatEntry[]
+  models: ModelOption[]
+  draft: DeviceDraft
+  files?: ModelFile[]
+  filesFail?: boolean
+}
+/** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
+const files: ModelFile[] = Array.from({ length: 6 }, (_, i) => ({ rel: `parts/bracket-with-a-long-name-v${6 - i}.stl`, size: 100 * 1024 * 1024, modifiedMs: 6 - i }))
 
 /**
  * Stands in for Rust and the paired computer: the `__TAURI_INTERNALS__` the Tauri API calls, and `fetch` for the
@@ -61,12 +95,14 @@ function fakeDevice(setup: Setup) {
   const callbacks = new Map<number, (message: { index: number; message: LinkMessage }) => void>()
   let nextCallback = 1
   const link = { channel: 0, index: 0 }
+  let endScan = (_: string) => {}
   const tell = (message: LinkMessage) => callbacks.get(link.channel)?.({ index: link.index++, message })
   const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     // A pairing outlives a reload, as the Keychain's does a launch.
     paired_computer: () => JSON.parse(sessionStorage.getItem('m3d.fake.paired') ?? 'null') ?? setup.computer,
     'plugin:barcode-scanner|check_permissions': () => ({ camera: 'granted' }),
-    'plugin:barcode-scanner|scan': () => ({ content: 'm3d-pair://code', format: 'QR_CODE' }),
+    'plugin:barcode-scanner|scan': () => (setup.scanWaits ? new Promise((_, reject) => (endScan = reject)) : { content: 'm3d-pair://code', format: 'QR_CODE' }),
+    'plugin:barcode-scanner|cancel': () => endScan('cancelled'),
     pair: () => {
       sessionStorage.setItem('m3d.fake.paired', JSON.stringify(setup.pairs))
       return setup.pairs
@@ -102,7 +138,7 @@ function fakeDevice(setup: Setup) {
   const answers: [RegExp, (path: string) => unknown][] = [
     [/^\/api\/v1\/chats$/, () => setup.chats],
     [/^\/api\/v1\/models$/, () => setup.models],
-    [/^\/api\/v1\/chats\/[^/]+\/files$/, () => []],
+    [/^\/api\/v1\/chats\/[^/]+\/files$/, () => setup.files ?? []],
     [/^\/api\/v1\/chats\/[^/]+$/, (path) => view(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)))],
   ]
   const pageFetch = window.fetch
@@ -111,6 +147,7 @@ function fakeDevice(setup: Setup) {
     calls.push(url)
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
+    if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
     const answer = answers.find(([route]) => route.test(path))
     if (answer === undefined || (init?.method ?? 'GET') !== 'GET') return new Response('{"error":"not faked"}', { status: 404 })
     return new Response(JSON.stringify(answer[1](path)), { headers: { 'content-type': 'application/json' } })
@@ -125,9 +162,18 @@ function fakeDevice(setup: Setup) {
   })
 }
 
-async function open(page: Page, size: { width: number; height: number }) {
-  await page.setViewportSize(size)
-  await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+/** Gives the page a screen's size and safe area. On an open page it is a fold or a turn: the page lives on, resized. */
+async function fold(page: Page, { width, height, safe = { top: 0, right: 0, bottom: 0, left: 0 } }: Size) {
+  const chrome = await page.context().newCDPSession(page)
+  const { top, right, bottom, left } = safe
+  // Too new for Playwright's types.
+  await chrome.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top, topMax: top, right, rightMax: right, bottom, bottomMax: bottom, left, leftMax: left } } as never)
+  await page.setViewportSize({ width, height })
+}
+
+async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
+  await fold(page, size)
+  await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft, ...more } satisfies Setup)
   // The usage data ask is answered (Don't share), so the chat list is clear. The usage data tests below ask.
   await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
   await page.goto('./')
@@ -273,11 +319,220 @@ for (const size of sizes) {
   })
 }
 
+/** The controls and titles in sight that a person cannot use: past the screen's edge, or under the clock and camera. */
+const outOfReach = (page: Page, size: Size) =>
+  page.evaluate((clock) => {
+    const seen = Array.from(document.querySelectorAll<HTMLElement>('button, textarea, [role="switch"], h1, h2, p, .mobile-file'))
+    return seen.flatMap((el) => {
+      // A line's box runs to the end of its row, so what counts is where its words are.
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const box = /^(H\d|P)$/.test(el.tagName) ? range.getBoundingClientRect() : el.getBoundingClientRect()
+      // A row of a list that scrolls may be cut by its list. The swipe test covers those.
+      if (box.width === 0 || el.matches('.mobile-chats ul *, .messages *, .mobile-file *')) return []
+      const name = el.getAttribute('aria-label') ?? el.textContent ?? el.tagName
+      const outside = box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight
+      const covered = clock !== undefined && box.right > clock[0] && box.left < clock[2] && box.top < clock[3] && box.bottom > clock[1]
+      return outside || covered ? [`${name}: ${outside ? 'off the screen' : 'under the clock'}`] : []
+    })
+  }, size.clock)
+
+for (const size of Object.values(duo)) {
+  test(`${size.name} ${size.width}x${size.height}: no control sits under the clock on any screen`, async ({ page }) => {
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+    await open(page, size, { files })
+    expect(await outOfReach(page, size), 'the chat list').toEqual([])
+    await shot('1-chats')
+    await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+    expect(await outOfReach(page, size), 'Settings').toEqual([])
+    await shot('2-settings')
+    await tapInPlace(page, page.getByRole('button', { name: 'Back', exact: true }))
+    await openChat(page)
+    expect(await outOfReach(page, size), 'a chat').toEqual([])
+    await shot('3-chat')
+    if (!size.tablet) await tapInPlace(page, page.getByRole('tab', { name: 'Model' }))
+    const tooLarge = page.getByText('is too large to show on this device')
+    await expect(tooLarge).toBeVisible()
+    expect(await outOfReach(page, size), 'the model').toEqual([])
+    const row = (await page.locator('.mobile-file').boundingBox())!
+    expect((await tooLarge.boundingBox())!.y, 'the line under the row of files').toBeGreaterThanOrEqual(row.y + row.height)
+    await shot('4-model')
+  })
+
+  test(`${size.name} ${size.width}x${size.height}: what the model's place says in words is clear of the clock`, async ({ page }) => {
+    // No model yet, files that did not load, and a file that the viewer could not read, below the row of files.
+    const small: ModelFile = { ...files[0], size: 900 }
+    const cases: [Partial<Setup>, string | null][] = [
+      [{}, 'No model in this chat yet.'],
+      [{ filesFail: true }, 'The model files did not load.'],
+      [{ files: [small, ...files] }, null],
+    ]
+    for (const [more, words] of cases) {
+      await page.goto('about:blank')
+      await open(page, size, more)
+      await openChat(page)
+      if (!size.tablet) await tapInPlace(page, page.getByRole('tab', { name: 'Model' }))
+      const said = words === null ? page.locator('.model-view .preview-note') : page.getByText(words)
+      await expect(said).toBeVisible()
+      expect(await outOfReach(page, size), words ?? 'the viewer').toEqual([])
+      if (words !== null) continue
+      const row = (await page.locator('.mobile-file').boundingBox())!
+      expect((await said.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height)
+    }
+  })
+
+  test(`${size.name} ${size.width}x${size.height}: pairing, a scan, and the usage ask are clear of the clock`, async ({ page }) => {
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await expect(page.getByRole('heading', { name: 'Pair with your computer' })).toBeVisible()
+    expect(await outOfReach(page, size), 'pairing').toEqual([])
+    await tapInPlace(page, page.getByRole('button', { name: 'Scan the code' }))
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    expect(await outOfReach(page, size), 'a scan').toEqual([])
+
+    await page.addInitScript(fakeDevice, { computer, chats: [], entries, models, draft } satisfies Setup)
+    await page.reload()
+    await expect(page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })).toBeVisible()
+    expect(await outOfReach(page, size), 'the usage ask').toEqual([])
+  })
+}
+
+test('a scan in progress lives through a fold, and Cancel still ends it', async ({ page }) => {
+  await fold(page, duo.closed)
+  await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Scan the code' }).tap()
+  const cancel = page.getByRole('button', { name: 'Cancel' })
+  for (const size of [duo.openOnSide, duo.open, duo.closedOnSide]) {
+    await fold(page, size)
+    await expect.poll(() => onScreen(cancel), { message: size.name }).toMatchObject(onScreenNow)
+  }
+  const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  expect(calls.filter((call) => call.endsWith('|scan'))).toHaveLength(1)
+  await tapInPlace(page, cancel)
+  await expect(page.getByRole('button', { name: 'Scan the code' })).toBeEnabled()
+})
+
+/** Where the two panes of a chat meet, in pixels from the left or the top. */
+const seam = (page: Page, side: 'left' | 'top') => page.locator(side === 'left' ? '.mobile-model-pane' : '.mobile-chat-pane').evaluate((pane, at) => pane.getBoundingClientRect()[at], side)
+
+test('an open Duo splits a chat at the hinge, both ways up', async ({ page }) => {
+  await open(page, duo.openOnSide)
+  await openChat(page)
+  expect(Math.abs((await seam(page, 'left')) - duo.openOnSide.width / 2)).toBeLessThanOrEqual(1)
+  await fold(page, duo.open)
+  await expect.poll(async () => Math.abs((await seam(page, 'top')) - duo.open.height / 2)).toBeLessThanOrEqual(1)
+})
+
+test('folding, unfolding and turning keep the chat, the draft and the turned model', async ({ page }) => {
+  await fold(page, duo.closed)
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Try a demo' }).tap()
+  await page.getByRole('button', { name: 'Shelf bracket', exact: true }).tap()
+  await page.getByRole('tab', { name: 'Model' }).tap()
+  const model = page.getByRole('img', { name: '3D model bracket.stl' })
+  await expect(model).toBeVisible()
+  // The same canvas after every fold is the same viewer, which holds the angle the person turned it to.
+  await model.locator('canvas').evaluate((canvas) => canvas.setAttribute('data-test-same', 'yes'))
+
+  await fold(page, duo.openOnSide)
+  const message = page.getByRole('textbox', { name: 'Message' })
+  await message.fill('Make the arm 5 mm thicker')
+  for (const size of [duo.closedOnSide, duo.closedOnOtherSide, duo.closed, duo.open, duo.openOnSide, duo.closed]) {
+    await fold(page, size)
+    await expect(page.getByRole('heading', { name: 'Shelf bracket' }), size.name).toBeVisible()
+    // The person was writing, so a fold to one pane shows the message box, not the Model tab picked before.
+    await expect(message, size.name).toHaveValue('Make the arm 5 mm thicker')
+    await expect.poll(() => onScreen(message), { message: size.name }).toMatchObject(onScreenNow)
+    await expect(page.locator('canvas[data-test-same]'), size.name).toHaveCount(1)
+  }
+})
+
+test('a fold keeps a reader at the newest line, or at the message they scrolled up to', async ({ page }) => {
+  await open(page, duo.closed)
+  await openChat(page)
+  const messages = page.getByTestId('messages')
+  const newest = messages.locator('.msg-agent').last()
+  for (const size of [duo.openOnSide, duo.closedOnSide, duo.open, duo.closed]) {
+    await fold(page, size)
+    await expect.poll(() => onScreen(newest), { message: size.name }).toMatchObject(onScreenNow)
+  }
+  const read = messages.locator('.msg-agent').nth(12)
+  await swipeToTouch(page, messages, read)
+  for (const size of [duo.openOnSide, duo.closed]) {
+    await fold(page, size)
+    await expect.poll(() => onScreen(read), { message: size.name }).toMatchObject(onScreenNow)
+  }
+})
+
+test('turning a closed Duo from one side to the other moves the controls with the camera', async ({ page }) => {
+  await open(page, duo.closedOnSide)
+  await openChat(page)
+  // The page keeps its size in this turn, so only the safe area tells it.
+  for (const size of [duo.closedOnOtherSide, duo.closedOnSide]) {
+    await fold(page, size)
+    const camera = (size.clock[0] + size.clock[2]) / 2
+    await expect
+      .poll(async () => {
+        const back = (await page.getByRole('button', { name: 'Chats' }).boundingBox())!
+        return Math.abs(back.x + back.width / 2 - camera)
+      }, { message: size.name })
+      .toBeLessThan(2)
+    expect(await onScreen(page.getByRole('button', { name: 'Send' })), size.name).toMatchObject(onScreenNow)
+  }
+})
+
+test('a reply that came behind the Model tab is in view after an unfold, though the reader had scrolled up', async ({ page }) => {
+  await open(page, duo.closed)
+  await openChat(page)
+  const messages = page.getByTestId('messages')
+  await swipeToTouch(page, messages, messages.locator('.msg-agent').nth(12))
+  await page.getByRole('tab', { name: 'Model' }).tap()
+  const reply = 'The thicker bracket is ready to slice.'
+  await page.evaluate(([project, text]) => (window as unknown as { m3dReply: (p: string, t: string) => void }).m3dReply(project, text), [chats[0].id, reply])
+  await fold(page, duo.openOnSide)
+  await expect.poll(() => onScreen(messages.getByText(reply))).toMatchObject(onScreenNow)
+})
+
+test('the message box and Send stay above the keyboard on every Duo screen and on a phone on its side', async ({ page }) => {
+  // iOS slides the keyboard over the page and tells only the visual viewport. Chrome has no keyboard, so this stands in.
+  await page.addInitScript(() => {
+    const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 })
+    Object.defineProperty(window, 'visualViewport', { value: view })
+    Object.assign(window, {
+      m3dKeyboard: (height: number, offsetTop: number) => {
+        Object.assign(view, { height, offsetTop })
+        view.dispatchEvent(new Event('resize'))
+      },
+    })
+  })
+  await open(page, duo.closed)
+  await openChat(page)
+  // What the simulator left free over its keyboard, and how far it slid the page, on each screen.
+  for (const [size, height, offset] of [[duo.closed, 310, 0], [duo.closedOnSide, 168, 114], [duo.openOnSide, 350, 0], [duo.open, 417, 0], [cutoutOnSide, 110, 0]] as const) {
+    await fold(page, size)
+    await page.evaluate(([h, o]) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, o), [height, offset] as const)
+    for (const target of [page.getByRole('textbox', { name: 'Message' }), page.getByRole('button', { name: 'Send' })]) {
+      const box = (await target.boundingBox())!
+      expect(box.y, size.name).toBeGreaterThanOrEqual(offset)
+      expect(box.y + box.height, size.name).toBeLessThanOrEqual(offset + height)
+    }
+  }
+  // With the keyboard gone, the page is whole again: the pickers are back, and the box is at its foot.
+  await page.evaluate((h) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, 0), cutoutOnSide.height)
+  await expect(page.getByTestId('model-picker')).toBeVisible()
+  const box = (await page.getByRole('button', { name: 'Send' }).boundingBox())!
+  expect(box.y).toBeGreaterThan(cutoutOnSide.height / 2)
+})
+
 /** The pairing screen, then the demo's chat list, a chat, and its model, then back to pairing. Shots land in test-results. */
 for (const size of sizes) {
   test(`${size.name} ${size.width}x${size.height}: the demo shows its banner on every screen, reaches nothing, and leaves to pairing`, async ({ page }) => {
     const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
-    await page.setViewportSize(size)
+    await fold(page, size)
     await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
     await page.goto('./')
     const pairing = page.getByRole('heading', { name: 'Pair with your computer' })
@@ -326,7 +581,7 @@ test.describe('usage data', () => {
    */
   test('no request reaches PostHog before Share, through the demo, the first pairing, and Don\'t share', async ({ page, posthog }) => {
     const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
-    await page.setViewportSize(sizes[1])
+    await page.setViewportSize(phone)
     await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
     await page.goto('./')
     await page.getByRole('button', { name: 'Try a demo' }).tap()
@@ -370,7 +625,7 @@ test.describe('usage data', () => {
    * new random id.
    */
   test('Share sends only the allowed fields, and Off stops new events and changes the id', async ({ page, posthog }) => {
-    await page.setViewportSize(sizes[1])
+    await page.setViewportSize(phone)
     await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
     await page.goto('./')
     const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
@@ -419,7 +674,7 @@ test.describe('usage data', () => {
 
   /** Storage that refuses to remove the saved answer still lets Don't share close the sheet and turn sending off. */
   test('Don\'t share closes the sheet and sends nothing when storage refuses the removal', async ({ page, posthog }) => {
-    await page.setViewportSize(sizes[1])
+    await page.setViewportSize(phone)
     await page.addInitScript(() => {
       Storage.prototype.removeItem = () => {
         throw new DOMException('The operation is insecure.', 'SecurityError')
@@ -437,7 +692,7 @@ test.describe('usage data', () => {
 
   /** posthog-js retries a failed request for minutes. An event that failed before Off is never sent again after it. */
   test('an event that failed before Off is not sent again after it', async ({ page, posthog }) => {
-    await page.setViewportSize(sizes[1])
+    await page.setViewportSize(phone)
     await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '1'))
     await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
     await page.goto('./')
@@ -456,7 +711,7 @@ test.describe('usage data', () => {
    * after Don't share, once the space is free again.
    */
   test('Don\'t share on a launch with full storage holds after space frees, and drops the old id', async ({ page, posthog }) => {
-    await page.setViewportSize(sizes[1])
+    await page.setViewportSize(phone)
     // The first launch only: Share and an id are saved, then the rest of the quota fills.
     await page.addInitScript(() => {
       if (sessionStorage.getItem('m3d.test.filled') !== null) return

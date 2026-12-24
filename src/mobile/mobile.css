@@ -1,4 +1,18 @@
-/* The iPhone and iPad window. A chat follows the Phase 3 pick: tabs on iPhone, the model beside the chat on iPad. */
+/*
+ * The iPhone and iPad window. A chat follows the Phase 3 pick: tabs on iPhone, the model beside the chat on iPad.
+ *
+ * An iPhone Duo is both, by size alone. Closed, it is a wide, short phone. Open, it is a small tablet whose two panes
+ * meet at the hinge, which is the middle of the screen. Closed, and open on its side, its clock and camera take a strip
+ * on one side (`data-strip`, set by `screen.ts`), and the app's own controls go in that strip under them. The strip stays
+ * by the camera, so a closed Duo turned the other way has it on the left.
+ */
+
+/* iPhone Safari enlarges the text of a wide page, some paragraphs more than others. Sizes here are the ones meant. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html,
 body,
 #root {
@@ -8,11 +22,20 @@ body,
   color: var(--s-text);
 }
 
+/* The part of the page the keyboard leaves free (`screen.ts`), so a message box at its foot is never under the keys. */
 .mobile {
-  height: 100%;
+  --top: env(safe-area-inset-top);
+  --right: env(safe-area-inset-right);
+  --bottom: env(safe-area-inset-bottom);
+  --left: env(safe-area-inset-left);
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+  padding: var(--top) max(16px, var(--right)) var(--bottom) max(16px, var(--left));
   box-sizing: border-box;
   font: 16px/1.4 -apple-system, system-ui, sans-serif;
 }
@@ -30,6 +53,12 @@ body,
   /* The page never scrolls, so on a phone on its side the screen scrolls inside itself to its last button. */
   min-height: 0;
   overflow-y: auto;
+}
+
+.mobile-pair-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .mobile-primary,
@@ -67,9 +96,19 @@ body,
   pointer-events: none;
 }
 
+/* The title and its actions stay in place while the list scrolls under them. */
 .mobile-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
+  gap: 12px;
+  background: var(--s-bg);
+}
+
+.mobile-actions {
+  display: flex;
   gap: 12px;
 }
 
@@ -104,22 +143,39 @@ body,
 .mobile-chats li button {
   width: 100%;
   text-align: left;
-  padding: 14px 0;
+  padding: 11px 0;
   border: 0;
   border-bottom: 1px solid var(--s-line);
+  border-radius: 0;
   background: none;
   color: inherit;
   font: inherit;
+  white-space: normal;
+}
+
+.mobile-chat-name,
+.mobile-chat-about {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.mobile-chat-about {
+  color: var(--s-muted);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 /*
  * A chat. On iPhone, one pane at a time under the title, picked by the tabs. On iPad (both sides at least 600 px),
- * both panes and no tabs: the model takes the top 40% in portrait, and the chat a 440 px column on the left in landscape.
+ * both panes and no tabs: the model above the chat in portrait, and beside it in landscape, up to the screen's edges.
  * The chat runs to the screen's sides, except where a phone on its side has its camera cutout.
  */
 .mobile:has(.mobile-chat) {
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding-left: var(--left);
+  padding-right: var(--right);
 }
 
 .mobile-chat {
@@ -158,6 +214,16 @@ body,
   border: 0;
   background: none;
   color: inherit;
+}
+
+/* Only the strip has room for a picture with its word. Elsewhere Back shows its arrow, and the rest their words. */
+.mobile-icon,
+.mobile-back span {
+  display: none;
+}
+
+.mobile-back .mobile-icon {
+  display: block;
 }
 
 .mobile-tabs {
@@ -232,11 +298,6 @@ body,
   color: var(--s-text);
 }
 
-/* A file too large to fetch is named in the viewer's place, below the file buttons. */
-.mobile-too-large {
-  margin: 48px 16px 0;
-}
-
 .mobile-reset {
   position: absolute;
   right: 10px;
@@ -273,15 +334,207 @@ body,
   font-size: 14px;
 }
 
+/* The pickers keep to one row, with a long model name cut short, so the messages keep the height. */
+.mobile .model-roles {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mobile .model-picker {
+  gap: 6px;
+  min-width: 0;
+}
+
+.mobile .model-button {
+  min-width: 0;
+  padding-inline: 7px;
+  gap: 5px;
+}
+
+.mobile .model-button > span:not(.model-mark) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* In the narrowest box, both names in full say more than the makers' marks. */
+@container (max-width: 360px) {
+  .mobile .model-button .model-mark {
+    display: none;
+  }
+}
+
+@container (min-width: 520px) {
+  .mobile .composer-bar {
+    flex-wrap: nowrap;
+  }
+
+  .mobile .model-roles {
+    order: 0;
+    flex: 0 1 auto;
+    padding: 0;
+  }
+}
+
+.mobile-chat .mobile-error {
+  margin: 10px 12px;
+}
+
+/* What the viewer says in words goes below the row of files, which lies over it. */
+.mobile-chat .mobile-too-large {
+  margin: 48px 16px 0;
+}
+
+.mobile-viewer .model-view .preview-note {
+  inset: 48px 16px 16px;
+}
+
+.mobile-chat .composer .mobile-error {
+  margin: 6px 0 0;
+}
+
+.mobile-chat-pane > .mobile-link {
+  align-self: flex-start;
+  padding: 0 12px 8px;
+}
+
 /* Safari zooms the page into a text box whose type is smaller than 16 px. */
 .mobile-chat .composer textarea {
   font-size: 16px;
 }
 
+/*
+ * The strip of an iPhone Duo. The system's clock and camera end at most 156 px down, and the app's controls go under
+ * them: Back first, and the tabs or the list's actions at the foot, as Apple places a bar's items there. They keep the
+ * same height closed and open.
+ */
+[data-strip] .mobile {
+  --top: max(14px, env(safe-area-inset-top));
+  --rail: calc((max(var(--left), var(--right)) - 64px) / 2);
+}
+
+[data-strip] .mobile-icon {
+  display: block;
+}
+
+[data-strip] .mobile .mobile-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 64px;
+  height: 52px;
+  padding: 0;
+  border-radius: 14px;
+  color: var(--s-text);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+[data-strip] .mobile-back span {
+  display: block;
+}
+
+[data-strip] .mobile .mobile-nav-top {
+  position: absolute;
+  top: 160px;
+  z-index: 2;
+}
+
+[data-strip] .mobile-actions,
+[data-strip] .mobile-tabs {
+  position: absolute;
+  bottom: calc(var(--bottom) + 4px);
+  z-index: 2;
+  flex-direction: column;
+  gap: 4px;
+}
+
+[data-strip='right'] :is(.mobile-nav-top, .mobile-actions, .mobile-tabs) {
+  right: var(--rail);
+}
+
+[data-strip='left'] :is(.mobile-nav-top, .mobile-actions, .mobile-tabs) {
+  left: var(--rail);
+}
+
+/* A list's bar stays in place over its rows, which would hold these to the bar instead of the screen. */
+[data-strip] .mobile-bar .mobile-nav-top,
+[data-strip] .mobile-actions {
+  position: fixed;
+}
+
+[data-strip] .mobile-chat-bar {
+  padding: 0 12px 8px;
+}
+
+[data-strip] .mobile:has(.mobile-chat) .mobile-demo {
+  padding: 0 12px;
+}
+
+/* The model fills the screen to its edges behind the strip, and its own controls stay clear of it. */
+[data-strip] .mobile-model-pane {
+  margin: 0 calc(-1 * var(--right)) calc(-1 * var(--bottom)) calc(-1 * var(--left));
+}
+
+[data-strip] .mobile-file,
+[data-strip] .mobile-reset {
+  right: calc(var(--right) + 10px);
+}
+
+[data-strip] .mobile-file {
+  left: calc(var(--left) + 10px);
+}
+
+/* The model's words are in the screen's safe area, though the model is not. */
+[data-strip] .mobile-chat .mobile-model-pane > p {
+  margin: 10px calc(var(--right) + 12px) 10px calc(var(--left) + 12px);
+}
+
+[data-strip] .mobile-chat .mobile-too-large {
+  margin: 48px calc(var(--right) + 16px) 0 calc(var(--left) + 16px);
+}
+
+[data-strip] .mobile-viewer .model-view .preview-note {
+  right: calc(var(--right) + 16px);
+  left: calc(var(--left) + 16px);
+}
+
+[data-strip] .mobile-viewer:last-child .mobile-reset {
+  bottom: calc(var(--bottom) + 4px);
+}
+
+[data-strip] .mobile-newest {
+  padding: 8px calc(var(--right) + 12px) calc(var(--bottom) + 4px) calc(var(--left) + 12px);
+}
+
+/* The two panes of a chat, side by side or one above the other. The model runs under the clock to the screen's edges. */
 @media (min-width: 600px) and (min-height: 600px) {
+  .mobile:has(.mobile-chat) {
+    display: grid;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .mobile-chat {
+    display: contents;
+  }
+
   .mobile-tabs,
   .mobile-newest {
     display: none;
+  }
+
+  .mobile:has(.mobile-chat) .mobile-demo {
+    grid-area: demo;
+  }
+
+  .mobile:has(.mobile-chat) > .mobile-error {
+    grid-area: error;
+    margin: 0;
+    padding: 8px 16px;
   }
 
   .mobile-chat[data-tab] .mobile-model-pane {
@@ -293,26 +546,178 @@ body,
     grid-area: chat;
     display: flex;
   }
+
+  /* What to do on one side of the hinge, and the buttons on the other. */
+  .mobile-pair {
+    flex: 1;
+    display: grid;
+    margin: calc(-1 * var(--top)) 0 calc(-1 * var(--bottom));
+  }
 }
 
 @media (min-width: 600px) and (min-height: 600px) and (orientation: portrait) {
-  .mobile-chat {
-    grid-template: 'bar' auto 'model' 40% 'chat' minmax(0, 1fr) / minmax(0, 1fr);
+  .mobile:has(.mobile-chat) {
+    --chat: 60%;
+    grid-template:
+      '.' var(--top) 'demo' auto 'bar' auto 'model' minmax(0, 1fr) 'error' auto 'chat' calc(var(--chat) - var(--bottom)) '.' var(--bottom)
+      / minmax(0, 1fr);
   }
 
   .mobile-model-pane {
     border-bottom: 1px solid var(--s-line);
   }
+
+  .mobile-pair {
+    grid-template-rows: 1fr 1fr;
+    gap: 32px;
+    width: min(100%, 480px);
+    align-self: center;
+  }
+
+  .mobile-pair > :first-child {
+    align-self: end;
+  }
+}
+
+/*
+ * An open iPhone Duo on its end: the hinge is the middle, so the chat takes all of the half below it. The keyboard would
+ * leave the model a sliver, so the chat takes its place until the keyboard goes. The viewer stays loaded, at its angle.
+ */
+@media (min-width: 600px) and (min-height: 600px) and (max-height: 1000px) and (orientation: portrait) {
+  .mobile:has(.mobile-chat) {
+    --chat: 50%;
+  }
+
+  [data-keyboard] .mobile:has(.mobile-chat) {
+    grid-template-rows: var(--top) auto auto 0 auto minmax(0, 1fr) 0;
+  }
+
+  [data-keyboard] .mobile-chat[data-tab] .mobile-model-pane {
+    display: none;
+  }
 }
 
 @media (min-width: 600px) and (min-height: 600px) and (orientation: landscape) {
-  .mobile-chat {
-    grid-template: 'bar bar' auto 'chat model' minmax(0, 1fr) / 440px minmax(0, 1fr);
+  .mobile:has(.mobile-chat) {
+    --chat: 440px;
+    grid-template:
+      '. model' var(--top) 'demo model' auto 'bar model' auto 'chat model' minmax(0, 1fr) 'error model' auto '. model' var(--bottom)
+      / var(--chat) minmax(0, 1fr);
   }
 
-  .mobile-chat-pane {
-    border-right: 1px solid var(--s-line);
+  .mobile-model-pane {
+    border-left: 1px solid var(--s-line);
   }
+
+  /* The model's row runs to the foot of the screen by itself, and from its top, so its own lines keep the inset. */
+  [data-strip] .mobile-model-pane {
+    margin-bottom: 0;
+    margin-left: 0;
+  }
+
+  [data-strip] .mobile-file {
+    left: 10px;
+  }
+
+  .mobile-file {
+    top: calc(var(--top) + 8px);
+  }
+
+  .mobile-chat .mobile-model-pane > p,
+  [data-strip] .mobile-chat .mobile-model-pane > p {
+    margin-top: calc(var(--top) + 8px);
+    margin-left: 12px;
+  }
+
+  .mobile-chat .mobile-too-large,
+  [data-strip] .mobile-chat .mobile-too-large {
+    margin-top: calc(var(--top) + 48px);
+    margin-left: 16px;
+  }
+
+  .mobile-viewer .model-view .preview-note,
+  [data-strip] .mobile-viewer .model-view .preview-note {
+    top: calc(var(--top) + 48px);
+    left: 16px;
+  }
+
+  .mobile-reset {
+    bottom: calc(var(--bottom) + 10px);
+  }
+
+  .mobile-pair {
+    grid-template-columns: calc(50vw - max(16px, var(--left)) - 32px) minmax(0, 1fr);
+    gap: 64px;
+    align-items: center;
+  }
+}
+
+/* An open iPhone Duo on its side, or an iPad window this narrow: the panes meet at the hinge, in the middle. */
+@media (min-width: 600px) and (max-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
+  .mobile:has(.mobile-chat) {
+    --chat: calc(50vw - var(--left));
+  }
+}
+
+/* Two columns, one on each side of the hinge, also when the strip makes the right one narrower. */
+@media (min-width: 900px) and (min-height: 600px) {
+  .mobile-chats ul,
+  .mobile-settings {
+    display: grid;
+    grid-template-columns: calc(50vw - max(16px, var(--left)) - 16px) minmax(0, 1fr);
+    column-gap: 32px;
+    align-content: start;
+  }
+
+  .mobile-settings > .mobile-demo,
+  .mobile-settings > .mobile-bar {
+    grid-column: 1 / -1;
+  }
+}
+
+/* With the keyboard up, the home indicator is under it. */
+[data-keyboard] .mobile {
+  --bottom: 0px;
+}
+
+/* Over the keyboard the strip has room for Back alone. The tabs return when the keyboard goes. */
+[data-strip][data-keyboard] .mobile-tabs {
+  display: none;
+}
+
+/*
+ * On a phone on its side the keyboard leaves 110 to 170 px, so the message box is one row: the pictures, the text, and
+ * Send. The title, Add a photo, and the pickers come back when the keyboard goes.
+ */
+[data-short] .mobile-demo,
+[data-short] .mobile-chat-bar,
+[data-short] .mobile .model-roles,
+[data-short] .mobile .attach,
+[data-short] .mobile-pictures .mobile-link {
+  display: none;
+}
+
+[data-short] .mobile-chat .composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-bottom: 4px;
+  padding: 3px 6px;
+}
+
+[data-short] .mobile-chat .composer textarea {
+  flex: 1;
+  width: 0;
+}
+
+[data-short] .mobile-chat .composer > p {
+  flex-basis: 100%;
+}
+
+[data-short] .mobile-pictures img {
+  width: 28px;
+  height: 28px;
 }
 
 .mobile-error {
