@@ -10,7 +10,8 @@ const SHORT = 260
 /**
  * Tells `mobile.css` what no media query can see, on the root element, whenever the screen folds, turns, or resizes:
  *
- * - `data-strip`: the system keeps a strip on the right for the clock, so the app's own controls go under it.
+ * - `data-strip`: `left` or `right` when the system keeps a strip on that side for the clock and the camera, so the app's
+ *   own controls go under them.
  * - `data-keyboard`, `--app-top`, and `--app-height`: the part of the page over the keyboard. iOS slides the keyboard
  *   over the page and shrinks nothing, so without them it covers the message box. `data-short` says that part is low.
  */
@@ -23,7 +24,10 @@ export function useScreen() {
     document.body.append(probe)
     const inset = () => {
       const { paddingLeft, paddingRight } = getComputedStyle(probe)
-      root.toggleAttribute('data-strip', parseFloat(paddingRight) >= STRIP && parseFloat(paddingLeft) < STRIP)
+      const left = parseFloat(paddingLeft) >= STRIP
+      const right = parseFloat(paddingRight) >= STRIP
+      if (left === right) root.removeAttribute('data-strip')
+      else root.setAttribute('data-strip', left ? 'left' : 'right')
     }
     // Absent in a page with no layout, as in the unit tests.
     const view = window.visualViewport as VisualViewport | null | undefined

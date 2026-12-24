@@ -17,10 +17,11 @@ type Size = {
   safe?: { top: number; right: number; bottom: number; left: number }
   clock?: [number, number, number, number]
 }
-/** An iPhone Duo's four screens. The insets and the clock's box are what the iOS 27.2 simulator gives a native app. */
+/** An iPhone Duo's screens. The insets and the clock's box are what the iOS 27.2 simulator gives a native app. */
 const duo = {
   closed: { name: 'closed Duo', width: 466, height: 678, tablet: false, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [382, 0, 466, 156] },
   closedOnSide: { name: 'closed Duo on its side', width: 678, height: 466, tablet: false, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [594, 0, 678, 156] },
+  closedOnOtherSide: { name: 'closed Duo on its other side', width: 678, height: 466, tablet: false, safe: { top: 0, right: 0, bottom: 34, left: 84 }, clock: [0, 0, 84, 156] },
   open: { name: 'open Duo', width: 669, height: 951, tablet: true, safe: { top: 82, right: 0, bottom: 34, left: 0 }, clock: [535, 0, 669, 72] },
   openOnSide: { name: 'open Duo on its side', width: 951, height: 669, tablet: true, safe: { top: 0, right: 84, bottom: 34, left: 0 }, clock: [867, 0, 951, 100] },
 } satisfies Record<string, Size>
@@ -412,7 +413,7 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await fold(page, duo.openOnSide)
   const message = page.getByRole('textbox', { name: 'Message' })
   await message.fill('Make the arm 5 mm thicker')
-  for (const size of [duo.closedOnSide, duo.closed, duo.open, duo.openOnSide, duo.closed]) {
+  for (const size of [duo.closedOnSide, duo.closedOnOtherSide, duo.closed, duo.open, duo.openOnSide, duo.closed]) {
     await fold(page, size)
     await expect(page.getByRole('heading', { name: 'Shelf bracket' }), size.name).toBeVisible()
     // The person was writing, so a fold to one pane shows the message box, not the Model tab picked before.

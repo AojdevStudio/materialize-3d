@@ -3,7 +3,8 @@
  *
  * An iPhone Duo is both, by size alone. Closed, it is a wide, short phone. Open, it is a small tablet whose two panes
  * meet at the hinge, which is the middle of the screen. Closed, and open on its side, its clock and camera take a strip
- * on the right (`data-strip`, set by `screen.ts`), and the app's own controls go in that strip under them.
+ * on one side (`data-strip`, set by `screen.ts`), and the app's own controls go in that strip under them. The strip stays
+ * by the camera, so a closed Duo turned the other way has it on the left.
  */
 
 /* iPhone Safari enlarges the text of a wide page, some paragraphs more than others. Sizes here are the ones meant. */
@@ -382,7 +383,7 @@ body,
 
 /* Below the row of files, which lies over the viewer. */
 .mobile-chat .mobile-too-large {
-  margin: 48px calc(var(--right) + 16px) 0 16px;
+  margin: 48px calc(var(--right) + 16px) 0 calc(var(--left) + 16px);
 }
 
 .mobile-chat .composer .mobile-error {
@@ -406,7 +407,7 @@ body,
  */
 [data-strip] .mobile {
   --top: max(14px, env(safe-area-inset-top));
-  --rail: calc((var(--right) - 64px) / 2);
+  --rail: calc((max(var(--left), var(--right)) - 64px) / 2);
 }
 
 [data-strip] .mobile-icon {
@@ -435,18 +436,24 @@ body,
 [data-strip] .mobile .mobile-nav-top {
   position: absolute;
   top: 160px;
-  right: var(--rail);
   z-index: 2;
 }
 
 [data-strip] .mobile-actions,
 [data-strip] .mobile-tabs {
   position: absolute;
-  right: var(--rail);
   bottom: calc(var(--bottom) + 4px);
   z-index: 2;
   flex-direction: column;
   gap: 4px;
+}
+
+[data-strip='right'] :is(.mobile-nav-top, .mobile-actions, .mobile-tabs) {
+  right: var(--rail);
+}
+
+[data-strip='left'] :is(.mobile-nav-top, .mobile-actions, .mobile-tabs) {
+  left: var(--rail);
 }
 
 /* A list's bar stays in place over its rows, which would hold these to the bar instead of the screen. */
@@ -465,8 +472,7 @@ body,
 
 /* The model fills the screen to its edges behind the strip, and its own controls stay clear of it. */
 [data-strip] .mobile-model-pane {
-  margin-right: calc(-1 * var(--right));
-  margin-bottom: calc(-1 * var(--bottom));
+  margin: 0 calc(-1 * var(--right)) calc(-1 * var(--bottom)) calc(-1 * var(--left));
 }
 
 [data-strip] .mobile-file,
@@ -474,12 +480,16 @@ body,
   right: calc(var(--right) + 10px);
 }
 
+[data-strip] .mobile-file {
+  left: calc(var(--left) + 10px);
+}
+
 [data-strip] .mobile-viewer:last-child .mobile-reset {
   bottom: calc(var(--bottom) + 4px);
 }
 
 [data-strip] .mobile-newest {
-  padding: 8px calc(var(--right) + 12px) calc(var(--bottom) + 4px) 12px;
+  padding: 8px calc(var(--right) + 12px) calc(var(--bottom) + 4px) calc(var(--left) + 12px);
 }
 
 /* The two panes of a chat, side by side or one above the other. The model runs under the clock to the screen's edges. */
@@ -584,6 +594,11 @@ body,
   /* The model's row runs to the foot of the screen by itself, and from its top, so its own lines keep the inset. */
   [data-strip] .mobile-model-pane {
     margin-bottom: 0;
+    margin-left: 0;
+  }
+
+  [data-strip] .mobile-file {
+    left: 10px;
   }
 
   .mobile-file {
@@ -596,6 +611,7 @@ body,
 
   .mobile-chat .mobile-too-large {
     margin-top: calc(var(--top) + 48px);
+    margin-left: 16px;
   }
 
   .mobile-reset {
@@ -603,7 +619,7 @@ body,
   }
 
   .mobile-pair {
-    grid-template-columns: calc(50vw - 48px) minmax(0, 1fr);
+    grid-template-columns: calc(50vw - max(16px, var(--left)) - 32px) minmax(0, 1fr);
     gap: 64px;
     align-items: center;
   }
@@ -612,7 +628,7 @@ body,
 /* An open iPhone Duo on its side, or an iPad window this narrow: the panes meet at the hinge, in the middle. */
 @media (min-width: 600px) and (max-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
   .mobile:has(.mobile-chat) {
-    --chat: 50vw;
+    --chat: calc(50vw - var(--left));
   }
 }
 
@@ -621,7 +637,7 @@ body,
   .mobile-chats ul,
   .mobile-settings {
     display: grid;
-    grid-template-columns: calc(50vw - 32px) minmax(0, 1fr);
+    grid-template-columns: calc(50vw - max(16px, var(--left)) - 16px) minmax(0, 1fr);
     column-gap: 32px;
     align-content: start;
   }
