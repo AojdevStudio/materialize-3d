@@ -11,6 +11,8 @@ static void followTheScenesSafeArea(void) {
 		if (![note.object isKindOfClass:UIWindowScene.class]) return;
 		for (UIWindow *window in ((UIWindowScene *)note.object).windows) {
 			UIViewController *root = window.rootViewController;
+			// Not a window of the system's, should the scene hold one already.
+			if (root == nil || window.windowLevel != UIWindowLevelNormal) continue;
 			window.rootViewController = nil;
 			window.rootViewController = root;
 		}

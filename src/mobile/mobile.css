@@ -381,9 +381,13 @@ body,
   margin: 10px 12px;
 }
 
-/* Below the row of files, which lies over the viewer. */
+/* What the viewer says in words goes below the row of files, which lies over it. */
 .mobile-chat .mobile-too-large {
-  margin: 48px calc(var(--right) + 16px) 0 calc(var(--left) + 16px);
+  margin: 48px 16px 0;
+}
+
+.mobile-viewer .model-view .preview-note {
+  inset: 48px 16px 16px;
 }
 
 .mobile-chat .composer .mobile-error {
@@ -482,6 +486,20 @@ body,
 
 [data-strip] .mobile-file {
   left: calc(var(--left) + 10px);
+}
+
+/* The model's words are in the screen's safe area, though the model is not. */
+[data-strip] .mobile-chat .mobile-model-pane > p {
+  margin: 10px calc(var(--right) + 12px) 10px calc(var(--left) + 12px);
+}
+
+[data-strip] .mobile-chat .mobile-too-large {
+  margin: 48px calc(var(--right) + 16px) 0 calc(var(--left) + 16px);
+}
+
+[data-strip] .mobile-viewer .model-view .preview-note {
+  right: calc(var(--right) + 16px);
+  left: calc(var(--left) + 16px);
 }
 
 [data-strip] .mobile-viewer:last-child .mobile-reset {
@@ -605,13 +623,22 @@ body,
     top: calc(var(--top) + 8px);
   }
 
-  .mobile-chat .mobile-model-pane > p {
-    margin: calc(var(--top) + 8px) calc(var(--right) + 12px) 0 12px;
+  .mobile-chat .mobile-model-pane > p,
+  [data-strip] .mobile-chat .mobile-model-pane > p {
+    margin-top: calc(var(--top) + 8px);
+    margin-left: 12px;
   }
 
-  .mobile-chat .mobile-too-large {
+  .mobile-chat .mobile-too-large,
+  [data-strip] .mobile-chat .mobile-too-large {
     margin-top: calc(var(--top) + 48px);
     margin-left: 16px;
+  }
+
+  .mobile-viewer .model-view .preview-note,
+  [data-strip] .mobile-viewer .model-view .preview-note {
+    top: calc(var(--top) + 48px);
+    left: 16px;
   }
 
   .mobile-reset {

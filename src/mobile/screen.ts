@@ -18,14 +18,15 @@ const SHORT = 260
 export function useScreen() {
   useLayoutEffect(() => {
     const root = document.documentElement
-    // Its padding is the safe area, so its box changes size whenever an inset does, even in a window that keeps its size.
+    // Its width is the left inset and its height the right one, so its box changes whenever either does. A phone turned
+    // from one side to the other keeps the window's size and the sum of the two.
     const probe = document.createElement('div')
-    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)'
+    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-right) 0 0 env(safe-area-inset-left)'
     document.body.append(probe)
     const inset = () => {
-      const { paddingLeft, paddingRight } = getComputedStyle(probe)
+      const { paddingLeft, paddingTop } = getComputedStyle(probe)
       const left = parseFloat(paddingLeft) >= STRIP
-      const right = parseFloat(paddingRight) >= STRIP
+      const right = parseFloat(paddingTop) >= STRIP
       if (left === right) root.removeAttribute('data-strip')
       else root.setAttribute('data-strip', left ? 'left' : 'right')
     }

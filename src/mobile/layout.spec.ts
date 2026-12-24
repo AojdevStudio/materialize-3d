@@ -79,6 +79,7 @@ type Setup = {
   models: ModelOption[]
   draft: DeviceDraft
   files?: ModelFile[]
+  filesFail?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
 const files: ModelFile[] = Array.from({ length: 6 }, (_, i) => ({ rel: `parts/bracket-with-a-long-name-v${6 - i}.stl`, size: 100 * 1024 * 1024, modifiedMs: 6 - i }))
@@ -94,12 +95,14 @@ function fakeDevice(setup: Setup) {
   const callbacks = new Map<number, (message: { index: number; message: LinkMessage }) => void>()
   let nextCallback = 1
   const link = { channel: 0, index: 0 }
+  let endScan = (_: string) => {}
   const tell = (message: LinkMessage) => callbacks.get(link.channel)?.({ index: link.index++, message })
   const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     // A pairing outlives a reload, as the Keychain's does a launch.
     paired_computer: () => JSON.parse(sessionStorage.getItem('m3d.fake.paired') ?? 'null') ?? setup.computer,
     'plugin:barcode-scanner|check_permissions': () => ({ camera: 'granted' }),
-    'plugin:barcode-scanner|scan': () => (setup.scanWaits ? new Promise(() => {}) : { content: 'm3d-pair://code', format: 'QR_CODE' }),
+    'plugin:barcode-scanner|scan': () => (setup.scanWaits ? new Promise((_, reject) => (endScan = reject)) : { content: 'm3d-pair://code', format: 'QR_CODE' }),
+    'plugin:barcode-scanner|cancel': () => endScan('cancelled'),
     pair: () => {
       sessionStorage.setItem('m3d.fake.paired', JSON.stringify(setup.pairs))
       return setup.pairs
@@ -144,6 +147,7 @@ function fakeDevice(setup: Setup) {
     calls.push(url)
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
+    if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
     const answer = answers.find(([route]) => route.test(path))
     if (answer === undefined || (init?.method ?? 'GET') !== 'GET') return new Response('{"error":"not faked"}', { status: 404 })
     return new Response(JSON.stringify(answer[1](path)), { headers: { 'content-type': 'application/json' } })
@@ -356,6 +360,28 @@ for (const size of Object.values(duo)) {
     await shot('4-model')
   })
 
+  test(`${size.name} ${size.width}x${size.height}: what the model's place says in words is clear of the clock`, async ({ page }) => {
+    // No model yet, files that did not load, and a file that the viewer could not read, below the row of files.
+    const small: ModelFile = { ...files[0], size: 900 }
+    const cases: [Partial<Setup>, string | null][] = [
+      [{}, 'No model in this chat yet.'],
+      [{ filesFail: true }, 'The model files did not load.'],
+      [{ files: [small, ...files] }, null],
+    ]
+    for (const [more, words] of cases) {
+      await page.goto('about:blank')
+      await open(page, size, more)
+      await openChat(page)
+      if (!size.tablet) await tapInPlace(page, page.getByRole('tab', { name: 'Model' }))
+      const said = words === null ? page.locator('.model-view .preview-note') : page.getByText(words)
+      await expect(said).toBeVisible()
+      expect(await outOfReach(page, size), words ?? 'the viewer').toEqual([])
+      if (words !== null) continue
+      const row = (await page.locator('.mobile-file').boundingBox())!
+      expect((await said.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height)
+    }
+  })
+
   test(`${size.name} ${size.width}x${size.height}: pairing, a scan, and the usage ask are clear of the clock`, async ({ page }) => {
     await fold(page, size)
     await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
@@ -385,6 +411,8 @@ test('a scan in progress lives through a fold, and Cancel still ends it', async 
   }
   const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
   expect(calls.filter((call) => call.endsWith('|scan'))).toHaveLength(1)
+  await tapInPlace(page, cancel)
+  await expect(page.getByRole('button', { name: 'Scan the code' })).toBeEnabled()
 })
 
 /** Where the two panes of a chat meet, in pixels from the left or the top. */
@@ -437,6 +465,23 @@ test('a fold keeps a reader at the newest line, or at the message they scrolled 
   for (const size of [duo.openOnSide, duo.closed]) {
     await fold(page, size)
     await expect.poll(() => onScreen(read), { message: size.name }).toMatchObject(onScreenNow)
+  }
+})
+
+test('turning a closed Duo from one side to the other moves the controls with the camera', async ({ page }) => {
+  await open(page, duo.closedOnSide)
+  await openChat(page)
+  // The page keeps its size in this turn, so only the safe area tells it.
+  for (const size of [duo.closedOnOtherSide, duo.closedOnSide]) {
+    await fold(page, size)
+    const camera = (size.clock[0] + size.clock[2]) / 2
+    await expect
+      .poll(async () => {
+        const back = (await page.getByRole('button', { name: 'Chats' }).boundingBox())!
+        return Math.abs(back.x + back.width / 2 - camera)
+      }, { message: size.name })
+      .toBeLessThan(2)
+    expect(await onScreen(page.getByRole('button', { name: 'Send' })), size.name).toMatchObject(onScreenNow)
   }
 })
 
