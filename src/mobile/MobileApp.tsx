@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { cancel, checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
-import { useWindowTheme } from '../studio/theme'
+import { ago, groupOf } from '../studio/sidebarGroups'
+import { useTheme, useWindowTheme } from '../studio/theme'
 import ChatScreen from './ChatScreen'
+import { BackIcon, RefreshIcon, SettingsIcon } from './icons'
 import { errorText, pairing, runOn, type Computer } from './remote'
 import { DEMO_COMPUTER, demoDevice } from './demo'
 import { deviceName, SessionContext, type Session } from './live'
 import { dropKeptChats, PairedComputer } from './paired'
 import { readQrPicture } from './qr'
+import { useScreen } from './screen'
 import { analytics } from './usage'
+import type { MobileChat } from '../../sidecar/src/protocol'
 import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, UsageSwitch, useConsent } from '../analytics/UsageViews'
 import '../studio/studio.css'
@@ -34,6 +38,7 @@ async function scanCode(cancelled: () => boolean): Promise<string | null> {
 
 export default function MobileApp() {
   useWindowTheme()
+  useScreen()
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
@@ -113,6 +118,7 @@ export default function MobileApp() {
       {screen.kind === 'unpaired' && screen.step !== 'scanning' && (
         <Pair
           step={screen.step}
+          error={error}
           onScan={() => pairFrom('scanning', () => scanCode(() => cancelled.current))}
           onPicture={(picture) => pairFrom('reading', () => readQrPicture(picture))}
           onDemo={startDemo}
@@ -121,28 +127,37 @@ export default function MobileApp() {
       {screen.kind === 'paired' && (
         <Paired computer={screen.computer} demo={screen.demo} onForgot={() => setScreen({ kind: 'unpaired', step: 'idle' })} />
       )}
-      {error && <p className="mobile-error" role="alert">{error}</p>}
     </main>
   )
 }
 
-function Pair({ step, onScan, onPicture, onDemo }: { step: PairStep; onScan: () => void; onPicture: (picture: File) => void; onDemo: () => void }) {
+/** What to do, then the buttons that do it. A screen with a hinge puts one on each side of it (`mobile.css`). */
+function Pair({ step, error, onScan, onPicture, onDemo }: { step: PairStep; error: string | null; onScan: () => void; onPicture: (picture: File) => void; onDemo: () => void }) {
   const busy = step !== 'idle'
   // A real button opens the native chooser, so the photo path is reachable by keyboard too.
   const picker = useRef<HTMLInputElement>(null)
   return (
     <section className="mobile-pair">
-      <h1>Pair with your computer</h1>
-      <p>On your computer, open Materialize 3D and show the pairing code. Both devices need Tailscale on.</p>
-      <button type="button" className="mobile-primary" disabled={busy} onClick={onScan}>
-        {busy ? 'Pairing' : 'Scan the code'}
-      </button>
-      <button type="button" className="mobile-secondary" disabled={busy} onClick={() => picker.current?.click()}>
-        Choose a picture of the code
-      </button>
-      <button type="button" className="mobile-link" disabled={busy} onClick={onDemo}>
-        Try a demo
-      </button>
+      <div>
+        <h1>Pair with your computer</h1>
+        <p>On your computer, open Materialize 3D and show the pairing code. Both devices need Tailscale on.</p>
+      </div>
+      <div className="mobile-pair-actions">
+        <button type="button" className="mobile-primary" disabled={busy} onClick={onScan}>
+          {busy ? 'Pairing' : 'Scan the code'}
+        </button>
+        <button type="button" className="mobile-secondary" disabled={busy} onClick={() => picker.current?.click()}>
+          Choose a picture of the code
+        </button>
+        <button type="button" className="mobile-link" disabled={busy} onClick={onDemo}>
+          Try a demo
+        </button>
+        {error && (
+          <p className="mobile-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
       <input
         ref={picker}
         type="file"
@@ -237,11 +252,16 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
       <section className="mobile-settings">
         {banner}
         <header className="mobile-bar">
-          <button type="button" className="mobile-link" onClick={() => setSettings(false)}>
+          <button type="button" className="mobile-link mobile-nav mobile-nav-top" onClick={() => setSettings(false)}>
+            <BackIcon />
             Back
           </button>
           <h1>Settings</h1>
         </header>
+        <section aria-labelledby="mobile-look-title">
+          <h2 id="mobile-look-title">Appearance</h2>
+          <DarkSwitch />
+        </section>
         {/* The demo changes nothing on the device, so the real choice is made outside it. */}
         {analytics.enabled && !demo && (
           <section aria-labelledby="mobile-usage-title">
@@ -274,12 +294,16 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
         <h1 ref={listTitle} tabIndex={-1}>
           {computer.name}
         </h1>
-        <button type="button" className="mobile-link" onClick={paired.retry}>
-          Refresh
-        </button>
-        <button type="button" className="mobile-link" onClick={() => setSettings(true)}>
-          Settings
-        </button>
+        <div className="mobile-actions">
+          <button type="button" className="mobile-link mobile-nav" onClick={paired.retry}>
+            <RefreshIcon />
+            Refresh
+          </button>
+          <button type="button" className="mobile-link mobile-nav" onClick={() => setSettings(true)}>
+            <SettingsIcon />
+            Settings
+          </button>
+        </div>
       </header>
       {/* A Forget that failed after the person left Settings still says so here. The device stays paired. */}
       {forgetError && (
@@ -296,11 +320,22 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
         </p>
       )}
       {chats === null && !error && <p className="preview-note">{link === 'offline' ? 'Computer not reachable' : 'Loading chats'}</p>}
+      {chats?.length === 0 && <p className="preview-note">No chats yet. Start one on your computer, and it shows here.</p>}
       <ul inert={asking}>
         {chats?.map((chat) => (
           <li key={chat.id}>
-            <button type="button" onClick={() => !paired.forgetting() && setOpenId(chat.id)}>
-              {chat.title}
+            <button
+              type="button"
+              aria-labelledby={`chat-title-${chat.id}`}
+              aria-describedby={`chat-about-${chat.id}`}
+              onClick={() => !paired.forgetting() && setOpenId(chat.id)}
+            >
+              <span id={`chat-title-${chat.id}`} className="mobile-chat-name">
+                {chat.title}
+              </span>
+              <span id={`chat-about-${chat.id}`} className="mobile-chat-about">
+                {aboutChat(chat, Date.now())}
+              </span>
             </button>
           </li>
         ))}
@@ -308,6 +343,25 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
       {/* Asked over the chat list of a real pairing until it is answered. The demo never asks. */}
       {asking && <UsageAsk onClosed={() => listTitle.current?.focus()} />}
     </section>
+  )
+}
+
+/** A chat row's second line, in the desktop sidebar's words: where the chat stands, its parts, and its last activity. */
+function aboutChat({ status }: MobileChat, now: number): string {
+  const count = (n: number, thing: string) => (n === 0 ? null : `${n} ${thing}${n === 1 ? '' : 's'}`)
+  const group = groupOf(status)
+  const state = group === 'working' ? 'Working' : group === 'printed' ? 'Printed' : count(status.printFiles, 'print file')
+  return [state, count(status.parts, 'part'), ago(status.lastMs, now)].filter((part) => part !== null).join(' · ')
+}
+
+/** Light unless the person turns this on, as on the desktop. The choice stays on this device. */
+function DarkSwitch() {
+  const { theme, toggle } = useTheme()
+  return (
+    <div className="setup-switch">
+      <input id="mobile-dark" type="checkbox" role="switch" checked={theme === 'dark'} onChange={toggle} />
+      <label htmlFor="mobile-dark">Dark mode</label>
+    </div>
   )
 }
 

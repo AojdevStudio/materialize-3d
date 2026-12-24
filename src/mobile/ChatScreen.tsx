@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ChatView } from '../studio/Chat'
@@ -8,9 +8,11 @@ import ModelView from '../studio/ModelView'
 import { Handoff } from '../studio/Trace'
 import { merge } from '../studio/chatView'
 import { buildChat, type HandoffItem } from '../studio/transcript'
+import { BackIcon, ChatIcon, ModelIcon } from './icons'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
 import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture } from './remote'
+import { useKeepPlace } from './screen'
 
 /** The models a chat's next message runs with: its lead, and its helper or null for none. */
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
@@ -116,6 +118,8 @@ export default function ChatScreen({
   const [chosenFile, setChosenFile] = useState<string | null>(null)
   /** Bumped by Reset view, which turns the viewer back to its first angle without loading the model again. */
   const [viewing, setViewing] = useState(0)
+  const chatPane = useRef<HTMLDivElement>(null)
+  useKeepPlace(chatPane)
 
   // A text save still waiting is written when the app leaves the screen, as before iOS suspends it.
   useEffect(() => {
@@ -193,10 +197,9 @@ export default function ChatScreen({
   const screen = (
     <section className="mobile-chat" data-tab={tab}>
       <header className="mobile-chat-bar">
-        <button type="button" className="mobile-back" aria-label="Chats" onClick={onBack}>
-          <svg viewBox="0 0 16 16" width={18} height={18} aria-hidden="true">
-            <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+        <button type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label="Chats" onClick={onBack}>
+          <BackIcon />
+          <span>Chats</span>
         </button>
         <div className="mobile-chat-title">
           <h1>{chat.title}</h1>
@@ -207,6 +210,7 @@ export default function ChatScreen({
             <button
               type="button"
               role="tab"
+              className="mobile-nav"
               key={name}
               aria-selected={tab === name}
               onClick={() => {
@@ -214,6 +218,7 @@ export default function ChatScreen({
                 if (name === 'model') setModelOpened(true)
               }}
             >
+              {name === 'chat' ? <ChatIcon /> : <ModelIcon />}
               {name === 'chat' ? 'Chat' : 'Model'}
             </button>
           ))}
@@ -260,7 +265,8 @@ export default function ChatScreen({
           </div>
         )}
       </div>
-      <div className="mobile-chat-pane">
+      {/* Whoever writes on a wide screen is on the chat, so folding it to a phone keeps the message box in sight. */}
+      <div className="mobile-chat-pane" ref={chatPane} onFocus={() => setTab('chat')}>
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
