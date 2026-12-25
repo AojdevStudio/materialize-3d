@@ -347,8 +347,7 @@ export class Mobile {
         run: async (request, params, device) => {
           const { id } = await project(params)
           const { printed } = await body(request, mark)
-          const changed = await store.markPrinted(id, printed, device.id)
-          options.emit({ type: 'project', project: changed })
+          await chats.markPrinted(id, printed, device.id)
           return json({ printed })
         },
       },
@@ -384,9 +383,9 @@ export class Mobile {
       {
         method: 'PUT',
         path: '/api/v1/chats/:project/roles',
-        run: async (request, params) => {
+        run: async (request, params, device) => {
           const { id } = await project(params)
-          const { model: lead, helper } = await chats.setRoles(id, await body(request, roles))
+          const { model: lead, helper } = await chats.setRoles(id, await body(request, roles), device.id)
           return json({ lead, helper })
         },
       },

@@ -65,6 +65,7 @@ The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, fro
 | `token-once` | A commit trusts the token read when the request arrived. | `phone-paired-only` |
 | `made-unrecorded` | The project is made in one commit and recorded for its draft in the next. | `draft-one-design` |
 | `message-again` | A send does not look for a message it already committed. | `draft-one-design` |
+| `words-twice` | A phone's repeat sends the words of a cut-off start that the person already sent at the computer. | `draft-one-design` |
 | `stop-unnamed` | A stop ends whatever runs, as when it took only the project. | `late-tap-harmless` |
 | `stop-unsaved` | A stop checks the work, then aborts, and saves nothing in between. | `late-tap-harmless` |
 | `stop-twice` | A second stop of the same work aborts again. | `late-tap-harmless` |
@@ -95,8 +96,9 @@ Then read each covered function that changed. Also look for new code that reache
 | `MakeDesign`, `SendMessage` | `Store.startProject`, then the commit in `Chats.#send`. |
 | `SaveStop`, `Abort`, `ClearStop`, `JoinedStop` | `Chats.stop`: the commit that saves the stop, the abort, and the commit that clears it. |
 | `Retry` | The commit in `Chats.#continue`. |
-| `Mark` | The store commit that sets or clears the printed mark. |
-| `Boot` | `Chats.prepareStops`, which `app.ts` runs before it serves anything, then `Chats.reconcile`, which carries out each saved stop before any other work goes on. |
+| `Mark` | `Chats.markPrinted`. It also stands for the phone's other single commits: a chat draft, a role change, and settling a send. |
+| `SendWordsHere` | A send at the computer of the draft a cut-off start left in its project. |
+| `Boot`, `FinishStop` | `Chats.prepareStops`, which `app.ts` runs before it serves anything, then `Chats.reconcile`, which carries out each saved stop before any other work goes on. |
 | `NextMessage` | A send from the window or from another phone, and a turn a sign-in lets go on. |
 
 Record new hashes only after you confirm that the models describe the code at HEAD:
@@ -122,7 +124,7 @@ Keep each model action one indivisible step in the code. When the code changes o
 
 - Bounds: two tasks (a slice and a Studio turn), each holding at most one pass. Two update runs. `update-wakes` limits each task to two starts, so that work stops. It also assumes that each running task ends, and that the updater's wait loop keeps getting scheduled (the `Fairness` conjuncts in `UpdateRestart.tla`). The other checks have no limit on starts.
 - Bounds for `PhoneRequests.tla`: one draft and its design, one paired phone and one stranger, two requests in flight, four in all, three pieces of work, and one restart. `saved-stop-ends` uses three requests and two pieces of work.
-- Not covered in `PhoneRequests.tla`: file reads, pairing codes, refusals for a retired model or an engine that cannot run, and the Keychain.
+- Not covered in `PhoneRequests.tla`: turns an older app version left running, which `Chats.reconcile` holds before it finishes a stop, file reads, pairing codes, refusals for a retired model or an engine that cannot run, and the Keychain.
 - Not covered: the download and its signature check, writes to the sidecar's store after the install (the store survives an exit), and the UI in `src/update/store.ts`. The check of a printer setting (the `printer.check` request, `slice_requests::check`) holds no pass. A restart may cut it off, because the setting is saved only after it answers and its preset cache is written whole or not at all.
 
 ## Kani proofs of the 3MF print info helpers

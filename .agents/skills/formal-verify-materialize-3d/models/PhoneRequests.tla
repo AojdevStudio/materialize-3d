@@ -27,7 +27,7 @@ CONSTANTS
 
 Mutants == {"none", "token-once", "made-unrecorded", "message-again",
             "stop-unnamed", "stop-unsaved", "stop-twice", "stop-forgotten",
-            "retry-unnamed", "retry-split"}
+            "retry-unnamed", "retry-split", "words-twice"}
 ASSUME Mutant \in Mutants /\ Paired \subseteq Phones
 
 Mac == "mac"    \* the computer's own window, which needs no pairing
@@ -39,12 +39,13 @@ VARIABLES
   req,        \* request -> what it asks, for whom, and where it is
   asks,       \* requests made so far
   restarts,   \* restarts so far
-  up,         \* the sidecar runs, and finished what a restart cut off
+  up,         \* the sidecar runs and takes requests
   recorded,   \* the store knows which project the draft made
   message,    \* the draft's message is in its chat
   work,       \* the id of the newest work, 0 before the first
   phase,      \* that work: "none", "running", "failed", or "ended"
   stopping,   \* the work a saved stop still has to end, or 0
+  recover,    \* a restart's own finish of a saved stop: "none", "abort", or "clear"
   \* What happened, for the rules only. No action reads these.
   designs,    \* projects the draft made
   jobs,       \* times the draft's message started work
@@ -53,7 +54,7 @@ VARIABLES
   overreach   \* a stop or a retry acted on work it did not name
 
 vars == <<paired, req, asks, restarts, up, recorded, message, work, phase,
-          stopping, designs, jobs, reruns, intruded, overreach>>
+          stopping, recover, designs, jobs, reruns, intruded, overreach>>
 
 Free == [kind |-> "none", who |-> Mac, work |-> 0, at |-> "free"]
 
@@ -68,6 +69,7 @@ Init ==
   /\ work = 0
   /\ phase = "none"
   /\ stopping = 0
+  /\ recover = "none"
   /\ designs = 0
   /\ jobs = 0
   /\ reruns = [w \in 1..MaxWork |-> 0]
@@ -125,10 +127,13 @@ RecordDesign(r) ==
   /\ UNCHANGED <<paired, req, asks, restarts, up, message, work, phase,
                  stopping, designs, jobs, reruns, intruded, overreach>>
 
-(* Start, second commit: the message and its work.                         *)
+(* Start, second commit: the message and its work. A cut-off start leaves   *)
+(* its words at the computer, and a turn there means the person sent them.  *)
 SendMessage(r) ==
   /\ up /\ req[r].at = "made" /\ recorded
-  /\ IF ~Allowed(req[r].who) \/ (message /\ Mutant /= "message-again")
+  /\ IF \/ ~Allowed(req[r].who)
+        \/ (message /\ Mutant /= "message-again")
+        \/ (work > 0 /\ Mutant \notin {"message-again", "words-twice"})
      THEN Refuse(r)
      ELSE
        /\ message' = TRUE
@@ -146,7 +151,7 @@ SendMessage(r) ==
 SaveStop(r) ==
   /\ up /\ req[r].kind = "stop" /\ req[r].at = "known"
   /\ IF \/ ~Allowed(req[r].who)
-        \/ phase /= "running"
+        \/ (phase /= "running" /\ stopping = 0)
         \/ (req[r].work /= work /\ Mutant /= "stop-unnamed")
      THEN Refuse(r)
      ELSE
@@ -221,8 +226,16 @@ WorkEnds ==
   /\ UNCHANGED <<paired, req, asks, restarts, up, recorded, message, work,
                  stopping, designs, jobs, reruns, intruded, overreach>>
 
+SendWordsHere ==
+  /\ up /\ recorded /\ ~message /\ work = 0
+  /\ work' = 1
+  /\ phase' = "running"
+  /\ jobs' = jobs + 1
+  /\ UNCHANGED <<paired, req, asks, restarts, up, recorded, message, stopping,
+                 designs, reruns, intruded, overreach>>
+
 NextMessage ==
-  /\ up /\ message /\ phase \in {"failed", "ended"} /\ stopping = 0 /\ work < MaxWork
+  /\ up /\ work > 0 /\ phase \in {"failed", "ended"} /\ stopping = 0 /\ work < MaxWork
   /\ work' = work + 1
   /\ phase' = "running"
   /\ UNCHANGED <<paired, req, asks, restarts, up, recorded, message, stopping,
@@ -239,31 +252,47 @@ Crash ==
   /\ up' = FALSE
   /\ restarts' = restarts + 1
   /\ req' = [r \in Reqs |-> Free]
+  /\ recover' = "none"
   /\ UNCHANGED <<paired, asks, recorded, message, work, phase, stopping,
                  designs, jobs, reruns, intruded, overreach>>
 
-(* At start, a saved stop is carried out before anything else can run.     *)
+(* The sidecar takes requests before it has finished a saved stop. Until it *)
+(* has, the stop still stands, so no new work starts and a stop joins it.   *)
 Boot ==
   /\ ~up
   /\ up' = TRUE
-  /\ IF stopping /= 0 /\ Mutant /= "stop-forgotten"
-     THEN /\ phase' = IF phase = "running" THEN "ended" ELSE phase
-          /\ stopping' = 0
-     ELSE UNCHANGED <<phase, stopping>>
-  /\ UNCHANGED <<paired, req, asks, restarts, recorded, message, work, designs,
-                 jobs, reruns, intruded, overreach>>
+  /\ recover' = IF stopping /= 0 /\ Mutant /= "stop-forgotten" THEN "abort" ELSE "none"
+  /\ UNCHANGED <<paired, req, asks, restarts, recorded, message, work, phase,
+                 stopping, designs, jobs, reruns, intruded, overreach>>
+
+FinishStop ==
+  /\ up
+  /\ \/ /\ recover = "abort"
+        /\ IF phase = "running"
+           THEN phase' = "ended" /\ overreach' = (overreach \/ work /= stopping)
+           ELSE UNCHANGED <<phase, overreach>>
+        /\ recover' = "clear"
+        /\ UNCHANGED stopping
+     \/ /\ recover = "clear"
+        /\ stopping' = 0
+        /\ recover' = "none"
+        /\ UNCHANGED <<phase, overreach>>
+  /\ UNCHANGED <<paired, req, asks, restarts, up, recorded, message, work,
+                 designs, jobs, reruns, intruded>>
 
 Step(r) ==
-  \/ ReadToken(r) \/ MakeDesign(r) \/ RecordDesign(r) \/ SendMessage(r)
-  \/ SaveStop(r) \/ Abort(r) \/ ClearStop(r) \/ JoinedStop(r)
-  \/ Retry(r) \/ NumberRerun(r) \/ Mark(r)
+  /\ \/ ReadToken(r) \/ MakeDesign(r) \/ RecordDesign(r) \/ SendMessage(r)
+     \/ SaveStop(r) \/ Abort(r) \/ ClearStop(r) \/ JoinedStop(r)
+     \/ Retry(r) \/ NumberRerun(r) \/ Mark(r)
+  /\ UNCHANGED recover
 
 Next ==
-  \/ \E r \in Reqs : Ask(r) \/ Step(r)
-  \/ WorkEnds \/ NextMessage \/ Crash \/ Boot
-  \/ \E p \in Phones : Forget(p)
+  \/ \E r \in Reqs : Step(r) \/ (Ask(r) /\ UNCHANGED recover)
+  \/ (WorkEnds \/ SendWordsHere \/ NextMessage) /\ UNCHANGED recover
+  \/ Crash \/ Boot \/ FinishStop
+  \/ \E p \in Phones : Forget(p) /\ UNCHANGED recover
 
-Spec == Init /\ [][Next]_vars /\ WF_vars(Boot) /\ \A r \in Reqs : WF_vars(Step(r))
+Spec == Init /\ [][Next]_vars /\ WF_vars(Boot) /\ WF_vars(FinishStop) /\ \A r \in Reqs : WF_vars(Step(r))
 
 ----------------------------------------------------------------------------
 (* No phone the computer does not list starts, stops, retries, or marks    *)
