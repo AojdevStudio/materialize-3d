@@ -470,10 +470,19 @@ export class Chats {
     try {
       return { sent: await this.#send(project, rev, undefined, 'manifold', device) }
     } catch (error) {
+      if (project === undefined) await this.#showCutOff()
       if (error instanceof DraftChanged) return { refused: 'changed', message: error.message }
       if (!(error instanceof SendRefused)) throw error
       if (project !== undefined && await this.settle(device, project, rev)) return { sent: await this.#o.store.project(project) }
       return { refused: error.reason, message: error.message }
+    }
+  }
+
+  /** Shows the window each project a paired device's cut-off start made, with its unsent message. */
+  async #showCutOff(): Promise<void> {
+    for (const { project, draft } of await this.#o.store.cutOff()) {
+      this.#o.emit({ type: 'project', project })
+      this.#o.emit({ type: 'draft', project: project.id, draft })
     }
   }
 
@@ -545,11 +554,12 @@ export class Chats {
     const saved = device === undefined || to === undefined ? project.id : deviceDraft(device, to)
     const conversation = await this.#conversation(project.id)
     const requestId = sendName(rev)
-    // A phone's start that was cut off leaves its words at the computer. Once the person sent them there, edited or
-    // not, the chat has a turn, and the phone's repeat adds nothing.
+    // A phone's start that was cut off leaves its words as the project's draft at the computer. Once the person there
+    // edited or sent them, they are the person's, and the phone's repeat adds nothing. While they are still unsent they
+    // go out, even after another device's message.
     const done = async (tx: Tx) =>
       (await tx.submissionByRequest(conversation.id, requestId)) !== undefined ||
-      (device !== undefined && started !== undefined && (await tx.doc(TurnDoc, conversation.id)).turn !== null)
+      (device !== undefined && started !== undefined && !(await store.unsentIn(tx, project.id, rev)))
     // The message and the draft are read together, so an overlapping send of this revision, as a phone's replay, finds
     // the message its twin committed or the draft its twin has yet to take.
     const draft = await store.harness.commit(async (tx) => {
@@ -580,7 +590,10 @@ export class Chats {
         if (record.stopping) throw new SendRefused('The agent is still working on the last message.', 'working')
         // Both roles freeze here, the carried ones as carried and the rest as saved now: the lead in the conversation's
         // model, and the helper in the turn the helper call reads. A start screen send also keeps them as its project's.
-        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, runs, started === undefined ? undefined : { astra, first: record.turn === null })
+        // A phone's late repeat in a chat that has a turn keeps the roles the chat has since.
+        const first = record.turn === null
+        const starts = started !== undefined && (device === undefined || first)
+        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, runs, starts ? { astra, first } : undefined)
         const offered = frozen === null ? engineTools.filter((tool) => tool.name !== HELPER) : engineTools
         await conversation.submit(tx, {
           type: 'input',
@@ -789,21 +802,20 @@ export class Chats {
       const record = await tx.doc(TurnDoc, conversation.id)
       const work = workOf(record.turn)
       if (work === null || (request && request.work !== work)) return
-      if (record.stopping) return { work, joined: true }
+      if (record.stopping) return work
       if (!(await tx.doc(LiveDoc, conversation.id)).run) {
         // The window can also dismiss a sign-in wait after a run failed.
         if (!request && (await tx.doc(WaitingDoc, conversation.id)).waiting?.kind === 'login') await wait(tx, conversation.id, null)
         return
       }
       record.stopping = work
-      return { work, joined: false }
+      return work
     }, context)
     if (saved === undefined) {
       if (!request) await this.#show(project)
       return false
     }
-    if (saved.joined) await this.#stops.get(saved.work)
-    else await this.#finishStop(conversation, saved.work)
+    await (this.#stops.get(saved) ?? this.#finishStop(conversation, saved))
     await this.#show(project)
     return true
   }
@@ -811,6 +823,8 @@ export class Chats {
   #finishStop(conversation: Conversation, work: string, ready?: Promise<void>): Promise<void> {
     const finish = async () => {
       if (ready) await ready
+      // While the stop is saved no other work starts, so a stop that is no longer saved has nothing left to end.
+      if ((await this.#o.store.harness.snapshot(TurnDoc, conversation.id, context))?.stopping !== work) return
       await conversation.abort(context)
       await this.#o.store.harness.commit(async (tx) => {
         // A failure can arrive between saving the stop and aborting. A late read must not restore that wait.
@@ -889,6 +903,7 @@ export class Chats {
     this.#boot.resolve()
     await Promise.all(this.#stops.values())
     store.harness.resume()
+    await this.#showCutOff()
     for (const project of projects) {
       const conversation = await this.#conversation(project.id)
       await this.#watch(project.id, conversation)

@@ -24,6 +24,7 @@ A TLA+ model describes code where a bad order of events harms a user and tests r
 | `update-not-starved` | A waiting update goes ahead even while work keeps starting. | **Update now** waits with no limit. | fails (F2) |
 | `phone-paired-only` | No phone the computer does not list saves a change, even when it is forgotten mid-request. | A stranger or a lost phone runs the agent. | holds |
 | `draft-one-design` | One draft makes at most one design and starts at most one job. | A repeat after a lost answer makes a second design. | holds |
+| `yes-means-sent` | A start is answered yes only once its words are in the chat, or the person at the computer took them over. | The phone drops a message that never went out. | holds |
 | `late-tap-harmless` | A stop or a retry acts only on the work it names. | A late tap kills newer work. | holds |
 | `retry-runs-once` | Failed work runs again at most once, however often the retry is repeated. | A lost answer doubles the work. | holds |
 | `saved-stop-ends` | A saved stop is always carried out, also across a restart. | The chat refuses every message. | holds |
@@ -66,6 +67,7 @@ The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, fro
 | `made-unrecorded` | The project is made in one commit and recorded for its draft in the next. | `draft-one-design` |
 | `message-again` | A send does not look for a message it already committed. | `draft-one-design` |
 | `words-twice` | A phone's repeat sends the words of a cut-off start that the person already sent at the computer. | `draft-one-design` |
+| `any-turn-counts` | A repeat takes any turn in the design, as another phone's, for its own message. | `yes-means-sent` |
 | `stop-unnamed` | A stop ends whatever runs, as when it took only the project. | `late-tap-harmless` |
 | `stop-unsaved` | A stop checks the work, then aborts, and saves nothing in between. | `late-tap-harmless` |
 | `stop-twice` | A second stop of the same work aborts again. | `late-tap-harmless` |
@@ -73,7 +75,7 @@ The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, fro
 | `retry-unnamed` | A retry runs whatever waits, as when it took only the project. | `late-tap-harmless` |
 | `retry-split` | The run starts in one commit and gets its new id in the next. | `retry-runs-once` |
 
-`FlowHolds.cfg` and its siblings belong to `UpdateRestart.tla`. For `PhoneRequests.tla`, `PhoneHolds.cfg` checks the four invariants and `PhoneStopEnds.cfg` checks `SavedStopEnds`, each with its own entry in the list.
+`FlowHolds.cfg` and its siblings belong to `UpdateRestart.tla`. For `PhoneRequests.tla`, `PhoneHolds.cfg` checks the five invariants and `PhoneStopEnds.cfg` checks `SavedStopEnds`, each with its own entry in the list.
 
 ## Does my change touch the models?
 

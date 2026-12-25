@@ -456,6 +456,9 @@ describe('a paired device', () => {
       const saved = (await app.call('state.get')) as StoredState
       const made = saved.projects.find((p) => p.title === 'paused')!
       expect(await read(made.id)).toMatchObject({ entries: [], running: false, work: null })
+      // The open window hears of the design and its unsent words at once.
+      await app.until((e) => e.type === 'project' && (e.project as protocol.Project).id === made.id, 5_000)
+      await app.until((e) => e.type === 'draft' && e.project === made.id && (e.draft as { text: string }).text === 'paused', 5_000)
       await denied(mac.base, done, done.token)
     }, 60_000)
 
@@ -619,6 +622,34 @@ describe('a paired device', () => {
       expect((await read(id)).work).toBe(before.work)
     }, 60_000)
 
+    test("R7: a repeat still sends its words when another phone's message reached the design first", async () => {
+      const { stall, hold, stalled } = stalling()
+      const { base, restart } = await computer({}, { hold })
+      const call = as(base, (await pair(app, base)).token)
+      const other = (await pair(app, base)).token
+      const heard = eventStream(await as(base, other)('/events'))
+      const draft = await save(call, 'mine')
+      stall.held = true
+      const lost = call('/new/send', post(draft)).catch(() => undefined)
+      await stalled()
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      stall.held = false
+      expect(heard.events.filter((e) => e.type === 'draft')).toEqual([])
+      await restart()
+      const id = ((await app.call('state.get')) as StoredState).projects[0]!.id
+      const device = phone(base, other, id)
+      expect((await device.send(await device.draft('theirs'))).status).toBe(200)
+      await settled(app, id, 'answered by faux-a')
+      const texts = async () => (await read(id)).entries.flatMap((e) => (e.kind === 'user' ? [e.text] : []))
+      expect(await texts()).toEqual(['theirs'])
+      for (let ask = 0; ask < 2; ask++) {
+        expect((await call('/new/send', post(draft))).status).toBe(200)
+        await eventually('idle', async () => !(await read(id)).running)
+        expect(await texts()).toEqual(['theirs', 'mine'])
+      }
+    }, 60_000)
+
     test('R7: a revision belongs to its sender across overlap and reboot', async () => {
       const gate = scratch()
       const { base, restart } = await computer({ M3D_READ_GATE: gate })
@@ -740,6 +771,21 @@ describe('a paired device', () => {
       expect((await read(stopped)).waiting).toBeNull()
       expect(await read(left)).toMatchObject({ running: false, waiting: { kind: 'error', fix: 'Go on' } })
       expect(readFileSync(join(gate, 'messages'), 'utf8')).toBe(asked)
+    }, 60_000)
+
+    test('R8: a stop whose abort failed is finished by the next stop', async () => {
+      const gate = scratch()
+      const { base } = await computer({ M3D_READ_GATE: gate })
+      const id = await chat(app)
+      const call = as(base, (await pair(app, base)).token)
+      await app.sendDraft(id, 'wait for me')
+      const { work } = await read(id)
+      writeFileSync(join(gate, 'fail-abort'), '')
+      expect((await call(`/chats/${id}/stop`, post({ work }))).status).toBe(500)
+      expect((await call(`/chats/${id}/stop`, post({ work }))).status).toBe(200)
+      expect((await read(id)).running).toBe(false)
+      await app.sendDraft(id, 'after the stop')
+      await settled(app, id, 'answered by faux-a')
     }, 60_000)
 
     test('R9: image reads stay with the selected entry and project', async () => {
