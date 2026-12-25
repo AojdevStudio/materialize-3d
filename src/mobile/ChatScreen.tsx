@@ -259,11 +259,11 @@ export default function ChatScreen({
     if (!missing.length && outbox.kind === 'draft') sender.caughtUp(replies)
   }, [sender, replies, missing, outbox.kind])
   const last = view?.entries[view.entries.length - 1]
-  const print = online && !writing && view && !running && !chat.status.running && !chat.status.printFiles &&
+  const print = online && !writing && view && !view.waiting && !running && !chat.status.running && !chat.status.printFiles &&
     !filesError && files?.some((f) => isPart(f.rel)) && !files.some((f) => isPrintFile(f.rel)) &&
     !replies.length && emptyDraft(outbox) && !(last?.kind === 'user' && last.text === PRINT_REQUEST)
   const send = (request?: 'print') => {
-    if (confirmed()) void sender.send(last?.id ?? -1, request)
+    if (confirmed()) void sender.send(view === null ? null : (last?.id ?? -1), request)
   }
   const saved = link === 'offline' && outbox.kind === 'draft' && outbox.reading === 0 && kept
   const pictures = outbox.kind === 'draft' ? outbox.message.pictures : []

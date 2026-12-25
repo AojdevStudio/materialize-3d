@@ -1545,6 +1545,65 @@ describe('a draft and the link to the computer', () => {
     expect(computerSide.sent).toEqual([41])
   })
 
+  it('keeps an unconfirmed reply in the chat after a relaunch, though an older one has the same words', async () => {
+    const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
+    computerSide.chat = { ...view, entries: [previous] }
+    computerSide.settleAnswer = () => new Response('Upstream failed', { status: 500 })
+    kept.set('desk-clip', { text: 'Once more', pictures: [], sent: { rev: 41 } })
+    answerWithDrafts({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByText('Did your reply arrive?')
+    const messages = within(screen.getByTestId('messages'))
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+
+    // The Mac says it has the message, and its own copy then stands in the chat once.
+    computerSide.settleAnswer = null
+    computerSide.accepted.add(41)
+    computerSide.chat = { ...view, seq: 5, entries: [previous, { ...previous, id: 3 }] }
+    fireEvent.click(screen.getByRole('button', { name: 'Check delivery' }))
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+    expect(messages.queryByText('Sending to your Mac')).toBeNull()
+  })
+
+  it('keeps a reply sent before the chat was read, though an older one has the same words', async () => {
+    const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
+    computerSide.chat = { ...view, entries: [previous] }
+    kept.set('desk-clip', { text: 'Once more', pictures: [], sent: null })
+    const read = hold('GET /chats/desk-clip')
+    const send = hold('POST /chats/desk-clip/send')
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    fireEvent.click(sendButton())
+    read()
+    const messages = within(screen.getByTestId('messages'))
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+    expect(messages.getByText('Sending to your Mac')).toBeTruthy()
+    computerSide.chat = { ...view, seq: 5, entries: [previous, { ...previous, id: 3 }] }
+    send()
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    await waitFor(() => expect(messages.queryByText('Sending to your Mac')).toBeNull())
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+    expect(computerSide.sent).toEqual([41])
+  })
+
+  it.each([
+    ['a sign-in', { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix: 'Sign in to Anthropic.' }],
+    ['another AI', { kind: 'error', detail: 'Astra was retired.', fix: 'Try again', retired: { role: 'lead', model: ASTRA, replacement: SOL } }],
+  ])('offers no print file while the Mac waits for %s', async (_, waiting) => {
+    computerSide.files = [{ rel: 'clip.stl', size: 1000, modifiedMs: 1 }]
+    computerSide.list[0].status.parts = 1
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    expect(await screen.findByText('Happy with it?')).toBeTruthy()
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 2, waiting } })
+    expect(screen.queryByText('Happy with it?')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Make the print file' })).toBeNull()
+  })
+
   it('keeps the earlier reply marked as sending when only the latest lacks confirmation', async () => {
     await readyToSend('First reply')
     fireEvent.click(sendButton())

@@ -4,11 +4,14 @@ EXTENDS Naturals
 \* One phone reply, one Mac entry, and a possible older entry with the same
 \* words. The event and the read after acceptance both merge by entry id.
 \* In outbox.ts the sender keeps the local copy through acceptance. The
-\* screen omits it as soon as missingReplies finds the new entry.
+\* screen omits it as soon as missingReplies finds the new entry. It can tell
+\* a new entry from an older one only when the chat was on screen at the tap
+\* and the app has run since. Otherwise the local copy stays until the Mac
+\* says it holds the message, and the read after that brings the entry.
 CONSTANT Mutant
-VARIABLES box, sent, copies, local, prior, hadDraft
+VARIABLES box, sent, copies, local, prior, known, hadDraft
 
-vars == <<box, sent, copies, local, prior, hadDraft>>
+vars == <<box, sent, copies, local, prior, known, hadDraft>>
 
 Init ==
   /\ box = "empty"
@@ -16,6 +19,7 @@ Init ==
   /\ copies = {}
   /\ local = FALSE
   /\ prior \in BOOLEAN
+  /\ known = TRUE
   /\ hadDraft = FALSE
 
 \* An edit or photo can beat a tap on the print prompt still on screen.
@@ -23,7 +27,7 @@ Edit ==
   /\ box = "empty"
   /\ box' = "draft"
   /\ hadDraft' = TRUE
-  /\ UNCHANGED <<sent, copies, local, prior>>
+  /\ UNCHANGED <<sent, copies, local, prior, known>>
 
 Tap ==
   /\ sent < 2
@@ -33,6 +37,7 @@ Tap ==
   /\ box' = "sending"
   /\ sent' = sent + 1
   /\ local' = TRUE
+  /\ known' \in BOOLEAN
   /\ UNCHANGED <<prior, copies, hadDraft>>
 
 SendDraft ==
@@ -40,43 +45,55 @@ SendDraft ==
   /\ box' = "sending"
   /\ sent' = 1
   /\ local' = TRUE
+  /\ known' \in BOOLEAN
   /\ hadDraft' = FALSE
   /\ UNCHANGED <<prior, copies>>
 
 LoseAnswer ==
   /\ box = "sending"
   /\ box' = "unconfirmed"
+  /\ UNCHANGED <<sent, copies, local, prior, known, hadDraft>>
+
+\* iOS ends the app, and the next launch reads the draft and its revision.
+Relaunch ==
+  /\ box \in {"sending", "unconfirmed", "checking"}
+  /\ box' = "unconfirmed"
+  /\ known' = FALSE
   /\ UNCHANGED <<sent, copies, local, prior, hadDraft>>
 
 Check ==
   /\ box = "unconfirmed"
   /\ box' = "checking"
   /\ sent' = IF Mutant = "resend" THEN sent + 1 ELSE sent
-  /\ UNCHANGED <<copies, local, prior, hadDraft>>
+  /\ UNCHANGED <<copies, local, prior, known, hadDraft>>
 
 Answer ==
   /\ box \in {"sending", "checking"}
   /\ \/ /\ box' = "accepted"
-        /\ local' = (Mutant # "drop" /\ copies = {})
+        /\ local' = (Mutant # "drop" /\ copies = {} /\ known)
      \/ /\ copies = {}
         /\ box' = "restored"
         /\ local' = FALSE
      \/ /\ box = "checking"
         /\ box' = "unconfirmed"
         /\ UNCHANGED local
-  /\ UNCHANGED <<sent, copies, prior, hadDraft>>
+  /\ UNCHANGED <<sent, copies, prior, known, hadDraft>>
 
 Land ==
   /\ box \in {"sending", "checking", "unconfirmed", "accepted"}
   /\ copies' = copies \cup {1}
   /\ local' = (box # "accepted")
-  /\ UNCHANGED <<box, sent, prior, hadDraft>>
+  /\ UNCHANGED <<box, sent, prior, known, hadDraft>>
 
-Next == Edit \/ Tap \/ SendDraft \/ LoseAnswer \/ Check \/ Answer \/ Land
+Next == Edit \/ Tap \/ SendDraft \/ LoseAnswer \/ Relaunch \/ Check \/ Answer \/ Land
 Spec == Init /\ [][Next]_vars
 
-ShowLocal == local /\ (copies = {} \/ Mutant = "both") /\ ~(prior /\ Mutant = "old")
-ExactlyOne == sent = 1 /\ box # "restored" => ShowLocal = (copies = {})
+\* An entry that looks like this reply: its own, or an older one with the same words once nobody knows which is new.
+Matched == copies # {} \/ (prior /\ ~known)
+ShowLocal == local /\ IF known \/ Mutant = "old" THEN ~Matched \/ Mutant = "both" ELSE TRUE
+ExactlyOne == known /\ sent = 1 /\ box # "restored" => ShowLocal = (copies = {})
+\* While nobody knows whether it arrived, the person can still read it.
+NeverGone == box \in {"sending", "unconfirmed", "checking"} => ShowLocal \/ copies # {}
 NoOverwrite == hadDraft => sent = 0
 NoResend == sent <= 1
 Restored == box = "restored" => ~local /\ copies = {}

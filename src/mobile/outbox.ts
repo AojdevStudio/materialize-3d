@@ -35,10 +35,14 @@ export const PRINT_REQUEST = 'Make the print file.'
 export const emptyDraft = (box: Outbox) =>
   box.kind === 'draft' && box.reading === 0 && box.message.text === '' && !box.message.pictures.length
 
-/** A bubble kept until the transcript catches up. Never retain photo bytes for a sent reply. */
-export type LocalReply = { after: number; text: string; photos: string[]; rev: number | null }
+/**
+ * A bubble kept until the transcript catches up. Never retain photo bytes for a sent reply. `after` is the last entry on
+ * screen at the tap, or null when the chat was not read yet or the app started again since. An older entry can then hold
+ * the same words, so words alone match nothing.
+ */
+export type LocalReply = { after: number | null; text: string; photos: string[]; rev: number | null }
 
-const bubble = (message: Message, after: number, rev: number | null): LocalReply =>
+const bubble = (message: Message, after: number | null, rev: number | null): LocalReply =>
   ({ after, text: message.text, photos: message.pictures.map((picture) => picture.name), rev })
 
 /** Chat entries lack a send id. Match each new user entry once, after the history visible at the tap.
@@ -49,9 +53,12 @@ export function missingReplies(replies: LocalReply[], entries: ChatEntry[]) {
     if (!unmatched.length) break
     if (entry.kind !== 'user') continue
     const files = [...entry.images, ...entry.files]
-    const index = unmatched.findIndex(({ after, text, photos, rev }) =>
-      rev !== null && entry.id > after && entry.text === text && files.length === photos.length &&
-      files.every((file) => file.startsWith(`refs/draft-${rev}/`) || photos.includes(file)))
+    const index = unmatched.findIndex(({ after, text, photos, rev }) => {
+      if (rev === null || entry.text !== text || files.length !== photos.length) return false
+      const ours = (file: string) => file.startsWith(`refs/draft-${rev}/`)
+      if (after === null) return files.length > 0 && files.every(ours)
+      return entry.id > after && files.every((file) => ours(file) || photos.includes(file))
+    })
     if (index >= 0) unmatched.splice(index, 1)
   }
   return unmatched
@@ -131,7 +138,7 @@ export class Sender {
       (saved) => {
         const message = saved === null ? EMPTY : { text: saved.text, pictures: saved.pictures }
         this.#written = message
-        if (saved?.sent) this.#replies = [bubble(message, -1, saved.sent.rev)]
+        if (saved?.sent) this.#replies = [bubble(message, null, saved.sent.rev)]
         this.#set(saved?.sent ? { kind: 'unconfirmed', message, rev: saved.sent.rev, refused: null } : draft(message))
         void this.settle()
       },
@@ -303,7 +310,7 @@ export class Sender {
    * Sends the draft. The computer saves it as a new revision, and the device saves that revision before the send goes,
    * so a send whose answer is lost, even across a relaunch, is settled by its revision and never sent as a second job.
    */
-  async send(after: number, request?: 'print') {
+  async send(after: number | null, request?: 'print') {
     let outbox = this.#outbox
     if (request === 'print') {
       if (!emptyDraft(outbox) || this.#replies.length) return
@@ -355,6 +362,9 @@ export class Sender {
   }
 
   #done() {
+    // The computer holds the message now, and the read this starts shows it. Until then nobody could tell its entry from
+    // an older one, so a bubble that matches nothing gives way here.
+    this.#replies = this.#replies.filter(({ after }) => after !== null)
     this.#set(draft(EMPTY))
     this.flush()
     this.#sent()
