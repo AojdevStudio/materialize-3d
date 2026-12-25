@@ -122,6 +122,7 @@ function fakeDevice(setup: Setup) {
     pairing_attempt: () => 1,
     // Every code the fake is still waiting on has left the device. The Cancel stays on its way until `m3dStopped`.
     cancel_pair: () => new Promise((resolve) => Object.assign(window, { m3dStopped: () => resolve({ computer: null, codeSent: true }) })),
+    'plugin:opener|open_url': ({ url }) => calls.push(String(url)),
     pair: ({ link }) => {
       if (link === 'waiting') return new Promise(() => {})
       if (setup.scanResults) throw { kind: link, message: 'The computer refused to pair (500).' }
@@ -397,7 +398,7 @@ for (const size of sizes) {
       if (!sidebar && !strip) expect(place.bottom).toBeLessThanOrEqual((await designs.boundingBox())!.y)
       await tapInPlace(page, settings)
       await expect(settings).toHaveAttribute('aria-current', 'page')
-      await expect(page.getByRole('heading', { name: 'Paired Mac' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Paired Mac' })).toBeVisible()
       await expect(page.getByText(computer.name)).toBeVisible()
       await page.screenshot({ path: test.info().outputPath('settings.png') })
       expect(await onScreen(designs)).toMatchObject(onScreenNow)
@@ -771,7 +772,10 @@ test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in 
   await look('light, with a filter')
   const dark = async (on: boolean) => {
     await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Settings' }))
-    await page.getByRole('switch', { name: 'Dark mode' }).setChecked(on)
+    await look('Settings')
+    await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+    await tapInPlace(page, page.getByRole('radio', { name: on ? 'Dark' : 'Light' }))
+    await look('Appearance')
     await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Designs' }))
   }
   await dark(true)
@@ -1143,7 +1147,7 @@ for (const size of sizes) {
     await shot('demo-library')
 
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-    await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Appearance' })).toBeVisible()
     // No Mac is paired in the demo, so nothing there says one is.
     await expect(page.getByText(/Paired Mac|Sample computer|Forget/)).toHaveCount(0)
     expect(await onScreen(banner.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
@@ -1186,7 +1190,8 @@ test('large type in dark mode keeps the design, standing and destinations within
   const clip = { ...chats[0], title: 'Desk cable clip '.repeat(8).trim(), status: { ...chats[0].status, printFiles: 2 } }
   await open(page, sizes[0], { chats: [clip, ...chats.slice(1)], files: [plate], draft: noPhoto })
   await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-  await page.getByRole('switch', { name: 'Dark mode' }).check()
+  await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+  await tapInPlace(page, page.getByRole('radio', { name: 'Dark' }))
   await page.addStyleTag({ content: 'html { font-size: 150% }' })
   const designs = page.getByRole('button', { name: 'Designs', exact: true })
   await expect(designs).toBeVisible()
@@ -1277,9 +1282,12 @@ test.describe('usage data', () => {
     // Focus goes back to the chat list, not to the page behind it.
     await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeFocused()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await expect(page.getByRole('switch', { name: 'Share usage data' })).not.toBeChecked()
-    expect(await onScreen(page.getByRole('button', { name: 'Forget', exact: true }))).toMatchObject(onScreenNow)
+    expect(await onScreen(page.getByRole('button', { name: 'Read privacy policy', exact: true }))).toMatchObject(onScreenNow)
     await shot('2-settings-off')
+    await tapInPlace(page, page.getByRole('button', { name: 'Read privacy policy' }))
+    await expect.poll(() => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)).toContain('https://materialize-3d.pages.dev/privacy')
     await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await openChat(page)
     // A launch after Don't share keeps the answer.
@@ -1311,6 +1319,7 @@ test.describe('usage data', () => {
     await tapInPlace(page, page.getByRole('button', { name: 'Show results' }))
     await expect(page.getByText('40 designs')).toBeVisible()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     const share = page.getByRole('switch', { name: 'Share usage data' })
     await expect(share).toBeChecked()
     await visitLibrary(page)
@@ -1333,6 +1342,7 @@ test.describe('usage data', () => {
     expect(ids.size).toBe(1)
 
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await share.uncheck()
     await expect(share).not.toBeChecked()
     await settle(page)
@@ -1346,6 +1356,7 @@ test.describe('usage data', () => {
     expect(posthog.requests).toBe(atOff)
 
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await share.check()
     await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await expect.poll(() => posthog.requests).toBe(atOff + 1)
@@ -1381,6 +1392,7 @@ test.describe('usage data', () => {
     await expect.poll(() => posthog.requests).toBe(2)
     posthog.status = 503
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await expect.poll(() => posthog.requests).toBe(3)
     await page.getByRole('switch', { name: 'Share usage data' }).uncheck()
     // The SDK's first retry comes 3 to 6 seconds after a failure.
@@ -1426,6 +1438,7 @@ test.describe('usage data', () => {
     // The answer did not stay, so the app asks again. Share sends under a new id.
     await ask.getByRole('button', { name: 'Share', exact: true }).tap()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await expect.poll(() => posthog.events.length).toBeGreaterThan(0)
     expect(posthog.events.map(({ properties }) => properties.distinct_id)).not.toContain('old-device-id')
   })
@@ -1623,7 +1636,8 @@ for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
     ] })
     if (size === sizes[0]) {
       await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-      await page.getByRole('switch', { name: 'Dark mode' }).check()
+      await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+      await tapInPlace(page, page.getByRole('radio', { name: 'Dark' }))
       await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
       await page.addStyleTag({ content: 'html { font-size: 150% }' })
     }
@@ -2503,4 +2517,145 @@ test('the iPad still offers pairing and the demo at large type without a 3D draw
     }
   }
   await expect(page.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+})
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name}: Settings pages and welcome help stay in reach`, async ({ page }) => {
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
+    await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
+    await page.goto('./')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const panel = page.locator('.mobile-settings, .mobile-pair')
+    const reach = async (control: Locator) => {
+      await expect(control).toBeVisible()
+      await swipeToTouch(page, panel, control)
+      expect(await onScreen(control)).toMatchObject(onScreenNow)
+      const { x, y, width, height } = (await control.boundingBox())!
+      if (await control.evaluate((el) => el.matches('button, input'))) expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+      expect(x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+      expect(x + width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+      expect(y + height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      if (size === duo.openOnSide) expect(x + width <= size.width / 2 || x >= size.width / 2).toBe(true)
+    }
+    const tap = async (name: string) => {
+      await reach(button(name))
+      await tapInPlace(page, button(name))
+    }
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' })
+    await expect(button('Try a demo')).toBeVisible()
+    await shot('welcome')
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px !important }' })
+    await tap('Help and privacy')
+    await tap('Privacy')
+    await reach(button('Read privacy policy'))
+    await tap('Back')
+    await expect(button('Privacy')).toBeFocused()
+    await tap('Back')
+    await expect(button('Help and privacy')).toBeFocused()
+    await tap('Try a demo')
+    await tapInPlace(page, button('Settings'))
+    await shot('demo-settings')
+    await tap('Privacy')
+    await shot('demo-privacy')
+    await tap('Read privacy policy')
+    await expect(page.getByText(/Like any internet service/)).toBeVisible()
+    await tap('Back')
+    await expect(button('Read privacy policy')).toBeFocused()
+    await tap('Back')
+    await expect(button('Privacy')).toBeFocused()
+    await tap('Pair your Mac')
+    await tap('Scan pairing code')
+    await expect(button('Settings')).toBeVisible()
+    await tapInPlace(page, button('Settings'))
+    await expect(button('Paired Mac')).toHaveAccessibleDescription('Workshop computer · Connected')
+    await shot('settings')
+    await tap('Paired Mac')
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await page.evaluate(() => (window as unknown as { m3dDrop(): void }).m3dDrop())
+    await tap('Check connection')
+    await shot('computer')
+    await tap('Get pairing help')
+    await expect(page.getByText('Can’t see a code?')).toBeVisible()
+    await tap('Back')
+    await tap('Forget this Mac')
+    await shot('forget')
+    await reach(button('Forget this Mac'))
+    await tap('Keep pairing')
+    await expect(button('Forget this Mac')).toBeFocused()
+    await tap('Back')
+    await tap('Appearance')
+    await shot('appearance')
+    const dark = page.getByRole('radio', { name: 'Dark' })
+    await reach(dark)
+    await tapInPlace(page, dark)
+    await expect(dark).toBeChecked()
+    await tap('Back')
+    await expect(button('Appearance')).toHaveAccessibleDescription('Dark')
+    await shot('dark-settings')
+    if (size === sizes[0]) await page.addStyleTag({ content: 'html { font-size: 150% }' })
+    await tap('Privacy')
+    await shot('privacy')
+    const share = page.getByRole('switch', { name: 'Share usage data' })
+    await reach(share)
+    await tapInPlace(page, share)
+    await expect(share).toBeChecked()
+    await reach(button('Read privacy policy'))
+    await tap('Back')
+    await expect(button('Privacy')).toHaveAccessibleDescription('Usage data on')
+    await tap('About Materialize 3D')
+    await shot('about')
+    await reach(button('Privacy'))
+    await tap('Help')
+    await shot('help')
+    await reach(page.getByText(/Start a design on your Mac/))
+    await tap('Get pairing help')
+    await expect(page.getByText('Can’t see a code?')).toBeVisible()
+    await tap('Back')
+    await expect(button('Get pairing help')).toBeFocused()
+    await tap('Back')
+    await expect(button('Help')).toBeFocused()
+  })
+}
+
+test('Appearance preserves an old choice, follows iOS only on request and sets the keyboard color scheme', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('started')) {
+      localStorage.setItem('materialize-3d.theme', 'dark')
+      sessionStorage.setItem('started', '1')
+    }
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPad' })
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+    Object.assign(window, { webkit: { messageHandlers: { appearance: { postMessage: (choice: string) => Object.assign(window, { nativeStyle: choice }) } } } })
+  })
+  const appearance = async () => {
+    await tapInPlace(page, page.getByRole('button', { name: 'Settings' }))
+    await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+  }
+  const check = async (native: string, color: string) => {
+    await expect(page.locator('html')).toHaveCSS('color-scheme', color)
+    expect(await page.evaluate(() => (window as unknown as { nativeStyle: string }).nativeStyle)).toBe(native)
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await open(page, sizes[3])
+  await check('dark', 'dark')
+  await openChat(page)
+  await expect(page.getByRole('textbox')).toHaveCSS('color-scheme', 'dark')
+  await tapInPlace(page, page.getByRole('button', { name: 'Designs' }))
+  await appearance()
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  const match = page.getByRole('radio', { name: 'Match this iPad' })
+  await tapInPlace(page, match)
+  await check('system', 'light')
+  await page.reload()
+  await appearance()
+  await expect(match).toBeChecked()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await check('system', 'dark')
+  await tapInPlace(page, page.getByRole('radio', { name: 'Light' }))
+  await check('light', 'light')
+  await tapInPlace(page, page.getByRole('button', { name: 'Designs' }))
+  await openChat(page)
+  await expect(page.getByRole('textbox')).toHaveCSS('color-scheme', 'light')
 })
