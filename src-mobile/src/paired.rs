@@ -65,6 +65,8 @@ pub enum Error {
     NotAPairingCode,
     #[error("The computer did not answer. Check that Tailscale is on. {0}")]
     Unreachable(#[from] reqwest::Error),
+    #[error("Materialize 3D is not open on the computer.")]
+    AppClosed,
     #[error("This code is wrong, expired, or already used. Show a new code on the computer and scan again.")]
     CodeRefused,
     #[error("The computer refused to pair ({0}).")]
@@ -85,7 +87,7 @@ impl Serialize for Error {
         let kind = match self {
             Error::NotAPairingCode => "invalid",
             Error::CodeRefused => "codeRefused",
-            Error::Unreachable(_) => "unreachable",
+            Error::Unreachable(_) | Error::AppClosed => "unreachable",
             Error::Keychain(_) => "keychain",
             _ => "other",
         };
@@ -249,6 +251,15 @@ pub fn paired_computer(paired: tauri::State<'_, Paired>, drafts: tauri::State<'_
     Ok(computer)
 }
 
+fn refusal(status: StatusCode) -> Error {
+    match status {
+        StatusCode::FORBIDDEN => Error::CodeRefused,
+        // Tailscale answers for the Mac when nothing listens behind it.
+        StatusCode::BAD_GATEWAY => Error::AppClosed,
+        status => Error::Refused(status.as_u16()),
+    }
+}
+
 /// Redeems the code in a scanned link with the computer it names, saves the grant, and sweeps away the drafts of every
 /// other pairing.
 #[tauri::command]
@@ -260,10 +271,9 @@ pub async fn pair(link: String, device: String, attempt: usize, paired: tauri::S
         .json(&serde_json::json!({ "code": code, "name": device }))
         .send()
         .await?;
-    let grant: Grant = match reply.status() {
+    let grant = match reply.status() {
         status if status.is_success() => read_grant(reply).await?,
-        StatusCode::FORBIDDEN => return Err(Error::CodeRefused),
-        status => return Err(Error::Refused(status.as_u16())),
+        status => return Err(refusal(status)),
     };
     let pairing = Pairing { origin, name: grant.computer.name, token: grant.token };
     let computer = Computer::from(&pairing);
@@ -425,6 +435,14 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_value(&error).unwrap(), serde_json::json!({ "kind": kind, "message": error.to_string() }));
         }
+    }
+
+    #[test]
+    fn a_mac_whose_app_is_closed_counts_as_out_of_reach() {
+        let kind = |status| serde_json::to_value(refusal(status)).expect("an error")["kind"].clone();
+        assert_eq!(kind(StatusCode::BAD_GATEWAY), "unreachable");
+        assert_eq!(kind(StatusCode::FORBIDDEN), "codeRefused");
+        assert_eq!(kind(StatusCode::INTERNAL_SERVER_ERROR), "other");
     }
 
     #[test]
