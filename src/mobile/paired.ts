@@ -351,8 +351,8 @@ export class PairedComputer {
   forget = async () => {
     // A second tap while a Forget runs would pause senders the first one may yet resume.
     if (this.#closing) return
-    this.#set({ forgetError: null })
     this.#closing = true
+    this.#set({ forgetError: null })
     this.#forgets += 1
     const paused = [...this.#senders.values()]
     await Promise.all(paused.map((sender) => sender.pause()))

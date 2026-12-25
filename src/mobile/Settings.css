@@ -1,0 +1,236 @@
+.mobile-settings {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 42rem;
+  margin-inline: auto;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.mobile-settings > * {
+  flex: none;
+  min-width: 0;
+}
+
+.mobile-settings h1:focus {
+  outline: none;
+}
+
+.mobile .mobile-settings > h1 {
+  margin-bottom: 22px;
+  font-size: 2rem;
+  letter-spacing: -0.045em;
+}
+
+.mobile-settings .design-bar {
+  margin: -6px 0 18px;
+  text-align: center;
+}
+
+.mobile-settings .design-bar h1 {
+  font-size: 1.125rem;
+  margin: 0;
+  letter-spacing: normal;
+}
+
+.mobile-settings h2,
+.mobile-settings .pair-steps h1 {
+  font-size: 1.5rem;
+  letter-spacing: -0.035em;
+  margin: 28px 0 10px;
+}
+
+.mobile-settings p {
+  margin: 6px 0 12px;
+  line-height: 1.45;
+}
+
+.mobile-settings[data-page='help'] h2 {
+  font-size: 1.0625rem;
+  margin: 26px 0 6px;
+  letter-spacing: normal;
+}
+
+.mobile-settings button {
+  min-width: 44px;
+  min-height: 44px;
+  white-space: normal;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-settings button:focus-visible,
+.setting-row:has(:focus-visible),
+.setting-switch:has(:focus-visible) {
+  outline: 2px solid var(--s-accent);
+  outline-offset: -2px;
+}
+
+.setting-row,
+.setting-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 16px 0;
+  text-align: left;
+  line-height: 1.35;
+}
+
+.mobile-settings .setting-row,
+.setting-switch {
+  min-height: 70px;
+}
+
+.setting-row::after,
+.setting-switch::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 36px;
+  border-bottom: 1px solid var(--s-line);
+}
+
+.setting-row:active {
+  background: var(--s-soft);
+}
+
+.setting-row strong,
+.setting-switch {
+  font-weight: 600;
+  font-size: 1.0625rem;
+}
+
+.setting-row > span > span,
+.mobile-settings .setting-detail {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.875rem;
+  color: var(--s-muted);
+}
+
+.setting-row .mobile-icon {
+  flex: none;
+}
+
+.setting-row > svg:last-child {
+  margin-left: auto;
+  width: 18px;
+  color: var(--s-muted);
+}
+
+.setting-row input,
+.setting-switch input {
+  position: absolute;
+  margin: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.setting-row:has(:checked),
+.setting-row:has(:checked) > svg:last-child {
+  color: var(--s-accent);
+}
+
+.setting-switch {
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.setting-switch::after {
+  left: 0;
+}
+
+.setting-switch::before {
+  content: '';
+  order: 1;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  border-radius: 16px;
+  background: radial-gradient(circle, white 12px, transparent 12.5px) left center / 30px 30px no-repeat #636363;
+}
+
+.setting-switch:has(:checked)::before {
+  background-color: var(--s-accent);
+  background-position: right center;
+}
+
+.mobile-settings :is(.mobile-secondary, .mobile-primary) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-block: 14px;
+}
+
+.mobile-settings .mobile-secondary {
+  background: var(--s-raised);
+}
+
+.mobile-settings .setting-end {
+  margin-top: auto;
+}
+
+.mobile-settings :is(p, .setting-row, .setting-symbol):has(+ .setting-end) {
+  margin-bottom: 40px;
+}
+
+.setting-symbol {
+  margin-top: clamp(10px, 5vh, 52px);
+  display: flex;
+}
+
+.setting-symbol svg {
+  width: 48px;
+  height: 48px;
+}
+
+.mobile-settings[data-page='forget'] .setting-symbol {
+  padding: 15px;
+  border-radius: 18px;
+  background: var(--s-soft);
+  align-self: start;
+  margin-bottom: 24px;
+  color: var(--s-error);
+}
+
+.mobile-settings[data-page='forget'] .mobile-primary {
+  margin-bottom: 0;
+  background: #b42318;
+  color: #fff;
+}
+
+.setting-about {
+  margin: clamp(16px, 7vh, 80px) auto;
+  text-align: center;
+}
+
+/* Leave the fold between columns on a sideways Duo. A detail page fits in one half. */
+@media (min-width: 900px) and (min-height: 600px) {
+  [data-strip] .mobile-settings {
+    max-width: calc(50vw - max(16px, var(--left)) - 16px);
+    margin-left: 0;
+  }
+  [data-strip] .mobile-settings[data-page='settings'] {
+    display: grid;
+    max-width: none;
+    grid-template-columns: calc(50vw - max(16px, var(--left)) - 22px) minmax(0, 1fr);
+    column-gap: 32px;
+    align-content: start;
+  }
+  [data-strip] .mobile .mobile-settings > h1 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-height: 480px) {
+  .mobile .mobile-settings > h1 { margin-bottom: 8px; }
+  .mobile-settings .setting-row { min-height: 62px; padding-block: 8px; }
+}

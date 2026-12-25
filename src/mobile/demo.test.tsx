@@ -25,6 +25,7 @@ Element.prototype.scrollIntoView = () => {}
 import { answerWithDrafts, computer, invoke, stream } from './computerMock'
 import { DEMO_REPLY, demoDevice } from './demo'
 import MobileApp from './MobileApp'
+import privacy from '../../site/src/privacy.tsx?raw'
 
 /** Every request that left the window for the network, by address. */
 const requests: string[] = []
@@ -114,6 +115,37 @@ describe('the demo', () => {
     expect(requests).toContain('m3dremote://localhost/api/v1/chats')
     // It walks the whole demo, which takes over 5 seconds on a loaded machine.
   }, 30_000)
+
+  it('reads the policy locally and leaves sample settings behind when pairing a Mac', async () => {
+    network(() => new Response('Not found', { status: 404 }))
+    answerWithDrafts({ paired_computer: null })
+    render(<MobileApp />)
+    const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
+    tap('Settings')
+    expect(screen.getByText('The demo sends nothing')).toBeTruthy()
+    tap('Privacy')
+    expect(screen.getByText('Nothing leaves the demo')).toBeTruthy()
+    expect(screen.queryByRole('switch')).toBeNull()
+    tap('Read privacy policy')
+    const words = (text: string) => text.replace(/\s+/g, ' ').trim()
+    const policy = privacy.split('</h1>')[1].split('</main>')[0]
+    const paragraphs = Array.from(policy.matchAll(/<(?:h2|p)>([\s\S]*?)<\/(?:h2|p)>/g), (match) => words(match[1]))
+    expect(Array.from(screen.getByRole('article').children, (el) => words(el.textContent!))).toEqual(paragraphs)
+    tap('Back')
+    tap('Back')
+    tap('Appearance')
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    tap('Back')
+    tap('Pair your Mac')
+    await screen.findByText('Show the pairing code')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(screen.queryByText('Leave demo')).toBeNull()
+    expect(requests).toEqual([])
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
+    expect(localStorage.length).toBe(0)
+  })
 
   it('keeps the name of a photo sent with no words', async () => {
     const demo = demoDevice()
