@@ -101,6 +101,17 @@ describe('ModelView', () => {
     expect(disposed).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps every corner of a solid block inside the small preview', async () => {
+    const block = new STLExporter().parse(new Mesh(new BoxGeometry()))
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(block)))
+    render(<ModelView url="block.stl" ext="stl" mobile={{ full: false, tools: () => null }} />)
+    await screen.findByRole('img')
+    const camera = cameras[cameras.length - 1]
+    camera.updateMatrixWorld()
+    const corners = [-0.5, 0.5].flatMap((x) => [0, 1].flatMap((y) => [-0.5, 0.5].map((z) => new Vector3(x, y, z).project(camera))))
+    expect(Math.max(...corners.flatMap(({ x, y }) => [Math.abs(x), Math.abs(y)]))).toBeLessThan(1)
+  })
+
   it('keeps a solid block inside the frame on reset and the camera outside it at the closest zoom', async () => {
     const block = new STLExporter().parse(new Mesh(new BoxGeometry()))
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(block)))

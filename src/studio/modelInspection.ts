@@ -83,13 +83,13 @@ export function inspect(
     update()
   }
 
-  // The preview's angle can crop a cube. Allow room for its diagonal in full screen,
-  // and keep the camera outside the sphere around it even at the closest zoom.
+  // The first angle can crop a cube, so leave room for its diagonal.
+  // In full screen the camera stays outside the sphere around it, even at the closest zoom.
   function present() {
     const size = shown.box.getSize(new Vector3())
     const span = Math.max(size.x, size.y, size.z)
     const radius = size.length() / 2
-    camera.zoom = full ? Math.min(1, (0.7 * span) / radius) : 1
+    camera.zoom = Math.min(1, (0.7 * span) / radius)
     controls.minDistance = full ? radius + span / 100 : 0
     controls.maxDistance = full ? span * 8 : Infinity
     camera.updateProjectionMatrix()
