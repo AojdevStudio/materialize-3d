@@ -16,7 +16,7 @@ export function sameFile(a: ModelFile, b: ModelFile | undefined) {
   return a.rel === b?.rel && a.modifiedMs === b.modifiedMs && a.size === b.size
 }
 
-function label(file: ModelFile, files: ModelFile[]) {
+function label(file: Pick<ModelFile, 'rel'>, files: Pick<ModelFile, 'rel'>[]) {
   const name = fileName(file.rel)
   return files.some((other) => other.rel !== file.rel && fileName(other.rel) === name) ? file.rel : name
 }
@@ -58,19 +58,23 @@ function FileSheet({ title, close, children }: { title: string; close: () => voi
   )
 }
 
-export function DesignFiles({ title, standing, banner, files, error, loading, reload, open, close }: {
+export function DesignFiles({ title, standing, banner, files, error, loading, gone, reload, open, close }: {
   title: string
   standing: ReactNode
   banner: ReactNode
   files: ModelFile[]
   error: string | null
   loading: boolean
+  /** The file the person picked that the computer no longer has. */
+  gone?: string
   reload: () => void
   open: (file: ModelFile) => void
   close: () => void
 }) {
   const away = useSession().link === 'offline'
   const now = Date.now()
+  // A file that is gone still counts for names, so one left with the same name does not pass for it.
+  const named = gone === undefined ? files : [...files, { rel: gone }]
   const group = (print: boolean) => {
     const rows = files.filter((file) => is3mf(file.rel) === print)
     if (!rows.length) return null
@@ -79,7 +83,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
         <h4>{print ? 'Print file' : 'Models'}</h4>
         {rows.map((file, i) => {
           const detail = `file-${print ? 'print' : 'model'}-${i}`
-          const name = label(file, files)
+          const name = label(file, named)
           return (
             <button type="button" className="ai-row" key={file.rel} aria-label={name} aria-describedby={detail} onClick={() => open(file)}>
               {print ? <PrintIcon /> : <ModelIcon />}
@@ -96,6 +100,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
       {banner}
       <h3>{title}</h3>
       {standing}
+      {gone !== undefined && <p role="status">{label({ rel: gone }, files)} is no longer on your Mac.</p>}
       {away ? <p role="status">{AWAY}</p> : error && <div role="alert">{error} <button type="button" className="mobile-link" onClick={reload}>Reload files</button></div>}
       {loading ? <p role="status">Loading the model files</p> : (
         <>

@@ -285,7 +285,11 @@ export default function ChatScreen({
       {paused ? 'Paused · your Mac needs you' : current ? `Working · ${stepWords[current.action].running.toLowerCase()}` : label}
     </div>
   )
-  const file = shownModel(files ?? [], chosenFile)
+  // A picked file that a later list no longer holds. No other takes its place until the list has said so.
+  const gone = files && chosenFile !== null && !files.some((f) => f.rel === chosenFile) ? chosenFile : undefined
+  const file = gone === undefined ? shownModel(files ?? [], chosenFile) : undefined
+  // The list opens by itself for that, but not over the design menu, where the person is choosing something else.
+  const listOpen = menu === 'files' || (gone !== undefined && typeof menu !== 'string')
   const url = file && fits(file)
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
     : undefined
@@ -376,7 +380,7 @@ export default function ChatScreen({
           </p>
         )}
         {file === undefined ? (
-          (filesError === null || !online) && <p className="preview-note"><ModelIcon /> {noModel}</p>
+          gone === undefined && (filesError === null || !online) && <p className="preview-note"><ModelIcon /> {noModel}</p>
         ) : (
           <div className="mobile-viewer">
             {url === undefined ? (
@@ -449,17 +453,21 @@ export default function ChatScreen({
         </Messages>
         <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />
       </div>
-      {menu === 'files' && (
+      {listOpen && (
         <DesignFiles title={chat.title} standing={line} banner={demoBanner} files={files ?? []} error={filesError}
-          loading={online && !filesError && listing?.reload !== reloads}
-          reload={reload} close={() => setMenu(null)} open={(next) => {
+          loading={online && !filesError && listing?.reload !== reloads} gone={gone}
+          reload={reload} close={() => {
+            setMenu(null)
+            // Told that the pick is gone, the person goes back to the model the chat shows by itself.
+            if (gone !== undefined) setChosenFile(null)
+          }} open={(next) => {
             setChosenFile(next.rel)
             setMenu(null)
             setPresentation('full')
             opener.current = close.current
           }} />
       )}
-      {changed && <FileProblem {...recovery} />}
+      {changed && !listOpen && <FileProblem {...recovery} />}
       {!changed && file && !url && (sharing || (full && !menu)) && <FileProblem large {...recovery} />}
       {sharing && !changed && url && !load && (
         <LoadForShare file={sharing} files={files ?? []} wait={wait && WAIT[wait]} load={() => setRequested(sharing)} close={() => setMenu(null)} choose={choose} />
