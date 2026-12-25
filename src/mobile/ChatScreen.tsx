@@ -7,7 +7,7 @@ import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
 import { merge } from '../studio/chatView'
 import { buildChat } from '../studio/transcript'
-import { standingLine } from './designs'
+import { standingLine, standingOf } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
@@ -101,7 +101,8 @@ export default function ChatScreen({
   const kept = useSyncExternalStore(sender.subscribe, sender.saved)
   const [view, setView] = useState<SavedChat | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [files, setFiles] = useState<ModelFile[]>([])
+  /** Null until the computer says which files the chat has. */
+  const [files, setFiles] = useState<ModelFile[] | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
   const [names, setNames] = useState<NamedModel[]>()
   const [models, setModels] = useState<ModelOption[]>([])
@@ -110,6 +111,7 @@ export default function ChatScreen({
   const full = presentation === 'full'
   const viewButton = useRef<HTMLButtonElement>(null)
   const back = useRef<HTMLButtonElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!full) return
     const escape = (event: KeyboardEvent) => {
@@ -199,11 +201,14 @@ export default function ChatScreen({
 
   const items = useMemo(() => buildChat(view?.entries ?? [], view === null || running, view?.handoffs ?? []), [view, running])
   const standing = standingLine(chat.status, link === 'connected')
-  const file = shownModel(files, chosenFile)
+  const file = shownModel(files ?? [], chosenFile)
   const url = file && fits(file)
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
     : undefined
   const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || requested === url)
+  const hasModel = chat.status.parts > 0 || chat.status.printFiles > 0
+  const waiting = link === 'offline' ? 'The model shows when your computer is back.' : 'Loading the model'
+  const noModel = files === null && hasModel ? waiting : 'No model in this chat yet.'
   const editable = outbox.kind === 'draft'
   const message = outbox.kind === 'loading' || outbox.kind === 'broken' ? null : outbox.message
   const shownLink = linkLine(link, kept)
@@ -220,13 +225,13 @@ export default function ChatScreen({
       <div className="mobile-standing" inert={full}>
         <div className="design-standing" data-tone={standing.tone}>
           {standingIcons[standing.icon]}
-          {standing.icon === 'model' ? standing.text : standing.label}
+          {standingOf(chat.status) === 'made' ? standing.text : standing.label}
         </div>
         {link !== 'connected' && <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>}
       </div>
       <div className="mobile-model-pane" role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? chat.title : undefined}>
         {full && (
-          <button type="button" className="mobile-close" aria-label="Close" autoFocus onClick={() => setPresentation('preview')}>
+          <button ref={close} type="button" className="mobile-close" aria-label="Close" autoFocus onClick={() => setPresentation('preview')}>
             <CloseIcon />
           </button>
         )}
@@ -240,7 +245,7 @@ export default function ChatScreen({
           </p>
         )}
         {file === undefined ? (
-          filesError === null && <p className="preview-note"><ModelIcon /> No model in this chat yet.</p>
+          filesError === null && <p className="preview-note"><ModelIcon /> {noModel}</p>
         ) : (
           <div className="mobile-viewer">
             {url === undefined ? (
@@ -253,13 +258,18 @@ export default function ChatScreen({
             ) : (
               <div className="mobile-model-note">
                 <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>
-                <button type="button" className="mobile-link" onClick={() => setRequested(url)}>Load the model</button>
+                <button type="button" className="mobile-link" onClick={() => {
+                  setRequested(url)
+                  // This button goes away, so the focus moves to one that stays.
+                  const target = close.current ?? viewButton.current
+                  target?.focus()
+                }}>Load the model</button>
               </div>
             )}
             {full ? (
               <>
                 <div className="mobile-file">
-                  {files.map((f) => (
+                  {files?.map((f) => (
                     <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
                       {f.rel}
                     </button>

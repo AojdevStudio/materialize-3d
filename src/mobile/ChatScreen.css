@@ -64,6 +64,7 @@
 }
 
 .mobile-standing .mobile-icon,
+.mobile-model-pane > .preview-note .mobile-icon,
 .mobile-expand .mobile-icon {
   flex: none;
   width: 17px;
@@ -302,6 +303,24 @@
 .mobile-chat .mobile-model-pane[role='dialog'] > .mobile-error {
   margin: 0;
   padding: calc(var(--top) + 64px) calc(var(--file-right) + 16px) 64px calc(var(--left) + 16px);
+}
+
+.mobile-model-pane[role='dialog'] .model-view .preview-note {
+  padding-block: 0;
+}
+
+/* Below a failed file read, the viewer starts under the row of files, so its own words need no room for that row. */
+.mobile-chat .mobile-model-pane[role='dialog'] > .mobile-error {
+  max-height: 60%;
+  padding-bottom: 8px;
+}
+
+.mobile-model-pane[role='dialog'] > .mobile-error + .mobile-viewer .mobile-model-note {
+  padding-block: 0 calc(var(--bottom) + 8px);
+}
+
+.mobile-model-pane[role='dialog'] > .mobile-error + .mobile-viewer .model-view .preview-note {
+  top: 0;
 }
 
 @media (orientation: landscape) and (min-height: 600px) {

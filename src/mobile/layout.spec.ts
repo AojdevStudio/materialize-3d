@@ -81,6 +81,8 @@ type Setup = {
   draft: DeviceDraft
   files?: ModelFile[]
   filesFail?: boolean
+  /** The computer never answers which files the chat has. */
+  filesWait?: boolean
   modelFailsOnce?: boolean
   holdList?: boolean
 }
@@ -150,6 +152,7 @@ function fakeDevice(setup: Setup) {
         setup.holdList = false
         resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
       },
+      m3dFailFiles: () => (setup.filesFail = true),
       m3dOffline: () => tell({ kind: 'offline', detail: 'Disconnected' }),
     })
   })
@@ -160,6 +163,7 @@ function fakeDevice(setup: Setup) {
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
     if (setup.holdList && path === '/api/v1/chats') return held
+    if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
     if (path.includes('/files/')) {
       if (setup.modelFailsOnce) {
@@ -1391,6 +1395,7 @@ for (const size of [phone, sizes[3]]) {
     expect(await downloads(page)).toEqual([])
     await tapInPlace(page, load)
     await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+    await expect(closeModel(page), 'the button is gone, so Close takes the focus').toBeFocused()
     await tapInPlace(page, closeModel(page))
     await expect(load).toHaveCount(0)
     await tapInPlace(page, viewModel(page))
@@ -1432,4 +1437,45 @@ test('the preview retries a failed model without leaving the transcript', async 
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
   expect(await downloads(page)).toHaveLength(2)
   expect(await onScreen(page.getByTestId('messages').locator('.msg-agent').last())).toMatchObject(onScreenNow)
+})
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: in full screen, a failed file read leaves room for what the model's place says`, async ({ page }) => {
+    const cases: [Partial<Setup>, string, string][] = [
+      [{ files: [plate], modelFailsOnce: true }, 'Could not show this model. The file changed.', 'Try again'],
+      [{ files: [{ ...plate, size: plate.size + 1 }] }, 'plate.stl · 10.1 MB', 'Load the model'],
+      [{ files: [{ ...plate, size: 100 * 1024 * 1024 }] }, 'plate.stl is too large to show on this device', 'Try again'],
+    ]
+    for (const [more, words, action] of cases) {
+      await page.goto('about:blank')
+      await open(page, size, { ...more, draft: noPhoto })
+      await openChat(page)
+      await tapInPlace(page, viewModel(page))
+      const viewer = page.locator('.mobile-viewer')
+      await expect(viewer.getByText(words)).toBeVisible()
+      // The computer's next answer makes the app read the files again, and that read fails.
+      await page.evaluate((project) => {
+        const fake = window as unknown as { m3dFailFiles(): void; m3dReply(project: string, text: string): void }
+        fake.m3dFailFiles()
+        fake.m3dReply(project, 'The bracket is thicker.')
+      }, chats[0].id)
+      const failed = page.getByText('The model files did not load.')
+      await expect(failed).toBeVisible()
+      for (const target of [failed.getByRole('button', { name: 'Try again' }), viewer.getByText(words), viewer.getByRole('button', { name: action })]) {
+        expect(await onScreen(target), words).toMatchObject(onScreenNow)
+      }
+      const cut = await viewer.locator('.mobile-model-note, .preview-note').evaluate((el) => el.scrollHeight - el.clientHeight)
+      expect(cut, `${words} fits with no scroll`).toBe(0)
+      expect(await outOfReach(page, size), words).toEqual([])
+    }
+  })
+}
+
+test('a design with a model never says it has none while its files are not known', async ({ page }) => {
+  await open(page, phone, { chats: made, filesWait: true })
+  await openChat(page)
+  await expect(page.getByText('Loading the model', { exact: true })).toBeVisible()
+  await expect(page.getByText('No model in this chat yet.')).toHaveCount(0)
+  await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
+  await expect(page.getByText('The model shows when your computer is back.')).toBeVisible()
 })
