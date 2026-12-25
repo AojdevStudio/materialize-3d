@@ -287,7 +287,9 @@ for (const size of sizes) {
       const refresh = page.getByRole('button', { name: /^Refresh/ })
       const sidebar = size.tablet && !size.clock
       const strip = size.safe && Math.max(size.safe.left, size.safe.right) >= 72
-      for (const button of [designs, settings, refresh]) {
+      const library = nav.getByRole('button', { name: 'Library' })
+      await expect(library).toHaveCount(1)
+      for (const button of [designs, library, settings, refresh]) {
         expect(await onScreen(button)).toMatchObject(onScreenNow)
         const box = (await button.boundingBox())!
         expect(Math.min(box.height, box.width)).toBeGreaterThanOrEqual(44)
@@ -302,7 +304,7 @@ for (const size of sizes) {
           expect(box.y).toBeGreaterThan(size.height - 120)
         }
       }
-      await expect(nav.getByRole('button')).toHaveCount(sidebar ? 6 : 2)
+      await expect(nav.getByRole('button')).toHaveCount(sidebar ? 7 : 3)
       if (sidebar) {
         await expect(nav.getByText('Materialize 3D')).toBeVisible()
         await expect(nav.getByText('Mac connected')).toBeVisible()

@@ -175,9 +175,11 @@ function Pair({ step, error, onScan, onPicture, onDemo }: { step: PairStep; erro
   )
 }
 
+const tabScreens: Record<Navigation['tab'], UsageScreen | null> = { designs: 'chats', library: null, settings: 'settings' }
+
 /**
- * The paired computer's screens: its chat list, one chat, or Settings. `PairedComputer` owns what they show and every
- * write. Only a real pairing tracks usage data. The demo never does, and it never asks.
+ * `PairedComputer` owns what the tabs and open design show and every write. Only a real pairing tracks usage data.
+ * The demo never does, and it never asks.
  */
 function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; demo: boolean; sidebar: boolean; onForgot: () => void }) {
   // Each message the computer took is one event, counted where the computer takes it, not from a render.
@@ -190,7 +192,7 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
   const { chats, link, sends, reconnects, held, error, forgetError } = view
   const [nav, setNav] = useState<Navigation>({ tab: 'designs', open: null })
   const open = chats?.find((chat) => chat.id === nav.open)
-  const shown: UsageScreen = nav.tab === 'settings' ? 'settings' : open ? 'chat' : 'chats'
+  const shown: UsageScreen | null = open ? 'chat' : tabScreens[nav.tab]
   const listTitle = useRef<HTMLHeadingElement>(null)
   const consent = useConsent(analytics)
   useEffect(() => paired.watch(), [paired])
@@ -221,17 +223,18 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
   )
 
   useEffect(() => {
-    if (!demo) analytics.track({ name: 'screen_viewed', screen: shown })
+    if (!demo && shown) analytics.track({ name: 'screen_viewed', screen: shown })
   }, [demo, shown])
 
   const chat = open && (
     <SessionContext.Provider value={session}>
       <ChatScreen
         chat={open}
+        initialTab={nav.tab === 'library' ? 'model' : 'chat'}
         writing={held}
         confirmed={paired.confirmed}
         onPick={(change) => paired.pick(open.id, change)}
-        onBack={() => setNav({ tab: 'designs', open: null })}
+        onBack={() => setNav({ tab: nav.tab, open: null })}
       />
       {error && (
         <p className="mobile-error" role="alert">
@@ -255,7 +258,7 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
         inert={asking}
         title={listTitle}
         onTab={(tab) => setNav({ tab, open: null })}
-        onOpen={(id) => !paired.forgetting() && setNav({ tab: 'designs', open: id })}
+        onOpen={(id) => !paired.forgetting() && setNav({ tab: nav.tab === 'settings' ? 'designs' : nav.tab, open: id })}
         refresh={paired.retry}
       >
         {nav.tab === 'settings' && (

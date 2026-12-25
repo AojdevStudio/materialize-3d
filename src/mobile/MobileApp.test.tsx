@@ -126,7 +126,7 @@ describe('MobileApp', () => {
     expect(screen.getByRole('heading', { name: 'Designs' })).toBeTruthy()
     expect(invoke).toHaveBeenCalledWith('pair', { link, device: 'iPhone' })
     const nav = screen.getByRole('navigation')
-    expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual(['Designs', 'Settings'])
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual(['Designs', 'Library', 'Settings'])
     expect(within(nav).getByText('Designs').closest('button')?.getAttribute('aria-current')).toBe('page')
     expect(screen.getByText('Start new designs on your Mac')).toBeTruthy()
     expect(screen.getByText('For now, designs start on your Mac. They show up here, and you can reply from this iPhone.')).toBeTruthy()

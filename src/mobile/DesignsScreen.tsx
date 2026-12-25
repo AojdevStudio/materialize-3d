@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import type { MobileChat } from '../../sidecar/src/protocol'
 import { standingLine, standings, when, type Standing } from './designs'
-import { matches, shown } from './find'
+import { libraryViews, matches, shown, type LibraryView } from './find'
+import LibraryScreen from './LibraryScreen'
 import {
   BackIcon, CheckIcon, CloseIcon, DesignsIcon, FilterIcon, ListIcon, MacIcon, ModelIcon, NextIcon, RefreshIcon, SearchIcon, SettingsIcon, standingIcons,
 } from './icons'
@@ -10,6 +11,7 @@ import type { PairedView } from './paired'
 
 const tabs = [
   { id: 'designs', label: 'Designs', Icon: DesignsIcon },
+  { id: 'library', label: 'Library', Icon: ModelIcon },
   { id: 'settings', label: 'Settings', Icon: SettingsIcon },
 ] as const
 
@@ -32,12 +34,13 @@ type Props = {
 function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: boolean; now?: number; onOpen: Props['onOpen'] }) {
   const line = standingLine(chat.status, online)
   const recent = now === undefined
+  const id = useId()
   return (
     <button
       type="button"
       className="design-row"
-      aria-labelledby={recent ? undefined : `design-${chat.id}`}
-      aria-describedby={recent ? undefined : `standing-${chat.id} time-${chat.id}`}
+      aria-labelledby={recent ? undefined : `design-${id}`}
+      aria-describedby={recent ? undefined : `standing-${id} time-${id}`}
       onClick={() => onOpen(chat.id)}
     >
       <span className="design-tile" role="img" aria-label={chat.title} aria-hidden={recent}>
@@ -45,10 +48,10 @@ function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: bo
       </span>
       <span className="design-copy">
         <span className="design-title">
-          <strong id={recent ? undefined : `design-${chat.id}`}>{chat.title}</strong>
-          {!recent && <span id={`time-${chat.id}`}>{when(chat.status.lastMs, now)}</span>}
+          <strong id={recent ? undefined : `design-${id}`}>{chat.title}</strong>
+          {!recent && <span id={`time-${id}`}>{when(chat.status.lastMs, now)}</span>}
         </span>
-        <span id={recent ? undefined : `standing-${chat.id}`} className="design-standing" data-tone={line.tone}>
+        <span id={recent ? undefined : `standing-${id}`} className="design-standing" data-tone={line.tone}>
           {!recent && standingIcons[line.icon]}
           {recent ? line.label : line.text}
         </span>
@@ -68,8 +71,6 @@ function Loading() {
     </>
   )
 }
-
-type Page = { kind: 'all' } | { kind: 'standing'; standing: Standing } | { kind: 'search'; query: string }
 
 type Rows = Pick<Props, 'onOpen'> & { chats: MobileChat[]; online: boolean; now: number }
 
@@ -187,15 +188,46 @@ const noDesigns: Record<Standing, string> = {
   empty: 'No designs are waiting for a model right now.',
 }
 
-/** Only a successful read can say that the Mac has no designs. */
-function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: Pick<Props, 'view' | 'refresh' | 'onOpen'> & {
-  now: number
-  standing: Standing | null
-  filter: ReactNode
-  showAll: () => void
+function Browse({ heading, failure, children, onSearch, ...rows }: Rows & {
+  heading: ReactNode
+  /** Why the list on screen was not read again. A search shows it, since it takes the page's place. */
+  failure: ReactNode
+  children: ReactNode
+  onSearch?: () => void
 }) {
+  const [query, setQuery] = useState<string | null>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const searching = query !== null
+  useEffect(() => {
+    if (searching) return () => opener.current?.focus()
+  }, [searching])
+  // With no designs there is nothing to find, so the next one is not met by an old search.
+  if (query !== null && !rows.chats.length) setQuery(null)
+  if (query !== null && rows.chats.length) {
+    return <Search {...rows} query={query} change={setQuery} back={() => setQuery(null)} failure={failure} />
+  }
+  const search = () => {
+    onSearch?.()
+    setQuery('')
+  }
+  return (
+    <>
+      <div className="design-heading">
+        {heading}
+        {!!rows.chats.length && (
+          <button ref={opener} type="button" aria-label="Search designs" onClick={search}>
+            <SearchIcon />
+          </button>
+        )}
+      </div>
+      {children}
+    </>
+  )
+}
+
+/** Only a successful read can say that the Mac has no designs. */
+function DesignRead({ view, refresh, children }: Pick<Props, 'view' | 'refresh' | 'children'>) {
   const { chats, link, error, reading } = view
-  const offline = link === 'offline'
   if (!chats?.length) {
     // Said offline too: a Mac that refuses this device is not one to wake.
     if (error)
@@ -207,8 +239,24 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
           <button type="button" className="mobile-primary" onClick={refresh}>Load again</button>
         </div>
       )
-    if (offline) return null
+    if (link === 'offline') return null
     if (chats === null || reading) return <Loading />
+  }
+  return (
+    <>
+      <ListError error={error} refresh={refresh} />
+      {children}
+    </>
+  )
+}
+
+function DesignList({ chats, online, now, onOpen, standing, filter, showAll, offline }: Rows & {
+  standing: Standing | null
+  filter: ReactNode
+  showAll: () => void
+  offline: boolean
+}) {
+  if (!chats.length) {
     return (
       <div className="design-state">
         <ModelIcon />
@@ -220,7 +268,6 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
   const results = shown(chats, standing)
   return (
     <>
-      <ListError error={error} refresh={refresh} />
       {!standing && !offline && (
         <div className="design-card">
           <h2>Start new designs on your Mac</h2>
@@ -238,7 +285,7 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
         ) : <h2>{offline ? 'As your Mac left them' : 'Recent designs'}</h2>}
         {filter}
       </div>
-      {standing && !results.length ? <p>{noDesigns[standing]}</p> : <DesignRows chats={results} now={now} online={link === 'connected'} onOpen={onOpen} />}
+      {standing && !results.length ? <p>{noDesigns[standing]}</p> : <DesignRows chats={results} now={now} online={online} onOpen={onOpen} />}
       {standing && <button type="button" className="mobile-link design-all" onClick={showAll}>Show all designs</button>}
     </>
   )
@@ -247,10 +294,10 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
 /** Keep the list mounted under Settings so the browser holds its scroll position. */
 export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
   const { chats, link, reading, readMs, error, forgetError } = view
-  const [page, setPage] = useState<Page>({ kind: 'all' })
+  const [standing, setStanding] = useState<Standing | null>(null)
+  const [library, setLibrary] = useState<LibraryView>(libraryViews[0])
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  const opener = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const tick = () => setNow(Date.now())
@@ -264,19 +311,13 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
     }
   }, [])
   const offline = link === 'offline'
-  const canFind = !!chats?.length
-  // With no designs there is nothing to find, so the next one is not met by an old search or filter.
-  if (!canFind && page.kind !== 'all') setPage({ kind: 'all' })
-  if (!canFind && choosing) setChoosing(false)
-  const standing = page.kind === 'standing' ? page.standing : null
-  const showAll = () => setPage({ kind: 'all' })
+  // With no designs there is nothing to find, so the next one is not met by an old filter.
+  if (!chats?.length && standing !== null) setStanding(null)
+  if (!chats?.length && choosing) setChoosing(false)
+  const showAll = () => setStanding(null)
   useEffect(() => {
     if (choosing) return () => trigger.current?.focus()
   }, [choosing])
-  const searching = page.kind === 'search'
-  useEffect(() => {
-    if (searching) return () => opener.current?.focus()
-  }, [searching])
   const age = readMs === null ? null : when(readMs, now)
   const elapsed = age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age
   const connection = !demo && (
@@ -284,6 +325,15 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
       <MacIcon />
       {offline ? (elapsed ? `Mac offline · Last seen ${elapsed}` : 'Mac offline') : link === 'connected' ? 'Mac connected' : 'Connecting'}
     </span>
+  )
+  const rows = { chats: chats ?? [], online: link === 'connected', now, onOpen, failure: <ListError error={error} refresh={refresh} /> }
+  const offlineCard = offline && (
+    <div className="design-card">
+      <p>Wake your Mac and open Materialize 3D. You can still write replies here.</p>
+      <button type="button" className="mobile-link" aria-label="Check again" onClick={refresh}>
+        <RefreshIcon />{reading ? 'Checking' : 'Check again'}
+      </button>
+    </div>
   )
   return (
     <div inert={inert} className={sidebar ? 'designs-shell with-sidebar' : 'designs-shell'}>
@@ -310,69 +360,60 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
         )}
       </nav>
       <section className="mobile-chats" hidden={tab !== 'designs'}>
-        {page.kind === 'search' && chats?.length ? (
-          <Search
-            chats={chats}
-            online={link === 'connected'}
-            now={now}
-            onOpen={onOpen}
-            query={page.query}
-            change={(query) => setPage({ kind: 'search', query })}
-            back={showAll}
-            failure={<ListError error={error} refresh={refresh} />}
-          />
-        ) : (
-          <>
-            <div className="design-heading">
-              <h1 ref={title} tabIndex={-1}>Designs</h1>
-              {canFind && (
-                <button ref={opener} type="button" aria-label="Search designs" onClick={() => setPage({ kind: 'search', query: '' })}>
-                  <SearchIcon />
-                </button>
-              )}
-            </div>
-            <div className="design-sync">
-              {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
-              {(!sidebar || offline) && connection}
-              {!offline && (
-                <button type="button" className="mobile-link" aria-label="Refresh" aria-describedby="design-read" onClick={refresh}>
-                  <RefreshIcon />
-                  <span id="design-read">{reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}</span>
-                </button>
-              )}
-            </div>
-            {offline && (
-              <div className="design-card">
-                <p>Wake your Mac and open Materialize 3D. You can still write replies here.</p>
-                <button type="button" className="mobile-link" aria-label="Check again" onClick={refresh}>
-                  <RefreshIcon />{reading ? 'Checking' : 'Check again'}
-                </button>
-              </div>
+        <Browse {...rows} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll}>
+          <div className="design-sync">
+            {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
+            {(!sidebar || offline) && connection}
+            {!offline && (
+              <button type="button" className="mobile-link" aria-label="Refresh" aria-describedby="design-read" onClick={refresh}>
+                <RefreshIcon />
+                <span id="design-read">{reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}</span>
+              </button>
             )}
-            {forgetError && tab === 'designs' && <p className="mobile-error" role="alert">{forgetError}</p>}
+          </div>
+          {offlineCard}
+          {forgetError && tab === 'designs' && <p className="mobile-error" role="alert">{forgetError}</p>}
+          <DesignRead view={view} refresh={refresh}>
             <DesignList
-              view={view}
-              refresh={refresh}
-              now={now}
-              onOpen={onOpen}
+              {...rows}
+              offline={offline}
               standing={standing}
               showAll={showAll}
-              filter={canFind && (
+              filter={
                 <button ref={trigger} type="button" className="design-filter-open" aria-label="Filter designs" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
                   {/* Beside a filter and its count a phone has room for one word. */}
                   <FilterIcon /> {standing ? 'Filter' : 'Filter designs'}
                 </button>
-              )}
+              }
             />
-          </>
-        )}
+          </DesignRead>
+        </Browse>
       </section>
+      {tab === 'library' && (
+        <section className="mobile-chats mobile-library" aria-label="Library">
+          <Browse {...rows} heading={<h1>Library</h1>}>
+            <p className="library-intro">Models from all your designs</p>
+            {offline && connection}
+            {offlineCard}
+            <DesignRead view={view} refresh={refresh}>
+              <LibraryScreen
+                chats={rows.chats}
+                online={rows.online}
+                choice={library}
+                choose={setLibrary}
+                onOpen={onOpen}
+                onDesigns={() => onTab('designs')}
+              />
+            </DesignRead>
+          </Browse>
+        </section>
+      )}
       {choosing && (
         <FilterSheet
           standing={standing}
           close={() => setChoosing(false)}
           apply={(choice) => {
-            setPage(choice ? { kind: 'standing', standing: choice } : { kind: 'all' })
+            setStanding(choice)
             setChoosing(false)
           }}
         />

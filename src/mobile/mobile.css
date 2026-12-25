@@ -104,7 +104,7 @@ body,
   padding: 8px 0;
 }
 
-/* The list and Settings scroll separately. The destinations stay outside both scroll boxes. */
+/* The destinations stay outside each tab's scroll box. */
 .designs-shell {
   flex: 1;
   min-height: 0;
@@ -281,7 +281,7 @@ body,
   background: var(--s-soft);
 }
 
-.designs-shell .design-row .design-tile .mobile-icon {
+.designs-shell .design-tile .mobile-icon {
   width: 54%;
   height: 54%;
   stroke-width: 1.1;
@@ -523,6 +523,7 @@ body,
   font-weight: 600;
 }
 
+.library-views input,
 .design-filter input {
   position: absolute;
   inset: 0;
@@ -537,6 +538,7 @@ body,
   color: var(--s-accent);
 }
 
+.library-views label:has(:focus-visible),
 .design-filter label:has(:focus-visible) {
   outline: 2px solid var(--s-accent);
 }
@@ -607,6 +609,84 @@ body,
 
 .design-loading span::after {
   width: min(30vw, 180px);
+}
+
+.library-intro {
+  color: var(--s-muted);
+  margin: 10px 0 24px;
+}
+
+.library-views {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 26rem;
+  margin-bottom: 28px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--s-soft);
+}
+
+.library-views label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 4px;
+  border-radius: 10px;
+  color: var(--s-muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.library-views label:has(:checked) {
+  background: var(--s-raised);
+  color: var(--s-text);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+}
+
+[data-theme='dark'] .library-views label:has(:checked) {
+  background: color-mix(in srgb, var(--s-text) 20%, var(--s-soft));
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(158px, 45%), 1fr));
+  gap: 30px 14px;
+}
+
+.library-grid button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+.library-grid .design-tile {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 20px;
+  margin-bottom: 12px;
+}
+
+.library-grid button:active .design-tile {
+  background: var(--s-line);
+}
+
+.mobile-library .design-state > .mobile-icon {
+  color: var(--s-muted);
+}
+
+.mobile-library .design-state button {
+  margin-top: min(12vh, 100px);
+  font-weight: 600;
+}
+
+.library-grid strong {
+  font-weight: 600;
+  font-size: 1.0625rem;
 }
 
 .with-sidebar {
@@ -728,6 +808,9 @@ body,
 
 .mobile-back {
   display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
   padding: 8px;
   border: 0;
   background: none;
@@ -1177,6 +1260,25 @@ body,
   }
 }
 
+/* On an upright Duo the grid scrolls below the fold. Keep room for the bar and the grid's edge padding. */
+@media (min-width: 600px) and (max-width: 743px) and (min-height: 600px) and (max-height: 1000px) and (orientation: portrait) {
+  .mobile-library:has(.library-views) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile-library .library-views {
+    margin-top: auto;
+  }
+
+  .mobile-library .library-views + :is(.library-grid, .design-state) {
+    margin-block: 0;
+    flex: 0 1 calc(50vh - var(--bottom) - 57px - 36px);
+    overflow-y: auto;
+    align-content: start;
+  }
+}
+
 /* A Duo on its side keeps each row and each Settings section on one side of the hinge. */
 @media (min-width: 900px) and (min-height: 600px) {
   [data-strip] .mobile-chats ul,
@@ -1185,6 +1287,14 @@ body,
     grid-template-columns: calc(50vw - max(16px, var(--left)) - 22px) minmax(0, 1fr);
     column-gap: 32px;
     align-content: start;
+  }
+
+  /* Leave the width of the clock strip on both sides so the middle gap sits on the fold. */
+  [data-strip] .mobile-chats .library-grid {
+    margin-left: max(0px, var(--right) - 16px);
+    margin-right: max(0px, var(--left) - 16px);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 16px;
   }
 
   [data-strip] .design-state {
