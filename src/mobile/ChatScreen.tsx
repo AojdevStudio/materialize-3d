@@ -5,7 +5,7 @@ import { ChatView } from '../studio/Chat'
 import { ComputerModelNames } from '../studio/ModelName'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
-import { openChat } from '../studio/openChat'
+import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
 import { standingLine, standingOf } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
@@ -152,9 +152,10 @@ export default function ChatScreen({
   if (idleAt !== null && idleAt !== ended) setEnded(idleAt)
   const [tries, setTries] = useState(0)
 
-  // The chat is read whole each time the link comes up, since its changes while the link was down were not heard, and
-  // after each message the computer took from this device. News heard meanwhile waits for that read, as on the desktop
-  // (`openChat`), so a turn never shows without the ones before it. The last read stays on screen until then.
+  // The chat is read whole each time the link comes up, since its changes while the link was down were not heard. News
+  // heard meanwhile waits for that read, as on the desktop (`openChat`), so a turn never shows without the ones before
+  // it. The last read stays on screen until then.
+  const live = useRef<OpenChat | null>(null)
   useEffect(() => {
     if (link !== 'connected') return
     let landed = false
@@ -177,11 +178,23 @@ export default function ChatScreen({
     })
     const unheard = listen(opened.heard)
     opened.open(chat.id)
+    live.current = opened
     return () => {
+      live.current = null
       unheard()
       opened.close()
     }
-  }, [chat.id, link, sends, reconnects, tries, listen, sender])
+  }, [chat.id, link, reconnects, listen, sender])
+
+  // The link stays up through a send, so no news is missed and none waits. One more read brings the message sooner, and
+  // in the demo, which has no news, it is the only word of it. If it fails, the news still tells.
+  const readFor = useRef(sends)
+  useEffect(() => {
+    if (readFor.current === sends) return
+    readFor.current = sends
+    const opened = live.current
+    if (opened !== null) remoteJson<MobileChatView>(chatPath(chat.id)).then(opened.heard, () => {})
+  }, [chat.id, sends])
 
   // The models both roles offer load apart from the chat and its files, so one failing leaves the others on screen.
   useEffect(() => {
@@ -216,7 +229,9 @@ export default function ChatScreen({
     }
   }, [chat.id, link, sends, reconnects, tries, ended])
 
-  const items = useMemo(() => buildChat(view?.entries ?? [], view === null || running, view?.handoffs ?? []), [view, running])
+  // The screen says a turn runs or ended only as the chat it shows does. `running` can know of news that still waits.
+  const working = view === null || view.running
+  const items = useMemo(() => buildChat(view?.entries ?? [], working, view?.handoffs ?? []), [view, working])
   const standing = standingLine(chat.status, link === 'connected')
   const file = shownModel(files ?? [], chosenFile)
   const url = file && fits(file)
@@ -306,12 +321,15 @@ export default function ChatScreen({
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
-          <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>
+          <button type="button" className="mobile-link" onClick={() => {
+            if (live.current?.reopen()) setError(null)
+            setTries((n) => n + 1)
+          }}>
             Try again
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={full} keepPlace onError={setError} />
+        <ChatView items={items} running={view !== null && working} startedMs={view?.turn?.startedMs} hidden={full} keepPlace onError={setError} />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
             {outbox.detail}{' '}
