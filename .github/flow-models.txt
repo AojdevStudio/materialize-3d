@@ -77,6 +77,8 @@ Fails: src/mobile/flow/DesignRowTrustAnswer.cfg
 Fails: src/mobile/flow/DesignRowEventOnly.cfg
 Fails: src/mobile/flow/DesignRowForgetFailure.cfg
 Fails: src/mobile/flow/DesignRowSkipUnlisted.cfg
+Fails: src/mobile/flow/DesignRowAnyOrder.cfg
+Fails: src/mobile/flow/DesignRowDropLate.cfg
 
 # The usage data answer across launches: a full storage quota makes posthog-js keep it in memory, and Don't share must hold through every later launch until Share (src/analytics/analytics.ts).
 Model: src/analytics/flow/ConsentRestart.tla

@@ -25,6 +25,8 @@ it('knows letters that differ only by case, and keeps apart letters that a mark 
   expect(matches('ΟΣ', 'οσ')).toBe(true)
   expect(matches('Λόγος', 'ΛΟΓΟΣ')).toBe(true)
   expect(matches('Straße', 'STRASSE')).toBe(true)
+  expect(matches('Straße', 'STRAẞE')).toBe(true)
+  expect(matches('STRAẞE', 'straße')).toBe(true)
   expect(matches('バッグ', 'パック')).toBe(false)
   expect(matches('バッグ', 'バッ')).toBe(true)
   expect(matches('Чайник', 'чаиник')).toBe(false)

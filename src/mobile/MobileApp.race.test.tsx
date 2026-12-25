@@ -182,7 +182,7 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
             return
           case 'screen': {
             // Designs here is the chat's back button, never the selected tab.
-            const refresh = /^(Refresh|Check again)$/
+            const refresh = /^(Refresh|Check)/
             const button = screen.queryByRole('button', { name: step.to === 'Refresh' ? refresh : step.to, current: false })
             if (button === null) return
             epochs.screen += 1
