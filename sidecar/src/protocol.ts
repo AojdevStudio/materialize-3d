@@ -180,6 +180,8 @@ export type Waiting =
  */
 export type Turn = {
   requestId: string
+  /** Identifies one run, including a retry. Earlier versions saved only the message's requestId. */
+  work?: string
   model: ModelChoice
   helper?: ModelChoice | null
   engine?: Engine
@@ -201,6 +203,7 @@ export type ChatView = {
   running: boolean
   waiting: Waiting | null
   turn: Turn | null
+  work: string | null
   /** The turn's helper calls that still run. */
   handoffs: HandoffProgress[]
   seq: number
@@ -293,7 +296,15 @@ export const MOBILE_PORT = 47380
 export type PairedDevice = { id: string; name: string; pairedMs: number }
 
 /** This computer as a paired device knows it. */
-export type Computer = { id: string; name: string; version: string }
+export type Computer = { id: string; name: string; version: string; requests?: string[] }
+
+const REQUESTS = ['new/draft', 'new/send', 'stop', 'retry', 'printed', 'preview', 'photos'] as const
+export type PhoneRequest = (typeof REQUESTS)[number]
+
+/** Older computers omit requests. A newer one can offer more than this phone knows. */
+export function readRequests({ requests }: { requests?: unknown }): PhoneRequest[] {
+  return Array.isArray(requests) ? requests.filter((name): name is PhoneRequest => REQUESTS.includes(name)) : []
+}
 
 /**
  * Where pairing a phone stands. `ready` shows a QR image of `url`, whose code works once until `expiresMs`. `setup`
