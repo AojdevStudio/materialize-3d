@@ -26,6 +26,8 @@
   background: var(--s-bg);
   color: var(--s-text);
   border: 0;
+  /* In dark, the panel and the page are both black. */
+  box-shadow: 0 0 0 1px var(--s-line);
   overflow-wrap: anywhere;
 }
 
