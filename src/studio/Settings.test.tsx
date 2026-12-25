@@ -150,7 +150,7 @@ describe('settings', () => {
     expect(nav.getByRole('button', { name: 'Agents and models' }).getAttribute('aria-current')).toBe('page')
     expect(screen.queryByText(/Agent tools/)).toBeNull()
     expect(screen.queryByTestId('start-screen')).toBeNull()
-  })
+  }, 20_000)
 
   it('shows each sign-in, and a missing one is fixed in setup, which Back leaves for Settings', async () => {
     mockApp()

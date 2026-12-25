@@ -2,6 +2,7 @@
 # Runs one test suite while CPU burners keep every core busy, and fails when the suite fails, a test that ran past its
 # timeout included. The `Tests under CPU load` jobs (.github/workflows/load.yml) run it on every pull request and every
 # push to main, so a test that passes only on a fast, idle machine fails there, not later on a shared runner (#384).
+# It also fails when a test took more than half its limit (scripts/ci/test-margin.ts).
 #
 #   scripts/ci/load-repro.sh <burners per core> <web|sidecar> [runner arguments]
 #
@@ -25,16 +26,20 @@ shift 2
 [[ $factor =~ ^[1-9][0-9]{0,2}$ ]] || { echo "load-repro: burners per core must be a whole number from 1 to 999, not $factor" >&2; exit 2; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+reports=$(mktemp -d)
+trap 'rm -rf "$reports"' EXIT
+export TEST_MARGIN_REPORT=$reports/tests
 case $suite in
-  web) cd "$root" && run=(bunx vitest run) ;;
-  sidecar) cd "$root/sidecar" && run=(bun test) ;;
+  # Naming a reporter turns Vitest's own off, so name those too: `github-actions` puts failures on the pull request.
+  web) cd "$root" && run=(bunx vitest run --reporter=default ${GITHUB_ACTIONS:+--reporter=github-actions} "--reporter=$root/scripts/ci/test-margin.ts") ;;
+  sidecar) cd "$root/sidecar" && run=(bun test --reporter=junit "--reporter-outfile=$TEST_MARGIN_REPORT") ;;
   *) echo "load-repro: the suite is web or sidecar, not $suite" >&2; exit 2 ;;
 esac
 
 # nproc also honors OpenMP's thread limits, which are not the cores this process may use.
 cores=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)
 burners=$((cores * factor))
-trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$reports"' EXIT
 for ((i = 0; i < burners; i++)); do
   bash -c 'while ((SECONDS < 3600)); do :; done' &
 done
@@ -54,5 +59,6 @@ status=0
 "${run[@]}" "$@" || status=$?
 spinning 'after the suite'
 echo "load-repro: $suite exit $status after $((SECONDS - started))s, $burners burners on $cores cores, load average $(cut -d' ' -f1 /proc/loadavg)"
+bun "$root/scripts/ci/test-margin.ts" "$suite" "$TEST_MARGIN_REPORT" || status=1
 if ((status == 0)); then echo 'load-repro: PASS'; else echo 'load-repro: FAIL'; fi
 exit "$status"

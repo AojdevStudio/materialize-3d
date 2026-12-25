@@ -104,7 +104,7 @@ describe('StudioApp', () => {
     expect(prompt().value).toBe('Make it blue')
     fireEvent.click(screen.getByTestId('files-tab'))
     expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
-  })
+  }, 20_000)
 
   it('retries a failed chat load when reopening the same project without losing files or the guide', async () => {
     let opens = 0
@@ -1543,7 +1543,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect(picked()).toBe('Sonnet 5.5'))
     expect(sidecarCalls('settings.set')).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' } }])
     expect(store.model).toEqual({ provider: 'anthropic', modelId: 'claude-sonnet-5-5' })
-  })
+  }, 20_000)
 
   it('shows a lead a paired phone chose for the open project', async () => {
     mockSidecar({}, [projectA, projectB])
