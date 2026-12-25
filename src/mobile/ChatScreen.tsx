@@ -216,7 +216,8 @@ export default function ChatScreen({
     }
   }, [chat.id, link, reconnects, listen, sender])
 
-  // One more read brings the message sooner. If it fails, the news still tells.
+  // The link stays up through a send, so no news is missed and none waits. One more read brings the message sooner, and
+  // in the demo, which has no news, it is the only word of it. If it fails, the news still tells.
   const readFor = useRef(sends)
   useEffect(() => {
     if (readFor.current === sends) return
@@ -352,12 +353,12 @@ export default function ChatScreen({
           <span>{from}</span>
         </button>
         <h1>{chat.title}</h1>
-        {!demoBanner && <button type="button" className="design-more mobile-nav-top" aria-label="Design menu" aria-haspopup="dialog"
+        <button type="button" className="design-more mobile-nav-top" aria-label="Design menu" aria-haspopup="dialog"
           onClick={(event) => openMenu('menu', event.currentTarget)}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
           </svg>
-        </button>}
+        </button>
       </header>
       <div className="mobile-standing" inert={full}>
         {line}
@@ -407,7 +408,7 @@ export default function ChatScreen({
                 }}>Load the model</button>}
               </div>
             )}
-            {full && !demoBanner && files && files.length > 1 && (
+            {full && files && files.length > 1 && (
               <div className="mobile-file">
                 {files.map((f) => (
                   <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
@@ -449,15 +450,15 @@ export default function ChatScreen({
           onChoose={openMenu}
           notice={`${missing.length}:${pictures.length}:${saved}:${!!print}:${outbox.kind}`}
         >
-          {!demoBanner && <ReplyStatus
+          <ReplyStatus
             replies={missing}
             outbox={outbox}
             saved={saved}
             remove={(index) => sender.removePicture(index)}
             print={print ? () => send('print') : undefined}
-          />}
+          />
         </Messages>
-        {!demoBanner && <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />}
+        <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />
       </div>
       {listOpen && (
         <DesignFiles title={chat.title} standing={line} banner={demoBanner} files={files ?? []} error={filesError}

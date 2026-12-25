@@ -103,7 +103,16 @@
   margin: calc(var(--top) + 8px) calc(var(--right) + 10px) 0 calc(var(--left) + 62px);
 }
 
-.mobile-demo + .mobile-viewer:has(.viewer-tools) {
+.mobile-demo + .mobile-viewer {
+  position: relative;
+  --top: 0px;
+}
+
+.mobile-demo + .mobile-viewer .mobile-file {
+  left: calc(var(--left) + 10px);
+}
+
+.mobile-demo + .mobile-viewer:not(:has(.mobile-file)) {
   --head: 4px;
 }
 
@@ -113,6 +122,12 @@
 
 .mobile-demo + .mobile-viewer .viewer-title h2 {
   margin-inline: 0;
+}
+
+@media (orientation: portrait) and (max-height: 700px) {
+  .mobile-demo + .mobile-viewer:has(.mobile-file) .viewer-tools {
+    max-height: 36vh;
+  }
 }
 
 .file-sheet .mobile-demo,

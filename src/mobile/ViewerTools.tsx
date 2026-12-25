@@ -1,5 +1,3 @@
-import { useContext } from 'react'
-import { DemoBanner } from './DemoGuide'
 import { angles, type Inspection } from '../studio/modelInspection'
 import { RefreshIcon } from './icons'
 import './ViewerTools.css'
@@ -15,7 +13,6 @@ function ZoomIcon({ plus = false }: { plus?: boolean }) {
 }
 
 export default function ViewerTools({ view, title, ask }: { view: Inspection; title: string; ask: () => void }) {
-  const demo = useContext(DemoBanner)
   return (
     <>
       <header className="viewer-title">
@@ -48,7 +45,7 @@ export default function ViewerTools({ view, title, ask }: { view: Inspection; ti
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
             <path d="M3 14a8 8 0 1 1 3 3l-4 1z" />
           </svg>
-          {demo ? 'Return to chat' : 'Ask for a change'}
+          Ask for a change
         </button>
       </section>
     </>

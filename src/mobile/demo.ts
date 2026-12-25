@@ -1,12 +1,12 @@
 import { CATALOG, newest, offered } from '../../sidecar/src/offered'
-import type { ChatEntry, ChatView, MobileChat, ModelChoice } from '../../sidecar/src/protocol'
-import type { Computer, Device } from './remote'
+import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelFile } from '../../sidecar/src/protocol'
 import { sampleModels } from './demoModels'
+import type { Computer, Device, DeviceDraft, Picture } from './remote'
 
 /**
  * The demo: a sample computer with sample chats, for someone with no computer to pair, as App Review. It runs the paired
  * screens on a device that answers from memory, so it reaches no network, Keychain, or file. Each demo starts from the
- * same sample. The generated files are read-only.
+ * same sample, and leaving it drops everything it held.
  */
 
 export const DEMO_COMPUTER: Computer = { id: 'demo', name: 'Sample computer', origin: 'demo:' }
@@ -19,6 +19,9 @@ const choice = (index: number): ModelChoice => {
 }
 const LEAD = choice(CATALOG.lead)
 const HELPER = choice(CATALOG.helper)
+
+/** The words that answer a message sent in the demo. */
+export const DEMO_REPLY = 'This is a demo, so no agent ran. The sample model and files are unchanged.'
 
 /** An L bracket, two boxes in millimetres, as the binary STL a chat's model file holds. */
 function bracketStl(): Uint8Array {
@@ -125,44 +128,107 @@ function conversation({ id, request, answer, step, stage }: Sample, parts: strin
   return entries
 }
 
-/** Only the immutable files survive a reset. Each demo starts a new list and a new set of chats. */
-export function demoDevice(): Device {
-  const files = models ??= sampleModels()
+function sample() {
+  const generated = models ??= sampleModels()
   const now = Date.now()
   const chats: MobileChat[] = []
-  const reads = new Map<string, unknown>([['/api/v1/chats', chats], ['/api/v1/models', DEMO_MODELS]])
+  const views = new Map<string, ChatView>()
+  const files = new Map<string, ModelFile[]>()
   const urls = new Map<string, string>()
   for (const sample of samples) {
     const { id, title, stage } = sample
     const made = now - sample.minutesAgo * 60_000
-    const path = '/api/v1/chats/' + id
-    const parts = files[id].map((file) => file.rel).filter((rel) => rel.endsWith('.stl'))
+    const parts = generated[id].map((file) => file.rel).filter((rel) => rel.endsWith('.stl'))
     const running = stage === 'working'
     chats.push({
       id, title, createdMs: made, lead: LEAD, helper: HELPER,
-      status: { running, printed: stage === 'printed', printFiles: files[id].length - parts.length, parts: parts.length, lastMs: made },
+      status: { running, printed: stage === 'printed', printFiles: generated[id].length - parts.length, parts: parts.length, lastMs: made },
     })
-    reads.set(path, {
+    views.set(id, {
       project: id, entries: conversation(sample, parts), running, waiting: null, turn: null, work: running ? 'demo-work' : null, handoffs: [], seq: 1,
-    } satisfies ChatView)
-    reads.set(path + '/files', files[id].map(({ rel, size, url }) => {
-      urls.set(path + '/files/' + rel, url)
+    })
+    files.set(id, generated[id].map(({ rel, size, url }) => {
+      urls.set('/api/v1/chats/' + id + '/files/' + rel, url)
       return { rel, size, modifiedMs: made }
     }))
   }
+  return { chats, views, files, urls }
+}
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+const notFound = () => new Response('Not found', { status: 404 })
+const isEmpty = (draft: DeviceDraft) => draft.text === '' && draft.pictures.length === 0 && draft.sent === null
+
+/** A new demo device, holding a fresh sample. It answers the computer's service and Rust's commands as they would. */
+export function demoDevice(): Device {
+  const { chats, views, files, urls } = sample()
+  const drafts = new Map<string, DeviceDraft>()
+  /** The draft each chat last saved on the sample computer, which a send then sends. */
+  const saved = new Map<string, { text: string; pictures: Picture[] }>()
+  let revs = 0
+
+  const chatAnswer = (id: string, rest: string, method: string, body: unknown): Response => {
+    const chat = chats.find((c) => c.id === id)
+    const view = views.get(id)
+    if (chat === undefined || view === undefined) return notFound()
+    if (method === 'GET' && rest === '') return json(view)
+    if (method === 'GET' && rest === '/files') return json(files.get(id) ?? [])
+    if (method === 'PUT' && rest === '/roles') {
+      Object.assign(chat, body)
+      return json({ lead: chat.lead, helper: chat.helper })
+    }
+    if (method === 'PUT' && rest === '/draft') {
+      saved.set(id, body as { text: string; pictures: Picture[] })
+      return json({ rev: ++revs })
+    }
+    if (method === 'POST' && rest === '/send') {
+      const next = view.entries.length + 1
+      const draft = saved.get(id) ?? { text: '', pictures: [] }
+      views.set(id, {
+        ...view,
+        entries: [
+          ...view.entries,
+          // The chat names the pictures, as it does where it cannot load them.
+          { id: next, kind: 'user', text: draft.text, images: draft.pictures.map((picture) => picture.name), files: [] },
+          { id: next + 1, kind: 'assistant', text: DEMO_REPLY, calls: [], model: chat.lead },
+        ],
+        seq: view.seq + 1,
+      })
+      return json({ project: { id } })
+    }
+    if (method === 'POST' && /^\/sends\/\d+\/settle$/.test(rest)) return json({ accepted: true })
+    return notFound()
+  }
+
   return {
-    forget: async () => {},
-    drafts: { load: async () => null, save: async () => {} },
+    forget: async () => {
+      drafts.clear()
+      saved.clear()
+    },
+    drafts: {
+      load: async (project) => drafts.get(project) ?? null,
+      save: async (project, draft) => {
+        if (isEmpty(draft)) drafts.delete(project)
+        else drafts.set(project, draft)
+      },
+    },
+    // The sample computer is always in reach.
     watchLink: async (heard) => {
       await Promise.resolve()
       heard({ kind: 'connected' })
     },
     stopModelReads: async () => {},
     request: async (path, init) => {
-      if ((init?.method ?? 'GET') !== 'GET') return new Response('Read only', { status: 405 })
-      return reads.has(path) ? Response.json(reads.get(path)) : new Response('Not found', { status: 404 })
+      const method = init?.method ?? 'GET'
+      if (method === 'GET' && path === '/api/v1/chats') return json(chats)
+      if (method === 'GET' && path === '/api/v1/models') return json(DEMO_MODELS)
+      const chat = /^\/api\/v1\/chats\/([^/]+)(.*)$/.exec(path)
+      if (chat === null) return notFound()
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      return chatAnswer(decodeURIComponent(chat[1]), chat[2], method, body)
     },
     url: (path) => urls.get(path.split('?')[0]) ?? 'data:,',
+    // The demo keeps no chat list, so nothing of it is left after it ends, even when the app quits during it.
     storage: { get: () => null, set: () => {}, remove: () => {} },
   }
 }

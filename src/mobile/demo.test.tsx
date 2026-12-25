@@ -24,7 +24,7 @@ Element.prototype.scrollIntoView = () => {}
 HTMLDialogElement.prototype.showModal = function () { this.open = true }
 
 import { answerWithDrafts, computer, invoke, stream } from './computerMock'
-import { demoDevice } from './demo'
+import { DEMO_REPLY, demoDevice } from './demo'
 import MobileApp from './MobileApp'
 import privacy from '../../site/src/privacy.tsx?raw'
 
@@ -163,7 +163,7 @@ describe('the demo', () => {
     const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
     await waitFor(() => expect(send().disabled).toBe(false))
     fireEvent.click(send())
-    await screen.findByText(/demo.*no agent ran.*unchanged/i)
+    await screen.findByText(DEMO_REPLY)
     expect(screen.getByText('Make it thicker')).toBeTruthy()
     expect(screen.getByText('Demo · Resets on exit', { exact: false })).toBeTruthy()
 
@@ -172,7 +172,7 @@ describe('the demo', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Twist planter' }))
     await screen.findByText(/drain hole/)
-    expect(screen.queryByText(/demo.*no agent ran.*unchanged/i)).toBeNull()
+    expect(screen.queryByText(DEMO_REPLY)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
     await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -235,7 +235,7 @@ describe('the demo', () => {
     await screen.findByText('1 photo attached')
     expect(screen.queryByText(/goes to your Mac/)).toBeNull()
     tap('Send reply')
-    await screen.findByText(/demo.*no agent ran.*unchanged/i)
+    await screen.findByText(DEMO_REPLY)
     expect(screen.getByText('keys.png')).toBeTruthy()
     tap('Designs')
     tap('Settings')
@@ -243,7 +243,7 @@ describe('the demo', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Ripple bowl' }))
     await screen.findByText(/flat foot/)
     expect(screen.queryByText('keys.png')).toBeNull()
-    expect(screen.queryByText(/demo.*no agent ran.*unchanged/i)).toBeNull()
+    expect(screen.queryByText(DEMO_REPLY)).toBeNull()
     expect(requests).toEqual([])
     expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
   })
@@ -256,7 +256,7 @@ describe('the demo', () => {
     expect(screen.getByText('Make the print file.')).toBeTruthy()
     tap('View files')
     expect(screen.getByRole('dialog').textContent).not.toMatch(/\.3mf/)
-    expect(viewer.loads.map(url => url.split('#').pop())).toEqual(['/cup.stl'])
+    expect(viewer.loads.map((url) => url.split('#').pop())).toEqual(['/bracket.stl', '/cup.stl'])
   })
 
   it('keeps the helper choice for this sample design', async () => {

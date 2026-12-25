@@ -71,9 +71,9 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
   if (access.kind === 'demo') return (
     <>
       <h2>Nothing leaves the demo</h2>
-      <p>The sample designs reset when you leave the demo. Your Mac and your real chats stay separate.</p>
+      <p>The sample designs and any replies you write reset when the demo closes. Your Mac and your real chats stay separate.</p>
       <h2>Usage data is off</h2>
-      <p>The demo sends nothing. With a paired Mac, the app sends usage data only if you pick Share.</p>
+      <p>After you pair a Mac, we ask once if you want to share it. It stays off unless you say yes.</p>
       <button className="mobile-secondary setting-end" data-to="policy" onClick={policy}>Read privacy policy</button>
     </>
   )

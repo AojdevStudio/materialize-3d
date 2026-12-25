@@ -74,6 +74,13 @@ final class PairAndViewUITests: XCTestCase {
         XCTAssertTrue(text("Saucer: 120 wide × 120 deep × 14 high, in mm").waitForExistence(timeout: 10))
         XCTAssertFalse(web.buttons["Share the model"].exists)
         shot("01 sample saucer")
+        web.buttons["Ask for a change"].tap()
+        let reply = web.textViews.firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 10))
+        reply.typeText("Make it thicker")
+        web.buttons["Send reply"].tap()
+        XCTAssertTrue(text("This is a demo, so no agent ran. The sample model and files are unchanged.").waitForExistence(timeout: 10))
+        shot("01 sample reply")
         web.buttons["Leave demo"].tap()
         XCTAssertTrue(web.buttons["Pair your Mac"].waitForExistence(timeout: 10))
         web.buttons["Help and privacy"].tap()
