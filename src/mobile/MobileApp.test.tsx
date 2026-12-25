@@ -1422,7 +1422,7 @@ describe('MobileApp', () => {
     expect(screen.getByText(/Start a design on your Mac/)).toBeTruthy()
     fireEvent.click(button('Privacy'))
     expect(screen.queryByRole('switch')).toBeNull()
-    expect(screen.getByText(/Tailscale/)).toBeTruthy()
+    expect(screen.getByText(/Tailscale/).textContent).toContain('Your Mac sends them to the AI you chose')
     expect(button('Read privacy policy')).toBeTruthy()
     fireEvent.click(button('Back'))
     expect(document.activeElement).toBe(button('Privacy'))
