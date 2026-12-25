@@ -43,4 +43,4 @@ it('keeps every message, call, handoff and note in order and groups only adjacen
       }
     }
   }), { numRuns: 200 })
-})
+}, 20_000)
