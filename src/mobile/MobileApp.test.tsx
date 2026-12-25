@@ -200,6 +200,91 @@ describe('first run', () => {
     expect(button('Scan pairing code')).toBeTruthy()
   })
 
+  const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+
+  // The tap lands while `pair` is being called, before "Connecting to your Mac" is drawn.
+  it.each([
+    ['Close on the camera', 'camera', () => button('Close').click()],
+    ['Escape on the camera', 'camera', escape],
+    ['Choose code from Photos on the camera', 'camera', () => button('Choose code from Photos').click()],
+    ['Cancel under a picture', 'picture', () => button('Cancel').click()],
+    ['Escape under a picture', 'picture', escape],
+  ])('cancels a code sent in the same instant as %s', async (_, source, tap) => {
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_generation') return 7
+      if (command === 'cancel_pair') return { computer: null, codeSent: false }
+      if (command !== 'pair') return null
+      tap()
+      return new Promise(() => {})
+    })
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockResolvedValue({ content: link })
+    render(<MobileApp />)
+    await startPairing()
+    if (source === 'camera') fireEvent.click(button('Scan pairing code'))
+    else {
+      qrText.value = link
+      choosePicture()
+    }
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('cancel_pair', { generation: 7 }))
+    expect(await screen.findByText('Show the pairing code')).toBeTruthy()
+    expect(screen.queryByText('Connecting to your Mac')).toBeNull()
+  })
+
+  it('shows a pairing that was saved before Cancel reached it, even after a second tap', async () => {
+    let answerCancel!: (cancelled: unknown) => void
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_generation') return 7
+      if (command === 'cancel_pair') return new Promise((resolve) => (answerCancel = resolve))
+      if (command === 'pair') return new Promise(() => {})
+      return null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await act(async () => answerCancel({ computer, codeSent: true }))
+
+    expect(await screen.findByText('Desk cable clip')).toBeTruthy()
+  })
+
+  it.each([
+    ['went out', true],
+    ['never left this device', false],
+  ])('after Cancel, says what to do on the Mac only when the code %s', async (_, codeSent) => {
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_generation') return 7
+      if (command === 'cancel_pair') return { computer: null, codeSent }
+      if (command === 'pair') return new Promise(() => {})
+      return null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+    await screen.findByText('Show the pairing code')
+
+    expect(screen.queryByRole('alert')?.textContent ?? null).toBe(
+      codeSent ? 'Your Mac may list this iPhone. In Settings on your Mac, select Phone and tablet, choose Forget beside it, then New code.' : null,
+    )
+  })
+
+  it('calls a code with nothing in it a wrong code, and pairs with nothing', async () => {
+    answer({ paired_computer: null })
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockResolvedValue({})
+    render(<MobileApp />)
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+
+    expect(await screen.findByText('This isn’t a pairing code')).toBeTruthy()
+    expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
+  })
+
   it('cancels the generation being redeemed and ignores its late answer during a retry', async () => {
     let finish!: (computer: unknown) => void
     const first = new Promise((resolve) => (finish = resolve))
@@ -207,7 +292,7 @@ describe('first run', () => {
     invoke.mockImplementation(async (command) => {
       if (command === 'pairing_generation') return ++generation
       if (command === 'pair') return generation === 1 ? first : computer
-      return null
+      return command === 'cancel_pair' ? { computer: null, codeSent: false } : null
     })
     render(<MobileApp />)
     await startPairing()

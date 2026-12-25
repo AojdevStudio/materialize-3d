@@ -120,7 +120,8 @@ function fakeDevice(setup: Setup) {
     },
     'plugin:barcode-scanner|cancel': () => endScan('cancelled'),
     pairing_generation: () => 1,
-    cancel_pair: () => null,
+    // Every code the fake is still waiting on has left the device.
+    cancel_pair: () => ({ computer: null, codeSent: true }),
     pair: ({ link }) => {
       if (link === 'waiting') return new Promise(() => {})
       if (setup.scanResults) throw { kind: link, message: 'The computer refused to pair (500).' }
@@ -2392,6 +2393,9 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await tap('Scan pairing code')
     await check('Connecting to your Mac')
     await tap('Cancel')
+    await check('Show the pairing code')
+    await expect(page.getByRole('alert')).toContainText('Your Mac may list this')
+    await page.screenshot({ path: test.info().outputPath('cancelled.png') })
     await tap('Scan pairing code')
     await check('Can’t reach your Mac')
     await tap('Get pairing help')

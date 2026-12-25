@@ -56,11 +56,14 @@ export function runOn(next: Device | null) {
   device = next ?? phone
 }
 
+/** What Cancel found: the computer if the save had already won, and whether the code had left this device. */
+type Cancelled = { computer: Computer | null; codeSent: boolean }
+
 export const pairing = {
   current: () => invoke<Computer | null>('paired_computer'),
   generation: () => invoke<number>('pairing_generation'),
   pair: (link: string, device: string, generation: number) => invoke<Computer>('pair', { link, device, generation }),
-  cancel: (generation: number) => invoke<Computer | null>('cancel_pair', { generation }),
+  cancel: (generation: number) => invoke<Cancelled>('cancel_pair', { generation }),
   forget: () => device.forget(),
 }
 

@@ -140,6 +140,14 @@
   width: 18px;
 }
 
+/* Said after a Cancel, so it sits above the steps it asks the person to repeat. */
+.pair-listed {
+  margin: -10px 0 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--s-soft);
+}
+
 .pair-steps ol {
   display: grid;
   gap: clamp(18px, 3.5vh, 36px);

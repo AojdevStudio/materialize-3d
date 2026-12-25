@@ -32,9 +32,8 @@ const failures = {
 
 type Failure = keyof typeof failures
 type Step =
-  | { kind: 'welcome' | 'pair' | 'scan' | 'reading' }
+  | { kind: 'welcome' | 'pair' | 'scan' | 'reading' | 'connecting' }
   | { kind: 'help'; from: 'pair' | 'unreachable' }
-  | { kind: 'connecting'; generation: number }
   | { kind: 'failure'; reason: Failure }
   | { kind: 'other'; message: string }
 
@@ -49,6 +48,12 @@ function failure(err: unknown): Step {
   return { kind: 'other', message }
 }
 
+/**
+ * The one try at pairing that may still change the screen. `sent` is set just before its code goes to Rust, so a tap in
+ * that same instant still cancels it, whether or not the screen has drawn it yet.
+ */
+type Attempt = { sent?: number }
+
 type Props = { savedError: string | null; onDemo: () => void; onPaired: (computer: Computer) => void }
 
 export default function Pairing({ savedError, onDemo, onPaired }: Props) {
@@ -58,7 +63,8 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   const focus = useRef<string | null>(null)
   const source = useRef<'scan' | 'photo'>('scan')
   // Native permission prompts and photo reads can outlive the screen that started them.
-  const attempt = useRef(0)
+  const attempt = useRef<Attempt>({})
+  const [macMayList, setMacMayList] = useState(false)
   const camera = useRef(false)
   const stopping = useRef<Promise<void> | null>(null)
 
@@ -77,17 +83,32 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   }
 
   function stopScan() {
-    const ticket = ++attempt.current
+    const mine: Attempt = (attempt.current = {})
     if (camera.current) {
       camera.current = false
       stopping.current = cancel().catch((err) => {
-        if (ticket === attempt.current) setStep(failure(err))
+        if (attempt.current === mine) setStep(failure(err))
       })
     }
     instructions('scan')
   }
 
+  // Only Rust knows whether a code on its way was saved, or ever left this device.
+  async function cancelPairing(sent: number) {
+    const mine: Attempt = (attempt.current = {})
+    try {
+      const { computer, codeSent } = await pairing.cancel(sent)
+      // A save that won is shown, whatever was tapped since.
+      if (computer) return onPaired(computer)
+      if (codeSent) setMacMayList(true)
+      if (attempt.current === mine) instructions(source.current)
+    } catch (err) {
+      if (attempt.current === mine) setStep(failure(err))
+    }
+  }
+
   async function back() {
+    if (attempt.current.sent !== undefined) return cancelPairing(attempt.current.sent)
     if (step.kind === 'welcome') return
     if (step.kind === 'pair') {
       focus.current = 'pair'
@@ -99,17 +120,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
       return setStep({ kind: 'failure', reason: 'unreachable' })
     }
     if (step.kind === 'scan') return stopScan()
-    const ticket = ++attempt.current
-    if (step.kind === 'connecting') {
-      try {
-        const saved = await pairing.cancel(step.generation)
-        if (ticket !== attempt.current) return
-        if (saved) return onPaired(saved)
-      } catch (err) {
-        if (ticket === attempt.current) setStep(failure(err))
-        return
-      }
-    }
+    attempt.current = {}
     instructions(source.current)
   }
 
@@ -123,7 +134,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
 
   async function read(photo?: File) {
     if (step.kind === 'reading' || step.kind === 'connecting') return
-    const ticket = ++attempt.current
+    const mine: Attempt = (attempt.current = {})
     source.current = photo ? 'photo' : 'scan'
     setStep({ kind: photo ? 'reading' : 'scan' })
     try {
@@ -132,42 +143,45 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
         link = await readQrPicture(photo)
       } else {
         await stopping.current
-        if (ticket !== attempt.current) return
+        if (attempt.current !== mine) return
         const state = await checkPermissions()
-        if (ticket !== attempt.current) return
+        if (attempt.current !== mine) return
         const allowed = state === 'granted' || (state === 'prompt' && (await requestPermissions()) === 'granted')
-        if (ticket !== attempt.current) return
+        if (attempt.current !== mine) return
         if (!allowed) return setStep({ kind: 'failure', reason: 'denied' })
         camera.current = true
         link = (await scan({ windowed: true, formats: [Format.QRCode] })).content
       }
-      if (ticket !== attempt.current) return
+      if (attempt.current !== mine) return
       camera.current = false
-      if (link === null) return setStep({ kind: 'failure', reason: 'noCode' })
+      // Null is a picture with no code. A code with nothing in it is a wrong code.
+      if (!link) return setStep({ kind: 'failure', reason: link === null ? 'noCode' : 'invalid' })
       const generation = await pairing.generation()
-      if (ticket !== attempt.current) return
-      setStep({ kind: 'connecting', generation })
+      if (attempt.current !== mine) return
+      mine.sent = generation
+      setStep({ kind: 'connecting' })
       const computer = await pairing.pair(link, deviceName(), generation)
-      if (ticket === attempt.current) onPaired(computer)
+      if (attempt.current === mine) onPaired(computer)
     } catch (err) {
-      if (ticket !== attempt.current) return
+      if (attempt.current !== mine) return
       camera.current = false
+      mine.sent = undefined
       setStep(failure(err))
     }
   }
 
   function choosePhoto() {
     // Stop accepting camera results before presenting Photos, even if the person dismisses the picker.
-    if (step.kind === 'scan') stopScan()
+    if (step.kind === 'scan') void back()
     picker.current?.click()
   }
 
   async function settings() {
-    const ticket = attempt.current
+    const mine = attempt.current
     try {
       await openAppSettings()
     } catch (err) {
-      if (ticket === attempt.current) setStep(failure(err))
+      if (attempt.current === mine) setStep(failure(err))
     }
   }
 
@@ -218,7 +232,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
             <button aria-label={scanning ? 'Close' : 'Back'} onClick={back}>{scanning ? <CloseIcon /> : <BackIcon />}</button>
             {scanning ? <h1 tabIndex={-1}>{title}</h1> : <strong>{title}</strong>}
           </header>
-          <Content step={step} helpButton={helpButton('pair')} />
+          <Content step={step} helpButton={helpButton('pair')} macMayList={macMayList} />
           <div className="pair-actions">{actions()}</div>
         </>
       )}
@@ -233,7 +247,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   )
 }
 
-function Content({ step, helpButton }: { step: Step; helpButton: ReactNode }) {
+function Content({ step, helpButton, macMayList }: { step: Step; helpButton: ReactNode; macMayList: boolean }) {
   switch (step.kind) {
     case 'scan':
       return (
@@ -256,6 +270,11 @@ function Content({ step, helpButton }: { step: Step; helpButton: ReactNode }) {
       return (
         <div className="pair-steps">
           <h1 tabIndex={-1}>{step.kind === 'pair' ? 'Show the pairing code' : 'Can’t see a code?'}</h1>
+          {step.kind === 'pair' && macMayList && (
+            <p className="pair-listed" role="alert">
+              Your Mac may list this {deviceName()}. In Settings on your Mac, select Phone and tablet, choose Forget beside it, then New code.
+            </p>
+          )}
           <ol role="list">
             {(step.kind === 'pair' ? steps : help).map(([label, detail], index) => (
               <li key={label}>
