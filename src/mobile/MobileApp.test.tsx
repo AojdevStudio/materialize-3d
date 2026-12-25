@@ -778,7 +778,6 @@ describe('MobileApp', () => {
   })
 
   it('opens a design found in the Library’s search on its chat, and a tile on its model, and Back returns to the Library', async () => {
-    screenSize.tablet = false
     answerWithDrafts({ paired_computer: computer })
     const cup = listedChat('cup', 'Pen cup')
     cup.status.parts = 1
@@ -790,11 +789,12 @@ describe('MobileApp', () => {
     const library = () => within(screen.getByRole('region', { name: 'Library' }))
     fireEvent.click(library().getByRole('button', { name: 'Search designs' }))
     fireEvent.click(library().getByRole('button', { name: 'Wall hook' }))
-    expect((await screen.findByRole('tab', { name: 'Chat' })).getAttribute('aria-selected')).toBe('true')
+    await screen.findByRole('heading', { name: 'Wall hook' })
+    expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Library' }))
     fireEvent.click(library().getByRole('button', { name: 'Back' }))
     fireEvent.click(library().getByRole('button', { name: 'Pen cup' }))
-    expect((await screen.findByRole('tab', { name: 'Model' })).getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByRole('dialog', { name: 'Pen cup' })).toBeTruthy()
   })
 
   it('says in the Library too that a Forget failed, once', async () => {
