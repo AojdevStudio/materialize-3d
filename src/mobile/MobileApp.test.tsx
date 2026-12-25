@@ -2160,15 +2160,14 @@ describe('live news and the read of a chat', () => {
 
   it('keeps the model names of the newest read when an older one answers last', async () => {
     await start()
-    const named = (name: string) => Response.json({ ...deskClip, seq: 4, entries: [said(2, 'assistant', 'First answer')], modelNames: [{ ...SOL, name }] })
+    const named = (name: string) => Response.json({ ...deskClip, seq: 4, entries: [said(2, 'assistant', 'First answer')], modelNames: [{ provider: 'anthropic', modelId: 'claude-opus-5-5', name }] })
     const older = answer
     await linkIs({ kind: 'offline', detail: 'Disconnected' })
     await linkIs({ kind: 'connected' })
     await act(async () => answer(named('New name')))
-    expect(await screen.findByText('New name')).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('New name'))
     await act(async () => older(named('Old name')))
-    expect(screen.queryByText('Old name')).toBeNull()
-    expect(screen.getByText('New name')).toBeTruthy()
+    expect(screen.getByTestId('model-picker').textContent).toBe('New name')
   })
 
   it('keeps what it shows when the read fails, and shows all of it after Try again', async () => {
