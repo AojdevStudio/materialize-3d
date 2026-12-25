@@ -1,4 +1,4 @@
-import type { MobileChat } from '../../sidecar/src/protocol'
+import type { MobileChat, ProjectStatus } from '../../sidecar/src/protocol'
 import { standingOf, type Standing } from './designs'
 
 /**
@@ -17,10 +17,13 @@ export function shown(chats: MobileChat[], standing: Standing | null): MobileCha
   return standing === null ? chats : chats.filter((chat) => standingOf(chat.status) === standing)
 }
 
+/** The Mac can mark a design printed before it has a model, but a tile opens on one. */
+const hasModel = ({ parts, printFiles }: ProjectStatus) => parts > 0 || printFiles > 0
+
 export const libraryViews = [
   {
     label: 'All models',
-    includes: ({ status }: MobileChat) => status.parts > 0 || status.printFiles > 0,
+    includes: ({ status }: MobileChat) => hasModel(status),
     empty: 'No models yet',
     hint: 'Open a design and ask for a model. It shows here when it is ready.',
   },
@@ -32,7 +35,7 @@ export const libraryViews = [
   },
   {
     label: 'Printed',
-    includes: ({ status }: MobileChat) => status.printed,
+    includes: ({ status }: MobileChat) => status.printed && hasModel(status),
     empty: 'Nothing marked printed',
     hint: 'Mark a design printed on your Mac to see it here.',
   },

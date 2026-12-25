@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { expect, it } from 'vitest'
 import type { MobileChat, ProjectStatus } from '../../sidecar/src/protocol'
-import { matches, shown } from './find'
+import { libraryViews, matches, shown } from './find'
 
 it('finds every word in any order despite accents, case and spaces, but requires them all', () => {
   const word = fc.stringMatching(/^[a-z]{1,12}$/)
@@ -50,11 +50,18 @@ it('finds a name by itself and by its start in any script, however its letters a
   )
 })
 
+const chat = (id: string, change: Partial<ProjectStatus>): MobileChat => ({
+  id, title: id, createdMs: 0, lead: { provider: 'anthropic', modelId: 'lead' }, helper: null,
+  status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0, ...change },
+})
+
+it('shows only designs with something to open in every Library view', () => {
+  const chats = [chat('a', { printed: true }), chat('b', { printed: true, parts: 1 }), chat('c', { parts: 1 }), chat('d', { printFiles: 1 }), chat('e', {})]
+  const ids = libraryViews.map(({ includes }) => chats.filter(includes).map(({ id }) => id).join(''))
+  expect(ids).toEqual(['bcd', 'd', 'b'])
+})
+
 it('keeps list order and the same priority as the row when more than one standing fits', () => {
-  const chat = (id: string, change: Partial<ProjectStatus>): MobileChat => ({
-    id, title: id, createdMs: 0, lead: { provider: 'anthropic', modelId: 'lead' }, helper: null,
-    status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0, ...change },
-  })
   const chats = [
     chat('a', { running: true, printed: true }),
     chat('b', { printed: true, printFiles: 1 }),

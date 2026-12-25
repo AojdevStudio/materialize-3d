@@ -213,9 +213,10 @@ body,
   color: var(--s-muted);
 }
 
-/* On the gray ground of the sidebar and the cards, the light theme's tones need more ink to read well. */
+/* On a tinted ground, the light theme's tones need more ink to read well. */
 .with-sidebar .mobile-actions,
-.design-card {
+.design-card,
+.design-chip {
   --ready: color-mix(in srgb, var(--s-ready) 85%, var(--s-text));
   --working: color-mix(in srgb, var(--s-working) 85%, var(--s-text));
   --accent: color-mix(in srgb, var(--s-accent) 85%, var(--s-text));
@@ -434,7 +435,7 @@ body,
   padding: 8px 14px;
   border-radius: 24px;
   background: color-mix(in srgb, var(--s-accent) 10%, var(--s-bg));
-  color: var(--s-accent);
+  color: var(--accent);
   font-weight: 600;
 }
 
