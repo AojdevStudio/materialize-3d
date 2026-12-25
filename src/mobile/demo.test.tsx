@@ -24,6 +24,7 @@ Element.prototype.scrollIntoView = () => {}
 HTMLDialogElement.prototype.showModal = function () { this.open = true }
 
 import { answerWithDrafts, computer, invoke, stream } from './computerMock'
+import { demoDevice } from './demo'
 import MobileApp from './MobileApp'
 import privacy from '../../site/src/privacy.tsx?raw'
 
@@ -90,13 +91,14 @@ describe('the demo', () => {
     ['Bud vase', 'prepared example', 'vase.stl'],
     ['Pencil cup', 'pencils', 'cup.stl'],
     ['Ripple bowl', 'ripple', 'bowl.stl'],
-  ])('opens %s with its model and steps, without write or share actions', async (name, answer, file) => {
+  ])('opens %s with its model and steps, with a reply box and no sharing', async (name, answer, file) => {
     await start()
     fireEvent.click(await screen.findByRole('button', { name }))
     await screen.findByText(new RegExp(answer, 'i'), { selector: '.msg-agent p' })
     await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]?.endsWith('#/' + file)).toBe(true))
-    expect(screen.queryByRole('button', { name: /reply|print|Share|Stop|Design menu|photo/i })).toBeNull()
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Share|Stop|Mark as printed/i })).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Ask for a change' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add photo' })).toBeTruthy()
     expect(screen.queryByText(/while your Mac works/)).toBeNull()
     const working = name === 'Bud vase'
     tap(working ? 'See the steps so far' : 'See the steps')
@@ -149,7 +151,29 @@ describe('the demo', () => {
     await screen.findByText('Demo · Resets on exit', { exact: false })
     tap('Settings')
     expect(screen.queryByText(/Paired Mac|Sample computer|Forget/)).toBeNull()
-    tap('Leave demo')
+    expect(screen.getByRole('button', { name: 'Leave demo' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Twist planter' }))
+    expect(screen.queryByRole('navigation')).toBeNull()
+
+    // A chat, its model, and a send that the sample computer answers.
+    await screen.findByText(/drain hole/)
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/3mf;base64,.*#\/planter\.3mf$/))
+    fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+    const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
+    await waitFor(() => expect(send().disabled).toBe(false))
+    fireEvent.click(send())
+    await screen.findByText(/demo.*no agent ran.*unchanged/i)
+    expect(screen.getByText('Make it thicker')).toBeTruthy()
+    expect(screen.getByText('Demo · Resets on exit', { exact: false })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
+    // Straight back in: a new demo starts from the sample, with none of the last one's message.
+    fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Twist planter' }))
+    await screen.findByText(/drain hole/)
+    expect(screen.queryByText(/demo.*no agent ran.*unchanged/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
     await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -180,6 +204,8 @@ describe('the demo', () => {
     expect(screen.getByText('The demo sends nothing')).toBeTruthy()
     tap('Privacy')
     expect(screen.getByText('Nothing leaves the demo')).toBeTruthy()
+    expect(screen.getByText('The sample designs and any replies you write reset when the demo closes. Your Mac and your real chats stay separate.')).toBeTruthy()
+    expect(screen.getByText('After you pair a Mac, we ask once if you want to share it. It stays off unless you say yes.')).toBeTruthy()
     expect(screen.queryByRole('switch')).toBeNull()
     tap('Read privacy policy')
     const words = (text: string) => text.replace(/\s+/g, ' ').trim()
@@ -200,5 +226,65 @@ describe('the demo', () => {
     expect(requests).toEqual([])
     expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
     expect(localStorage.length).toBe(0)
+  })
+
+  it('sends a photo locally and drops the reply on reset', async () => {
+    await start()
+    tap('Ripple bowl')
+    fireEvent.change(await screen.findByLabelText('Choose photo'), { target: { files: [new File(['png'], 'keys.png', { type: 'image/png' })] } })
+    await screen.findByText('1 photo attached')
+    expect(screen.queryByText(/goes to your Mac/)).toBeNull()
+    tap('Send reply')
+    await screen.findByText(/demo.*no agent ran.*unchanged/i)
+    expect(screen.getByText('keys.png')).toBeTruthy()
+    tap('Designs')
+    tap('Settings')
+    tap('Reset sample designs')
+    fireEvent.click(await screen.findByRole('button', { name: 'Ripple bowl' }))
+    await screen.findByText(/flat foot/)
+    expect(screen.queryByText('keys.png')).toBeNull()
+    expect(screen.queryByText(/demo.*no agent ran.*unchanged/i)).toBeNull()
+    expect(requests).toEqual([])
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
+  })
+
+  it('answers a print request without making a file or replacing the model', async () => {
+    await start()
+    tap('Pencil cup')
+    fireEvent.click(await screen.findByRole('button', { name: 'Make the print file' }))
+    await screen.findByText(/demo.*no agent ran.*unchanged/i)
+    expect(screen.getByText('Make the print file.')).toBeTruthy()
+    tap('View files')
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/\.3mf/)
+    expect(viewer.loads.map(url => url.split('#').pop())).toEqual(['/cup.stl'])
+  })
+
+  it('keeps the helper choice for this sample design', async () => {
+    await start()
+    tap('Twist planter')
+    await screen.findByText(/drain hole/)
+    tap('Design menu')
+    tap('Who does the work')
+    expect(screen.getByRole('dialog').textContent).toContain('Demo · Resets on exit')
+    fireEvent.click(screen.getByRole('switch', { name: 'Helper' }))
+    tap('Save')
+    tap('Designs')
+    tap('Twist planter')
+    await screen.findByText(/drain hole/)
+    tap('Design menu')
+    tap('Who does the work')
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+    expect(requests).toEqual([])
+  })
+
+  it('keeps the name of a photo sent with no words', async () => {
+    const demo = demoDevice()
+    const chat = '/api/v1/chats/cup'
+    await demo.request(`${chat}/draft`, { method: 'PUT', body: JSON.stringify({ text: '', pictures: [{ name: 'desk.jpg', data: 'AA==' }] }) })
+    await demo.request(`${chat}/send`, { method: 'POST', body: JSON.stringify({ rev: 1 }) })
+    const settled = await demo.request(`${chat}/sends/1/settle`, { method: 'POST' })
+    expect(await settled.json()).toEqual({ accepted: true })
+    const view = (await (await demo.request(chat)).json()) as { entries: { kind: string; images?: string[] }[] }
+    expect(view.entries.filter((entry) => entry.kind === 'user').pop()?.images).toEqual(['desk.jpg'])
   })
 })
