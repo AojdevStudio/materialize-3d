@@ -106,13 +106,15 @@ export function openPhoto(folder: { real: string }, rel: string) {
   return type === undefined ? undefined : openFile(folder, rel, type)
 }
 
+/** What a preview must be: the first bytes of every PNG, and far more than the 2000 pixel picture the helper draws needs. */
+const PREVIEW = { starts: Buffer.from('89504e470d0a1a0a', 'hex'), most: 4 * 1024 * 1024 }
+
+/** The picture the app's modeling helper drew of the design last (`render_preview` in `templates/m3d.py`). */
 export function openPreview(folder: { real: string }) {
-  return openFile(folder, 'build/preview.png', 'image/png', 4 * 1024 * 1024)
+  return openFile(folder, 'build/preview.png', 'image/png', PREVIEW)
 }
 
-const PNG = Buffer.from('89504e470d0a1a0a', 'hex')
-
-function openFile(folder: { real: string }, rel: string, type: string, limit?: number) {
+function openFile(folder: { real: string }, rel: string, type: string, only?: typeof PREVIEW) {
   if (rel.split('/').some(skipped)) return undefined
   const named = join(folder.real, rel)
   try {
@@ -131,12 +133,12 @@ function openFile(folder: { real: string }, rel: string, type: string, limit?: n
     const opened = fstatSync(fd)
     const there = lstatSync(named)
     if (!opened.isFile() || opened.ino !== there.ino || opened.dev !== there.dev || realpathSync.native(named) !== named) return undefined
-    if (limit !== undefined && opened.size > limit) return undefined
-    if (type === 'image/png') {
-      const header = Buffer.alloc(PNG.length)
-      if (readSync(fd, header, 0, header.length, 0) !== header.length || !header.equals(PNG)) return undefined
+    if (only !== undefined) {
+      const header = Buffer.alloc(only.starts.length)
+      readSync(fd, header, 0, header.length, 0)
+      if (opened.size > only.most || !header.equals(only.starts)) return undefined
     }
-    const stream = createReadStream(named, { fd, start: 0, ...(limit === undefined ? {} : { end: limit - 1 }) })
+    const stream = createReadStream(named, { fd, start: 0, ...(only === undefined ? {} : { end: only.most - 1 }) })
     fd = undefined
     return { bytes: Readable.toWeb(stream) as ReadableStream<Uint8Array>, type }
   } catch {
