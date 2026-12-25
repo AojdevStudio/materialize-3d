@@ -147,6 +147,8 @@ function fakeDevice(setup: Setup) {
   const entries = [...setup.entries]
   let seq = 1
   const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, handoffs: [], seq })
+  /** The link is cut: the window has heard so, and each read of the computer fails. */
+  let cut = false
   const answers: [RegExp, (path: string) => unknown][] = [
     [/^\/api\/v1\/chats$/, () => setup.chats],
     [/^\/api\/v1\/models$/, () => setup.models],
@@ -160,7 +162,11 @@ function fakeDevice(setup: Setup) {
         resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
       },
       m3dReplaceFile: () => { setup.files![0].modifiedMs += 1 },
-      m3dFailFiles: () => (setup.filesFail = true),
+      m3dFailFiles: (fail = true) => (setup.filesFail = fail),
+      m3dCut: (away: boolean) => {
+        cut = away
+        tell(away ? { kind: 'offline', detail: 'The computer did not answer.' } : { kind: 'connected' })
+      },
       m3dOffline: () => tell({ kind: 'offline', detail: 'Disconnected' }),
     })
   })
@@ -170,6 +176,7 @@ function fakeDevice(setup: Setup) {
     calls.push(url)
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
+    if (cut) throw new TypeError('The computer did not answer.')
     if (setup.holdList && path === '/api/v1/chats') return held
     if (setup.sending && path.endsWith('/draft')) return held
     if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
@@ -1897,11 +1904,16 @@ test('the demo lists and opens its file with the banner and no way to share', as
   await expect(menu.getByText('View files')).toBeVisible()
   await expect(menu.getByText(/Share the model|Mark as printed/)).toHaveCount(0)
   await tapInPlace(page, menu.getByRole('button', { name: 'View files' }))
-  await expect(menu.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+  // Leave demo stands out from the banner's sentence, as on the main screens.
+  const colors = () => menu.locator('.mobile-demo').evaluate((banner) => [getComputedStyle(banner).color, getComputedStyle(banner.querySelector('button')!).color])
+  const [words, leave] = await colors()
+  expect(words).not.toBe(leave)
   await tapInPlace(page, menu.getByRole('button', { name: 'bracket.stl' }))
   await expect(menu.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
   await expect(menu.getByRole('button', { name: /Share/ })).toHaveCount(0)
   await expect(menu.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+  const [viewerWords, viewerLeave] = await colors()
+  expect(viewerWords).not.toBe(viewerLeave)
 })
 
 test('sharing hands the whole selected file to the system in the tap, including after cancel and failure', async ({ page }) => {
@@ -1987,12 +1999,12 @@ test('sharing waits for the viewer and refuses a replacement under the same name
 })
 
 test('share waits for consent on a large print file and omits an unknown size', async ({ page }) => {
-  await open(page, phone, { files: [{ ...assembly, size: plate.size + 1 }], parts: [...partsFile('unknown')] })
+  await open(page, phone, { files: [{ ...assembly, rel: 'out/parts.3mf', size: plate.size + 1 }], parts: [...partsFile('unknown')] })
   await openChat(page)
   await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
   await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
   const sheet = page.getByRole('dialog', { name: 'Share model' })
-  await expect(sheet.getByText('parts.3mf')).toBeVisible()
+  await expect(sheet.getByRole('heading')).toHaveText(['Share model', 'parts.3mf'])
   expect(await downloads(page)).toHaveLength(0)
   await tapInPlace(page, sheet.getByRole('button', { name: 'Load the model' }))
   await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
@@ -2013,3 +2025,138 @@ test('Reload files checks for a replacement before retrying a failed download', 
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
   expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'plate.stl?v=2'])
 })
+
+const cut = (page: Page, away: boolean) => page.evaluate((away) => (window as unknown as { m3dCut(away: boolean): void }).m3dCut(away), away)
+
+test('a share with the link down says the Mac is offline, and goes on when it is back', async ({ page }) => {
+  await open(page, phone, { files: [plate, assembly] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await cut(page, true)
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
+  await expect(sheet.getByText('The files come back when your Mac does.')).toBeVisible()
+  // Nothing to press but the way back: no share that cannot check the file, and no reload that cannot read it.
+  await expect(sheet.getByRole('button')).toHaveText(['', 'Return to chat'])
+  await expect(sheet.getByRole('button').first()).toHaveAccessibleName('Back')
+  await expect(page.getByText(/Preparing your copy|Can’t open|may have changed/)).toHaveCount(0)
+  await cut(page, false)
+  await expect(page.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+  // The list kept from before says why its files do not open.
+  await tapInPlace(page, page.getByRole('button', { name: 'Choose another file' }))
+  await cut(page, true)
+  const list = page.getByRole('dialog', { name: 'Files' })
+  await expect(list.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Reload files' })).toHaveCount(0)
+  await tapInPlace(page, list.getByRole('button', { name: 'parts.3mf' }))
+  await expect(page.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Reload files|Try again/ })).toHaveCount(0)
+})
+
+test('a model the link cut off says so, and loads by itself when the Mac is back', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await page.evaluate(() => {
+    const read = window.fetch
+    const wait = new Promise<void>((resolve) => Object.assign(window, { finishModel: resolve }))
+    window.fetch = async (input, init) => {
+      if (String(input).includes('/files/')) await wait
+      return read(input, init)
+    }
+  })
+  await openChat(page)
+  await expect(page.getByRole('group', { name: 'Loading the 3D model' })).toBeVisible()
+  await cut(page, true)
+  await page.evaluate(() => (window as unknown as { finishModel(): void }).finishModel())
+  await expect(page.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Try again|Reload files/ })).toHaveCount(0)
+  await cut(page, false)
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+})
+
+test('a large model offers no download while the Mac is offline', async ({ page }) => {
+  await open(page, phone, { files: [{ ...assembly, size: plate.size + 1 }] })
+  await openChat(page)
+  const load = page.getByRole('button', { name: 'Load the model' })
+  await expect(load).toBeVisible()
+  await cut(page, true)
+  await expect(page.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(load).toHaveCount(0)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const sheet = page.getByRole('dialog', { name: 'Share model' })
+  await expect(sheet.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Load the model' })).toHaveCount(0)
+  await cut(page, false)
+  await expect(sheet.getByRole('button', { name: 'Load the model' })).toBeVisible()
+})
+
+test('a share whose check the Mac does not answer offers the check again', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  const fail = (on: boolean) => page.evaluate((on) => (window as unknown as { m3dFailFiles(on: boolean): void }).m3dFailFiles(on), on)
+  await fail(true)
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const sheet = page.getByRole('dialog', { name: 'Share model' })
+  await expect(sheet.getByRole('alert')).toHaveText('Couldn’t check this file with your Mac.')
+  await expect(sheet.getByRole('button', { name: 'Share a copy' })).toHaveCount(0)
+  await fail(false)
+  await tapInPlace(page, sheet.getByRole('button', { name: 'Try again' }))
+  await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+})
+
+test('two quick taps on Share a copy open one share sheet', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await page.evaluate(() => {
+    let open = false
+    const calls = { count: 0 }
+    Object.assign(window, { shares: calls })
+    Object.assign(navigator, {
+      canShare: () => true,
+      // As iOS does, a second call while the sheet is open is refused.
+      share: () => {
+        calls.count++
+        if (open) return Promise.reject(new DOMException('An earlier share has not yet completed.', 'InvalidStateError'))
+        open = true
+        return new Promise<void>((resolve) => Object.assign(window, { closeSheet: () => { open = false; resolve() } }))
+      },
+    })
+  })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  // Both taps land before the screen draws again.
+  await send.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+  await expect(send).toBeDisabled()
+  expect(await page.evaluate(() => (window as unknown as { shares: { count: number } }).shares.count)).toBe(1)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.evaluate(() => (window as unknown as { closeSheet(): void }).closeSheet())
+  await expect(send).toBeEnabled()
+})
+
+for (const size of [{ name: 'iPad in Split View', width: 694, height: 650, tablet: true }, { name: 'wide iPad window', width: 981, height: 744, tablet: true }]) {
+  test(`${size.name}: the Share button covers neither the title nor the size line`, async ({ page }) => {
+    const chat = { ...chats[0], title: 'A wall bracket for the workshop shelf with two hooks and a lip' }
+    await open(page, size, { chats: [chat], files: [plate] })
+    await openRow(page, chat.title)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    await tapInPlace(page, viewModel(page))
+    const title = page.locator('.viewer-title')
+    await expect(title.getByText(/wide × .* in mm/)).toBeVisible()
+    const share = (await page.getByRole('button', { name: 'Share the model' }).boundingBox())!
+    const lines = await title.evaluate((el) => [...el.querySelectorAll('h2, p')].flatMap((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return [...range.getClientRects()].map(({ left, top, right, bottom }) => ({ left, top, right, bottom }))
+    }))
+    for (const line of lines) {
+      const covered = line.left < share.x + share.width && line.right > share.x && line.top < share.y + share.height && line.bottom > share.y
+      expect(covered, JSON.stringify({ line, share })).toBe(false)
+    }
+  })
+}

@@ -115,6 +115,41 @@ describe('ChatScreen', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('says there is no model under the title only when the file list holds none', async () => {
+    let list: (files: unknown[]) => void = () => {}
+    const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/files')) return new Promise((resolve) => (list = (files) => resolve(Response.json(files))))
+      if (String(url).endsWith('/models')) return Response.json([])
+      return Response.json(saved)
+    })
+    const under = () => document.querySelector('.mobile-standing .design-standing')?.textContent ?? ''
+    const show = async (files?: unknown[], status = chat.status) => {
+      cleanup()
+      render(
+        <SessionContext.Provider value={session()}>
+          <ChatScreen chat={{ ...chat, status }} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+        </SessionContext.Provider>,
+      )
+      await screen.findAllByRole('button', { name: 'See the steps' })
+      if (files) await act(async () => list(files))
+    }
+    try {
+      await show()
+      expect(under()).toBe('')
+      await show([])
+      expect(under()).toBe('No model yet')
+      // The summary does not count a file the person attached.
+      await show([{ rel: 'refs/theirs.stl', size: 100 * 1024 * 1024, modifiedMs: 1 }])
+      expect(under()).toBe('Model made')
+      await show([{ rel: 'refs/theirs.3mf', size: 100 * 1024 * 1024, modifiedMs: 1 }], { ...chat.status, parts: 1 })
+      expect(under()).toBe('Model made')
+      await show([{ rel: 'bracket.stl', size: 100 * 1024 * 1024, modifiedMs: 1 }], { ...chat.status, parts: 1 })
+      expect(under()).toBe('Model made · no print file yet')
+    } finally {
+      remote.mockRestore()
+    }
+  })
+
   it('shows no Working line on a chat opened while the computer is away, even when its last news was a running turn', async () => {
     const sender = new Sender('bracket', 'offline', () => {})
     sender.setRunning(true, 5)
