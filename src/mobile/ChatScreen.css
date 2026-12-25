@@ -517,49 +517,6 @@
   font-size: 14px;
 }
 
-/* The pickers keep to one row, with a long model name cut short, so the messages keep the height. */
-.mobile .model-roles {
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.mobile .model-picker {
-  gap: 6px;
-  min-width: 0;
-}
-
-.mobile .model-button {
-  min-width: 0;
-  padding-inline: 7px;
-  gap: 5px;
-}
-
-.mobile .model-button > span:not(.model-mark) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* In the narrowest box, both names in full say more than the makers' marks. */
-@container (max-width: 360px) {
-  .mobile .model-button .model-mark {
-    display: none;
-  }
-}
-
-@container (min-width: 520px) {
-  .mobile .composer-bar {
-    flex-wrap: nowrap;
-  }
-
-  .mobile .model-roles {
-    order: 0;
-    flex: 0 1 auto;
-    padding: 0;
-  }
-}
-
 .mobile-chat .mobile-error {
   margin: 10px 12px;
 }
@@ -590,11 +547,10 @@
 
 /*
  * On a phone on its side the keyboard leaves 110 to 170 px, so the message box is one row: the pictures, the text, and
- * Send. The title, Add a photo, and the pickers come back when the keyboard goes.
+ * Send. The title, and Add photo come back when the keyboard goes.
  */
 [data-short] .mobile-demo,
 [data-short] .mobile-chat-bar,
-[data-short] .mobile .model-roles,
 [data-short] .mobile .attach,
 [data-short] .mobile-pictures .mobile-link {
   display: none;

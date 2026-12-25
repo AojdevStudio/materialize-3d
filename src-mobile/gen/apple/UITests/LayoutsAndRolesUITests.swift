@@ -1,7 +1,7 @@
 import XCTest
 
 /// The simulator proof of the phone and tablet layouts: the model and its chat together, the
-/// Lead and Helper pickers in the composer, and the model viewer. `scripts/mobile/layout-proof.sh` runs it on a fresh
+/// Lead and Helper choices in the design menu, and the model viewer. `scripts/mobile/layout-proof.sh` runs it on a fresh
 /// simulator against `sidecar/test/fixtures/scripted-computer.ts`, whose one chat holds a saved handoff from lead
 /// Astra to helper gpt-6.3-sol, with the chat's pairing code as the newest picture in Photos.
 final class LayoutsAndRolesUITests: XCTestCase {
@@ -11,7 +11,7 @@ final class LayoutsAndRolesUITests: XCTestCase {
 
     /// The answers before and after the lead and the helper change places. The chat shows them as they were written.
     private let saved = "gpt-6.3-sol drew it"
-    private let next = "gpt-6-astra drew it"
+    private let next = "gpt-6.3-astra drew it"
 
     override func setUp() {
         continueAfterFailure = false
@@ -173,16 +173,20 @@ final class LayoutsAndRolesUITests: XCTestCase {
         }
 
         // The lead first, then the helper, for the next message.
+        tap("Design menu")
+        tap("Who does the work")
         tap("Lead: Astra")
         tap("GPT 6.3 Sol")
+        tap("Done")
         sleep(2)
         shot("06 lead changed")
         tap("Helper: GPT 6.3 Sol")
-        XCTAssertTrue(control("No helper").waitForExistence(timeout: 10), "the helper menu offers No helper")
+        XCTAssertTrue(control("GPT 6.3 Astra").waitForExistence(timeout: 10))
         shot("07 helper menu")
-        tap("Astra")
-        sleep(2)
+        tap("GPT 6.3 Astra")
+        tap("Done")
         shot("08 helper changed")
+        tap("Save")
 
         if !iPad {
             // A phone on its side leaves the role menu little room above the composer, and a draft picture makes the
@@ -201,12 +205,15 @@ final class LayoutsAndRolesUITests: XCTestCase {
                 XCTAssertGreaterThan(reply.frame.minX, 44, "the reply starts clear of the camera cutout")
                 XCTAssertGreaterThan(web.images.matching(NSPredicate(format: "label != %@", "3D model cube-p2s-petg.3mf")).firstMatch.frame.minX, 44, "the draft picture starts clear of the camera cutout")
             }
-            tap("Helper: Astra")
-            let first = control("No helper")
+            tap("Design menu")
+            tap("Who does the work")
+            tap("Helper: GPT 6.3 Astra")
+            let first = control("Opus 5.6")
             XCTAssertTrue(first.waitForExistence(timeout: 10), "the helper menu opens on a phone on its side")
             XCTAssertTrue(first.isHittable, "the menu's first choice can be reached on a phone on its side")
             shot("08b phone on its side with a draft picture, helper menu")
-            tap("Helper: Astra")
+            tap("Back")
+            tap("Close")
             XCUIDevice.shared.orientation = .portrait
             sleep(3)
             removePicture.tap()

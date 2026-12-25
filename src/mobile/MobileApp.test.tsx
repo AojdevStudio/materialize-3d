@@ -37,6 +37,7 @@ HTMLDialogElement.prototype.showModal = function () {
 }
 
 import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, kept, linkIs, SOL, stream } from './computerMock'
+import { pickRole, shownPair } from './roleTest'
 import MobileApp from './MobileApp'
 import { PREVIEW_LIMIT } from './remote'
 import remoteRs from '../../src-mobile/src/remote.rs?raw'
@@ -1053,25 +1054,22 @@ describe('MobileApp', () => {
       render(<MobileApp />)
       await linkIs({ kind: 'connected' })
       fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
-      await waitFor(() => expect(screen.getByTestId('model-picker').hasAttribute('disabled')).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol')
+      await screen.findByText('No model in this chat yet.')
+      expect(shownPair().lead).toBe('GPT 6.1 Sol')
     }
 
-    const pickLead = (name: string) => {
-      fireEvent.click(screen.getByTestId('model-picker'))
-      fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByRole('menuitemradio', { name }))
-    }
+    const pickLead = (name: string) => pickRole('lead', name)
 
     it('saves a picked lead through the computer, and a chat opened again shows it', async () => {
       const { saves } = computerWithRoles()
       await openBracket({ forget: null })
 
       pickLead('Astra')
-      await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Astra'))
+      await waitFor(() => expect(shownPair().lead).toBe('Astra'))
       fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
 
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
+      expect(shownPair().lead).toBe('Astra')
       expect(saves).toEqual([{ lead: ASTRA }])
     })
 
@@ -1083,8 +1081,8 @@ describe('MobileApp', () => {
       const desktop = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: ASTRA, helper: null }
       await linkIs({ kind: 'event', event: { type: 'project', project: desktop } })
 
-      await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Astra'))
-      expect(screen.getByTestId('helper-picker').textContent).toBe('None')
+      await waitFor(() => expect(shownPair().lead).toBe('Astra'))
+      expect(shownPair().helper).toBe('None')
     })
 
     it('holds Send after a pick that the computer took until a list read shows the pair, as when the desktop changed it meanwhile', async () => {
@@ -1106,7 +1104,7 @@ describe('MobileApp', () => {
       expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
       expect(send().disabled).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-      await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe('None'))
+      await waitFor(() => expect(shownPair().helper).toBe('None'))
       expect(send().disabled).toBe(false)
     })
 
@@ -1120,20 +1118,20 @@ describe('MobileApp', () => {
       // The phone saves Astra, and the list read after it confirms Astra.
       pickLead('Astra')
       await waitFor(() => expect(send().disabled).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
+      expect(shownPair().lead).toBe('Astra')
 
       // Then the stream delivers an event from before that save, naming the old lead, and the reread fails.
       failLists.next = 1
       const older = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: SOL, helper: ASTRA }
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
       expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
+      expect(shownPair().lead).toBe('Astra')
       expect(send().disabled).toBe(true)
 
       // The next event's reread works: it shows the pair the computer holds, lets Send go, and takes the error away.
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
       await waitFor(() => expect(send().disabled).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
+      expect(shownPair().lead).toBe('Astra')
       expect(screen.queryByRole('alert')).toBeNull()
     })
 
@@ -1215,7 +1213,7 @@ describe('MobileApp', () => {
         return answer(url, init)
       })
       fireEvent.click(screen.getByRole('button', { name: 'Shelf bracket' }))
-      await screen.findByTestId('model-picker')
+      await screen.findByLabelText('Design menu')
       await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
       expect(reads).toEqual([])
     })
@@ -1306,7 +1304,7 @@ describe('MobileApp', () => {
 
       pickLead('Astra')
       expect(await screen.findByRole('alert')).toBeTruthy()
-      await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol'))
+      await waitFor(() => expect(shownPair().lead).toBe('GPT 6.1 Sol'))
       await waitFor(() => expect(send().disabled).toBe(false))
     })
 
@@ -1323,7 +1321,7 @@ describe('MobileApp', () => {
 
       fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol')
+      expect(shownPair().lead).toBe('GPT 6.1 Sol')
       expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe('Make it thicker')
     })
 
@@ -2486,7 +2484,7 @@ describe('the phone conversation', () => {
     expect(messages.textContent).toContain('Choose Go on in this chat on your Mac.')
   })
 
-  it('explains a sign-in even during a running helper, then a retired lead, on the Mac', async () => {
+  it('explains a sign-in even during a running helper, then lets the person replace a retired lead', async () => {
     const fix = 'Sign in to Anthropic. The helper picks up where it stopped.'
     const helping = reply(2, '', [{ id: 'c', name: 'helper', args: { task: 'Check the clip' } }])
     const messages = await start({ running: true, entries: [request, helping], waiting: { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix } })
@@ -2502,7 +2500,9 @@ describe('the phone conversation', () => {
     await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, entries: [], seq: 2, waiting: {
       kind: 'error', detail: 'Astra was retired.', fix: 'Try again', retired: { role: 'lead', model: ASTRA, replacement: SOL },
     } } })
-    expect(messages.textContent).toContain('Choose another lead model on your Mac')
+    expect(messages.textContent).toContain('Your next message')
+    fireEvent.click(within(messages).getByRole('button', { name: 'Choose another AI' }))
+    expect(screen.getByRole('dialog', { name: 'Choose an AI' })).toBeTruthy()
     expect(messages.textContent).not.toContain('Sign in')
     expect(within(messages).getByText('Astra was retired.').closest('details')?.open).toBe(false)
   })

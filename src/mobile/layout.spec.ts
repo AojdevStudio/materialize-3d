@@ -317,11 +317,11 @@ async function openRow(page: Page, name: string) {
   await tapInPlace(page, row)
 }
 
-/** Opens the first chat from the list and waits until its composer can pick roles. */
+/** Opens the first chat from the list and waits for the design menu. */
 async function openChat(page: Page) {
   await openRow(page, chats[0].title)
   await expect(page.getByRole('heading', { name: chats[0].title })).toBeVisible()
-  await expect(page.getByTestId('model-picker')).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Design menu' })).toBeEnabled()
 }
 
 const plate: ModelFile = { rel: 'plate.stl', size: 10 * 1024 * 1024, modifiedMs: 1 }
@@ -387,26 +387,6 @@ for (const size of sizes) {
       await expect(nav).toBeVisible()
     })
 
-    test('every option of each open role menu sits on screen', async ({ page }) => {
-      await open(page, size)
-      await openChat(page)
-      for (const role of ['Lead', 'Helper'] as const) {
-        const picker = page.getByTestId(role === 'Lead' ? 'model-picker' : 'helper-picker')
-        expect(await onScreen(picker), `the ${role} picker`).toMatchObject(onScreenNow)
-        await tapInPlace(page, picker)
-        const menu = page.getByRole('menu', { name: `${role} models` })
-        await expect(menu).toBeVisible()
-        const options = menu.getByRole('menuitemradio')
-        await expect(options).toHaveCount(models.length + (role === 'Helper' ? 1 : 0))
-        for (const option of await options.all()) {
-          await swipeToTouch(page, menu, option)
-          expect(await onScreen(option), `${role}: ${await option.textContent()}`).toMatchObject(onScreenNow)
-        }
-        await page.keyboard.press('Escape')
-        await expect(menu).toBeHidden()
-      }
-    })
-
     test('the newest line is in view after closing the full screen model', async ({ page }) => {
       await open(page, size, { files: [plate], draft: noPhoto })
       await openChat(page)
@@ -427,6 +407,59 @@ for (const size of sizes) {
       await expect(newest()).toHaveText(reply)
       await expect.poll(() => onScreen(newest())).toMatchObject(onScreenNow)
     })
+  })
+}
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: the design menu and every AI choice are in reach with a photo attached`, async ({ page }) => {
+    await open(page, size)
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    const button = (name: string | RegExp) => page.getByRole('button', { name })
+    const check = async (target: Locator) => {
+      expect(await onScreen(target)).toMatchObject(onScreenNow)
+      const box = (await target.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+      if (size === duo.openOnSide) expect(box.x < size.width / 2 && box.x + box.width > size.width / 2).toBe(false)
+    }
+    const menu = button('Design menu')
+    await check(menu)
+    const box = (await menu.boundingBox())!
+    if (size.safe && Math.max(size.safe.left, size.safe.right) >= 72) {
+      expect(box.y).toBeGreaterThanOrEqual(size.clock![3])
+      expect(box.x + box.width / 2).toBeCloseTo((size.clock![0] + size.clock![2]) / 2, 0)
+    }
+    await tapInPlace(page, menu)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toHaveAccessibleName('Chat 1')
+    await check(button(/Who does the work/))
+    await page.screenshot({ path: test.info().outputPath('menu.png') })
+    await tapInPlace(page, button(/Who does the work/))
+    await expect(dialog).toHaveAccessibleName('Who does the work')
+    await check(button('Close'))
+    await check(button('Save'))
+    await page.screenshot({ path: test.info().outputPath('roles.png') })
+    const body = dialog.getByRole('region')
+    for (const role of [/^Lead:/, /^Helper:/]) {
+      const picker = button(role)
+      await swipeToTouch(page, body, picker)
+      await check(picker)
+      await tapInPlace(page, picker)
+      await expect(dialog).toHaveAccessibleName('Choose an AI')
+      await check(button('Done'))
+      const options = dialog.getByRole('radio')
+      await expect(options).toHaveCount(models.length)
+      await page.screenshot({ path: test.info().outputPath('choices.png') })
+      for (const option of await options.all()) {
+        await swipeToTouch(page, body, option)
+        await check(option)
+      }
+      await tapInPlace(page, button('Back'))
+      await expect(picker).toBeFocused()
+    }
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeFocused()
   })
 }
 
@@ -1054,7 +1087,7 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
   await expect(model).toBeVisible()
   expect(await canvas!.evaluate((node) => node.isConnected)).toBe(true)
   expect(await downloads(page)).toHaveLength(1)
-  await expect(page.getByTestId('model-picker')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Design menu' })).toBeVisible()
   const box = (await page.getByRole('button', { name: 'Send' }).boundingBox())!
   expect(box.y).toBeGreaterThan(cutoutOnSide.height / 2)
 })

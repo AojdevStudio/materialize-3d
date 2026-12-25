@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ComputerModelNames } from '../studio/ModelName'
-import ModelPicker from '../studio/ModelPicker'
+import DesignMenu, { type MenuPage } from './DesignMenu'
 import ModelView from '../studio/ModelView'
 import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
@@ -73,7 +73,7 @@ const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
 /**
  * A design keeps its viewer through a fold, a turn and a full screen visit. Only its layout changes.
  * The chat and its steps follow the same stream from the computer. The composer is the chat's outbox for
- * this pairing, so a draft and a send outlive the screen, and it holds the desktop's Lead and Helper pickers. The
+ * this pairing, so a draft and a send outlive the screen, and the design menu edits the roles. The
  * chat's roles are its newest requested pair, and `onPick` asks for a new one. `writing` holds Send while a write to
  * the computer is out or the roles it kept are not read yet. `confirmed` says the same at the moment of a tap, from
  * `PairedComputer`'s own record rather than the last drawn screen, so a tap that lands before the screen redraws
@@ -108,9 +108,18 @@ export default function ChatScreen({
   const [files, setFiles] = useState<ModelFile[] | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
   const [names, setNames] = useState<NamedModel[]>()
-  const [models, setModels] = useState<ModelOption[]>([])
+  const [models, setModels] = useState<ModelOption[]>()
   const [modelsError, setModelsError] = useState<string | null>(null)
   const [presentation, setPresentation] = useState<'preview' | 'full'>(side === 'model' ? 'full' : 'preview')
+  const [menu, setMenu] = useState<MenuPage | null>(null)
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const openMenu = (page: MenuPage, button: HTMLButtonElement) => {
+    opener.current = button
+    setMenu(page)
+  }
+  useEffect(() => {
+    if (menu === null) opener.current?.focus({ preventScroll: true })
+  }, [menu])
   const full = presentation === 'full'
   const viewButton = useRef<HTMLButtonElement>(null)
   const back = useRef<HTMLButtonElement>(null)
@@ -274,6 +283,12 @@ export default function ChatScreen({
           <span>{from}</span>
         </button>
         <h1>{chat.title}</h1>
+        <button type="button" className="design-more mobile-nav-top" aria-label="Design menu" aria-haspopup="dialog"
+          onClick={(event) => openMenu('menu', event.currentTarget)}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
+          </svg>
+        </button>
       </header>
       <div className="mobile-standing" inert={full}>
         {line}
@@ -335,8 +350,7 @@ export default function ChatScreen({
       </div>
       <div className="mobile-chat-pane" inert={full}>
         {error && <p className="mobile-error">{error}</p>}
-        {modelsError && <p className="mobile-error">{modelsError}</p>}
-        {(error || modelsError) && (
+        {error && (
           <button type="button" className="mobile-link" onClick={() => {
             setError(null)
             live.current?.reopen()
@@ -356,6 +370,7 @@ export default function ChatScreen({
           waiting={view?.waiting ?? null}
           hidden={full}
           onError={setError}
+          onChoose={openMenu}
         />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
@@ -404,10 +419,6 @@ export default function ChatScreen({
                 />
               </label>
               <span className="spacer" />
-              <span className="model-roles">
-                <ModelPicker role="Lead" models={models} chosen={chat.lead} onPick={(lead) => onPick({ lead })} />
-                <ModelPicker role="Helper" models={models} chosen={chat.helper} onPick={(helper) => onPick({ helper })} />
-              </span>
               <button type="submit" className="primary" disabled={!canSend(link, outbox, running) || writing}>
                 Send
               </button>
@@ -426,7 +437,12 @@ export default function ChatScreen({
           </form>
         )}
       </div>
+      {menu && (
+        <DesignMenu start={menu} chat={chat} models={modelsError ? [] : models ?? []} loading={!models && !modelsError} online={online} error={modelsError}
+          retired={view?.waiting?.kind === 'error' ? view.waiting.retired : undefined}
+          retry={() => setTries((n) => n + 1)} onPick={onPick} close={() => setMenu(null)} />
+      )}
     </section>
   )
-  return <ComputerModelNames.Provider value={names ?? models}>{screen}</ComputerModelNames.Provider>
+  return <ComputerModelNames.Provider value={names ?? models ?? []}>{screen}</ComputerModelNames.Provider>
 }

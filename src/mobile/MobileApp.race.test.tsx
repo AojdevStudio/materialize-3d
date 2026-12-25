@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import fc from 'fast-check'
 
 vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
@@ -12,6 +12,8 @@ Element.prototype.scrollIntoView = () => {}
 
 import type { ModelChoice } from '../../sidecar/src/protocol'
 import { answerWithDrafts, ASTRA, computer, computerWithRoles, invoke, kept, linkIs, SOL, stream } from './computerMock'
+import { pickRole, shownPair } from './roleTest'
+HTMLDialogElement.prototype.showModal = function () { this.open = true }
 import MobileApp from './MobileApp'
 import type { LinkMessage } from './remote'
 
@@ -52,10 +54,8 @@ const steps = fc.array(fc.tuple(action, fc.nat({ max: 3 })), { minLength: 1, max
 
 /** What a picker shows for a model: the short name, or None for no helper. */
 const shownOf = (model: ModelChoice | null) => (model === null ? 'None' : model.modelId === ASTRA.modelId ? 'Astra' : 'GPT 6.1 Sol')
-const menuItem = (model: ModelChoice | null) => (model === null ? 'No helper' : model.modelId === ASTRA.modelId ? 'Astra' : 'GPT 6.1 Sol')
 // Text queries, not role queries: the checks run after every answer, and jsdom computes roles slowly.
 const sendButton = () => screen.queryByText<HTMLButtonElement>('Send', { selector: 'button' })
-const shownPair = () => ({ lead: screen.getByTestId('model-picker').textContent, helper: screen.getByTestId('helper-picker').textContent })
 const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
 
 /**
@@ -129,7 +129,7 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
       await linkIs({ kind: 'connected' })
       up = true
       fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
-      await waitFor(() => expect(screen.getByTestId('model-picker').hasAttribute('disabled')).toBe(false))
+      await screen.findByText('No model in this chat yet.')
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
       await waitFor(() => expect(sendButton()?.disabled).toBe(false))
       racing = true
@@ -148,10 +148,7 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
       const run = async (step: Action) => {
         switch (step.kind) {
           case 'pick': {
-            if (screen.queryByTestId('model-picker') === null) return
-            fireEvent.click(screen.getByTestId(step.role === 'lead' ? 'model-picker' : 'helper-picker'))
-            const menu = screen.queryByRole('menu', { name: step.role === 'lead' ? 'Lead models' : 'Helper models' })
-            if (menu !== null) fireEvent.click(within(menu).getByRole('menuitemradio', { name: menuItem(step.model) }))
+            if (up && screen.queryByLabelText('Design menu')) pickRole(step.role, step.model && shownOf(step.model))
             return
           }
           case 'desktop': {
