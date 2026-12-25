@@ -92,6 +92,17 @@ body,
   padding: 8px 0;
 }
 
+/* The browser's tap tint drops the selected tab below 4.5:1. Underline the press without tinting the text. */
+.mobile-link,
+.mobile-nav {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-link:active,
+.mobile-nav:active {
+  text-decoration: underline;
+}
+
 /* The destinations stay outside each tab's scroll box. */
 .designs-shell {
   flex: 1;
