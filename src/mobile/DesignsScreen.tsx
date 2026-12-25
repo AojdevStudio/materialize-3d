@@ -15,7 +15,9 @@ const tabs = [
   { id: 'settings', label: 'Settings', Icon: SettingsIcon },
 ] as const
 
-export type Navigation = { tab: (typeof tabs)[number]['id']; open: string | null }
+/** The side of a design a person asked for: its chat, or its model from a tile of the Library. */
+export type Side = 'chat' | 'model'
+export type Navigation = { tab: (typeof tabs)[number]['id']; open: { id: string; side: Side } | null }
 
 type Props = {
   view: PairedView
@@ -26,7 +28,7 @@ type Props = {
   inert: boolean
   title: Ref<HTMLHeadingElement>
   onTab: (tab: Navigation['tab']) => void
-  onOpen: (id: string) => void
+  onOpen: (id: string, side?: Side) => void
   refresh: () => void
   children: ReactNode
 }
@@ -329,7 +331,10 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
       {offline ? (elapsed ? `Mac offline · Last seen ${elapsed}` : 'Mac offline') : link === 'connected' ? 'Mac connected' : 'Connecting'}
     </span>
   )
-  const rows = { chats: chats ?? [], online: link === 'connected', now, onOpen, failure: <ListError error={error} refresh={refresh} /> }
+  const rows = { chats: chats ?? [], online: link === 'connected', now, onOpen }
+  // A Forget that failed after the person left Settings still says so on the tab in sight. The device stays paired.
+  const forgetFailure = forgetError && <p className="mobile-error" role="alert">{forgetError}</p>
+  const failure = <ListError error={error} refresh={refresh} />
   const offlineCard = offline && (
     <div className="design-card">
       <p>Wake your Mac and open Materialize 3D. You can still write replies here.</p>
@@ -363,7 +368,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
         )}
       </nav>
       <section className="mobile-chats" hidden={tab !== 'designs'}>
-        <Browse {...rows} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll}>
+        <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll}>
           <div className="design-sync">
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
             {(!sidebar || offline) && connection}
@@ -375,7 +380,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
             )}
           </div>
           {offlineCard}
-          {forgetError && tab === 'designs' && <p className="mobile-error" role="alert">{forgetError}</p>}
+          {tab === 'designs' && forgetFailure}
           <DesignRead view={view} refresh={refresh}>
             <DesignList
               {...rows}
@@ -394,17 +399,18 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
       </section>
       {libraryOpened && (
         <section className="mobile-chats mobile-library" aria-label="Library" hidden={tab !== 'library'}>
-          <Browse {...rows} heading={<h1>Library</h1>}>
+          <Browse {...rows} failure={failure} heading={<h1>Library</h1>}>
             <p className="library-intro">Models from all your designs</p>
             {offline && connection}
             {offlineCard}
+            {tab === 'library' && forgetFailure}
             <DesignRead view={view} refresh={refresh}>
               <LibraryScreen
                 chats={rows.chats}
                 online={rows.online}
                 choice={library}
                 choose={setLibrary}
-                onOpen={onOpen}
+                onOpen={(id) => onOpen(id, 'model')}
                 onDesigns={() => onTab('designs')}
               />
             </DesignRead>

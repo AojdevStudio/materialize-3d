@@ -1297,7 +1297,8 @@ body,
     column-gap: 16px;
   }
 
-  [data-strip] .design-state {
+  [data-strip] .design-state,
+  [data-strip] .library-views {
     margin-inline: 0;
     max-width: calc(50vw - var(--left) - 40px);
   }

@@ -191,7 +191,7 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
   const view = useSyncExternalStore(paired.subscribe, paired.view)
   const { chats, link, sends, reconnects, held, error, forgetError } = view
   const [nav, setNav] = useState<Navigation>({ tab: 'designs', open: null })
-  const open = chats?.find((chat) => chat.id === nav.open)
+  const open = chats?.find((chat) => chat.id === nav.open?.id)
   const shown: UsageScreen | null = open ? 'chat' : tabScreens[nav.tab]
   const listTitle = useRef<HTMLHeadingElement>(null)
   const consent = useConsent(analytics)
@@ -231,6 +231,7 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
       <ChatScreen
         chat={open}
         from={nav.tab === 'library' ? 'Library' : 'Designs'}
+        side={nav.open?.side}
         writing={held}
         confirmed={paired.confirmed}
         onPick={(change) => paired.pick(open.id, change)}
@@ -258,7 +259,7 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
         inert={asking}
         title={listTitle}
         onTab={(tab) => setNav({ tab, open: null })}
-        onOpen={(id) => !paired.forgetting() && setNav({ tab: nav.tab === 'settings' ? 'designs' : nav.tab, open: id })}
+        onOpen={(id, side = 'chat') => !paired.forgetting() && setNav({ tab: nav.tab === 'settings' ? 'designs' : nav.tab, open: { id, side } })}
         refresh={paired.retry}
       >
         {nav.tab === 'settings' && (

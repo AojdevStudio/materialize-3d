@@ -596,6 +596,14 @@ const made = chats.map((chat, i) => ({
   status: { ...chat.status, parts: i === 0 ? 1 : 0, printFiles: i > 1 ? 2 : 0, printed: i === 3 || i === 4, running: i === 4 },
 }))
 
+test('an open Duo turned the other way keeps the Library’s views off the hinge', async ({ page }) => {
+  const turned: Size = { ...duo.openOnSide, name: 'open Duo on its other side', safe: { top: 0, right: 0, bottom: 34, left: 84 }, clock: [0, 0, 84, 100] }
+  await open(page, turned, { chats: made })
+  await visitLibrary(page)
+  const box = (await page.getByRole('radiogroup').boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(turned.width / 2)
+})
+
 for (const size of [...sizes, cutoutOnSide, desktop]) {
   test(`${size.name} ${size.width}x${size.height}: Library tiles fit and open the model`, async ({ page }) => {
     await open(page, size, { chats: made, files })

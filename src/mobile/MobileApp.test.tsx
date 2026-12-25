@@ -807,6 +807,41 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('searchbox')).toBeNull()
   })
 
+  it('opens a design found in the Library’s search on its chat, and a tile on its model, and Back returns to the Library', async () => {
+    screenSize.tablet = false
+    answerWithDrafts({ paired_computer: computer })
+    const cup = listedChat('cup', 'Pen cup')
+    cup.status.parts = 1
+    computerAnswers(() => Response.json([cup, listedChat('hook', 'Wall hook')]))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Wall hook' })
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    const library = () => within(screen.getByRole('region', { name: 'Library' }))
+    fireEvent.click(library().getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(library().getByRole('button', { name: 'Wall hook' }))
+    expect((await screen.findByRole('tab', { name: 'Chat' })).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    fireEvent.click(library().getByRole('button', { name: 'Back' }))
+    fireEvent.click(library().getByRole('button', { name: 'Pen cup' }))
+    expect((await screen.findByRole('tab', { name: 'Model' })).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('says in the Library too that a Forget failed, once', async () => {
+    answerWithDrafts({ paired_computer: computer })
+    device.forgetFails = 'The Keychain refused to forget the pairing.'
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Desk cable clip' })
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Forget' }))
+    await screen.findByText('The Keychain refused to forget the pairing.')
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    expect(screen.getAllByText('The Keychain refused to forget the pairing.')).toHaveLength(1)
+    device.forgetFails = null
+  })
+
   it('says why the designs did not load when the Mac refuses this device and no list was kept', async () => {
     answer({ paired_computer: computer })
     computerAnswers(() => Response.json({ error: 'This device is not paired with this computer.' }, { status: 401 }))

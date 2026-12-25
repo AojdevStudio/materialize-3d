@@ -86,14 +86,17 @@ const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
 export default function ChatScreen({
   chat,
   from = 'Designs',
+  side = 'chat',
   writing,
   confirmed,
   onPick,
   onBack,
 }: {
   chat: MobileChat
-  /** The tab the design was opened from, where Back returns. From the Library it opens on its model. */
+  /** The tab the design was opened from, where Back returns. */
   from?: 'Designs' | 'Library'
+  /** What a phone shows first. */
+  side?: 'chat' | 'model'
   writing: boolean
   confirmed: () => boolean
   onPick: (change: Partial<Roles>) => void
@@ -110,11 +113,11 @@ export default function ChatScreen({
   const [names, setNames] = useState<NamedModel[]>()
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsError, setModelsError] = useState<string | null>(null)
-  const [tab, setTab] = useState<'chat' | 'model'>(from === 'Library' ? 'model' : 'chat')
+  const [tab, setTab] = useState(side)
   // On a phone the viewer loads only once the person opens the Model tab, so reading or replying downloads no model.
   // A tablet shows it at once. Once shown it stays, so its view outlives a switch back to Chat or a smaller screen.
   const tablet = useSyncExternalStore(watchTablet, isTablet)
-  const [modelOpened, setModelOpened] = useState(from === 'Library')
+  const [modelOpened, setModelOpened] = useState(side === 'model')
   if (tablet && !modelOpened) setModelOpened(true)
   /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
