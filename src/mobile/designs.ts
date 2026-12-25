@@ -32,12 +32,11 @@ const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.g
 export function when(ms: number, now: number): string {
   const date = new Date(ms)
   const today = new Date(now)
+  const minutes = Math.floor((now - ms) / 60_000)
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return `${minutes} min ago`
   const days = day(today) - day(date)
-  if (days <= 0) {
-    const minutes = Math.floor((now - ms) / 60_000)
-    if (minutes < 1) return 'Just now'
-    return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} hr ago`
-  }
+  if (days === 0) return `${Math.floor(minutes / 60)} hr ago`
   if (days === 1) return 'Yesterday'
   if (days < 7) return date.toLocaleDateString('en-US', { weekday: 'short' })
   const year = date.getFullYear() === today.getFullYear() ? undefined : 'numeric'

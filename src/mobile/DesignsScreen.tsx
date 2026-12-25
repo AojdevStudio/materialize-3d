@@ -158,7 +158,8 @@ export default function DesignsScreen({ view, tab, sidebar, inert, title, onTab,
       <section className="mobile-chats" hidden={tab !== 'designs'}>
         <h1 ref={title} tabIndex={-1}>Designs</h1>
         <div className="design-sync">
-          {connection}
+          {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
+          {(!sidebar || offline) && connection}
           {!offline && (
             <button type="button" className="mobile-link" aria-label="Refresh" aria-describedby="design-read" onClick={refresh}>
               <RefreshIcon />

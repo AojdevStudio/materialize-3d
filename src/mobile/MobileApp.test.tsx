@@ -508,6 +508,45 @@ describe('MobileApp', () => {
     expect(screen.getByText('As your Mac left them')).toBeTruthy()
   })
 
+  it('says a design stopped working, and what it made, when the Mac’s chat event ends its turn', async () => {
+    const now = new Date(2026, 6, 8, 12).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    const status = { running: true, printed: false, printFiles: 0, parts: 0, lastMs: now }
+    let listed = [{ ...listedChat('hook', 'Wall hook'), status }]
+    let reads = 0
+    answer({ paired_computer: computer })
+    computerAnswers(() => {
+      reads += 1
+      return Response.json(listed)
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Wall hook', description: 'Working Just now' })
+    const before = reads
+
+    // Every step of a running turn is an event. None but the last changes the row, so none reads the list.
+    const turn = { type: 'chat', project: 'hook', entries: [], waiting: null, turn: null, handoffs: [] }
+    await linkIs({ kind: 'event', event: { ...turn, running: true, seq: 2 } })
+    await linkIs({ kind: 'event', event: { ...turn, running: true, seq: 3 } })
+    expect(reads).toBe(before)
+
+    listed = [{ ...listedChat('hook', 'Wall hook'), status: { ...status, running: false, parts: 1 } }]
+    await linkIs({ kind: 'event', event: { ...turn, running: false, seq: 4 } })
+    await screen.findByRole('button', { name: 'Wall hook', description: 'Model made · no print file yet Just now' })
+    expect(reads).toBe(before + 1)
+  })
+
+  it('counts minutes across midnight before it says Yesterday', async () => {
+    const now = new Date(2026, 6, 8, 0, 3).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    const at = (minutes: number) => ({ running: false, printed: false, printFiles: 0, parts: 0, lastMs: now - minutes * 60_000 })
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json([{ ...listedChat('hook', 'Wall hook'), status: at(5) }, { ...listedChat('cup', 'Pen cup'), status: at(120) }]))
+    render(<MobileApp />)
+    expect(await screen.findByRole('button', { name: 'Wall hook', description: 'No model yet 5 min ago' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pen cup', description: 'No model yet Yesterday' })).toBeTruthy()
+  })
+
   it('announces a pending read once, and shows a first design only after a successful empty read', async () => {
     answer({ paired_computer: computer })
     let finish!: (response: Response) => void

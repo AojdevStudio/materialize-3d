@@ -182,6 +182,14 @@ export class PairedComputer {
         // A chat that is not open still learns whether its turn runs, so it shows the right Send when it opens again.
         this.#senders.get(change.project)?.setRunning(change.running, change.seq)
         for (const heard of this.#listeners) heard(change)
+        // The computer says a turn began or ended only here. The row says so at once, and one list read brings what the
+        // turn made. The turn's other events find the row right already, so they read nothing.
+        const listed = this.#view.chats?.find((chat) => chat.id === change.project)
+        if (listed !== undefined && listed.status.running !== change.running) {
+          const status = { ...listed.status, running: change.running }
+          this.#set({ chats: this.#view.chats!.map((chat) => (chat === listed ? { ...chat, status } : chat)) })
+          this.refresh()
+        }
       }
       // A chat changed on the computer, maybe its pair. The event may be older than a pair this device already
       // confirmed, so it changes nothing shown: Send waits while a new list read, which drops any older one, shows the

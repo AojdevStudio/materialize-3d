@@ -125,8 +125,10 @@ body,
 .mobile-actions {
   flex: none;
   display: flex;
+  /* The line runs to the screen's edges, past the page's own margin. */
+  margin: 0 calc(-1 * max(16px, var(--right))) 0 calc(-1 * max(16px, var(--left)));
   border-top: 1px solid var(--s-line);
-  padding: 4px 0;
+  padding: 4px max(16px, var(--right)) 4px max(16px, var(--left));
 }
 
 .mobile-actions .mobile-nav,
@@ -378,8 +380,9 @@ body,
   flex-direction: column;
   overflow-y: auto;
   width: clamp(212px, 28vw, 300px);
-  margin-left: min(0px, calc(var(--left) - 16px));
-  padding: 24px 14px 16px;
+  /* Its ground runs to the screen's edges, and its words keep the safe area. */
+  margin: calc(-1 * var(--top)) 0 calc(-1 * var(--bottom)) calc(-1 * max(16px, var(--left)));
+  padding: calc(var(--top) + 24px) 14px calc(var(--bottom) + 8px) max(14px, var(--left));
   gap: 6px;
   background: var(--s-soft);
   border: 0;
@@ -409,10 +412,13 @@ body,
   margin-top: 18px;
 }
 
+.design-recent h2 {
+  color: var(--s-muted);
+}
+
 .design-recent h2,
 .mobile-actions .design-link {
   font-size: 0.875rem;
-  color: var(--s-muted);
   font-weight: 400;
   margin: 22px 6px 12px;
 }
@@ -729,6 +735,8 @@ body,
 }
 
 [data-strip] .mobile-actions {
+  margin: 0;
+  padding: 4px 0;
   border: 0;
 }
 
