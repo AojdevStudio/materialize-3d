@@ -2259,6 +2259,58 @@ test('a share open when the Mac comes back prepares its copy from the new list',
   expect(await downloads(page)).toHaveLength(2)
 })
 
+/** Makes the next share sheets close as a person closing them does. */
+const dismissShares = (page: Page) => page.evaluate(() => {
+  Object.assign(window, { m3dShared: 0 })
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+  Object.defineProperty(navigator, 'share', { configurable: true, value: () => {
+    ;(window as unknown as { m3dShared: number }).m3dShared += 1
+    return Promise.reject(new DOMException('Share canceled', 'AbortError'))
+  } })
+})
+
+test('after a dismissed share, a file replaced on the Mac does not go out again', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await dismissShares(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  await tapInPlace(page, send)
+  // Nothing changed, so the check after the dismissal lets the copy go again.
+  await expect(send).toBeEnabled()
+  // The Mac replaces the file and no news of it reaches the phone.
+  await fake(page, 'm3dReplaceFile')
+  await tapInPlace(page, send)
+  await expect(page.getByRole('button', { name: 'Reload files' })).toBeVisible()
+  await expect(send).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { m3dShared: number }).m3dShared)).toBe(2)
+})
+
+test('a share checks its file again when the file list changes', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  // The screen's read of the list lands, and the one the sheet then asks for is held.
+  await page.evaluate(() => {
+    const read = window.fetch
+    let reads = 0
+    const held = new Promise<void>((resolve) => Object.assign(window, { landCheck: resolve }))
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith('/files') && ++reads === 2) await held
+      return read(input, init)
+    }
+  })
+  await page.evaluate((project) => (window as unknown as Holds).m3dReply(project, 'Done.'), chats[0].id)
+  await expect(send).toBeDisabled()
+  await page.evaluate(() => (window as unknown as { landCheck(): void }).landCheck())
+  await expect(send).toBeEnabled()
+})
+
 for (const size of [...sizes, cutoutOnSide]) {
   test(`${size.name}: a design with no file keeps View files, which opens the empty list`, async ({ page }) => {
     await open(page, size, { files: [] })

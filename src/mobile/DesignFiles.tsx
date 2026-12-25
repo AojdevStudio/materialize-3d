@@ -139,10 +139,13 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
   close: () => void
 }) {
   const { link, reconnects } = useSession()
-  // An answer counts only for the connection that gave it: the Mac may replace a file while the link is down.
-  const [check, setCheck] = useState<{ on: number; answer: 'same' | 'changed' | 'none' }>()
+  // An answer counts only for the connection that gave it: the Mac may replace a file while the link is down. It also
+  // counts for one file list, and until the next share sheet closes, since the Mac may replace a file without news of it.
+  const [check, setCheck] = useState<{ on: number; files: ModelFile[]; tries: number; answer: 'same' | 'changed' | 'none' }>()
   const [tries, setTries] = useState(0)
-  const answer = check?.on === reconnects ? check.answer : undefined
+  const answer = check?.on === reconnects && check.files === files && check.tries === tries ? check.answer : undefined
+  // While it is asked again, the button stays where it was, off.
+  const offered = check?.on === reconnects && check.answer === 'same'
   const [sending, setSending] = useState(false)
   // Set within the tap, so a second tap that lands before the screen draws again opens no second sheet.
   const inSheet = useRef(false)
@@ -151,12 +154,13 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
   useEffect(() => {
     if (link !== 'connected') return
     let active = true
+    const asked = { on: reconnects, files, tries }
     remoteJson<ModelFile[]>(path).then(
-      (list) => active && setCheck({ on: reconnects, answer: list.some((file) => sameFile(selected, file)) ? 'same' : 'changed' }),
-      () => active && setCheck({ on: reconnects, answer: 'none' }),
+      (list) => active && setCheck({ ...asked, answer: list.some((file) => sameFile(selected, file)) ? 'same' : 'changed' }),
+      () => active && setCheck({ ...asked, answer: 'none' }),
     )
     return () => { active = false }
-  }, [path, selected, link, reconnects, tries])
+  }, [path, selected, files, link, reconnects, tries])
 
   if (link === 'offline' || answer === 'changed' || copy === 'failed') return <FileProblem {...recovery} />
 
@@ -180,6 +184,8 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
     } finally {
       inSheet.current = false
       setSending(false)
+      // The sheet has closed, shared or not. The next tap needs a new answer, since none can be asked for inside it.
+      setTries((n) => n + 1)
     }
   }
   return (
@@ -201,8 +207,8 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
               setTries((n) => n + 1)
             }}>Try again</button>
           </>
-        ) : answer === 'same' && copy !== 'loading' ? (
-          <button type="button" className="mobile-primary" disabled={sending} onClick={() => send(copy.file)}>
+        ) : offered && copy !== 'loading' ? (
+          <button type="button" className="mobile-primary" disabled={sending || answer !== 'same'} onClick={() => send(copy.file)}>
             <ShareIcon /> Share a copy
           </button>
         ) : <div role="status">Preparing your copy…</div>}
