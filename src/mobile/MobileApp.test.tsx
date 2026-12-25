@@ -2420,6 +2420,25 @@ describe('the phone conversation', () => {
     expect(details()).toEqual([['Worked on the model (2)', false], ['Building and checking', true]])
   })
 
+  it('keeps Details open on a running step that ends and joins the one before it', async () => {
+    const steps = [request, reply(2, '', [write]), result, reply(4, '', [{ ...write, id: 'b' }])]
+    const messages = await start({ running: true, entries: steps })
+    fireEvent.click(within(messages).getByRole('button', { name: 'See the steps so far' }))
+    const dialog = screen.getByRole('dialog')
+    const details = () => within(dialog).getAllByRole('listitem').map((row) => [row.querySelector('strong')?.textContent, row.querySelector('details')?.open])
+    await act(async () => {
+      within(dialog).getAllByRole('listitem')[1].querySelector('details')!.open = true
+    })
+    expect(details()).toEqual([['Worked on the model', false], ['Working on the model', true]])
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 2, running: true, entries: [{ ...result, id: 5, callId: 'b' }] } })
+    expect(details()).toEqual([['Worked on the model (2)', true]])
+    await act(async () => {
+      within(dialog).getByRole('listitem').querySelector('details')!.open = false
+    })
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 3, running: true, entries: [reply(6, '', [{ ...run, id: 'c' }])] } })
+    expect(details()).toEqual([['Worked on the model (2)', false], ['Building and checking', false]])
+  })
+
   it('counts adjacent checks, keeps their results in order and distinguishes a failed step from a failed turn', async () => {
     await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 12 }), async (count) => {
       const checks = Array.from({ length: count }, (_, i) => ({ ...run, id: String(i) }))

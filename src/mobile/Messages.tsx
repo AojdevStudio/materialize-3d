@@ -34,7 +34,7 @@ function Interruption({ waiting }: { waiting: Waiting }) {
 
 const marks = { done: standingIcons.ready, running: standingIcons.progress, failed: <CloseIcon circled />, stopped: standingIcons.empty }
 
-function StepLine({ step, onError }: { step: Step; onError: OnError }) {
+function StepLine({ step, open, toggle, onError }: { step: Step; open: boolean; toggle: (open: boolean) => void; onError: OnError }) {
   const { action, state, calls, notes } = step
   return (
     <li data-state={state}>
@@ -42,7 +42,7 @@ function StepLine({ step, onError }: { step: Step; onError: OnError }) {
       <div>
         <strong>{stepWords[action][state]}{calls.length > 1 && ` (${calls.length})`}</strong>
         {notes.map((note, i) => <div key={i} className="msg-agent"><Markdown text={note.text} onError={onError} /></div>)}
-        <details>
+        <details open={open} onToggle={(event) => event.currentTarget.open !== open && toggle(event.currentTarget.open)}>
           <summary>Details</summary>
           {calls.map((call, i) => (
             <Fragment key={i}>
@@ -72,6 +72,8 @@ function Steps({ title, standing, steps, running, close, onError }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => dialog.current?.showModal(), [])
+  /** The calls whose details the person opened, by place in the turn. A step that ends can join the one before it. */
+  const [opened, setOpened] = useState<number[]>([])
   return (
     <dialog ref={dialog} className="mobile-steps" aria-labelledby="steps-heading" onClose={close}>
       <header>
@@ -82,7 +84,13 @@ function Steps({ title, standing, steps, running, close, onError }: {
         <h3>{title}</h3>
         {standing}
         <ol aria-live="polite">
-          {steps.map((step) => <StepLine key={step.at} step={step} onError={onError} />)}
+          {steps.map((step) => {
+            const places = step.calls.map((_, i) => step.at + i)
+            return (
+              <StepLine key={step.at} step={step} onError={onError} open={places.some((place) => opened.includes(place))}
+                toggle={(open) => setOpened((before) => [...before.filter((place) => !places.includes(place)), ...(open ? places : [])])} />
+            )
+          })}
         </ol>
       </section>
       <button type="button" className="mobile-primary" onClick={close}>Return to chat</button>
