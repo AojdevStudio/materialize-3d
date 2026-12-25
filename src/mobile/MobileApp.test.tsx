@@ -2345,7 +2345,7 @@ describe('live news and the read of a chat', () => {
     await linkIs({ kind: 'connected' })
     fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
     await screen.findByText('First answer')
-    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Newest ask' } })
+    fireEvent.change(messageBox(), { target: { value: 'Newest ask' } })
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     fireEvent.click(sendButton())
     await waitFor(() => expect(reads).toBe(2))
