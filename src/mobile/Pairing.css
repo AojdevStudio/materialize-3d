@@ -43,8 +43,14 @@
 }
 
 :is(.mobile-pair, .mobile-scan) .design-bar {
+  min-height: 44px;
   text-align: center;
   font-size: 1.125rem;
+}
+
+/* The title keeps the middle column while a pairing stops, with no Back button before it. */
+.mobile-pair .design-bar strong {
+  grid-column: 2;
 }
 
 .mobile-pair strong {

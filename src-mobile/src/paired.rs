@@ -1,7 +1,7 @@
 //! The one computer this device is paired with. The Keychain holds it, so a relaunch needs no new pairing.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -101,10 +101,19 @@ pub struct Cancelled {
     code_sent: bool,
 }
 
-/// The pairing in memory, its generation (a save, Cancel or Forget advances it), and whether the latest attempt's code
-/// has left this device. `paired_computer`, which the window calls first, reads the pairing from the Keychain.
+/// One try at pairing. The window holds its number, which `pair` and `cancel_pair` take.
+#[derive(Clone, Copy)]
+struct Attempt {
+    /// The pairing generation it started at.
+    generation: u64,
+    /// Whether its code has left this device.
+    code_sent: bool,
+}
+
+/// The pairing in memory, its generation (a save, Cancel or Forget advances it), and every attempt, by its number.
+/// `paired_computer`, which the window calls first, reads the pairing from the Keychain.
 #[derive(Default)]
-pub struct Paired(RwLock<Option<Pairing>>, AtomicU64, std::sync::atomic::AtomicBool);
+pub struct Paired(RwLock<Option<Pairing>>, AtomicU64, Mutex<Vec<Attempt>>);
 
 impl Paired {
     pub fn current(&self) -> Option<Pairing> {
@@ -117,9 +126,9 @@ impl Paired {
     }
 
     /// Cancel and save take the same lock. If the save already won, show the computer we actually kept.
-    fn cancel(&self, generation: u64) -> Cancelled {
+    fn cancel(&self, attempt: usize) -> Cancelled {
         let current = self.0.write().expect("pairing lock");
-        let code_sent = self.2.load(Ordering::SeqCst);
+        let Attempt { generation, code_sent } = self.2.lock().expect("attempts lock")[attempt];
         if self.generation() != generation {
             return Cancelled { computer: current.as_ref().map(Computer::from), code_sent };
         }
@@ -128,19 +137,22 @@ impl Paired {
     }
 
     /// Starts an attempt, which has sent nothing yet.
-    fn begin(&self) -> u64 {
-        self.2.store(false, Ordering::SeqCst);
-        self.generation()
+    fn begin(&self) -> usize {
+        let mut attempts = self.2.lock().expect("attempts lock");
+        attempts.push(Attempt { generation: self.generation(), code_sent: false });
+        attempts.len() - 1
     }
 
     /// The last step before a code leaves this device. Cancel takes the same lock, so it knows whether this one did.
-    fn sending(&self, generation: u64) -> Result<(), Error> {
+    /// Answers the generation the pairing must still have when it lands.
+    fn sending(&self, attempt: usize) -> Result<u64, Error> {
         let _current = self.0.write().expect("pairing lock");
-        if self.generation() != generation {
+        let attempt = &mut self.2.lock().expect("attempts lock")[attempt];
+        if self.generation() != attempt.generation {
             return Err(Error::Superseded);
         }
-        self.2.store(true, Ordering::SeqCst);
-        Ok(())
+        attempt.code_sent = true;
+        Ok(attempt.generation)
     }
 
     /// Lands a pairing that started at `generation`. Under the pairing lock, `save` keeps it, and it becomes the current
@@ -211,15 +223,15 @@ async fn read_grant(reply: reqwest::Response) -> Result<Grant, Error> {
     reply.json().await.map_err(Error::Unreadable)
 }
 
-/// Give the window its generation before it submits the code. Cancel can reach Rust before the async pair task starts.
+/// Give the window its attempt before it submits the code. Cancel can reach Rust before the async pair task starts.
 #[tauri::command]
-pub fn pairing_generation(paired: tauri::State<'_, Paired>) -> u64 {
+pub fn pairing_attempt(paired: tauri::State<'_, Paired>) -> usize {
     paired.begin()
 }
 
 #[tauri::command]
-pub fn cancel_pair(generation: u64, paired: tauri::State<'_, Paired>) -> Cancelled {
-    paired.cancel(generation)
+pub fn cancel_pair(attempt: usize, paired: tauri::State<'_, Paired>) -> Cancelled {
+    paired.cancel(attempt)
 }
 
 /// Reads the saved pairing, and sweeps away the drafts of every other. A Keychain that refuses, or a damaged item,
@@ -240,9 +252,9 @@ pub fn paired_computer(paired: tauri::State<'_, Paired>, drafts: tauri::State<'_
 /// Redeems the code in a scanned link with the computer it names, saves the grant, and sweeps away the drafts of every
 /// other pairing.
 #[tauri::command]
-pub async fn pair(link: String, device: String, generation: u64, paired: tauri::State<'_, Paired>, drafts: tauri::State<'_, Drafts>) -> Result<Computer, Error> {
+pub async fn pair(link: String, device: String, attempt: usize, paired: tauri::State<'_, Paired>, drafts: tauri::State<'_, Drafts>) -> Result<Computer, Error> {
     let (origin, code) = parse_link(&link)?;
-    paired.sending(generation)?;
+    let generation = paired.sending(attempt)?;
     let reply = crate::remote::client()
         .post(crate::remote::url(&origin, "/api/v1/pair", None))
         .json(&serde_json::json!({ "code": code, "name": device }))
@@ -352,14 +364,15 @@ mod tests {
     #[test]
     fn cancel_stops_a_late_grant_before_the_keychain_and_drafts_change() {
         let paired = Paired::default();
-        let first = paired.generation();
+        let first = paired.begin();
+        let started = paired.generation();
         assert!(paired.cancel(first).computer.is_none());
-        let late = paired.land(first, pairing("late"), |_| panic!("saved a cancelled pairing"));
+        let late = paired.land(started, pairing("late"), |_| panic!("saved a cancelled pairing"));
         assert!(matches!(late, Err(Error::Superseded)));
         assert_eq!(token(&paired), None);
 
-        let retry = paired.generation();
-        paired.land(retry, pairing("retry"), |_| Ok(())).expect("the next code works");
+        let retry = paired.begin();
+        paired.land(paired.generation(), pairing("retry"), |_| Ok(())).expect("the next code works");
         // If the save won the race, the window must show that pairing.
         assert_eq!(paired.cancel(retry).computer.unwrap().id, PairingId::of("retry"));
         assert_eq!(token(&paired).as_deref(), Some("retry"));
@@ -380,6 +393,15 @@ mod tests {
         let failed = paired.begin();
         paired.sending(failed).expect("the code goes out");
         assert!(!paired.cancel(paired.begin()).code_sent);
+    }
+
+    #[test]
+    fn a_new_attempt_leaves_an_earlier_ones_code_sent_mark() {
+        let paired = Paired::default();
+        let first = paired.begin();
+        paired.sending(first).expect("the code goes out");
+        let _second = paired.begin();
+        assert!(paired.cancel(first).code_sent, "a later attempt cleared the mark, so nobody hears the Mac may list this device");
     }
 
     #[test]

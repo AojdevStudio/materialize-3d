@@ -119,9 +119,9 @@ function fakeDevice(setup: Setup) {
       return { content: result ?? 'm3d-pair://code', format: 'QR_CODE' }
     },
     'plugin:barcode-scanner|cancel': () => endScan('cancelled'),
-    pairing_generation: () => 1,
-    // Every code the fake is still waiting on has left the device.
-    cancel_pair: () => ({ computer: null, codeSent: true }),
+    pairing_attempt: () => 1,
+    // Every code the fake is still waiting on has left the device. The Cancel stays on its way until `m3dStopped`.
+    cancel_pair: () => new Promise((resolve) => Object.assign(window, { m3dStopped: () => resolve({ computer: null, codeSent: true }) })),
     pair: ({ link }) => {
       if (link === 'waiting') return new Promise(() => {})
       if (setup.scanResults) throw { kind: link, message: 'The computer refused to pair (500).' }
@@ -2393,6 +2393,15 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await tap('Scan pairing code')
     await check('Connecting to your Mac')
     await tap('Cancel')
+    await check('Stopping the pairing')
+    await expect(page.getByRole('button')).toHaveCount(0)
+    // With no Back button beside it, the title keeps its one line in the middle of the bar.
+    const title = (await page.getByText('Pair your Mac', { exact: true }).boundingBox())!
+    const bar = (await page.locator('.design-bar').boundingBox())!
+    expect(title.height).toBeLessThan(44)
+    expect(Math.abs(title.x + title.width / 2 - (bar.x + bar.width / 2))).toBeLessThan(1)
+    await page.screenshot({ path: test.info().outputPath('stopping.png') })
+    await page.evaluate(() => (window as unknown as { m3dStopped: () => void }).m3dStopped())
     await check('Show the pairing code')
     await expect(page.getByRole('alert')).toContainText('Your Mac may list this')
     await page.screenshot({ path: test.info().outputPath('cancelled.png') })

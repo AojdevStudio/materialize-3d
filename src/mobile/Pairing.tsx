@@ -30,9 +30,11 @@ const failures = {
   keychain: ['Couldn’t save the pairing', 'The Keychain on this device wouldn’t save the pairing. Unlock your device, then choose New code on your Mac and try again.'],
 }
 
+const progress = { reading: 'Reading the picture', connecting: 'Connecting to your Mac', cancelling: 'Stopping the pairing' }
+
 type Failure = keyof typeof failures
 type Step =
-  | { kind: 'welcome' | 'pair' | 'scan' | 'reading' | 'connecting' }
+  | { kind: 'welcome' | 'pair' | 'scan' | 'reading' | 'connecting' | 'cancelling' }
   | { kind: 'help'; from: 'pair' | 'unreachable' }
   | { kind: 'failure'; reason: Failure }
   | { kind: 'other'; message: string }
@@ -49,8 +51,8 @@ function failure(err: unknown): Step {
 }
 
 /**
- * The one try at pairing that may still change the screen. `sent` is set just before its code goes to Rust, so a tap in
- * that same instant still cancels it, whether or not the screen has drawn it yet.
+ * The one try at pairing that may still change the screen. `sent` is Rust's number for it, set just before its code goes
+ * to Rust, so a tap in that same instant still cancels it, whether or not the screen has drawn it yet.
  */
 type Attempt = { sent?: number }
 
@@ -67,6 +69,8 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   const [macMayList, setMacMayList] = useState(false)
   const camera = useRef(false)
   const stopping = useRef<Promise<void> | null>(null)
+  // A Cancel on its way to Rust, answering whether the phone turned out to be paired. Nothing new begins until it has.
+  const cancelling = useRef<Promise<boolean> | null>(null)
 
   useLayoutEffect(() => {
     const page = panel.current!
@@ -76,6 +80,13 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
     if (target) target.focus()
     else page.querySelector('h1')?.focus({ preventScroll: true })
   }, [step])
+
+  // Whatever is still on its way belongs to a screen that is gone, and the camera must not stay on behind the next one.
+  useEffect(() => () => {
+    attempt.current = {}
+    // There is no screen left to say that closing failed.
+    if (camera.current) void cancel().catch(console.error)
+  }, [])
 
   function instructions(action: 'scan' | 'photo' | 'help') {
     focus.current = action
@@ -94,20 +105,31 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   }
 
   // Only Rust knows whether a code on its way was saved, or ever left this device.
-  async function cancelPairing(sent: number) {
-    const mine: Attempt = (attempt.current = {})
+  async function stopPairing(sent: number) {
     try {
       const { computer, codeSent } = await pairing.cancel(sent)
-      // A save that won is shown, whatever was tapped since.
-      if (computer) return onPaired(computer)
+      if (computer) {
+        onPaired(computer)
+        return true
+      }
       if (codeSent) setMacMayList(true)
-      if (attempt.current === mine) instructions(source.current)
+      instructions(source.current)
     } catch (err) {
-      if (attempt.current === mine) setStep(failure(err))
+      setStep(failure(err))
     }
+    return false
   }
 
-  async function back() {
+  function cancelPairing(sent: number) {
+    attempt.current = {}
+    setStep({ kind: 'cancelling' })
+    cancelling.current = stopPairing(sent).finally(() => {
+      cancelling.current = null
+    })
+  }
+
+  function back() {
+    if (cancelling.current) return
     if (attempt.current.sent !== undefined) return cancelPairing(attempt.current.sent)
     if (step.kind === 'welcome') return
     if (step.kind === 'pair') {
@@ -126,14 +148,17 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') void back()
+      if (event.key === 'Escape') back()
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   })
 
   async function read(photo?: File) {
-    if (step.kind === 'reading' || step.kind === 'connecting') return
+    // A picture chosen while a pairing is stopping waits, and is dropped only if the phone turned out to be paired.
+    if (cancelling.current) {
+      if (await cancelling.current) return
+    } else if (step.kind === 'reading' || step.kind === 'connecting') return
     const mine: Attempt = (attempt.current = {})
     source.current = photo ? 'photo' : 'scan'
     setStep({ kind: photo ? 'reading' : 'scan' })
@@ -156,11 +181,11 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
       camera.current = false
       // Null is a picture with no code. A code with nothing in it is a wrong code.
       if (!link) return setStep({ kind: 'failure', reason: link === null ? 'noCode' : 'invalid' })
-      const generation = await pairing.generation()
+      const sent = await pairing.attempt()
       if (attempt.current !== mine) return
-      mine.sent = generation
+      mine.sent = sent
       setStep({ kind: 'connecting' })
-      const computer = await pairing.pair(link, deviceName(), generation)
+      const computer = await pairing.pair(link, deviceName(), sent)
       if (attempt.current === mine) onPaired(computer)
     } catch (err) {
       if (attempt.current !== mine) return
@@ -172,7 +197,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
 
   function choosePhoto() {
     // Stop accepting camera results before presenting Photos, even if the person dismisses the picker.
-    if (step.kind === 'scan') void back()
+    if (step.kind === 'scan') back()
     picker.current?.click()
   }
 
@@ -212,6 +237,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   )
 
   function actions() {
+    if (step.kind === 'cancelling') return null
     if (scanning) return photoButton
     if (busy) return <button className="mobile-secondary" onClick={back}>Cancel</button>
     if (reason === 'denied') return <>{photoButton}<button className="mobile-secondary" onClick={settings}>Open device settings</button></>
@@ -229,7 +255,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
       ) : (
         <>
           <header className="design-bar">
-            <button aria-label={scanning ? 'Close' : 'Back'} onClick={back}>{scanning ? <CloseIcon /> : <BackIcon />}</button>
+            {step.kind !== 'cancelling' && <button aria-label={scanning ? 'Close' : 'Back'} onClick={back}>{scanning ? <CloseIcon /> : <BackIcon />}</button>}
             {scanning ? <h1 tabIndex={-1}>{title}</h1> : <strong>{title}</strong>}
           </header>
           <Content step={step} helpButton={helpButton('pair')} macMayList={macMayList} />
@@ -259,9 +285,10 @@ function Content({ step, helpButton, macMayList }: { step: Step; helpButton: Rea
       )
     case 'reading':
     case 'connecting':
+    case 'cancelling':
       return (
         <div className="pair-progress">
-          <h1 tabIndex={-1}>{step.kind === 'reading' ? 'Reading the picture' : 'Connecting to your Mac'}</h1>
+          <h1 tabIndex={-1}>{progress[step.kind]}</h1>
           {step.kind === 'connecting' && <p>Keep Materialize 3D open on your Mac while it checks the pairing code.</p>}
         </div>
       )

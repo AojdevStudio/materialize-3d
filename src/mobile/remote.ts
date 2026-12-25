@@ -61,9 +61,9 @@ type Cancelled = { computer: Computer | null; codeSent: boolean }
 
 export const pairing = {
   current: () => invoke<Computer | null>('paired_computer'),
-  generation: () => invoke<number>('pairing_generation'),
-  pair: (link: string, device: string, generation: number) => invoke<Computer>('pair', { link, device, generation }),
-  cancel: (generation: number) => invoke<Cancelled>('cancel_pair', { generation }),
+  attempt: () => invoke<number>('pairing_attempt'),
+  pair: (link: string, device: string, attempt: number) => invoke<Computer>('pair', { link, device, attempt }),
+  cancel: (attempt: number) => invoke<Cancelled>('cancel_pair', { attempt }),
   forget: () => device.forget(),
 }
 

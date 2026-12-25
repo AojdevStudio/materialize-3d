@@ -24,7 +24,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(remote::SCHEME, remote::serve)
         .invoke_handler(tauri::generate_handler![
             paired::paired_computer,
-            paired::pairing_generation,
+            paired::pairing_attempt,
             paired::pair,
             paired::cancel_pair,
             paired::forget,
