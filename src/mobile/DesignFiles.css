@@ -32,7 +32,8 @@
   right: calc(var(--file-right) + 62px);
 }
 
-@media (orientation: landscape) and (max-height: 599px) {
+/* Where the title sits beside the drawing, under the Share button, as `ViewerTools.css` lays it out. */
+@media (orientation: landscape) and (max-height: 599px), (orientation: landscape) and (max-width: 1000px) {
   .mobile-model-pane:has(.viewer-share) .viewer-title {
     padding-right: 56px;
   }
@@ -44,7 +45,6 @@
 
 .viewer-title .mobile-demo {
   margin: 0 0 6px;
-  color: var(--s-accent);
 }
 
 .file-sheet {
@@ -85,7 +85,6 @@
 .file-sheet .mobile-demo {
   margin-block: 0;
   background: var(--s-soft);
-  color: var(--s-accent);
 }
 
 .file-sheet .file-size-line {
