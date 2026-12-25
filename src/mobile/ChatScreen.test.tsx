@@ -83,7 +83,7 @@ describe('ChatScreen', () => {
     fireEvent.click(menu)
     const sheet = within(screen.getByRole('dialog', { name: chat.title }))
     expect(sheet.queryByText(/View files|Share the model|Mark as printed/)).toBeNull()
-    expect(sheet.getByText('GPT 6.1 Sol')).toBeTruthy()
+    expect(sheet.queryByText('GPT 6.1 Sol')).toBeNull()
     fireEvent.click(sheet.getByText('Who does the work'))
     expect(screen.getByText('Makes the model and answers you')).toBeTruthy()
     expect(screen.getByText('Helps with smaller jobs')).toBeTruthy()

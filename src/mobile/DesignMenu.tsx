@@ -97,7 +97,7 @@ export default function DesignMenu({ start, chat, retired, models, error, loadin
       </header>
       {page === 'menu' ? (
         <button type="button" className="ai-row" aria-label="Who does the work" aria-describedby="menu-lead" onClick={() => setPage('roles')}>
-          <SettingsIcon /><span><strong>Who does the work</strong><small id="menu-lead">{name(chat.lead)}</small></span><NextIcon />
+          <SettingsIcon /><span><strong>Who does the work</strong><small id="menu-lead">The AI for this design</small></span><NextIcon />
         </button>
       ) : (
         <>
