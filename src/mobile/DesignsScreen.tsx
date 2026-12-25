@@ -85,9 +85,19 @@ function DesignRows({ chats, online, now, onOpen }: Rows) {
   )
 }
 
+/** A list read that failed while the last list stays on screen. */
+function ListError({ error, refresh }: { error: string | null; refresh: () => void }) {
+  return error && (
+    <p className="mobile-error" role="alert">
+      {error}{' '}
+      <button type="button" className="mobile-link" onClick={refresh}>Try again</button>
+    </p>
+  )
+}
+
 const count = (n: number) => (n === 1 ? '1 design' : `${n} designs`)
 
-function Search({ chats, query, change, back, ...rows }: Rows & { query: string; change: (text: string) => void; back: () => void }) {
+function Search({ chats, query, change, back, failure, ...rows }: Rows & { query: string; change: (text: string) => void; back: () => void; failure: ReactNode }) {
   const field = useRef<HTMLInputElement>(null)
   const results = chats.filter((chat) => matches(chat.title, query))
   const clear = () => {
@@ -119,6 +129,7 @@ function Search({ chats, query, change, back, ...rows }: Rows & { query: string;
           {query && <button type="button" aria-label="Clear text" onClick={clear}><CloseIcon circled /></button>}
         </div>
       </div>
+      {failure}
       <span className="design-count" role="status">{count(results.length)}</span>
       {results.length ? (
         <>
@@ -141,35 +152,30 @@ const choices = [null, 'working', 'made', 'ready', 'printed', 'empty'] as const
 
 function FilterSheet({ standing, close, apply }: { standing: Standing | null; close: () => void; apply: (choice: Standing | null) => void }) {
   const [choice, setChoice] = useState(standing)
+  const sheet = useRef<HTMLDialogElement>(null)
+  // The browser's own modal: it closes on Escape wherever the focus is, and nothing behind it can be reached.
+  useEffect(() => sheet.current?.showModal(), [])
   return (
-    <div className="mobile-sheet-scrim design-scrim">
-      <section
-        className="mobile-sheet design-filter"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="filter-title"
-        onKeyDown={(event) => { if (event.key === 'Escape') close() }}
-      >
-        <div className="design-bar">
-          <button type="button" aria-label="Close" autoFocus onClick={close}><CloseIcon /></button>
-          <h2 id="filter-title">Filter designs</h2>
-        </div>
-        <h3 id="filter-options">Show designs</h3>
-        <div role="radiogroup" aria-labelledby="filter-options">
-          {choices.map((value) => (
-            <label key={value ?? 'all'}>
-              <input type="radio" name="standing" checked={choice === value} onChange={() => setChoice(value)} />
-              {value ? standingIcons[standings[value].icon] : <ListIcon />}
-              <span>{value ? standings[value].label : 'All designs'}</span>
-              {choice === value && <CheckIcon />}
-            </label>
-          ))}
-        </div>
-        <button type="button" className="mobile-primary" onClick={() => apply(choice)}>
-          <FilterIcon /> Show results
-        </button>
-      </section>
-    </div>
+    <dialog ref={sheet} className="mobile-sheet design-filter" aria-labelledby="filter-title" onClose={close}>
+      <div className="design-bar">
+        <button type="button" aria-label="Close" onClick={close}><CloseIcon /></button>
+        <h2 id="filter-title">Filter designs</h2>
+      </div>
+      <h3 id="filter-options">Show designs</h3>
+      <div role="radiogroup" aria-labelledby="filter-options">
+        {choices.map((value) => (
+          <label key={value ?? 'all'}>
+            <input type="radio" name="standing" checked={choice === value} onChange={() => setChoice(value)} />
+            {value ? standingIcons[standings[value].icon] : <ListIcon />}
+            <span>{value ? standings[value].label : 'All designs'}</span>
+            {choice === value && <CheckIcon />}
+          </label>
+        ))}
+      </div>
+      <button type="button" className="mobile-primary" onClick={() => apply(choice)}>
+        <FilterIcon /> Show results
+      </button>
+    </dialog>
   )
 }
 
@@ -214,12 +220,7 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
   const results = shown(chats, standing)
   return (
     <>
-      {error && (
-        <p className="mobile-error" role="alert">
-          {error}{' '}
-          <button type="button" className="mobile-link" onClick={refresh}>Try again</button>
-        </p>
-      )}
+      <ListError error={error} refresh={refresh} />
       {!standing && !offline && (
         <div className="design-card">
           <h2>Start new designs on your Mac</h2>
@@ -245,7 +246,7 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
 
 /** Keep the list mounted under Settings so the browser holds its scroll position. */
 export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
-  const { chats, link, reading, readMs, forgetError } = view
+  const { chats, link, reading, readMs, error, forgetError } = view
   const [page, setPage] = useState<Page>({ kind: 'all' })
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -263,6 +264,9 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
   }, [])
   const offline = link === 'offline'
   const canFind = !!chats?.length
+  // With no designs there is nothing to find, so the next one is not met by an old search or filter.
+  if (!canFind && page.kind !== 'all') setPage({ kind: 'all' })
+  if (!canFind && choosing) setChoosing(false)
   const standing = page.kind === 'standing' ? page.standing : null
   const showAll = () => setPage({ kind: 'all' })
   useEffect(() => {
@@ -278,7 +282,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
   )
   return (
     <div inert={inert} className={sidebar ? 'designs-shell with-sidebar' : 'designs-shell'}>
-      <nav className="mobile-actions" inert={choosing}>
+      <nav className="mobile-actions">
         {sidebar && <strong className="design-brand"><ModelIcon /> Materialize 3D</strong>}
         {tabs.map(({ id, label, Icon }) => (
           <button type="button" key={id} className="mobile-nav" aria-current={tab === id ? 'page' : undefined} onClick={() => onTab(id)}>
@@ -300,7 +304,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
           </>
         )}
       </nav>
-      <section className="mobile-chats" hidden={tab !== 'designs'} inert={choosing}>
+      <section className="mobile-chats" hidden={tab !== 'designs'}>
         {page.kind === 'search' && chats?.length ? (
           <Search
             chats={chats}
@@ -310,6 +314,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
             query={page.query}
             change={(query) => setPage({ kind: 'search', query })}
             back={showAll}
+            failure={<ListError error={error} refresh={refresh} />}
           />
         ) : (
           <>

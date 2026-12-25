@@ -639,6 +639,28 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
   })
 }
 
+test('Escape closes the filter wherever the focus is, and nothing behind it takes focus, in the demo too', async ({ page }) => {
+  await fold(page, phone)
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Try a demo' }).tap()
+  const filter = page.getByRole('button', { name: 'Filter designs' })
+  await tapInPlace(page, filter)
+  const sheet = page.getByRole('dialog', { name: 'Filter designs' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused()
+  const behind = () => page.evaluate(() => document.activeElement !== document.body && !document.activeElement!.closest('.design-filter'))
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press('Tab')
+    expect(await behind(), `Tab ${i + 1}`).toBe(false)
+  }
+  // A tap on the sheet's words, or on a choice on an iPhone, leaves the focus on nothing.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(filter).toBeFocused()
+})
+
 test('a search keeps its words and scroll position across Settings and a design', async ({ page }) => {
   await open(page, phone)
   const button = (name: string) => page.getByRole('button', { name, exact: true })

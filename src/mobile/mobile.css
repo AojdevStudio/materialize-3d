@@ -455,6 +455,8 @@ body,
   width: 1px;
   height: 1px;
   clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .design-miss > .mobile-icon {
@@ -466,12 +468,20 @@ body,
   font-weight: 600;
 }
 
-.design-scrim {
-  padding: var(--top) var(--right) 0 var(--left);
+/* At the foot of the screen, clear of a side strip and the status bar. */
+.mobile-sheet.design-filter {
+  position: fixed;
+  inset: auto var(--right) 0 var(--left);
+  width: min(560px, 100% - var(--left) - var(--right));
+  max-height: calc(100% - var(--top));
+  margin: 0 auto;
+  padding: 8px 22px calc(16px + var(--bottom));
+  border-width: 1px 0 0;
+  color: inherit;
 }
 
-.mobile-sheet.design-filter {
-  padding: 8px 22px calc(16px + var(--bottom));
+.design-filter::backdrop {
+  background: rgb(0 0 0 / 30%);
 }
 
 .design-filter h3 {
@@ -495,7 +505,8 @@ body,
   opacity: 0;
 }
 
-.design-filter label:has(:checked) {
+.design-filter label:has(:checked),
+.design-filter label:has(:checked) > .mobile-icon:last-child {
   color: var(--s-accent);
 }
 
@@ -520,7 +531,7 @@ body,
   align-items: center;
 }
 
-[data-short] .design-bar {
+[data-short] .design-search .design-bar {
   display: block;
 }
 

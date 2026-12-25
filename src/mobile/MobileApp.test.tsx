@@ -28,6 +28,10 @@ vi.mock('./qr', () => ({
   },
 }))
 Element.prototype.scrollIntoView = () => {}
+// jsdom has no modal dialogs. `layout.spec.ts` checks Escape, the focus and what is behind the sheet in a real browser.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true
+}
 
 import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, kept, linkIs, SOL, stream } from './computerMock'
 import MobileApp from './MobileApp'
@@ -559,8 +563,7 @@ describe('MobileApp', () => {
       render(<MobileApp />)
       await screen.findByText('Desk clip')
       tap('Filter designs')
-      const sheet = screen.getByRole('dialog', { name: 'Filter designs' })
-      expect(sheet.contains(document.activeElement)).toBe(true)
+      expect(screen.getByRole('dialog', { name: 'Filter designs' })).toBeTruthy()
       const options = within(screen.getByRole('radiogroup')).getAllByRole('radio')
       expect(options).toEqual(['All designs', 'Working', 'Model made', 'Ready to print', 'Printed', 'No model yet'].map((name) => screen.getByRole('radio', { name })))
       expect(screen.getByRole('radio', { checked: true })).toBe(options[0])
@@ -578,7 +581,7 @@ describe('MobileApp', () => {
       tap('Filter designs')
       expect(screen.getByRole('radio', { checked: true, name: 'Ready to print' })).toBeTruthy()
       choose('No model yet')
-      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+      tap('Close')
       expect(document.activeElement).toBe(button('Filter designs'))
       tap('Remove the filter Ready to print')
       expect(screen.getAllByRole('listitem')).toHaveLength(2)
@@ -766,6 +769,42 @@ describe('MobileApp', () => {
     await screen.findByRole('alert')
     expect(screen.getByRole('button', { name: 'Filter designs' }).textContent).toContain('Filter designs')
     expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
+  })
+
+  it('says in a search that the list was not read, and reads it again from there', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
+    computerAnswers(() => new Response('List unavailable', { status: 500 }))
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    expect((await screen.findByRole('alert')).textContent).toContain('List unavailable')
+    computerAnswers(chats)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+  })
+
+  it('starts from every design again once the Mac had none', async () => {
+    answer({ paired_computer: computer })
+    let listed = [listedChat('clip', 'Desk clip')]
+    computerAnswers(() => Response.json(listed))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'clip' } })
+    const reread = async () => {
+      await linkIs({ kind: 'offline', detail: 'Disconnected' })
+      await linkIs({ kind: 'connected' })
+    }
+    listed = []
+    await reread()
+    await screen.findByText('Your first design')
+    listed = [listedChat('hook', 'Wall hook')]
+    await reread()
+    expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
+    expect(screen.queryByRole('searchbox')).toBeNull()
   })
 
   it('says why the designs did not load when the Mac refuses this device and no list was kept', async () => {
