@@ -232,7 +232,8 @@ export default function ChatScreen({
   // The screen says a turn runs or ended only as the chat it shows does. `running` can know of news that still waits.
   const working = view === null || view.running
   const items = useMemo(() => buildChat(view?.entries ?? [], working, view?.handoffs ?? []), [view, working])
-  const standing = standingLine(chat.status, link === 'connected')
+  const status = view ? { ...chat.status, running: view.running } : chat.status
+  const standing = standingLine(status, link === 'connected')
   const file = shownModel(files ?? [], chosenFile)
   const url = file && fits(file)
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
@@ -257,7 +258,7 @@ export default function ChatScreen({
       <div className="mobile-standing" inert={full}>
         <div className="design-standing" data-tone={standing.tone}>
           {standingIcons[standing.icon]}
-          {standingOf(chat.status) === 'made' ? standing.text : standing.label}
+          {standingOf(status) === 'made' ? standing.text : standing.label}
         </div>
         {link !== 'connected' && <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>}
       </div>
@@ -322,7 +323,8 @@ export default function ChatScreen({
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
           <button type="button" className="mobile-link" onClick={() => {
-            if (live.current?.reopen()) setError(null)
+            setError(null)
+            live.current?.reopen()
             setTries((n) => n + 1)
           }}>
             Try again

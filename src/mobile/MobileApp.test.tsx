@@ -22,6 +22,7 @@ vi.mock('../studio/ModelView', async () => {
 })
 vi.mock('@tauri-apps/plugin-barcode-scanner', () => ({ Format: { QRCode: 'QR_CODE' }, ...scanner }))
 // jsdom draws no pictures, so the picture's QR text is set by each test.
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => Promise.reject(new Error('No app opens this link.')) }))
 vi.mock('./qr', () => ({
   readQrPicture: async () => {
     if (qrText.value instanceof Error) throw qrText.value
@@ -2193,8 +2194,21 @@ describe('live news and the read of a chat', () => {
     await linkIs({ kind: 'connected' })
     await news(5, [done, said(4, 'assistant', 'Newest answer')])
     expect(screen.queryByText(/stopped/i)).toBeNull()
+    // The line under the title says the same as the chat below it.
+    const design = within(screen.getByTestId('messages').closest('section')!)
+    expect(design.getAllByText('Working').length).toBeGreaterThan(0)
+    expect(design.queryByText('No model yet')).toBeNull()
     await read(4, [...working.entries, done])
     expect(shown()).toEqual(['First ask', 'Newest answer'])
     expect(screen.queryByText(/stopped/i)).toBeNull()
+  })
+
+  it('takes an error about a link away with Try again', async () => {
+    await start()
+    await read(1, [said(1, 'assistant', '[The guide](https://example.com)')])
+    fireEvent.click(screen.getByRole('link', { name: 'The guide' }))
+    expect(await screen.findByText(/No app opens this link/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.queryByText(/No app opens this link/)).toBeNull()
   })
 })

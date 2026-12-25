@@ -139,7 +139,7 @@ function fakeDevice(setup: Setup) {
 
   const entries = [...setup.entries]
   let seq = 1
-  const view = (project: string): ChatView => ({ project, entries, running: false, waiting: null, turn: null, handoffs: [], seq })
+  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, handoffs: [], seq })
   const answers: [RegExp, (path: string) => unknown][] = [
     [/^\/api\/v1\/chats$/, () => setup.chats],
     [/^\/api\/v1\/models$/, () => setup.models],
@@ -1425,7 +1425,7 @@ test('the design keeps its standing alongside the offline draft status, with a s
   await expect(title).toHaveCSS('text-overflow', 'ellipsis')
   await expect(title).toHaveCSS('white-space', 'nowrap')
   const design = page.locator('.mobile-chat')
-  await expect(design.getByText('Working', { exact: true })).toBeVisible()
+  await expect(design.locator('.design-standing').getByText('Working', { exact: true })).toBeVisible()
   await expect(design.getByText('Connected', { exact: true })).toHaveCount(0)
   await expect(design.getByText('No model in this chat yet.')).toBeVisible()
   expect((await design.locator('.mobile-model-pane').boundingBox())!.height).toBeLessThan(120)
