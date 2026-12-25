@@ -161,7 +161,10 @@ function fakeDevice(setup: Setup) {
         setup.holdList = false
         resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
       },
-      m3dReplaceFile: () => { setup.files![0].modifiedMs += 1 },
+      m3dReplaceFile: (grow = 0) => {
+        setup.files![0].modifiedMs += 1
+        setup.files![0].size += grow
+      },
       m3dFailFiles: (fail = true) => (setup.filesFail = fail),
       m3dCut: (away: boolean) => {
         cut = away
@@ -2048,6 +2051,8 @@ test('a share with the link down says the Mac is offline, and goes on when it is
   await page.screenshot({ path: test.info().outputPath('offline-share.png') })
   await cut(page, false)
   await expect(page.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+  // The model that had loaded stayed loaded through the drop.
+  expect(await downloads(page)).toHaveLength(1)
   // The list kept from before says why its files do not open.
   await tapInPlace(page, page.getByRole('button', { name: 'Choose another file' }))
   await cut(page, true)
@@ -2081,8 +2086,133 @@ test('a model the link cut off says so, and loads by itself when the Mac is back
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
 })
 
+/** Holds each model download until `finishModel`, and each file list asked for after `holdFiles` until `landFiles`. */
+const holdReads = (page: Page) => page.evaluate(() => {
+  const read = window.fetch
+  let list: Promise<void> | undefined
+  const model = new Promise<void>((resolve) => Object.assign(window, { finishModel: resolve }))
+  Object.assign(window, {
+    holdFiles: () => {
+      list = new Promise<void>((resolve) => Object.assign(window, { landFiles: resolve }))
+    },
+  })
+  window.fetch = async (input, init) => {
+    if (String(input).includes('/files/')) await model
+    else if (String(input).endsWith('/files')) await list
+    return read(input, init)
+  }
+})
+type Holds = { finishModel(): void; holdFiles(): void; landFiles(): void; m3dFailFiles(on: boolean): void; m3dReplaceFile(grow?: number): void; m3dReply(project: string, text: string): void }
+const fake = <K extends keyof Holds>(page: Page, name: K, ...args: Parameters<Holds[K]>) =>
+  page.evaluate(([name, args]) => (window as unknown as Record<string, (...a: unknown[]) => void>)[name](...args), [name, args as unknown[]] as const)
+
+/** A design whose first model download the dropped link cut off. */
+async function cutOff(page: Page, more: Partial<Setup> = {}, { full = false } = {}) {
+  await open(page, phone, { files: [plate], ...more })
+  await holdReads(page)
+  await openChat(page)
+  if (full) await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('group', { name: 'Loading the 3D model' })).toBeVisible()
+  await cut(page, true)
+  await fake(page, 'finishModel')
+  await expect(page.getByText(full ? 'The files come back when your Mac does.' : 'Mac offline. Its files come back when your Mac does.')).toBeVisible()
+}
+
+const oldAsks = /Try again|Reload files|Load the model/
+
+test('a model replaced by a larger one while the link was down is not loaded on return', async ({ page }) => {
+  await cutOff(page)
+  await fake(page, 'm3dReplaceFile', 1)
+  await cut(page, false)
+  await expect(page.getByText('plate.stl · 10.1 MB')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Load the model' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(1)
+})
+
+test('on return a failed model waits for the new file list, and says the files are loading', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await holdReads(page)
+  await openChat(page)
+  // A list that failed just before the drop says nothing of the next connection.
+  await fake(page, 'm3dFailFiles', true)
+  await fake(page, 'm3dReply', chats[0].id, 'Done.')
+  await expect(page.getByText('The model files did not load.')).toBeVisible()
+  await cut(page, true)
+  await fake(page, 'm3dFailFiles', false)
+  await fake(page, 'finishModel')
+  await expect(page.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  await expect(page.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByText(/Mac offline|Could not show|did not load/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('listing-preview.png') })
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'landFiles')
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
+test('the offline sheet leaves full screen by itself, with the focus on Close', async ({ page }) => {
+  await cutOff(page, {}, { full: true })
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  await expect(page.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Mac offline|Can’t open/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveCount(0)
+  await fake(page, 'landFiles')
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+})
+
+test('a file list that fails on return offers its own Try again, and the model loads once a list lands', async ({ page }) => {
+  await cutOff(page, {}, { full: true })
+  await fake(page, 'm3dFailFiles', true)
+  await cut(page, false)
+  await expect(page.getByText('The model files did not load.')).toBeVisible()
+  await expect(page.getByText('This model is waiting for its file list.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Mac offline|Can’t open/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveText(['Try again'])
+  await page.screenshot({ path: test.info().outputPath('list-failed.png') })
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'm3dFailFiles', false)
+  await tapInPlace(page, page.getByRole('button', { name: 'Try again' }))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
+test('a file picked from the kept list is not asked for before the new list', async ({ page }) => {
+  await cutOff(page, { files: [plate, assembly] })
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  await tapInPlace(page, page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'parts.3mf' }))
+  await expect(page.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Can’t open/ })).toHaveCount(0)
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'landFiles')
+  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'parts.3mf?v=1'])
+})
+
+test('a share open when the Mac comes back prepares its copy from the new list', async ({ page }) => {
+  await cutOff(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  const sheet = page.getByRole('dialog', { name: 'Share model' })
+  await expect(sheet.getByText('Preparing your copy…')).toBeVisible()
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveCount(0)
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'landFiles')
+  await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
 test('a large model offers no download while the Mac is offline', async ({ page }) => {
   await open(page, phone, { files: [{ ...assembly, size: plate.size + 1 }] })
+  await holdReads(page)
   await openChat(page)
   const load = page.getByRole('button', { name: 'Load the model' })
   await expect(load).toBeVisible()
@@ -2094,7 +2224,12 @@ test('a large model offers no download while the Mac is offline', async ({ page 
   const sheet = page.getByRole('dialog', { name: 'Share model' })
   await expect(sheet.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Load the model' })).toHaveCount(0)
+  // Back, but the list may be out of date: neither the sheet nor the screen behind it asks for the old version.
+  await fake(page, 'holdFiles')
   await cut(page, false)
+  await expect(sheet.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Load the model' })).toHaveCount(0)
+  await fake(page, 'landFiles')
   await expect(sheet.getByRole('button', { name: 'Load the model' })).toBeVisible()
 })
 

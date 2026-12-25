@@ -114,6 +114,7 @@ Passes: src/mobile/flow/ModelPreviewHolds.cfg
 Fails: src/mobile/flow/ModelPreviewLate.cfg
 Fails: src/mobile/flow/ModelPreviewAnyFile.cfg
 Fails: src/mobile/flow/ModelPreviewNoReturn.cfg
+Fails: src/mobile/flow/ModelPreviewEarly.cfg
 
 # A reply and its Mac copy can reach the phone in either order (src/mobile/outbox.ts and ChatScreen.tsx).
 Model: src/mobile/flow/Reply.tla

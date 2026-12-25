@@ -64,7 +64,10 @@ type Props = {
   ext: string
   reset?: number
   retry?: boolean
-  /** `away` is what to say of a model that failed while the phone's computer is out of reach, where no retry helps. */
+  /**
+   * `away` is why the model's file cannot be asked for now: the phone's computer is out of reach, or its file list is not
+   * read again yet. No file is asked for then, no retry is offered, and these words stand in for a failure's.
+   */
   mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string }
 }
 
@@ -88,6 +91,17 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
   const [error, setError] = useState<string | null>(null)
   /** Bumped when a reset finds the model never loaded, which loads it again. */
   const [attempt, setAttempt] = useState(0)
+  const away = mobile?.away
+  // A model that failed while it could not be asked for loads again by itself once it can. That is decided while
+  // drawing, so no frame says it could not be shown.
+  const [wasAway, setWasAway] = useState(away)
+  if (wasAway !== away) {
+    setWasAway(away)
+    if (!away && error !== null) {
+      setError(null)
+      setAttempt((n) => n + 1)
+    }
+  }
   const [loaded, setLoaded] = useState(false)
   const [copy, setCopy] = useState<ModelCopy>('loading')
   const keepCopy = !!mobile?.panel
@@ -164,6 +178,8 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
 
     let disposed = false
     const load = async () => {
+      // The computer sends the file as it is now, which need not be what an old list says.
+      if (away) throw new Error(away)
       const response = await fetch(url)
       if (!response.ok) throw new Error(await response.text())
       const data = await response.arrayBuffer()
@@ -237,12 +253,6 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     if (error !== null) setAttempt((n) => n + 1)
     else controlling.current?.reset()
   }, [reset])
-
-  // A model that failed while the computer was away loads again by itself when it is back.
-  const away = mobile?.away
-  useEffect(() => {
-    if (!away && error !== null) setAttempt((n) => n + 1)
-  }, [away])
 
   return (
     <>

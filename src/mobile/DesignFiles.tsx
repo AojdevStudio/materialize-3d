@@ -212,14 +212,21 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
   )
 }
 
-export function LoadForShare({ file, files, load, close, choose }: { file: ModelFile; files: ModelFile[]; load: () => void; close: () => void; choose: () => void }) {
-  const away = useSession().link === 'offline'
+export function LoadForShare({ file, files, wait, load, close, choose }: {
+  file: ModelFile
+  files: ModelFile[]
+  /** Why the file cannot be asked for now, said in place of the button. */
+  wait?: string
+  load: () => void
+  close: () => void
+  choose: () => void
+}) {
   return (
     <FileSheet title="Share model" close={close}>
       <h3 className="file-name">{label(file, files)}</h3>
       <p>{formatSize(file.size)}</p>
       <div className="file-actions">
-        {away ? <div role="status">{AWAY}</div> : <button type="button" className="mobile-primary" onClick={load}>Load the model</button>}
+        {wait ? <div role="status">{wait}</div> : <button type="button" className="mobile-primary" onClick={load}>Load the model</button>}
         <button type="button" className="mobile-secondary" onClick={choose}>Choose another file</button>
       </div>
     </FileSheet>
