@@ -536,6 +536,71 @@ describe('MobileApp', () => {
     expect(reads).toBe(before + 1)
   })
 
+  it('keeps what a turn event said when an older list answer lands after it, and then shows what the turn made', async () => {
+    const now = new Date(2026, 6, 8, 12).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: now }
+    const listed = (change: object) => Response.json([{ ...listedChat('hook', 'Wall hook'), status: { ...status, ...change } }])
+    const answers: ((response: Response) => void)[] = []
+    answer({ paired_computer: computer })
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
+    localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [{ ...listedChat('hook', 'Wall hook'), status }] }))
+    render(<MobileApp />)
+    await screen.findByRole('button', { name: 'Wall hook' })
+    await linkIs({ kind: 'connected' })
+    const asked = answers.length
+    // The Mac answered while the turn ran. That answer is still on its way when the turn's end is heard.
+    await linkIs({ kind: 'event', event: { type: 'chat', project: 'hook', entries: [], waiting: null, turn: null, handoffs: [], running: false, seq: 4 } })
+    await act(async () => answers[asked - 1](listed({ running: true })))
+    expect(screen.queryByRole('button', { name: 'Wall hook', description: /Working/ })).toBeNull()
+    await waitFor(() => expect(answers.length).toBe(asked + 1))
+    await act(async () => answers[asked](listed({ parts: 1 })))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: 'Model made · no print file yet Just now' })).toBeTruthy()
+  })
+
+  it('leaves a design as the newest list has it when another design’s turn ends', async () => {
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 }
+    const hook = { ...listedChat('hook', 'Wall hook'), status }
+    const cup = { ...listedChat('cup', 'Pen cup'), status: { ...status, running: true } }
+    let list = [hook, cup]
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json(list))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Pen cup' })
+    const ended = (project: string) => ({ kind: 'event' as const, event: { type: 'chat', project, entries: [], waiting: null, turn: null, handoffs: [], running: false, seq: 4 } })
+    await linkIs(ended('hook'))
+    // The hook works again, which a list read learns before the turn's own event comes.
+    list = [{ ...hook, status: { ...status, running: true } }, cup]
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByRole('button', { name: 'Wall hook', description: /^Working/ })
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    await linkIs(ended('cup'))
+    expect(screen.getByRole('button', { name: 'Pen cup', description: /^No model yet/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeTruthy()
+  })
+
+  it('says why the designs did not load when the Mac refuses this device and no list was kept', async () => {
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json({ error: 'This device is not paired with this computer.' }, { status: 401 }))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer refused this device.' })
+    expect(await screen.findByText('This device is not paired with this computer.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Load again' })).toBeTruthy()
+    expect(screen.queryByText('Your first design')).toBeNull()
+  })
+
+  it('ages the times when the app comes back from the background', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }).setSystemTime(new Date(2026, 6, 8, 12))
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await screen.findByText('Desk cable clip')
+    // iOS stops the page's timers in the background, so only the clock moved.
+    vi.setSystemTime(new Date(2026, 6, 8, 12, 30))
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    expect(screen.getByRole('button', { name: /^Refresh/ }).textContent).toBe('Synced 30 min ago')
+  })
+
   it('counts minutes across midnight before it says Yesterday', async () => {
     const now = new Date(2026, 6, 8, 0, 3).getTime()
     vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)

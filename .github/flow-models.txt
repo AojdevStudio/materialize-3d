@@ -70,6 +70,12 @@ Passes: src/mobile/flow/ForgetHolds.cfg
 Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
 Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
 
+# A design's row on the phone: a turn's event can overtake the answer to a list read asked for before it (src/mobile/paired.ts).
+Model: src/mobile/flow/DesignRow.tla
+Passes: src/mobile/flow/DesignRowHolds.cfg
+Fails: src/mobile/flow/DesignRowTrustAnswer.cfg
+Fails: src/mobile/flow/DesignRowEventOnly.cfg
+
 # The usage data answer across launches: a full storage quota makes posthog-js keep it in memory, and Don't share must hold through every later launch until Share (src/analytics/analytics.ts).
 Model: src/analytics/flow/ConsentRestart.tla
 Passes: src/analytics/flow/ConsentRestartHolds.cfg

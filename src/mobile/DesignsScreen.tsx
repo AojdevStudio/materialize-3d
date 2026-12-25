@@ -15,6 +15,8 @@ export type Navigation = { tab: (typeof tabs)[number]['id']; open: string | null
 type Props = {
   view: PairedView
   tab: Navigation['tab']
+  /** The demo has no Mac, so it says nothing of a connection. */
+  demo: boolean
   sidebar: boolean
   inert: boolean
   title: Ref<HTMLHeadingElement>
@@ -69,7 +71,7 @@ function DesignList({ view, now, onOpen, refresh }: Pick<Props, 'view' | 'onOpen
   const { chats, link, error, reading } = view
   const offline = link === 'offline'
   if (!chats?.length) {
-    if (offline) return null
+    // Said offline too: a Mac that refuses this device is not one to wake.
     if (error)
       return (
         <div className="design-state" role="alert">
@@ -79,6 +81,7 @@ function DesignList({ view, now, onOpen, refresh }: Pick<Props, 'view' | 'onOpen
           <button type="button" className="mobile-primary" onClick={refresh}>Load again</button>
         </div>
       )
+    if (offline) return null
     if (chats === null || reading) return <Loading />
     return (
       <div className="design-state">
@@ -115,17 +118,23 @@ function DesignList({ view, now, onOpen, refresh }: Pick<Props, 'view' | 'onOpen
 }
 
 /** Keep the list mounted under Settings so the browser holds its scroll position. */
-export default function DesignsScreen({ view, tab, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
+export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
   const { chats, link, reading, readMs, forgetError } = view
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(timer)
+    const tick = () => setNow(Date.now())
+    const timer = setInterval(tick, 60_000)
+    // iOS stops the timer in the background, so the times are read again on the way back.
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
   }, [])
   const offline = link === 'offline'
   const age = readMs === null ? null : when(readMs, now)
   const elapsed = age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age
-  const connection = (
+  const connection = !demo && (
     <span className="design-link" data-tone={link}>
       <MacIcon />
       {offline ? (elapsed ? `Mac offline · Last seen ${elapsed}` : 'Mac offline') : link === 'connected' ? 'Mac connected' : 'Connecting'}

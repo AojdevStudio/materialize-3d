@@ -388,6 +388,12 @@ body,
   border: 0;
 }
 
+/* The demo's line is above the sidebar, so there the sidebar starts under it. */
+.mobile-demo + .with-sidebar .mobile-actions {
+  margin-top: 8px;
+  padding-top: 24px;
+}
+
 .design-brand {
   letter-spacing: -0.025em;
   margin: 0 8px 24px;

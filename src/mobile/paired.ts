@@ -95,6 +95,8 @@ export class PairedComputer {
   #applied = 0
   /** The number of the last read begun before the latest hold. Its answer and those before it are dropped. */
   #heldAt = 0
+  /** Each chat's newest turn event: whether a turn runs, and how many list reads were asked for before it. */
+  readonly #turns = new Map<string, { running: boolean; reads: number }>()
   /** Whether the link is up, as the newest link message said. */
   #connected = false
   /** Whether the error shown came from a list read, so the next read that works takes it away. */
@@ -184,11 +186,12 @@ export class PairedComputer {
         for (const heard of this.#listeners) heard(change)
         // The computer says a turn began or ended only here. The row says so at once, and one list read brings what the
         // turn made. The turn's other events find the row right already, so they read nothing.
-        const listed = this.#view.chats?.find((chat) => chat.id === change.project)
-        if (listed !== undefined && listed.status.running !== change.running) {
-          const status = { ...listed.status, running: change.running }
-          this.#set({ chats: this.#view.chats!.map((chat) => (chat === listed ? { ...chat, status } : chat)) })
-          this.refresh()
+        const { chats } = this.#view
+        this.#turns.set(change.project, { running: change.running, reads: this.#lists })
+        if (chats?.some((chat) => chat.id === change.project && chat.status.running !== change.running)) {
+          this.#set({ chats: this.#withTurns(chats, this.#applied) })
+          // While this device's own writes are out, the read after them brings it.
+          if (this.#finished === this.#started) this.refresh()
         }
       }
       // A chat changed on the computer, maybe its pair. The event may be older than a pair this device already
@@ -203,6 +206,18 @@ export class PairedComputer {
   }
 
   /**
+   * `chats` with what each turn event says, where the event came after list read `request` was asked for. The computer
+   * may have answered that read before the turn began or ended (`flow/DesignRow.tla`).
+   */
+  #withTurns(chats: MobileChat[], request: number): MobileChat[] {
+    return chats.map((chat) => {
+      const turn = this.#turns.get(chat.id)
+      if (turn === undefined || turn.reads < request || turn.running === chat.status.running) return chat
+      return { ...chat, status: { ...chat.status, running: turn.running } }
+    })
+  }
+
+  /**
    * Reads the chat list. While the computer is away, the list from the last read stands, and the link says why it is
    * not newer. A read that fails while the link is up, or while Send waits on it, shows why. A read that ends after the
    * device forgot the computer keeps nothing.
@@ -213,10 +228,11 @@ export class PairedComputer {
     const quiet = this.#finished === before
     this.#set({ reading: true })
     remoteJson<MobileChat[]>(api('/chats')).then(
-      (listed) => {
+      (answer) => {
         // A newer read that failed does not drop this answer, but one that succeeded does, and so does a hold since.
         if (request <= this.#applied || request <= this.#heldAt || !quiet || this.#started !== before || this.#closing) return
         this.#applied = request
+        const listed = this.#withTurns(answer, request)
         const readMs = Date.now()
         // The pairs and the release of Send land in one render, so Send never lets go while the old pairs show.
         this.#commit(() => {
@@ -229,6 +245,10 @@ export class PairedComputer {
         }
         // With no storage the save is lost, and the next launch reads the list from the computer.
         storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed, readMs }))
+        // An answer older than a turn event lacks what the turn made, so one more read brings it, unless a read asked
+        // for after the event is on its way.
+        const late = listed.some((chat, at) => chat !== answer[at] && this.#turns.get(chat.id)?.reads === this.#lists)
+        if (late) this.refresh()
       },
       (err) => {
         if (request !== this.#lists || !(this.#view.held || this.#connected || !(err instanceof Unreachable))) return

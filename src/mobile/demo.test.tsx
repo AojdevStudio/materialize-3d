@@ -104,6 +104,7 @@ describe('the demo', () => {
     qrText.value = 'https://studio.tail1234.ts.net:47380/pair?code=abc'
     fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
     await screen.findByRole('heading', { name: 'Designs' })
+    expect(screen.queryByText(/^Mac (connected|offline)/)).toBeNull()
     await screen.findByRole('button', { name: 'Desk cable clip' })
     expect(screen.queryByText('Leave demo')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))

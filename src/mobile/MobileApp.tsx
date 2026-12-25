@@ -252,10 +252,11 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
       <DesignsScreen
         view={view}
         tab={nav.tab}
+        demo={demo}
         sidebar={sidebar}
         inert={asking}
         title={listTitle}
-        onTab={(tab) => setNav({ tab, open: tab === 'designs' && nav.tab === tab ? null : nav.open })}
+        onTab={(tab) => setNav({ tab, open: null })}
         onOpen={(id) => !paired.forgetting() && setNav({ tab: 'designs', open: id })}
         refresh={paired.retry}
       >

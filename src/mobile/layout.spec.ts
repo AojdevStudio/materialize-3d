@@ -32,7 +32,8 @@ const sizes: Size[] = [
   { name: 'small phone', width: 375, height: 667, tablet: false },
   phone,
   { name: 'phone on its side', width: 667, height: 340, tablet: false },
-  { name: 'tablet', width: 820, height: 1180, tablet: true },
+  // An iPad's status bar and home indicator.
+  { name: 'tablet', width: 820, height: 1180, tablet: true, safe: { top: 24, right: 0, bottom: 20, left: 0 } },
   ...Object.values(duo),
 ]
 
@@ -604,6 +605,15 @@ for (const size of sizes) {
     const banner = page.getByRole('status').filter({ hasText: 'Demo with sample chats.' })
     await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
+    // Its first word too, which a sidebar that runs to the top of the screen could cover.
+    const firstWord = banner.evaluate((el) => {
+      const word = document.createRange()
+      word.setStart(el.firstChild!, 0)
+      word.setEnd(el.firstChild!, 'Demo'.length)
+      const { left, top, width, height } = word.getBoundingClientRect()
+      return document.elementFromPoint(left + width / 2, top + height / 2) === el
+    })
+    expect(await firstWord, 'the banner’s first word is in sight').toBe(true)
     await shot('2-demo-chats')
 
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
