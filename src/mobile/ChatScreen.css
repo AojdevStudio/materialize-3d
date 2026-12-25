@@ -536,10 +536,6 @@
   display: none;
 }
 
-.mobile:has(.mobile-chat) .mobile-demo {
-  margin-inline: 0;
-}
-
 .mobile-linkline {
   margin: 0;
   font-size: 0.875rem;

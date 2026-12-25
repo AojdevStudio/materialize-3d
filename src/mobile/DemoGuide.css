@@ -1,15 +1,19 @@
-/* It covers the page's own side margin, and stops at a cutout. */
 .mobile .mobile-demo {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex: none;
-  margin: 0 min(0px, var(--right) - 16px) 0 min(0px, var(--left) - 16px);
+  margin: 0;
   padding-inline: 16px;
   background: color-mix(in srgb, var(--s-accent) 10%, var(--s-bg));
   color: var(--s-text);
   font-size: 0.875rem;
+}
+
+/* Over the lists it covers the page's own side margin, and stops at a cutout. A chat has no such margin. */
+.mobile:not(:has(.mobile-chat)) > .mobile-demo {
+  margin-inline: min(0px, var(--left) - 16px) min(0px, var(--right) - 16px);
 }
 
 .mobile-demo .mobile-link {
