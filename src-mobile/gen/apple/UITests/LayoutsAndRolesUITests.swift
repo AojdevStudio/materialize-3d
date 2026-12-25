@@ -156,7 +156,8 @@ final class LayoutsAndRolesUITests: XCTestCase {
         modelDrawn()
         shot("01 portrait, model above the chat")
         tap("View model")
-        XCTAssertTrue(web.switches["cube-p2s-petg.3mf"].waitForExistence(timeout: 10), "the viewer names the file it shows")
+        // One file needs no switch, so the picture itself tells which file it is.
+        XCTAssertTrue(web.images["3D model cube-p2s-petg.3mf"].waitForExistence(timeout: 10), "the viewer shows the file")
         XCTAssertFalse(control("See the steps").exists)
         shot("02 full screen")
         try orbitThenReset(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.15, dy: 0.35), orbited: "03 orbited", reset: "04 view reset")

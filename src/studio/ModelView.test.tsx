@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Box3, BoxGeometry, Mesh, Vector3, type Camera, type Color, type Scene } from 'three'
+import { Box3, BoxGeometry, Mesh, PerspectiveCamera, Vector3, type Camera, type Color, type Scene } from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
 import ViewerTools from '../mobile/ViewerTools'
 import { partsFile } from '../mobile/modelFixture'
@@ -25,7 +26,8 @@ vi.mock('three', async (importOriginal) => {
 })
 
 import ModelView from './ModelView'
-import type { Inspection } from './modelInspection'
+import { inspect, type Inspection } from './modelInspection'
+import { measureModel } from './modelMeasurements'
 import { useTheme } from './theme'
 
 // The model never arrives, so only the empty scene is drawn.
@@ -127,6 +129,30 @@ describe('ModelView', () => {
     for (let i = 0; i < 12 && closer.getAttribute('aria-disabled') === 'false'; i++) fireEvent.click(closer)
     expect(closer.getAttribute('aria-disabled')).toBe('true')
     expect(blockBox.containsPoint(camera.position)).toBe(false)
+  })
+
+  it('keeps the camera outside a block that was moved aside, turned and zoomed to the limit', () => {
+    const block = new Mesh(new BoxGeometry())
+    const camera = new PerspectiveCamera(40, 1, 0.1, 1000)
+    const controls = new OrbitControls(camera, document.createElement('div'))
+    let view!: Inspection
+    inspect(block, measureModel(block), camera, controls, true, () => {}, (next) => { view = next })
+    const solid = new Box3(new Vector3(-0.5, 0, -0.5), new Vector3(0.5, 1, 0.5))
+    for (const [x, y, z] of [[0.45, 0, 0], [0, 0.4, 0.45], [-0.8, 0.3, 0], [2, 0, 0]]) {
+      view.turn('Turn')
+      // Two fingers move the camera and the point it turns around together.
+      const aside = new Vector3(x, y, z)
+      camera.position.add(aside)
+      controls.target.add(aside)
+      controls.update()
+      for (let i = 0; i < 24; i++) {
+        for (let n = 0; n < 30 && view.zoomIn; n++) view.zoomIn()
+        expect(solid.containsPoint(camera.position), `moved ${x} ${y} ${z}, turned ${i * 15} degrees`).toBe(false)
+        camera.position.sub(controls.target).applyAxisAngle(new Vector3(0, 1, 0), Math.PI / 12).add(controls.target)
+        controls.update()
+        expect(solid.containsPoint(camera.position), `moved ${x} ${y} ${z}, turned on from ${i * 15} degrees`).toBe(false)
+      }
+    }
   })
 
   it('starts on true black in dark', () => {
