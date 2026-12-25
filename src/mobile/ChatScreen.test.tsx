@@ -196,6 +196,8 @@ describe('ChatScreen', () => {
       </SessionContext.Provider>,
     )
     await screen.findAllByRole('button', { name: 'See the steps' })
+    // The print offer comes with the file list read after the last turn, and it is a new line of its own.
+    await screen.findByRole('button', { name: 'Make the print file' })
     const end = () => screen.getByTestId('messages').lastElementChild
 
     // Nothing new comes while the model fills the screen, only a reread of the same chat, as after a reconnect: the way back
