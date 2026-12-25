@@ -383,6 +383,27 @@ describe('StudioApp', () => {
     expect(within(done).queryByRole('button', { name: 'Project B menu' })).toBeNull()
   })
 
+  it('moves the row back when a phone clears a printed mark made here', async () => {
+    let printed = false
+    const project = { ...projectB, printed }
+    mockSidecar({
+      'projects.status': () => Promise.resolve({ [project.id]: { running: false, printed, printFiles: 1, lastMs: Date.now() } }),
+      'projects.markPrinted': () => {
+        printed = true
+        return Promise.resolve(null)
+      },
+    }, [project])
+    render(<StudioApp />)
+    const ready = await screen.findByTestId('group-ready')
+    fireEvent.click(within(ready).getByRole('button', { name: 'Project B menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as printed' }))
+    await screen.findByTestId('group-printed')
+    printed = false
+    await emit({ type: 'project', project })
+    expect(within(await screen.findByTestId('group-ready')).getByText(project.title)).toBeTruthy()
+    expect(screen.queryByTestId('group-printed')).toBeNull()
+  })
+
   it('reads the status again when a chat changes, so a project that starts working moves to Working', async () => {
     let running = false
     mockSidecar({ 'projects.status': () => Promise.resolve({ [projectB.id]: { running, printed: false, printFiles: 0, lastMs: Date.now() } }) })
