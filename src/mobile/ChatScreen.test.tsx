@@ -93,6 +93,7 @@ describe('ChatScreen', () => {
       const choices = within(screen.getByRole('dialog', { name: 'Choose an AI' }))
       expect(choices.getByRole('radio', { name: 'GPT 6.1 Sol', checked: true })).toBeTruthy()
       expect(choices.getAllByText('By OpenAI')).toHaveLength(2)
+      expect(choices.getByText(/Keep the one already picked\./)).toBeTruthy()
       fireEvent.click(choices.getByRole('radio', { name: 'Astra' }))
       fireEvent.click(choices.getByText('Done'))
     }

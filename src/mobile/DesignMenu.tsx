@@ -107,7 +107,10 @@ export default function DesignMenu({ start, chat, retired, models, error, loadin
             {!error && online && !models.length && <p>{loading ? 'Loading AIs' : 'No AIs available on your Mac.'}</p>}
             {choosing ? (
               <>
-                <p>Each can make a model and answer you. Not sure? Keep the first one.</p>
+                <p>
+                  Each can make a model and answer you. Not sure?{' '}
+                  {models.some((model) => selection !== null && sameModel(selection, model)) ? 'Keep the one already picked.' : 'Pick the first one.'}
+                </p>
                 {models.map(({ provider, modelId, name }) => {
                   const model = { provider, modelId }
                   const checked = selection !== null && sameModel(selection, model)
