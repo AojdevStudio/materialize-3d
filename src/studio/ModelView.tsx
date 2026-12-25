@@ -58,7 +58,7 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0 }: { url: string; ext: string; reset?: number }) {
+export default function ModelView({ url, ext, reset = 0, retry = false }: { url: string; ext: string; reset?: number; retry?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   /** The viewer's controls, so a reset turns the same view back without loading the model again. */
   const controlling = useRef<OrbitControls | null>(null)
@@ -180,7 +180,12 @@ export default function ModelView({ url, ext, reset = 0 }: { url: string; ext: s
     // Once the model shows, the view is one image to assistive tech, so a test on a device can tell a drawn model from a
     // load still running or failed. Before that, it is a group, so its label and its note stay readable.
     <div className="model-view" ref={host} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
-      {error && <p className="preview-note">Could not show this model. {error}</p>}
+      {error && (
+        <p className="preview-note">
+          Could not show this model. {error}
+          {retry && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+        </p>
+      )}
     </div>
   )
 }
