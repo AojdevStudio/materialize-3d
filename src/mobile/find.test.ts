@@ -28,6 +28,24 @@ it('knows letters that differ only by case, and keeps apart letters that a mark 
   expect(matches('バッグ', 'パック')).toBe(false)
   expect(matches('バッグ', 'バッ')).toBe(true)
   expect(matches('Чайник', 'чаиник')).toBe(false)
+  // A word that ends on the plain letter is not the start of the marked one.
+  for (const [title, query] of [['バッグ', 'バック'], ['バッグ', 'ハ'], ['Чайник', 'чаи'], ['Ёлка', 'е'], ['한글', '하']]) {
+    expect(matches(title, query), `${query} in ${title}`).toBe(false)
+  }
+})
+
+it('finds a name by itself and by its start in any script, however its letters are composed', () => {
+  const letters = fc.array(fc.constantFrom(...'aéñßøΟσςάбйёバグパ한글하नि'.normalize('NFC')), { minLength: 1, maxLength: 8 })
+  const form = fc.constantFrom('NFC', 'NFD')
+  fc.assert(
+    fc.property(letters, fc.nat(), form, form, (name, cut, kept, typed) => {
+      const title = name.join('')
+      const start = name.slice(0, 1 + (cut % name.length)).join('')
+      expect(matches(title.normalize(kept), title.normalize(typed))).toBe(true)
+      expect(matches(title.normalize(kept), start.normalize(typed))).toBe(true)
+    }),
+    { numRuns: 500 },
+  )
 })
 
 it('keeps list order and the same priority as the row when more than one standing fits', () => {
