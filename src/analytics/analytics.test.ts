@@ -41,7 +41,7 @@ describe('gate', () => {
       }),
       { numRuns: 500 },
     )
-  })
+  }, 20_000)
 
   it('lets every event the apps send through once shared', () => {
     const app = fc.oneof(

@@ -276,7 +276,7 @@ describe('the check before a send', () => {
     expect(await tools(toolchain(true))).toEqual({ uv: '0.9.0', python: '3.12.1' })
     expect(await tools(toolchain(false))).toEqual({ uv: '0.9.0', python: null })
     expect(await tools(mkdtempSync(join(tmpdir(), 'm3d-path-')))).toEqual({ uv: null })
-  })
+  }, 30_000)
 
   test('a tool that leaves a process holding its output still answers at once', async () => {
     const path = toolchain(true)

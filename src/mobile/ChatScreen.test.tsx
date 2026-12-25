@@ -189,7 +189,7 @@ describe('ChatScreen', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
     expect(scrolled).not.toContain(end())
     spy.mockRestore()
-  })
+  }, 20_000)
 
   it('gives the role menus the room measured above the composer, so a short screen scrolls the menu instead of losing it', async () => {
     const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {

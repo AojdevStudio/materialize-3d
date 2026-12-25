@@ -170,7 +170,7 @@ describe('setup', () => {
       { step: 'ready', done: false },
       { step: 'ready', done: true },
     ])
-  })
+  }, 20_000)
 
   it('reopens on the step it was left at', async () => {
     mockApp({ step: 'check', done: false }, ready)

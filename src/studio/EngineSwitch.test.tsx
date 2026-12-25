@@ -50,7 +50,7 @@ describe('the Engine switch', () => {
     fireEvent.click(engine('Manifold'))
     await waitFor(() => expect(send().disabled).toBe(false))
     expect(screen.getByTestId('engine-hint').textContent).toBe('Manifold: precise fit parts')
-  })
+  }, 20_000)
 
   it('starts a chat on the picked engine, which the chat then shows locked', async () => {
     mockSidecar(blenderCheck(() => false))

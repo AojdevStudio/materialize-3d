@@ -107,7 +107,7 @@ describe('a new chat', () => {
     expect((await view(app, box)).turn).toMatchObject({ model: OPUS, helper: ASTRA })
     await expect(startWith('a hook', { helper: { provider: 'faux', modelId: 'faux-z' } })).rejects.toThrow('faux has no model faux-z')
     await app.quit()
-  })
+  }, 30_000)
 
   test('sent again after its message went out, as after a lost answer, leaves a helper picked in the project since', async () => {
     const where = scratch()

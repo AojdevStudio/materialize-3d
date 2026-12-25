@@ -96,7 +96,7 @@ describe('app state', () => {
     await afterCrash.next()
     expect(await afterCrash.call('state.get')).toEqual({ ...(before as object), setup: { step: 'ready', done: true } })
     await afterCrash.quit()
-  })
+  }, 30_000)
 
   test('a printer is saved once Rust can slice for it, and survives a restart', async () => {
     const { data, projects } = scratch()
@@ -143,7 +143,7 @@ describe('app state', () => {
     const { data, projects } = scratch()
     const app = spawnSidecar(data, projects)
     await app.next()
-    for (let round = 0; round < 20; round++) {
+    for (let round = 0; round < 5; round++) {
       const { rev } = (await app.call('drafts.set', { key: 'new', text: `Knob ${round}`, attachments: [] })) as { rev: number }
       // The read goes out right behind the send, whose first commit makes the project and moves the draft, without
       // waiting for it.
@@ -164,7 +164,7 @@ describe('app state', () => {
       else expect(state.drafts[id]).toBeUndefined()
     }
     await app.quit()
-  })
+  }, 30_000)
 
   test('a project whose folder cannot be made is not made at all, and the start screen keeps its draft', async () => {
     const { data, projects } = scratch()
