@@ -1262,7 +1262,7 @@ body,
 
 /* On an upright Duo the grid scrolls below the fold. Keep room for the bar and the grid's edge padding. */
 @media (min-width: 600px) and (max-width: 743px) and (min-height: 600px) and (max-height: 1000px) and (orientation: portrait) {
-  .mobile-library:has(.library-views) {
+  .mobile-library:not([hidden]):has(.library-views) {
     display: flex;
     flex-direction: column;
   }

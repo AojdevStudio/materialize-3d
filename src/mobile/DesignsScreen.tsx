@@ -296,6 +296,9 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
   const { chats, link, reading, readMs, error, forgetError } = view
   const [standing, setStanding] = useState<Standing | null>(null)
   const [library, setLibrary] = useState<LibraryView>(libraryViews[0])
+  // Drawn from the first visit on, and then kept, so the browser holds its scroll place as it does the list's.
+  const [libraryOpened, setLibraryOpened] = useState(false)
+  if (tab === 'library' && !libraryOpened) setLibraryOpened(true)
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(Date.now)
@@ -389,8 +392,8 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
           </DesignRead>
         </Browse>
       </section>
-      {tab === 'library' && (
-        <section className="mobile-chats mobile-library" aria-label="Library">
+      {libraryOpened && (
+        <section className="mobile-chats mobile-library" aria-label="Library" hidden={tab !== 'library'}>
           <Browse {...rows} heading={<h1>Library</h1>}>
             <p className="library-intro">Models from all your designs</p>
             {offline && connection}

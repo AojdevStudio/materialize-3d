@@ -85,14 +85,15 @@ const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
  */
 export default function ChatScreen({
   chat,
-  initialTab = 'chat',
+  from = 'Designs',
   writing,
   confirmed,
   onPick,
   onBack,
 }: {
   chat: MobileChat
-  initialTab?: 'chat' | 'model'
+  /** The tab the design was opened from, where Back returns. From the Library it opens on its model. */
+  from?: 'Designs' | 'Library'
   writing: boolean
   confirmed: () => boolean
   onPick: (change: Partial<Roles>) => void
@@ -109,12 +110,11 @@ export default function ChatScreen({
   const [names, setNames] = useState<NamedModel[]>()
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsError, setModelsError] = useState<string | null>(null)
-  const back = initialTab === 'model' ? 'Library' : 'Designs'
-  const [tab, setTab] = useState(initialTab)
+  const [tab, setTab] = useState<'chat' | 'model'>(from === 'Library' ? 'model' : 'chat')
   // On a phone the viewer loads only once the person opens the Model tab, so reading or replying downloads no model.
   // A tablet shows it at once. Once shown it stays, so its view outlives a switch back to Chat or a smaller screen.
   const tablet = useSyncExternalStore(watchTablet, isTablet)
-  const [modelOpened, setModelOpened] = useState(initialTab === 'model')
+  const [modelOpened, setModelOpened] = useState(from === 'Library')
   if (tablet && !modelOpened) setModelOpened(true)
   /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
@@ -197,9 +197,9 @@ export default function ChatScreen({
   const screen = (
     <section className="mobile-chat" data-tab={tab}>
       <header className="mobile-chat-bar">
-        <button type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label={back} onClick={onBack}>
+        <button type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label={from} onClick={onBack}>
           <BackIcon />
-          <span>{back}</span>
+          <span>{from}</span>
         </button>
         <div className="mobile-chat-title">
           <h1>{chat.title}</h1>

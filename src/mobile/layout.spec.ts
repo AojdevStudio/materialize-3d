@@ -270,7 +270,7 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
 }
 
 async function openRow(page: Page, name: string) {
-  const list = page.locator('.mobile-chats')
+  const list = page.locator('.mobile-chats:visible')
   const row = list.getByRole('button', { name, exact: true })
   await swipeToTouch(page, list, row)
   expect(await onScreen(row)).toMatchObject(onScreenNow)
@@ -310,7 +310,7 @@ for (const size of sizes) {
           expect(box.y).toBeGreaterThanOrEqual(size.clock![3])
           expect(Math.abs(box.x + box.width / 2 - (size.clock![0] + size.clock![2]) / 2)).toBeLessThan(2)
         } else if (sidebar) {
-          expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.mobile-chats').boundingBox())!.x)
+          expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.mobile-chats:visible').boundingBox())!.x)
         } else {
           expect(box.y).toBeGreaterThan(size.height - 120)
         }
@@ -322,7 +322,7 @@ for (const size of sizes) {
         await expect(nav.getByText('No model yet')).toHaveCount(4)
       }
       const last = page.getByRole('button', { name: chats[chats.length - 1].title, exact: true })
-      await swipeToTouch(page, page.locator('.mobile-chats'), last)
+      await swipeToTouch(page, page.locator('.mobile-chats:visible'), last)
       const place = await onScreen(last)
       expect(place).toMatchObject(onScreenNow)
       if (!sidebar && !strip) expect(place.bottom).toBeLessThanOrEqual((await designs.boundingBox())!.y)
@@ -654,7 +654,10 @@ test('the upright Duo keeps Library controls above the fold as the grid scrolls 
   await tapInPlace(page, printed)
   await expect(page.getByRole('heading', { name: 'Nothing marked printed' })).toBeVisible()
   expect(await onScreen(printed)).toEqual(place)
-  expect(await onScreen(page.getByRole('button', { name: 'Open designs' }))).toMatchObject(onScreenNow)
+  const designs = page.getByRole('button', { name: 'Open designs' })
+  expect(await onScreen(designs)).toMatchObject(onScreenNow)
+  await tapInPlace(page, designs)
+  await expect(page.getByRole('region', { name: 'Library' })).toBeHidden()
 })
 
 test('Library filters and searches the same list without another request and keeps the chosen place', async ({ page }) => {
@@ -696,6 +699,9 @@ test('Library filters and searches the same list without another request and kee
   await swipeToTouch(page, page.getByRole('region', { name: 'Library' }), last)
   const place = await onScreen(last)
   expect(place).toMatchObject(onScreenNow)
+  await tapInPlace(page, button('Settings'))
+  await visitLibrary(page)
+  expect(await onScreen(last)).toEqual(place)
   expect(await calls()).toEqual(before)
   await tapInPlace(page, last)
   await expect(page.getByRole('heading', { name: 'Chat 12' })).toBeVisible()
@@ -745,7 +751,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
   test(`${size.name} ${size.width}x${size.height}: search and filter stay in reach`, async ({ page }) => {
     await installKeyboard(page)
     await open(page, size)
-    const list = page.locator('.mobile-chats')
+    const list = page.locator('.mobile-chats:visible')
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const check = async (target: Locator) => {
       expect(await onScreen(target)).toMatchObject(onScreenNow)
@@ -852,7 +858,7 @@ test('a search keeps its words and scroll position across Settings and a design'
   await tapInPlace(page, button('Search designs'))
   await page.keyboard.type('Chat 2')
   const last = button('Chat 29')
-  await swipeToTouch(page, page.locator('.mobile-chats'), last)
+  await swipeToTouch(page, page.locator('.mobile-chats:visible'), last)
   const place = await onScreen(last)
   expect(place).toMatchObject(onScreenNow)
   await tapInPlace(page, button('Settings'))
@@ -961,7 +967,7 @@ test('large type in dark mode keeps the design, standing and destinations within
   await expect(designs).toBeVisible()
   await tapInPlace(page, designs)
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
-  const list = page.locator('.mobile-chats')
+  const list = page.locator('.mobile-chats:visible')
   const row = list.getByRole('button', { name: clip.title })
   await swipeToTouch(page, list, row)
   await expect(row.getByRole('img', { name: clip.title })).toBeVisible()

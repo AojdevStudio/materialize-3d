@@ -230,7 +230,7 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
     <SessionContext.Provider value={session}>
       <ChatScreen
         chat={open}
-        initialTab={nav.tab === 'library' ? 'model' : 'chat'}
+        from={nav.tab === 'library' ? 'Library' : 'Designs'}
         writing={held}
         confirmed={paired.confirmed}
         onPick={(change) => paired.pick(open.id, change)}
