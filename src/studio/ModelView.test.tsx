@@ -27,7 +27,6 @@ vi.mock('three', async (importOriginal) => {
 
 import ModelView from './ModelView'
 import { inspect, type Inspection } from './modelInspection'
-import { measureModel } from './modelMeasurements'
 import { useTheme } from './theme'
 
 // The model never arrives, so only the empty scene is drawn.
@@ -131,28 +130,76 @@ describe('ModelView', () => {
     expect(blockBox.containsPoint(camera.position)).toBe(false)
   })
 
-  it('keeps the camera outside a block that was moved aside, turned and zoomed to the limit', () => {
-    const block = new Mesh(new BoxGeometry())
-    const camera = new PerspectiveCamera(40, 1, 0.1, 1000)
-    const controls = new OrbitControls(camera, document.createElement('div'))
-    let view!: Inspection
-    inspect(block, measureModel(block), camera, controls, true, () => {}, (next) => { view = next })
+  describe('a model moved aside with two fingers', () => {
     const solid = new Box3(new Vector3(-0.5, 0, -0.5), new Vector3(0.5, 1, 0.5))
-    for (const [x, y, z] of [[0.45, 0, 0], [0, 0.4, 0.45], [-0.8, 0.3, 0], [2, 0, 0]]) {
-      view.turn('Turn')
-      // Two fingers move the camera and the point it turns around together.
-      const aside = new Vector3(x, y, z)
-      camera.position.add(aside)
-      controls.target.add(aside)
-      controls.update()
-      for (let i = 0; i < 24; i++) {
-        for (let n = 0; n < 30 && view.zoomIn; n++) view.zoomIn()
-        expect(solid.containsPoint(camera.position), `moved ${x} ${y} ${z}, turned ${i * 15} degrees`).toBe(false)
-        camera.position.sub(controls.target).applyAxisAngle(new Vector3(0, 1, 0), Math.PI / 12).add(controls.target)
+    const start = (...meshes: Mesh[]) => {
+      const camera = new PerspectiveCamera(40, 1, 0.1, 1000)
+      const controls = new OrbitControls(camera, document.createElement('div'))
+      const parts = meshes.map((object) => ({ name: '', object, box: new Box3().setFromObject(object) }))
+      const shown = { view: undefined as unknown as Inspection }
+      inspect(meshes[0], { whole: parts[0], parts }, camera, controls, true, () => {}, (next) => { shown.view = next })
+      const move = (x: number, y: number, z: number) => {
+        const aside = new Vector3(x, y, z)
+        camera.position.add(aside)
+        controls.target.add(aside)
         controls.update()
-        expect(solid.containsPoint(camera.position), `moved ${x} ${y} ${z}, turned on from ${i * 15} degrees`).toBe(false)
       }
+      const turn = (degrees: number) => {
+        camera.position.sub(controls.target).applyAxisAngle(new Vector3(0, 1, 0), (degrees * Math.PI) / 180).add(controls.target)
+        controls.update()
+      }
+      return { camera, controls, shown, move, turn }
     }
+    const block = () => {
+      const mesh = new Mesh(new BoxGeometry())
+      mesh.position.y = 0.5
+      mesh.updateMatrixWorld()
+      return mesh
+    }
+
+    it.each([[0.45, 0, 0], [0, 0.4, 0.45], [-0.8, 0.3, 0], [2, 0, 0], [40, 0, 0]])('never lets the camera in, jump or get stuck, moved by %f %f %f', (x, y, z) => {
+      const { camera, controls, shown, move, turn } = start(block())
+      move(x, y, z)
+      for (let n = 0; n < 60 && shown.view.zoomIn; n++) shown.view.zoomIn()
+      expect(shown.view.zoomIn, 'Zoom in reaches its limit').toBeUndefined()
+      let before = controls.getDistance()
+      for (let i = 0; i < 180; i++) {
+        turn(2)
+        expect(solid.containsPoint(camera.position), `turned ${i * 2} degrees`).toBe(false)
+        const now = controls.getDistance()
+        expect(Math.abs(now - before), `turned ${i * 2} degrees`).toBeLessThan(0.1)
+        before = now
+      }
+      shown.view.zoomOut!()
+      expect(controls.getDistance()).toBeGreaterThan(before * 1.2)
+    })
+
+    it('brings the model back whole with each fixed angle', () => {
+      const { controls, shown, move, turn } = start(block())
+      const away = () => Number(controls.getDistance().toFixed(4))
+      const [first, front] = (['Turn', 'Front'] as const).map((angle) => (shown.view.turn(angle), away()))
+      for (const [angle, distance] of [['Front', front], ['Turn', first]] as const) {
+        // Now the model lies between the camera and the point it turns around.
+        shown.view.turn('Front')
+        move(9, 0, 0)
+        turn(270)
+        shown.view.turn(angle)
+        expect(away()).toBe(distance)
+      }
+    })
+
+    it('fits a small part chosen after a tall one', () => {
+      const [tall, small] = [100, 2].map((size) => {
+        const mesh = new Mesh(new BoxGeometry(size, size, size))
+        mesh.position.y = size / 2
+        mesh.updateMatrixWorld()
+        return mesh
+      })
+      const { controls, shown } = start(tall, small)
+      shown.view.turn('Under')
+      shown.view.select(1)
+      expect(controls.getDistance()).toBeCloseTo(2 * Math.hypot(1.2, 0.9, 1.6), 4)
+    })
   })
 
   it('starts on true black in dark', () => {

@@ -33,17 +33,17 @@ export function inspect(
   let angle: Angle = 'Turn'
   let closer = true
   let farther = true
-  /** The sphere the camera stays outside of in full screen. */
+  /** The sphere around the model that the camera stays outside of in full screen. */
   const keepOut = new Sphere()
 
-  /** How near the camera may come from where it looks. The point it turns around can be moved away from the model. */
-  function nearest() {
-    if (!full) return 0
-    const away = camera.position.clone().sub(controls.target).normalize()
+  /**
+   * How near the camera may come to the point it turns around, on its line of sight. Two fingers can move that point,
+   * but only inside the sphere, so there is always one way out and it changes smoothly as the model turns.
+   */
+  function limit() {
     const offset = controls.target.clone().sub(keepOut.center)
-    const along = away.dot(offset)
-    const reach = along * along - offset.lengthSq() + keepOut.radius * keepOut.radius
-    return reach > 0 ? Math.max(0, Math.sqrt(reach) - along) : 0
+    const along = camera.position.clone().sub(controls.target).normalize().dot(offset)
+    controls.minDistance = full ? Math.sqrt(along * along - offset.lengthSq() + keepOut.radius ** 2) - along : 0
   }
 
   function zoom(factor: number) {
@@ -61,7 +61,7 @@ export function inspect(
 
   // Pinching changes distance but keeps the selected angle. An orbit changes the camera's direction.
   controls.addEventListener('change', () => {
-    controls.minDistance = nearest()
+    limit()
     if (controls.getDistance() < controls.minDistance * 0.9999) {
       // This moves the camera back out, and brings the event again.
       controls.update()
@@ -95,6 +95,7 @@ export function inspect(
     camera.near = span / 100
     camera.far = span * 100
     camera.updateProjectionMatrix()
+    limit()
     controls.update()
     fixed.copy(camera.quaternion)
     angle = next
@@ -109,7 +110,10 @@ export function inspect(
     const radius = size.length() / 2
     camera.zoom = Math.min(1, (0.7 * span) / radius)
     keepOut.set(new Vector3(0, size.y / 2, 0), radius + span / 100)
-    controls.minDistance = nearest()
+    controls.cursor.copy(keepOut.center)
+    controls.maxTargetRadius = radius * 0.9
+    controls.target.sub(keepOut.center).clampLength(0, controls.maxTargetRadius).add(keepOut.center)
+    limit()
     controls.maxDistance = full ? span * 8 : Infinity
     camera.updateProjectionMatrix()
     controls.update()
