@@ -2153,6 +2153,30 @@ describe('a draft and the link to the computer', () => {
     expect(writes()).toEqual(['PUT /chats/desk-clip/draft', 'POST /chats/desk-clip/send'])
   })
 
+  it.each([
+    ['holds the print file', [{ rel: 'done.3mf', size: 2000, modifiedMs: 2 }], false],
+    ['still has none', [], true],
+  ])('offers no print file after a turn until the list read after it, which %s', async (_, made, offered) => {
+    const part = { rel: 'clip.stl', size: 1000, modifiedMs: 1 }
+    computerSide.files = [part]
+    computerSide.list[0].status.parts = 1
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    const action = () => screen.queryByRole('button', { name: 'Make the print file' })
+    await waitFor(() => expect(action()).not.toBeNull())
+    const asked = { id: 2, kind: 'user', text: 'Finish it.', images: [], files: [] }
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 2, running: true, entries: [asked] } })
+    const read = hold('GET /chats/desk-clip/files')
+    computerSide.files = [part, ...made]
+    const answer = { id: 3, kind: 'assistant', text: 'Done.', calls: [], model: SOL }
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 3, entries: [answer] } })
+    expect(screen.getByText('Done.')).toBeTruthy()
+    // The phone still holds the list from before the turn.
+    expect(action()).toBeNull()
+    await act(async () => read())
+    await waitFor(() => expect(action() !== null).toBe(offered))
+  })
+
   it.each([['refs/part.stl'], ['model.stl', 'plate.3mf'], []])('does not ask to print when the Mac lists %s', async (...names) => {
     computerSide.files = names.map((rel) => ({ rel, size: 1000, modifiedMs: 1 }))
     await openChat()

@@ -116,7 +116,7 @@ export default function ChatScreen({
   const [reloads, setReloads] = useState(0)
   // The list and its failure each say which connection they are of (`reconnects`): the Mac may change its files while
   // the link is down.
-  const [listing, setListing] = useState<{ files: ModelFile[]; reload: number; on: number }>()
+  const [listing, setListing] = useState<{ files: ModelFile[]; reload: number; on: number; ended: number | null }>()
   const files = listing?.files ?? null
   const [failed, setFailed] = useState<{ words: string; on: number }>()
   const filesError = failed?.on === reconnects ? failed.words : null
@@ -249,7 +249,7 @@ export default function ChatScreen({
     remoteJson<ModelFile[]>(`${chatPath(chat.id)}/files`).then(
       (found) => {
         if (!current) return
-        setListing({ files: found, reload: reloads, on: reconnects })
+        setListing({ files: found, reload: reloads, on: reconnects, ended })
         setFailed(undefined)
       },
       (err) => current && setFailed({ words: `The model files did not load. ${errorText(err)}`, on: reconnects }),
@@ -324,7 +324,9 @@ export default function ChatScreen({
     if (!missing.length && outbox.kind === 'draft') sender.caughtUp(replies)
   }, [sender, replies, missing, outbox.kind])
   const last = view?.entries[view.entries.length - 1]
+  // A list read before the last turn ended can lack the print file that turn made, and offering it would ask again.
   const print = online && !writing && view && !view.waiting && !running && !chat.status.running && !chat.status.printFiles &&
+    listing?.ended === ended &&
     !filesError && files?.some((f) => isPart(f.rel)) && !files.some((f) => isPrintFile(f.rel)) &&
     !replies.length && emptyDraft(outbox) && !(last?.kind === 'user' && last.text === PRINT_REQUEST)
   const send = (request?: 'print') => {

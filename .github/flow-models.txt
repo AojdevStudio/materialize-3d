@@ -134,6 +134,12 @@ Fails: src/mobile/flow/ReplyOld.cfg
 Fails: src/mobile/flow/ReplyOverwrite.cfg
 Fails: src/mobile/flow/ReplyDouble.cfg
 Fails: src/mobile/flow/ReplyResend.cfg
+Fails: src/mobile/flow/ReplyForget.cfg
+
+# The phone offers a print file while its file list can be older than the turn that made one (src/mobile/ChatScreen.tsx).
+Model: src/mobile/flow/PrintOffer.tla
+Passes: src/mobile/flow/PrintOfferHolds.cfg
+Fails: src/mobile/flow/PrintOfferAnyList.cfg
 
 # Share only the file selected and checked on the phone (src/mobile/DesignFiles.tsx, ChatScreen.tsx, src/studio/ModelView.tsx).
 Model: src/mobile/flow/ShareModel.tla
