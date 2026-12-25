@@ -399,11 +399,21 @@ describe('the sizes and parts of a printed file on the phone', () => {
     ['a scaled part turned by 7 degrees, to 6 decimals', box(100, 100, 10), '0.496273 0.060935 0 -0.121869 0.992546 0 0 0 1 0 0 0', [50, 100, 10]],
     ['a scaled part turned by 13 degrees, to 6 digits', box(100, 100, 10), '0.487185 0.112476 0 -0.224951 0.97437 0 0 0 1 0 0 0', [50, 100, 10]],
     ['a long part stood on end with 32-bit numbers', box(1, 1, 1), '-0.0000010927847 0 -25 0 1 0 1 0 -4.3711388e-8 0 0 0', [1, 1, 25]],
-    ['a part of 300 mm turned by 45 degrees, to 5 decimals', box(300, 10, 10), '0.70711 0.70711 0 -0.70711 0.70711 0 0 0 1 0 0 0', [300, 10, 10]],
+    ['a part made thin along its first side and turned by 1 degree', box(256, 256, 10), '0.009998 0.000175 0 -0.017452 0.999848 0 0 0 1 0 0 0', [2.56, 256, 10]],
   ] as const)('gives %s its size', (_name, mesh, transform, sides) => {
     const file = printFile({ objects: [object(1, mesh)], items: [item(1, transform)] })
     const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
     expect(part.size?.toArray().map((side) => Math.round(side * 100) / 100)).toEqual(sides)
+  })
+
+  it.each([
+    ['leans', box(1, 1, 1), '200 0 0', written(turn(['y', 0.5]))],
+    ['is skewed, with flat pieces', box(10, 10, 0), '0 0 200', '1 0 0 0 1 0 0.95 0 1 0 0 0'],
+  ])('gives no size to an assembly of small pieces far apart that %s', (_name, mesh, apart, transform) => {
+    const pieces = `<component objectid="1"/><component objectid="1" transform="1 0 0 0 1 0 0 0 1 ${apart}"/>`
+    const file = printFile({ objects: [object(1, mesh), object(2, `<components>${pieces}</components>`)], items: [item(2, transform)] })
+    const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+    expect(part.size).toBeUndefined()
   })
 
   it('gives no size to a part that leans by more than anyone rounds', async () => {

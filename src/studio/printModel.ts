@@ -40,24 +40,24 @@ const children = (node: Element, name: string) => [...node.children].filter((chi
 /** Part names in a zip differ only in case and a leading slash from the names that point at them. */
 const partName = (name: string) => name.replace(/^\/+/, '').toLowerCase()
 
-/** How far a corner may stray, in millimetres, and its shape still counts as square to the axes. No size shows it. */
+/** How far the ends of a part may stray, in millimetres, while it still counts as square to the axes. No size shows it. */
 const STRAY = 0.01
 
 /**
- * Whether a shape stands square to the axes, by quarter turns, mirrors and scales alone. A file writes its numbers
- * rounded, so this measures how far that moves a corner. `stray` is in the file's unit.
+ * Whether a piece stands square to the axes, by quarter turns, mirrors and scales alone. A file writes its numbers
+ * rounded, so this measures how far its lean carries across the whole part, `span`. Both are in the file's unit.
  */
-function square(mesh: Mesh, stray: number) {
-  if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox()
-  const size = mesh.geometry.boundingBox!.getSize(new Vector3()).toArray()
-  const e = mesh.matrixWorld.elements
+function square(piece: Mesh, span: Vector3, stray: number) {
+  const e = piece.matrixWorld.elements
   const along = new Set<number>()
   const strays = [0, 0, 0]
-  for (const axis of [0, 1, 2]) {
-    const column = [0, 1, 2].map((row) => Math.abs(e[axis * 4 + row]))
+  for (const axis of [0, 4, 8]) {
+    const column = [e[axis], e[axis + 1], e[axis + 2]].map(Math.abs)
     const longest = Math.max(...column)
-    if (longest > 0) along.add(column.indexOf(longest))
-    column.forEach((value, row) => { if (row !== column.indexOf(longest)) strays[row] += value * size[axis] })
+    if (longest === 0) return false
+    const main = column.indexOf(longest)
+    along.add(main)
+    column.forEach((value, row) => { if (row !== main) strays[row] += (value / longest) * span.getComponent(main) })
   }
   return along.size === 3 && Math.max(...strays) <= stray
 }
@@ -69,20 +69,24 @@ function place(object: Object3D, matrix: Matrix4) {
   object.matrixWorldNeedsUpdate = true
 }
 
-/** The box around a shape where it stands. Only a turned one needs every vertex walked. */
-function bounds(shape: Object3D, stray: number) {
-  shape.updateMatrixWorld(true)
-  let turned = false
-  shape.traverse((node) => { turned ||= node instanceof Mesh && !square(node, stray) })
-  return new Box3().setFromObject(shape, turned)
+/** The box around a part as it stands, and whether each piece is square in it. Only a turned one needs every vertex walked. */
+function standing(part: Object3D, stray: number) {
+  part.updateMatrixWorld(true)
+  const box = new Box3().setFromObject(part)
+  const span = box.getSize(new Vector3())
+  let upright = true
+  part.traverse((node) => { upright &&= !(node instanceof Mesh) || square(node, span, stray) })
+  return { upright, box: upright ? box : new Box3().setFromObject(part, true) }
 }
 
 /** `matrix` with its turn about the printer's upright axis undone. */
 function straightened(matrix: Matrix4) {
   const e = matrix.elements
-  // A shape on its end has its first axis upright, and then its second one tells the turn.
-  const flat = Math.hypot(e[0], e[1]) > Math.hypot(e[0], e[1], e[2]) * 1e-6
-  const turn = flat ? Math.atan2(e[1], e[0]) : Math.atan2(e[5], e[4])
+  const [first, second] = [Math.hypot(e[0], e[1]), Math.hypot(e[4], e[5])]
+  // A shape on its end has its first axis upright, and then its second one tells the turn. Otherwise the longer one
+  // does, since rounding turns a short one further.
+  const onEnd = first <= Math.hypot(e[0], e[1], e[2]) * 1e-6
+  const turn = onEnd ? Math.atan2(e[5], e[4]) : second > first ? Math.atan2(e[5], e[4]) - Math.PI / 2 : Math.atan2(e[1], e[0])
   return new Matrix4().makeRotationZ(-turn).multiply(matrix)
 }
 
@@ -94,13 +98,10 @@ function straightened(matrix: Matrix4) {
  * again after this.
  */
 function sizeOf(part: Object3D, matrix: Matrix4, stray: number) {
-  const meshes: Mesh[] = []
-  part.traverse((node) => { if (node instanceof Mesh) meshes.push(node) })
   const [lies, straight] = [matrix, straightened(matrix)].map((placed) => {
     place(part, placed)
-    part.updateMatrixWorld(true)
-    const upright = meshes.every((mesh) => square(mesh, stray))
-    return { upright, size: new Box3().setFromObject(part, !upright).getSize(new Vector3()) }
+    const { upright, box } = standing(part, stray)
+    return { upright, size: box.getSize(new Vector3()) }
   })
   if (!lies.upright && !straight.upright) return
   // Two boxes can cover the same area. Then a part square to the plate reads as it lies, and any other in its own frame.
@@ -283,7 +284,7 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
     place(object, matrix)
     group.add(object)
     stoodOn.add(settings.plates.get(`${id} ${copy}`))
-    parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box: bounds(object, stray), size })
+    parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box: standing(object, stray).box, size })
   }
   if (parts.length === 0) throw new Error('This 3MF holds no shapes the viewer can read.')
 
