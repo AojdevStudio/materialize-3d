@@ -1360,13 +1360,24 @@ describe('MobileApp', () => {
     fireEvent.click(button('Settings'))
     fireEvent.click(button('Paired Mac'))
     fireEvent.click(button('Check connection'))
-    await screen.findByText(/did not answer/)
+    await screen.findByText(/^Your Mac did not answer/)
     up = true
     await linkIs({ kind: 'connected' })
     await screen.findByText(/Last heard from/)
     await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
     expect(button('Check connection')).toBeTruthy()
-    expect(screen.queryByText(/did not answer|answered/)).toBeNull()
+    expect(screen.queryByText(/^Your Mac (did not answer|answered)/)).toBeNull()
+    up = false
+    fireEvent.click(button('Check connection'))
+    await screen.findByText(/^Your Mac did not answer/)
+    // The link comes and goes before React draws either, and the read it starts gets an answer.
+    up = true
+    await act(async () => {
+      stream.heard?.({ kind: 'connected' })
+      stream.heard?.({ kind: 'offline', detail: 'The computer did not answer.' })
+    })
+    expect(button('Check connection')).toBeTruthy()
+    expect(screen.queryByText(/^Your Mac (did not answer|answered)/)).toBeNull()
   })
 
   it('stays on the Forget page until Forget has ended', async () => {
@@ -2521,6 +2532,8 @@ describe('a draft and the link to the computer', () => {
     backFromSettings()
     fireEvent.click(screen.getByText('Desk drawer'))
     expect(screen.queryByLabelText('Ask for a change')).toBeNull()
+    fireEvent.click(button('Settings'))
+    expect(button('Forgetting…')).toBeTruthy()
     release()
     await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 50))

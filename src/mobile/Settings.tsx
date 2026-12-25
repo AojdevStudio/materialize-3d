@@ -95,7 +95,7 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
   )
 }
 
-/** Shown only while the link is down, so what one check found is gone by the next time the Mac goes away. */
+/** Lives as long as one spell without the link, so what a check found is gone by the next time the Mac goes away. */
 function CheckConnection({ view, check }: Pick<Mac, 'view' | 'check'>) {
   /** The last read when a check began. The link comes back on its own, so a check only says what it found. */
   const [asked, setAsked] = useState<{ readMs: number | null }>()
@@ -127,7 +127,7 @@ function PairedMac({ mac, children }: { mac: Mac; children: ReactNode }) {
         ? `Last heard from at ${heard.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} on ${heard.toLocaleDateString()}`
         : 'No sync time available'}</p>
       <p>Leave Materialize 3D open on this Mac. You can pair one Mac at a time.</p>
-      {view.link === 'offline' && <CheckConnection view={view} check={mac.check} />}
+      {view.link === 'offline' && <CheckConnection key={view.reconnects} view={view} check={mac.check} />}
       {view.error && <p className="mobile-error" role="alert">{view.error}</p>}
       {children}
     </>
@@ -143,14 +143,14 @@ const answers = [
 ]
 
 export default function Settings({ access, appearance }: { access: Access; appearance?: Appearance }) {
-  const [path, setPath] = useState<Page[]>([access.kind === 'welcome' ? 'help' : 'settings'])
+  // Forget cannot be called back once it runs, so its page stays until it has ended, also after a look at another tab.
+  const forgetting = access.kind === 'paired' && access.forgetting
+  const [path, setPath] = useState<Page[]>(forgetting ? ['settings', 'mac', 'forget'] : [access.kind === 'welcome' ? 'help' : 'settings'])
   const page = path[path.length - 1]
   const panel = useRef<HTMLElement>(null)
   const restore = useRef<Page | null>(null)
   const sharing = useConsent(analytics) === 'granted' && analytics.enabled
   const open = (next: Page) => setPath([...path, next])
-  // Forget cannot be called back once it runs, so its page stays until it has ended.
-  const forgetting = access.kind === 'paired' && access.forgetting
   function back() {
     if (forgetting) return
     if (path.length === 1) {
