@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import fc from 'fast-check'
+import type { ChatEntry, MobileChatView } from '../../sidecar/src/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatEntry } from '../../sidecar/src/protocol'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const { qrText, scanner, viewer } = vi.hoisted(() => ({
@@ -2217,15 +2218,20 @@ describe('live news and the read of a chat', () => {
     const working = { ...deskClip, running: true, entries: [said(1, 'user', 'First ask'), step] }
     await act(async () => answer(Response.json({ ...working, seq: 1 })))
     await screen.findByText('First ask')
+    fireEvent.click(screen.getByRole('button', { name: 'See the steps so far' }))
+    const steps = screen.getByRole('dialog')
+    expect(steps.textContent).toContain('Building and checking')
     await linkIs({ kind: 'offline', detail: 'Disconnected' })
     await linkIs({ kind: 'connected' })
     await news(5, [done, said(4, 'assistant', 'Newest answer')])
     expect(screen.queryByText(/stopped/i)).toBeNull()
     // The line under the title says the same as the chat below it.
     const design = within(screen.getByTestId('messages').closest('section')!)
-    expect(design.getAllByText('Working').length).toBeGreaterThan(0)
+    expect(design.getAllByText('Working · building and checking').length).toBeGreaterThan(0)
     expect(design.queryByText('No model yet')).toBeNull()
+    expect(steps.textContent).toContain('Building and checking')
     await read(4, [...working.entries, done])
+    expect(steps.textContent).toContain('Built and checked')
     expect(shown()).toEqual(['First ask', 'Newest answer'])
     expect(screen.queryByText(/stopped/i)).toBeNull()
   })
@@ -2237,5 +2243,234 @@ describe('live news and the read of a chat', () => {
     expect(await screen.findByText(/No app opens this link/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(screen.queryByText(/No app opens this link/)).toBeNull()
+  })
+})
+
+describe('the phone conversation', () => {
+  const request: ChatEntry = { id: 1, kind: 'user', text: 'Make a clip.', images: ['refs/top.jpg'], files: ['refs/part.stl'] }
+  const reply = (id: number, text: string, calls: { id: string; name: string; args: unknown }[] = []) =>
+    ({ id, kind: 'assistant' as const, text, calls, model: SOL })
+  const write = { id: 'a', name: 'write', args: { path: 'clip.py' } }
+  const run = { id: 'b', name: 'run', args: { args: ['clip.py'] } }
+  const result: ChatEntry = { id: 3, kind: 'tool', name: 'write', callId: 'a', text: 'Saved clip.py', failed: false }
+  const start = async (change: Partial<MobileChatView>) => {
+    answerWithDrafts({ paired_computer: computer })
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => Response.json({ ...deskClip, ...change }),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    const messages = await screen.findByTestId('messages')
+    await waitFor(() => expect(messages.textContent).not.toBe(''))
+    return messages
+  }
+
+  it('names no AI in its own words, and shows what a person, the agent and a tool wrote as they wrote it', async () => {
+    const asked = 'Engrave Opus 5.5 on the clip.'
+    const messages = await start({
+      modelNames: [{ ...SOL, name: 'Remote model' }],
+      entries: [
+        { id: 0, kind: 'imported', role: 'assistant', text: 'Earlier answer.' },
+        { ...request, text: asked, files: ['refs/gpt-6.1-sol-badge.stl'] },
+        reply(2, 'I will **check**.', [write]),
+        result,
+        reply(4, 'I found the edge.', [{ id: 'c', name: 'helper', args: { task: 'Check the clip' } }]),
+        { id: 5, kind: 'tool', name: 'helper', callId: 'c', text: 'It holds.', failed: false, handoff: { helper: ASTRA, startedMs: 0, conversation: 2, task: 't' } },
+        reply(6, 'The badge says Remote model.'),
+      ],
+    })
+    const chat = within(messages)
+    expect(chat.getByText(asked)).toBeTruthy()
+    expect(chat.getByText('gpt-6.1-sol-badge.stl')).toBeTruthy()
+    expect(chat.getByText('The badge says Remote model.')).toBeTruthy()
+    expect(messages.textContent).not.toMatch(/Astra|gpt-6-astra/)
+    expect(chat.getAllByText('Materialize 3D')).toHaveLength(2)
+    expect(chat.getByText('check').tagName).toBe('STRONG')
+    expect(chat.getByText('top.jpg')).toBeTruthy()
+    expect(messages.textContent).not.toMatch(/clip\.py|found the edge|Check the clip/)
+    fireEvent.click(chat.getByRole('button', { name: 'See the steps' }))
+    const steps = screen.getByRole('dialog', { name: 'Steps' })
+    expect(steps.textContent).toContain('Got help with a smaller job')
+    expect(within(steps).getByText(/found the edge/).closest('li')?.textContent).toContain('Worked on the model')
+    expect(steps.textContent).not.toMatch(/Astra|gpt-6/)
+    for (const summary of within(steps).getAllByText('Details')) {
+      expect(summary.closest('details')?.open).toBe(false)
+      fireEvent.click(summary)
+    }
+    expect(steps.textContent).toContain('Saved clip.py')
+    expect(steps.textContent).toContain('Check the clip')
+  })
+
+  it('follows the newest running step while an older turn keeps its own steps', async () => {
+    const messages = await start({
+      running: true,
+      entries: [request, reply(2, '', [write]), result, reply(4, 'Here it is.'), { ...request, id: 5, text: 'Change it.' }],
+    })
+    const design = within(messages.closest('section')!)
+    expect(design.getByText('Working')).toBeTruthy()
+    expect(design.getByText('You can write while your Mac works, or close the app. The work goes on.')).toBeTruthy()
+    const event = (seq: number, entries: ChatEntry[], running = true) =>
+      linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq, entries, running } })
+    const newest = [reply(6, '', [run, write]), reply(7, 'Checking the print file.', [{ id: 's', name: 'slice', args: { output: 'clip.3mf' } }])]
+    await event(2, newest.slice(0, 1))
+    expect(design.getByText('Working · working on the model')).toBeTruthy()
+    fireEvent.click(design.getByRole('button', { name: 'See the steps' }))
+    expect(screen.getByRole('dialog').textContent).not.toContain('Building and checking')
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    const opener = design.getByRole('button', { name: 'See the steps so far' })
+    fireEvent.click(opener)
+    const dialog = screen.getByRole('dialog', { name: 'Steps so far' })
+    expect(within(dialog).getByText('Desk cable clip')).toBeTruthy()
+    await event(3, newest.slice(1))
+    expect(within(dialog).getByText('Making the print file').closest('[aria-live="polite"]')).toBeTruthy()
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    expect(within(dialog).getByText('Was working when last seen')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Return to chat' }))
+    expect(document.activeElement).toBe(opener)
+    expect(design.getByText('Was working when last seen')).toBeTruthy()
+    expect(design.queryByText(/The work goes on/)).toBeNull()
+    await linkIs({ kind: 'connected' })
+    await event(4, newest, false)
+    expect(design.getAllByRole('button', { name: 'See the steps' })).toHaveLength(2)
+  })
+
+  it('keeps the steps a person opened on their turn, at first and after a gap in the link', async () => {
+    let answer = (_: Response) => {}
+    answerWithDrafts({ paired_computer: computer })
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => new Promise<Response>((resolve) => (answer = resolve)),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    const whole = async (seq: number, entries: ChatEntry[]) => act(async () => answer(Response.json({ ...deskClip, seq, running: true, entries })))
+    const event = (seq: number, entries: ChatEntry[]) => linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq, running: true, entries } })
+    const openers = () => screen.queryAllByRole('button', { name: /^See the steps/ }).map((button) => button.textContent)
+    // Some AI services number their calls from the start again in each turn, so every call here has the same id.
+    const ask = (id: number, text: string): ChatEntry => ({ ...request, id, text })
+    const first = [request, reply(2, 'First.', [write]), result]
+    const second = [ask(5, 'Change it.'), reply(6, '', [{ ...run, id: write.id }])]
+
+    // The newest step arrives before the chat, without the message that began its turn.
+    await event(2, second.slice(1))
+    expect(await screen.findByTestId('messages')).toBeTruthy()
+    expect(openers()).toEqual([])
+    await whole(3, [...first, ...second])
+    await waitFor(() => expect(openers()).toEqual(['See the steps', 'See the steps so far']))
+    fireEvent.click(screen.getByRole('button', { name: 'See the steps so far' }))
+    const dialog = screen.getByRole('dialog', { name: 'Steps so far' })
+    expect(dialog.textContent).toContain('Building and checking')
+
+    // The link drops, a whole turn goes by, and the next one is heard before the chat is read again.
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    const missed = [{ ...result, id: 7, name: 'run' }, reply(8, 'Second.'), ask(9, 'Once more.'), reply(10, 'Third.', [{ ...write, name: 'read', args: { path: 'a.stl' } }]), { ...result, id: 11, name: 'read' }]
+    const fourth = [ask(12, 'And again.'), reply(13, '', [{ id: write.id, name: 'slice', args: { output: 'clip.3mf' } }])]
+    await event(9, fourth)
+    expect(dialog.textContent).toContain('Building and checking')
+    expect(dialog.textContent).not.toContain('Making the print file')
+    await whole(10, [...first, ...second, ...missed, ...fourth])
+    await waitFor(() => expect(openers()).toHaveLength(4))
+    expect(dialog.textContent).toContain('Built and checked')
+    expect(dialog.textContent).not.toMatch(/Looked at|Making the print file/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Return to chat' }))
+    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: /^See the steps/ })[1])
+  })
+
+  it('keeps a finished turn finished while the news of the next one waits for a read', async () => {
+    let answer = (_: Response) => {}
+    let reads = 0
+    answerWithDrafts({ paired_computer: computer })
+    const finished = [request, reply(2, 'First.', [write]), result]
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => (++reads === 1 ? Response.json({ ...deskClip, entries: finished }) : new Promise<Response>((resolve) => (answer = resolve))),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByRole('button', { name: 'See the steps' })
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    const next = [{ ...request, id: 5, text: 'Change it.' }, reply(6, '', [run])]
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 5, running: true, entries: next } })
+    expect(screen.getAllByRole('button', { name: /^See the steps/ }).map((button) => button.textContent)).toEqual(['See the steps'])
+    expect(screen.queryByText(/The work goes on/)).toBeNull()
+    await act(async () => answer(Response.json({ ...deskClip, seq: 6, running: true, entries: [...finished, ...next] })))
+    expect(await screen.findByText('Working · building and checking')).toBeTruthy()
+  })
+
+  it('keeps Details open on the step a person opened when the step before it joins an older one', async () => {
+    const steps = (end: ChatEntry[]) => [
+      request, reply(2, '', [write]), result, reply(4, '', [{ ...write, id: 'b' }, { ...run, id: 'c' }]), ...end,
+    ]
+    const messages = await start({ running: true, entries: steps([]) })
+    fireEvent.click(within(messages).getByRole('button', { name: 'See the steps so far' }))
+    const dialog = screen.getByRole('dialog')
+    const details = () => within(dialog).getAllByRole('listitem').map((row) => [row.querySelector('strong')?.textContent, row.querySelector('details')?.open])
+    within(dialog).getAllByRole('listitem')[2].querySelector('details')!.open = true
+    expect(details()).toEqual([['Worked on the model', false], ['Working on the model', false], ['Building and checking', true]])
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 2, running: true, entries: [{ ...result, id: 5, callId: 'b' }] } })
+    expect(details()).toEqual([['Worked on the model (2)', false], ['Building and checking', true]])
+  })
+
+  it('counts adjacent checks, keeps their results in order and distinguishes a failed step from a failed turn', async () => {
+    await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 12 }), async (count) => {
+      const checks = Array.from({ length: count }, (_, i) => ({ ...run, id: String(i) }))
+      const messages = await start({ entries: [
+        request, reply(2, '', [...checks, write, { name: 'read', id: 'd', args: { path: 'base.stl' } }]),
+        ...checks.map(({ id }, i) => ({ ...result, id: i + 3, callId: id, name: 'run', text: `Result ${i}` })),
+        { ...result, id: count + 3, failed: true, text: 'Permission denied' },
+      ] })
+      expect(messages.textContent).not.toContain('That did not work.')
+      fireEvent.click(within(messages).getByRole('button', { name: 'See the steps' }))
+      const steps = within(screen.getByRole('dialog')).getAllByRole('listitem')
+      expect(steps).toHaveLength(3)
+      expect(steps[0].textContent).toContain(`Built and checked (${count})`)
+      expect(steps[0].textContent).toContain('uv clip.py')
+      expect(steps[0].textContent?.match(/Result \d+/g)).toEqual(checks.map(({ id }) => `Result ${id}`))
+      expect(steps[1].textContent).toContain('Could not work on the model')
+      expect(steps[2].textContent).toContain('Stopped looking at your files')
+    }).afterEach(cleanup), { numRuns: 5 })
+  })
+
+  it('explains a failed turn in place and keeps the error behind Details', async () => {
+    const messages = await start({ waiting: { kind: 'error', detail: 'Error 500 from Astra', fix: 'Try again' } })
+    expect(within(messages).getByText('That did not work.')).toBeTruthy()
+    expect(messages.textContent).toContain('Try again on your Mac or ask for the change again here.')
+    expect(within(messages).getByText('Error 500 from Astra').closest('details')?.open).toBe(false)
+    expect(within(messages).queryByRole('button')).toBeNull()
+  })
+
+  it('shows what the Mac needs even before the first message arrives', async () => {
+    const messages = await start({ entries: [], waiting: { kind: 'error', detail: 'Materialize 3D was updated.', fix: 'Go on' } })
+    expect(messages.textContent).toContain('Choose Go on in this chat on your Mac.')
+  })
+
+  it('explains a sign-in even during a running helper, then a retired lead, on the Mac', async () => {
+    const fix = 'Sign in to Anthropic. The helper picks up where it stopped.'
+    const helping = reply(2, '', [{ id: 'c', name: 'helper', args: { task: 'Check the clip' } }])
+    const messages = await start({ running: true, entries: [request, helping], waiting: { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix } })
+    const design = within(messages.closest('section')!)
+    expect(design.getByText('Paused · your Mac needs you')).toBeTruthy()
+    expect(design.queryByText(/^Working/)).toBeNull()
+    fireEvent.click(design.getByRole('button', { name: 'See the steps so far' }))
+    expect(screen.getByRole('dialog').textContent).toContain('Paused · your Mac needs you')
+    fireEvent.click(screen.getByRole('button', { name: 'Return to chat' }))
+    expect(messages.textContent).toContain('On your Mac')
+    expect(messages.textContent).toContain(fix)
+    expect(messages.textContent).not.toContain('The work goes on')
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, entries: [], seq: 2, waiting: {
+      kind: 'error', detail: 'Astra was retired.', fix: 'Try again', retired: { role: 'lead', model: ASTRA, replacement: SOL },
+    } } })
+    expect(messages.textContent).toContain('Choose another lead model on your Mac')
+    expect(messages.textContent).not.toContain('Sign in')
+    expect(within(messages).getByText('Astra was retired.').closest('details')?.open).toBe(false)
   })
 })
