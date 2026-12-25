@@ -616,7 +616,7 @@ test('a reply that came behind the full screen model is in view after an unfold 
   await open(page, duo.closed, { files: [plate], draft: noPhoto })
   await openChat(page)
   const messages = page.getByTestId('messages')
-  await swipeToTouch(page, messages, messages.locator('.msg-agent').nth(12))
+  await swipeToTouch(page, messages, messages.locator('.msg-agent').nth(25))
   await tapInPlace(page, viewModel(page))
   const reply = 'The thicker bracket is ready to slice.'
   await page.evaluate(([project, text]) => (window as unknown as { m3dReply: (p: string, t: string) => void }).m3dReply(project, text), [chats[0].id, reply])
