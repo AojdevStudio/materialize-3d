@@ -1,0 +1,45 @@
+import type { ProjectStatus } from '../../sidecar/src/protocol'
+import { groupOf } from '../studio/sidebarGroups'
+
+export type Standing = 'working' | 'printed' | 'ready' | 'made' | 'empty'
+
+const standings = {
+  working: { label: 'Working', tone: 'working', icon: 'progress' },
+  printed: { label: 'Printed', tone: 'muted', icon: 'printed' },
+  ready: { label: 'Ready to print', tone: 'ready', icon: 'ready' },
+  made: { label: 'Model made', tone: 'muted', icon: 'model' },
+  empty: { label: 'No model yet', tone: 'muted', icon: 'empty' },
+} as const satisfies Record<Standing, { label: string; tone: string; icon: string }>
+
+export function standingLine(status: ProjectStatus, online: boolean) {
+  const group = groupOf(status)
+  const standing = group === 'drafts' ? (status.parts > 0 ? 'made' : 'empty') : group
+  if (standing === 'working' && !online) {
+    const label = 'Was working when last seen'
+    return { label, text: label, tone: 'muted', icon: 'unknown' } as const
+  }
+  const row = standings[standing]
+  let detail = ''
+  if (standing === 'ready') detail = status.printFiles === 1 ? 'print file made' : `${status.printFiles} print files`
+  if (standing === 'printed') detail = 'you marked it'
+  if (standing === 'made') detail = 'no print file yet'
+  return { ...row, text: detail ? `${row.label} · ${detail}` : row.label }
+}
+
+/** Count local calendar days even when the clocks change. */
+const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000
+
+export function when(ms: number, now: number): string {
+  const date = new Date(ms)
+  const today = new Date(now)
+  const days = day(today) - day(date)
+  if (days <= 0) {
+    const minutes = Math.floor((now - ms) / 60_000)
+    if (minutes < 1) return 'Just now'
+    return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} hr ago`
+  }
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return date.toLocaleDateString('en-US', { weekday: 'short' })
+  const year = date.getFullYear() === today.getFullYear() ? undefined : 'numeric'
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year })
+}
