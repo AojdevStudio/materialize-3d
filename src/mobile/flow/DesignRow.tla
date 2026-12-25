@@ -41,12 +41,15 @@ VARIABLES
 vars == <<mac, turns, events, row, error, fails, heard, changed, asked, applied, flying>>
 
 Status == [here : BOOLEAN, run : BOOLEAN, files : 0..MaxTurns]
-Read(n) == [n |-> n, answered |-> FALSE, said |-> [here |-> FALSE, run |-> FALSE, files |-> 0]]
+Absent == [here |-> FALSE, run |-> FALSE, files |-> 0]
+Read(n) == [n |-> n, answered |-> FALSE, said |-> Absent]
 
-\* The row starts as the last launch kept it, right or wrong or not at all, with the new link's read on its way.
+\* The row starts as the last launch kept it, right or wrong or not at all, with the new link's read on its way. The
+\* design may not exist yet, and its first turn makes it.
 Init ==
-  /\ mac \in [here : {TRUE}, run : BOOLEAN, files : {0}]
-  /\ row \in {[here |-> FALSE, run |-> FALSE, files |-> 0]} \cup [here : {TRUE}, run : BOOLEAN, files : {0}]
+  /\ mac \in {Absent} \cup [here : {TRUE}, run : BOOLEAN, files : {0}]
+  /\ row \in {Absent} \cup [here : {TRUE}, run : BOOLEAN, files : {0}]
+  /\ row.here => mac.here   \* a row is only kept for a design that was made
   /\ error = FALSE /\ fails = 0 /\ changed = 0
   /\ turns = 0 /\ events = <<>> /\ heard = [here |-> FALSE, run |-> FALSE, at |-> 0]
   /\ asked = 1 /\ applied = 0 /\ flying = {Read(1)}
@@ -69,7 +72,7 @@ Land ==
   /\ \E r \in flying :
        /\ r.answered
        /\ LET newer == r.n > applied
-              late == Mutant # "trust-answer" /\ heard.here /\ heard.at >= r.n /\ heard.run # r.said.run
+              late == Mutant # "trust-answer" /\ heard.here /\ r.said.here /\ heard.at >= r.n /\ heard.run # r.said.run
               coming == r.n # asked /\ (Mutant = "forget-failure" \/ \E q \in flying : q.n = asked)
               again == newer /\ (late \/ changed >= r.n) /\ ~coming /\ Mutant # "event-only" /\ asked < MaxReads
           IN /\ row' = IF ~newer THEN row ELSE IF late THEN [r.said EXCEPT !.run = heard.run] ELSE r.said

@@ -586,6 +586,19 @@ describe('MobileApp', () => {
     expect(screen.getByRole('button', { name: 'Wall hook', description: /^Model made/ })).toBeTruthy()
   })
 
+  it('reads again when that failure and the older answer settle in the same moment', async () => {
+    const { answers, listed, turn, land } = await heldReads(true)
+    const older = answers.length - 1
+    await turn(false, 4)
+    await act(async () => {
+      answers[older + 1](Response.json({ error: 'List unavailable' }, { status: 500 }))
+      answers[older](listed({ running: true }))
+    })
+    await waitFor(() => expect(answers.length).toBe(older + 3))
+    await land(older + 2, listed({ parts: 1 }))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Model made/ })).toBeTruthy()
+  })
+
   it('shows what a turn made on a design that was not listed when the turn ran', async () => {
     const { answers, listed, turn, land } = await heldReads(false)
     const older = answers.length - 1

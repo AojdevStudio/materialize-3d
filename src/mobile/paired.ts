@@ -91,6 +91,8 @@ export class PairedComputer {
   #closing = false
   /** Counts list reads. Each read takes the next number. */
   #lists = 0
+  /** The list reads still on their way. A read leaves as it settles, before anything else hears of it. */
+  readonly #out = new Set<number>()
   /** The newest read whose answer was taken. An older one that answers later is dropped. */
   #applied = 0
   /** The number of the last read begun before the latest hold. Its answer and those before it are dropped. */
@@ -231,9 +233,11 @@ export class PairedComputer {
     const request = ++this.#lists
     const before = this.#started
     const quiet = this.#finished === before
+    this.#out.add(request)
     this.#set({ reading: true })
     remoteJson<MobileChat[]>(api('/chats')).then(
       (answer) => {
+        this.#out.delete(request)
         // A newer read that failed does not drop this answer, but one that succeeded does, and so does a hold since.
         if (request <= this.#applied || request <= this.#heldAt || !quiet || this.#started !== before || this.#closing) return
         this.#applied = request
@@ -253,9 +257,10 @@ export class PairedComputer {
         // An answer asked for before a turn began or ended lacks what the turn made, so one more read brings it, unless
         // a newer read is still on its way. One that failed is not.
         const behind = this.#changedAt >= request || listed.some((chat, at) => chat !== answer[at])
-        if (behind && (request === this.#lists || !this.#view.reading)) this.refresh()
+        if (behind && !this.#out.has(this.#lists)) this.refresh()
       },
       (err) => {
+        this.#out.delete(request)
         if (request !== this.#lists || !(this.#view.held || this.#connected || !(err instanceof Unreachable))) return
         this.#listFailed = true
         this.#set({ error: errorText(err) })
