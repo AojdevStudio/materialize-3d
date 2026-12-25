@@ -120,8 +120,8 @@ describe('model files', () => {
 })
 
 test('a photo of any raster kind a chat can list is served, and a drawing that can hold a script is not', () => {
-  const root = mkdtempSync(join(tmpdir(), 'm3d-photo-'))
-  mkdirSync(join(root, '2026-12-25-photos'))
+  const root = join(dir, 'photos')
+  mkdirSync(join(root, '2026-12-25-photos'), { recursive: true })
   const folder = chatFolder(root, '2026-12-25-photos')
   if (typeof folder === 'string') throw new Error(folder)
   const served = (name: string) => {
@@ -130,6 +130,6 @@ test('a photo of any raster kind a chat can list is served, and a drawing that c
     void photo?.bytes.cancel()
     return photo?.type
   }
-  expect(['a.png', 'a.JPG', 'a.webp', 'a.heic', 'a.bmp', 'a.tiff'].map(served)).toEqual(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/bmp', 'image/tiff'])
+  expect(['a.png', 'a.JPG', 'a.webp', 'a.heic', 'a.bmp', 'a.tif', 'a.tiff'].map(served)).toEqual(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/bmp', 'image/tiff', 'image/tiff'])
   expect(served('a.svg')).toBeUndefined()
 })

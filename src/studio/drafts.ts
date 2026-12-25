@@ -69,8 +69,6 @@ export function createDrafts(clock: Clock) {
   const previews = new Map<string, string>()
   /** A second click can use the same row before the composer redraws. */
   const removedRows = new WeakSet<Attachment>()
-  /** The projects whose screen holds what a paired phone's cut-off start left unsent. */
-  const cutOff = new Set<string>()
   /** Whether the person changed the start screen's pictures, so its saved ones no longer fill it. */
   let startPicturesTouched = false
 
@@ -280,19 +278,16 @@ export function createDrafts(clock: Clock) {
 
     /**
      * A paired phone's start that was cut off leaves its message as its project's draft. It fills a screen this window
-     * has not changed, and leaves it once the message goes out, as when the phone asks again.
+     * has not changed. A screen unchanged since its save empties once that save goes out from elsewhere, as when the
+     * phone asks again. This window's own send clears its screen itself.
      */
     heard: (event: SidecarEvent) => {
       if (event.type === 'draft') {
         if (screens[event.project] === undefined) fill(event.project, event.draft)
-        if (screens[event.project].saved?.rev === event.draft.rev) cutOff.add(event.project)
-      } else if (event.type === 'chat' && cutOff.has(event.project)) {
+      } else if (event.type === 'chat') {
         const screen = screens[event.project]
-        if (event.turn?.requestId !== `draft-${screen.saved?.rev}`) return
-        cutOff.delete(event.project)
-        if (changed(screen)) return
-        delete screen.saved
-        put(event.project, EMPTY)
+        if (screen?.saved === undefined || screen.sending !== undefined || changed(screen)) return
+        if (event.turn?.requestId === `draft-${screen.saved.rev}`) clear(event.project)
       }
     },
 
