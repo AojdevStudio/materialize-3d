@@ -447,6 +447,7 @@ describe('a paired device', () => {
       const done = await exercise(mac)
       const call = as(mac.base, done.token)
       const draft = await save(call, 'paused')
+      const heard = eventStream(await as(mac.base, (await pair(app, mac.base)).token)('/events'))
       stall.held = true
       const sending = call('/new/send', post(draft))
       const release = await stalled()
@@ -459,6 +460,11 @@ describe('a paired device', () => {
       // The open window hears of the design and its unsent words at once.
       await app.until((e) => e.type === 'project' && (e.project as protocol.Project).id === made.id, 5_000)
       await app.until((e) => e.type === 'draft' && e.project === made.id && (e.draft as { text: string }).text === 'paused', 5_000)
+      // Another phone hears of the design, and of a later mark, and nothing of the draft in between.
+      await app.call('projects.markPrinted', { project: made.id })
+      await heard.until((e) => e.type === 'project' && (e.project as protocol.Project).id === made.id && (e.project as protocol.Project).printed === true)
+      expect(heard.events.map((e) => e.type)).toEqual(['project', 'project'])
+      await heard.close()
       await denied(mac.base, done, done.token)
     }, 60_000)
 
@@ -627,7 +633,6 @@ describe('a paired device', () => {
       const { base, restart } = await computer({}, { hold })
       const call = as(base, (await pair(app, base)).token)
       const other = (await pair(app, base)).token
-      const heard = eventStream(await as(base, other)('/events'))
       const draft = await save(call, 'mine')
       stall.held = true
       const lost = call('/new/send', post(draft)).catch(() => undefined)
@@ -635,7 +640,6 @@ describe('a paired device', () => {
       app.child.kill('SIGKILL')
       await Promise.all([lost, app.child.exited])
       stall.held = false
-      expect(heard.events.filter((e) => e.type === 'draft')).toEqual([])
       await restart()
       const id = ((await app.call('state.get')) as StoredState).projects[0]!.id
       const device = phone(base, other, id)

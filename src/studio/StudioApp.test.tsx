@@ -406,6 +406,15 @@ describe('StudioApp', () => {
     await waitFor(() => expect(prompt().value).toBe('A deeper tray'))
   })
 
+  it('clears a cut-off start read from the saved state once its words went out', async () => {
+    mockSidecar({}, [projectA], { [projectA.id]: { text: 'A hook' } })
+    render(<StudioApp />)
+    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectA.title))
+    await waitFor(() => expect(prompt().value).toBe('A hook'))
+    emit({ type: 'chat', ...view(projectA.id, { turn: { requestId: `draft-${draftRevs}` } as ChatView['turn'] }) })
+    await waitFor(() => expect(prompt().value).toBe(''))
+  })
+
   it('moves the row back when a phone clears a printed mark made here', async () => {
     let printed = false
     const project = { ...projectB, printed }
