@@ -84,6 +84,8 @@ vi.stubGlobal('matchMedia', () => ({
 }))
 
 afterEach(async () => {
+  localStorage.clear()
+  vi.useRealTimers()
   computerAnswers(chats)
   screenSize.tablet = true
   Object.values(scanner).forEach((mock) => mock.mockReset())
@@ -514,10 +516,14 @@ describe('MobileApp', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }))
     expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
 
+    const readMs = JSON.parse(localStorage.getItem('m3d.chats')!).readMs
+    expect(readMs).toEqual(expect.any(Number))
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(readMs + 60_000)
     first(Response.json([listedChat('desk-clip', 'Desk cable clip')]))
     await new Promise((settle) => setTimeout(settle, 50))
     expect(screen.getByRole('button', { name: 'Wall hook' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Desk cable clip' })).toBeNull()
+    expect(JSON.parse(localStorage.getItem('m3d.chats')!).readMs).toBe(readMs)
   })
 
   it('opens the photo chooser from a real button, which pairing in progress disables', async () => {

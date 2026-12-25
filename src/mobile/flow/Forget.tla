@@ -25,7 +25,7 @@ ASSUME Mutant \in Mutants
 VARIABLES
   keychain,  \* the Keychain holds a pairing
   drafts,    \* a drafts folder is on the device
-  list,      \* the window's local storage keeps a chat list
+  list,      \* one storage item holds the list and its read time, if known
   running,   \* the app runs
   step,      \* where Forget is, "idle" when none runs
   screen,    \* "paired" or "pairing"

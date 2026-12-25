@@ -8,6 +8,9 @@ import type { MobileChat } from '../../sidecar/src/protocol'
 export interface PairedView {
   /** The chat list as last read, or as kept from the last launch. Null until one is read. */
   chats: MobileChat[] | null
+  /** Kept with the list. Older versions saved no time. */
+  readMs: number | null
+  reading: boolean
   link: Link
   /** Counts the messages the computer took from this device. */
   sends: number
@@ -29,13 +32,15 @@ const api = (path: string) => `/api/v1${path}`
  */
 const CHATS_KEY = 'm3d.chats'
 
-function savedChats(pairing: string): MobileChat[] | null {
+type KeptList = { pairing: string; chats: MobileChat[]; readMs?: number }
+
+function savedChats(pairing: string): KeptList | null {
   // No storage, as in a private window, reads as nothing kept: the list waits for the computer.
   const saved = storage().get(CHATS_KEY)
   if (saved === null) return null
   try {
-    const kept = JSON.parse(saved) as { pairing: string; chats: MobileChat[] }
-    return kept.pairing === pairing ? kept.chats : null
+    const kept = JSON.parse(saved) as KeptList
+    return kept.pairing === pairing && Array.isArray(kept.chats) ? kept : null
   } catch {
     // A list this device cannot read waits for the computer too.
     return null
@@ -109,7 +114,18 @@ export class PairedComputer {
     this.#forgot = forgot
     this.#commit = commit
     this.#sent = sent
-    this.#view = { chats: savedChats(computer.id), link: 'connecting', sends: 0, reconnects: 0, held: false, error: null, forgetError: null }
+    const kept = savedChats(computer.id)
+    this.#view = {
+      chats: kept?.chats ?? null,
+      readMs: kept?.readMs ?? null,
+      reading: false,
+      link: 'connecting',
+      sends: 0,
+      reconnects: 0,
+      held: false,
+      error: null,
+      forgetError: null,
+    }
   }
 
   subscribe = (heard: () => void) => {
@@ -186,14 +202,16 @@ export class PairedComputer {
     const request = ++this.#lists
     const before = this.#started
     const quiet = this.#finished === before
+    this.#set({ reading: true })
     remoteJson<MobileChat[]>(api('/chats')).then(
       (listed) => {
         // A newer read that failed does not drop this answer, but one that succeeded does, and so does a hold since.
         if (request <= this.#applied || request <= this.#heldAt || !quiet || this.#started !== before || this.#closing) return
         this.#applied = request
+        const readMs = Date.now()
         // The pairs and the release of Send land in one render, so Send never lets go while the old pairs show.
         this.#commit(() => {
-          this.#set({ chats: listed })
+          this.#set({ chats: listed, readMs })
           this.#hold(false)
         })
         if (this.#listFailed) {
@@ -201,14 +219,16 @@ export class PairedComputer {
           this.#set({ error: null })
         }
         // With no storage the save is lost, and the next launch reads the list from the computer.
-        storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
+        storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed, readMs }))
       },
       (err) => {
         if (request !== this.#lists || !(this.#view.held || this.#connected || !(err instanceof Unreachable))) return
         this.#listFailed = true
         this.#set({ error: errorText(err) })
       },
-    )
+    ).finally(() => {
+      if (request === this.#lists) this.#set({ reading: false })
+    })
   }
 
   /** Clears the error shown and reads the list again, as Refresh and Try again do. */
