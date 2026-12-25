@@ -384,7 +384,34 @@ body,
   margin-left: auto;
 }
 
+/* A filter, its count and the button stay on one line in any font. The count gives way first, then the filter's name. */
+.design-heading:has(.design-chip) {
+  flex-wrap: nowrap;
+}
+
+.design-heading > span,
+.design-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-heading > span {
+  flex: 0 1 auto;
+}
+
+.design-heading .design-chip {
+  flex: none;
+  max-width: calc(100% - 100px);
+}
+
+.design-heading .design-chip > span {
+  color: inherit;
+}
+
 .design-heading .design-filter-open {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;

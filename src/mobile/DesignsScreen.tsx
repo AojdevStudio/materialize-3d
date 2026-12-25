@@ -231,7 +231,7 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
         {standing ? (
           <>
             <button type="button" className="design-chip" aria-label={`Remove the filter ${standings[standing].label}`} onClick={showAll}>
-              {standings[standing].label} <CloseIcon />
+              <span>{standings[standing].label}</span> <CloseIcon />
             </button>
             <span role="status">{count(results.length)}</span>
           </>
@@ -250,6 +250,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
   const [page, setPage] = useState<Page>({ kind: 'all' })
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const tick = () => setNow(Date.now())
@@ -272,6 +273,10 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
   useEffect(() => {
     if (choosing) return () => trigger.current?.focus()
   }, [choosing])
+  const searching = page.kind === 'search'
+  useEffect(() => {
+    if (searching) return () => opener.current?.focus()
+  }, [searching])
   const age = readMs === null ? null : when(readMs, now)
   const elapsed = age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age
   const connection = !demo && (
@@ -321,7 +326,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
             <div className="design-heading">
               <h1 ref={title} tabIndex={-1}>Designs</h1>
               {canFind && (
-                <button type="button" aria-label="Search designs" onClick={() => setPage({ kind: 'search', query: '' })}>
+                <button ref={opener} type="button" aria-label="Search designs" onClick={() => setPage({ kind: 'search', query: '' })}>
                   <SearchIcon />
                 </button>
               )}

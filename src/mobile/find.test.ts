@@ -21,6 +21,15 @@ it('accepts part of a name, an accented query, or a blank field', () => {
   expect(matches('Desk cable clip', '  ')).toBe(true)
 })
 
+it('knows letters that differ only by case, and keeps apart letters that a mark makes different', () => {
+  expect(matches('ΟΣ', 'οσ')).toBe(true)
+  expect(matches('Λόγος', 'ΛΟΓΟΣ')).toBe(true)
+  expect(matches('Straße', 'STRASSE')).toBe(true)
+  expect(matches('バッグ', 'パック')).toBe(false)
+  expect(matches('バッグ', 'バッ')).toBe(true)
+  expect(matches('Чайник', 'чаиник')).toBe(false)
+})
+
 it('keeps list order and the same priority as the row when more than one standing fits', () => {
   const chat = (id: string, change: Partial<ProjectStatus>): MobileChat => ({
     id, title: id, createdMs: 0, lead: { provider: 'anthropic', modelId: 'lead' }, helper: null,

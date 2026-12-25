@@ -631,8 +631,13 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await expect(filter).toBeFocused()
     await check(filter)
     const chip = await check(button('Remove the filter No model yet'))
-    // The count and the filter button share the chip's line.
+    // The count and the filter button share the chip's line, in a font wider than this machine's too.
     expect(Math.abs((await filter.boundingBox())!.y - chip.y)).toBeLessThan(12)
+    await page.addStyleTag({ content: '.design-heading { letter-spacing: 0.12em }' })
+    const wide = await check(button('Remove the filter No model yet'))
+    expect(Math.abs((await check(filter)).y - wide.y), 'in a wide font').toBeLessThan(12)
+    const name = page.locator('.design-chip span')
+    expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the count gives way before the filter’s name').toBe(true)
     await expect(list.getByText('40 designs')).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('filtered.png') })
     expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
@@ -659,6 +664,15 @@ test('Escape closes the filter wherever the focus is, and nothing behind it take
   await page.keyboard.press('Escape')
   await expect(sheet).toBeHidden()
   await expect(filter).toBeFocused()
+})
+
+test('Back from a search returns the focus to the button that opened it', async ({ page }) => {
+  await open(page, phone)
+  const search = page.getByRole('button', { name: 'Search designs' })
+  await tapInPlace(page, search)
+  await expect(page.getByRole('searchbox')).toBeFocused()
+  await tapInPlace(page, page.getByRole('button', { name: 'Back', exact: true }))
+  await expect(search).toBeFocused()
 })
 
 test('a search keeps its words and scroll position across Settings and a design', async ({ page }) => {
