@@ -1,8 +1,14 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { Zip, ZipDeflate, ZipPassThrough, zipSync } from 'three/examples/jsm/libs/fflate.module.js'
 
 // Small 3MF files for tests, each built to show one thing a real file does.
 
 const encode = (text: string) => new Uint8Array(new TextEncoder().encode(text))
+
+/** A real Bambu Studio 02.08.02.61 file, cut down to the XML the viewer reads. */
+export const fixture = (name: string) => new Uint8Array(readFileSync(resolve(__dirname, 'fixtures', name)))
 
 /** A tetrahedron whose bounding box has these sides. */
 export function box(x: number, y: number, z: number) {
@@ -16,19 +22,22 @@ export const item = (id: number, transform = '', attributes = '') =>
   `<item objectid="${id}" ${transform && `transform="${transform}"`} ${attributes}/>`
 
 type PrintFile = {
+  unit?: string
   /** Attributes of each model's opening tag. */
   root?: string
   objects: string[]
   items: string[]
   /** Objects of the other model files a split 3MF holds. */
   parts?: Record<string, string[]>
+  extra?: Record<string, string>
 }
 
-function entries({ root = '', objects, items, parts = {} }: PrintFile) {
+function entries({ unit = 'millimeter', root = '', objects, items, parts = {}, extra = {} }: PrintFile) {
   const model = (objects: string[], build: string) =>
-    `<model ${root} xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${objects.join('')}</resources>${build}</model>`
+    `<model unit="${unit}" ${root} xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${objects.join('')}</resources>${build}</model>`
   const files: Record<string, string> = {
     '_rels/.rels': '<Relationships><Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>',
+    ...extra,
     '3D/3dmodel.model': model(objects, `<build>${items.join('')}</build>`),
   }
   for (const [path, objects] of Object.entries(parts)) files[path] = model(objects, '')

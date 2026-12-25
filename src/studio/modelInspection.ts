@@ -9,6 +9,8 @@ export type Inspection = {
   parts: string[]
   part: number | null
   select: (part: number | null) => void
+  line?: string
+  square?: number
   angle: Angle
   turn: (angle: Angle) => void
   zoomIn?: () => void
@@ -22,7 +24,7 @@ export function inspect(
   camera: PerspectiveCamera,
   controls: OrbitControls,
   full: boolean,
-  floor: (span: number) => void,
+  floor: (span: number, step?: number) => void,
   publish: (view: Inspection) => void,
 ) {
   const origin = object.position.clone()
@@ -53,7 +55,7 @@ export function inspect(
 
   function update() {
     publish({
-      parts: names, part, select, angle, turn,
+      parts: names, part, select, line: shown.line, square: shown.square, angle, turn,
       zoomIn: closer ? () => zoom(0.8) : undefined,
       zoomOut: farther ? () => zoom(1.25) : undefined,
     })
@@ -117,7 +119,7 @@ export function inspect(
     controls.maxDistance = full ? span * 8 : Infinity
     camera.updateProjectionMatrix()
     controls.update()
-    floor(span)
+    floor(span, shown.step)
   }
 
   function select(index: number | null) {

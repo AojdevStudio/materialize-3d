@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, type Material, type Object3D } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Vector3, type Material, type Object3D } from 'three'
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js'
 
 // The phone's reading of a 3MF, for a screen people print by. three's ThreeMFLoader keys shapes by id alone, so ids
@@ -8,15 +8,28 @@ import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js'
 export type PrintPart = {
   name: string
   object: Object3D
+  /** Where the part lies on the plate, on the printer's axes, in the file's unit. */
   box: Box3
+  /** Its width, depth and height in the file's unit, unless this reading cannot be sure of them. */
+  size?: Vector3
 }
 
 export type PrintModel = {
   object: Group
   parts: PrintPart[]
+  /** Millimetres per unit of the file, unless this reading cannot be sure of it. */
+  unit?: number
+  /** The size of all parts as they lie together. Parts on separate plates are never together. */
+  size?: Vector3
 }
 
+const millimetres = new Map([
+  ['micron', 0.001], ['millimeter', 1], ['centimeter', 10], ['inch', 25.4], ['foot', 304.8], ['meter', 1000],
+])
+
 const PRODUCTION = 'http://schemas.microsoft.com/3dmanufacturing/production/2015/06'
+/** Extensions that change no shape this reading draws. Any other one a file requires may, so it gets no size. */
+const READ = new Set([PRODUCTION, 'http://schemas.microsoft.com/3dmanufacturing/material/2015/02'])
 /** Objects that guide the printer and are no part of the design. */
 const NOT_A_PART = new Set(['support', 'solidsupport', 'other'])
 
@@ -27,11 +40,69 @@ const children = (node: Element, name: string) => [...node.children].filter((chi
 /** Part names in a zip differ only in case and a leading slash from the names that point at them. */
 const partName = (name: string) => name.replace(/^\/+/, '').toLowerCase()
 
+/** Whether a matrix keeps every box a box, square to the axes: quarter turns, mirrors and scales. */
+function square(matrix: Matrix4) {
+  const e = matrix.elements
+  const rows = [0, 1, 2]
+  const rowLengths = rows.map((row) => Math.hypot(e[row], e[row + 4], e[row + 8]))
+  const used = new Set<number>()
+  for (const column of [0, 4, 8]) {
+    const length = Math.hypot(e[column], e[column + 1], e[column + 2])
+    // A skew lost in a long column can still account for much of a short row.
+    const matches = rows.filter((row) => {
+      const value = Math.abs(e[column + row])
+      return value > length * 1e-6 || value > rowLengths[row] * 1e-6
+    })
+    if (matches.length !== 1) return false
+    used.add(matches[0])
+  }
+  return used.size === 3
+}
+
 function place(object: Object3D, matrix: Matrix4) {
   // Set whole, so a skew survives. Object3D's position, turn and scale cannot hold one.
   object.matrixAutoUpdate = false
   object.matrix.copy(matrix)
   object.matrixWorldNeedsUpdate = true
+}
+
+/** The box around a shape where it stands. Only a turned one needs every vertex walked. */
+function bounds(shape: Object3D) {
+  shape.updateMatrixWorld(true)
+  let turned = false
+  shape.traverse((node) => { turned ||= !square(node.matrixWorld) })
+  return new Box3().setFromObject(shape, turned)
+}
+
+/** `matrix` with its turn about the printer's upright axis undone. */
+function straightened(matrix: Matrix4) {
+  const e = matrix.elements
+  // A shape on its end has its first axis upright, and then its second one tells the turn.
+  const flat = Math.hypot(e[0], e[1]) > Math.hypot(e[0], e[1], e[2]) * 1e-6
+  const turn = flat ? Math.atan2(e[1], e[0]) : Math.atan2(e[5], e[4])
+  return new Matrix4().makeRotationZ(-turn).multiply(matrix)
+}
+
+/**
+ * The width, depth and height a part prints with, or nothing when nobody can be sure. Bambu Studio turns a long part on
+ * the plate by any angle to fit it, and the box around that is not the part's size. So the part is measured as it lies
+ * and with that turn undone, and the tighter box is its size. Such a turn never changes the height. A part that leans,
+ * or is skewed, or whose pieces are each turned, has no width, depth and height of its own. The caller places the part
+ * again after this.
+ */
+function sizeOf(part: Object3D, matrix: Matrix4) {
+  const meshes: Object3D[] = []
+  part.traverse((node) => { if (node instanceof Mesh) meshes.push(node) })
+  const [lies, straight] = [matrix, straightened(matrix)].map((placed) => {
+    place(part, placed)
+    part.updateMatrixWorld(true)
+    const upright = meshes.every((mesh) => square(mesh.matrixWorld))
+    return { upright, size: new Box3().setFromObject(part, !upright).getSize(new Vector3()) }
+  })
+  if (!lies.upright && !straight.upright) return
+  // Two boxes can cover the same area. Then a part square to the plate reads as it lies, and any other in its own frame.
+  const [first, other] = lies.upright ? [lies.size, straight.size] : [straight.size, lies.size]
+  return other.x * other.y < first.x * first.y * 0.999 ? other : first
 }
 
 function transformOf(node: Element) {
@@ -84,23 +155,37 @@ function geometryOf(mesh: Element) {
   return geometry
 }
 
-function partNames(read: (name: string) => Element | undefined) {
+/** Bambu Studio's and PrusaSlicer's own settings: part names, plates, and volumes that cut into a part. */
+function slicerSettings(read: (name: string) => Element | undefined, text: (name: string) => string | undefined) {
   const names = new Map<string, string>()
-  // The model is still usable if its optional slicer settings are damaged.
-  let config
+  const cut = new Set<string>()
+  /** The plate each copy of an object stands on, by object id and copy number. */
+  const plates = new Map<string, number>()
+  let unsure = false
   try {
-    config = read('Metadata/model_settings.config')
+    const config = read('Metadata/model_settings.config')
+    const value = (node: Element, key: string) =>
+      children(node, 'metadata').find((data) => data.getAttribute('key') === key)?.getAttribute('value') ?? undefined
+    for (const object of config ? children(config, 'object') : []) {
+      const id = object.getAttribute('id') ?? ''
+      const name = value(object, 'name')?.trim()
+      if (name) names.set(id, name)
+      if (children(object, 'part').some((part) => part.getAttribute('subtype') === 'negative_part')) cut.add(id)
+    }
+    for (const [plate, node] of (config ? children(config, 'plate') : []).entries()) {
+      for (const instance of children(node, 'model_instance')) {
+        plates.set(`${value(instance, 'object_id')} ${value(instance, 'instance_id')}`, plate)
+      }
+    }
   } catch {
-    return names
+    unsure = true
   }
-  for (const object of config ? children(config, 'object') : []) {
-    const id = object.getAttribute('id') ?? ''
-    const name = children(object, 'metadata').find((data) => data.getAttribute('key') === 'name')?.getAttribute('value')?.trim()
-    if (name) names.set(id, name)
-  }
-  return names
+  // PrusaSlicer keeps its modifiers inside the part's own mesh, so their triangles cannot be left out of its box.
+  unsure ||= /NegativeVolume|ParameterModifier|SupportBlocker|SupportEnforcer/.test(text('Metadata/Slic3r_PE_model.config') ?? '')
+  return { names, cut, plates, unsure }
 }
 
+/** Reads the parts a 3MF prints: what lies where, and how large each is. */
 export function readPrintModel(data: ArrayBuffer, material: Material): PrintModel {
   // Through the zip's central directory, and only the XML: the G-code and pictures stay packed.
   const files = new Map(
@@ -124,6 +209,8 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
   const main = relationships.find((r) => r.getAttribute('Type')?.endsWith('/3dmodel')) ?? relationships[0]
   const rootPath = partName(main?.getAttribute('Target') ?? fail())
 
+  let unsure = false
+  let rootUnit: number | undefined
   const models = new Map<string, { root: Element; objects: Map<string, Element> }>()
   function model(path: string) {
     let found = models.get(path)
@@ -131,6 +218,12 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
     const root = xml(path) ?? fail()
     // The parsed tree holds it all now.
     files.delete(path)
+    const unit = millimetres.get(root.getAttribute('unit') ?? 'millimeter')
+    if (path === rootPath) rootUnit = unit
+    else if (unit !== rootUnit) unsure = true
+    for (const prefix of (root.getAttribute('requiredextensions') ?? '').split(/\s+/).filter(Boolean)) {
+      if (!READ.has(root.lookupNamespaceURI(prefix) ?? '')) unsure = true
+    }
     found = { root, objects: new Map(all(root, 'object').map((object) => [object.getAttribute('id') ?? '', object])) }
     models.set(path, found)
     return found
@@ -168,24 +261,35 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
   }
 
   const root = model(rootPath).root
-  const names = partNames(xml)
+  const settings = slicerSettings(xml, text)
   const group = new Group()
   const parts: PrintPart[] = []
+  const stoodOn = new Set<number | undefined>()
+  const copies = new Map<string, number>()
   for (const item of children(root, 'build').flatMap((build) => children(build, 'item'))) {
     const id = item.getAttribute('objectid') ?? ''
+    const copy = copies.get(id) ?? 0
+    copies.set(id, copy + 1)
     if (item.getAttribute('printable') === '0') continue
     const found = target(item, rootPath)
     const object = shape(found)
     if (!object) continue
-    place(object, transformOf(item))
+    const matrix = transformOf(item)
+    const size = settings.cut.has(id) ? undefined : sizeOf(object, matrix)
+    place(object, matrix)
     group.add(object)
-    const name = names.get(id) ?? found.object.getAttribute('name')?.trim() ?? ''
-    parts.push({ name, object, box: new Box3().setFromObject(object, true) })
+    stoodOn.add(settings.plates.get(`${id} ${copy}`))
+    parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box: bounds(object), size })
   }
   if (parts.length === 0) throw new Error('This 3MF holds no shapes the viewer can read.')
 
   nameParts(parts)
-  return { object: group, parts }
+  // Where Bambu Studio names its plates, parts lie together only when every one of them stands on the same plate.
+  const onePlate = settings.plates.size === 0 || (stoodOn.size === 1 && !stoodOn.has(undefined))
+  const together = () => parts.reduce((box, part) => box.union(part.box), new Box3()).getSize(new Vector3())
+  const size = parts.length === 1 ? parts[0].size
+    : onePlate && parts.every((part) => part.size) ? together() : undefined
+  return { object: group, parts, unit: unsure || settings.unsure ? undefined : rootUnit, size }
 }
 
 function fail(): never {
