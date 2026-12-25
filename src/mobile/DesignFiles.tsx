@@ -25,7 +25,7 @@ export function FileActions({ files, browse, share }: { files: ModelFile[]; brow
   const prints = files.filter((file) => is3mf(file.rel)).length
   const models = files.length - prints
   const count = (n: number, noun: string) => n ? `${n} ${noun}${n === 1 ? '' : 's'}` : ''
-  const detail = [count(models, 'model'), count(prints, 'print file')].filter(Boolean).join(' and ')
+  const detail = [count(models, 'model'), count(prints, 'print file')].filter(Boolean).join(' and ') || 'None yet'
   return (
     <>
       <button type="button" className="ai-row" aria-label="View files" aria-describedby="menu-files" onClick={browse}>

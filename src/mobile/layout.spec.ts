@@ -2259,6 +2259,26 @@ test('a share open when the Mac comes back prepares its copy from the new list',
   expect(await downloads(page)).toHaveLength(2)
 })
 
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: a design with no file keeps View files, which opens the empty list`, async ({ page }) => {
+    await open(page, size, { files: [] })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+    const menu = page.getByRole('dialog', { name: chats[0].title })
+    const view = menu.getByRole('button', { name: 'View files' })
+    await expect(view).toContainText('None yet')
+    await expect(menu.getByRole('button', { name: 'Share the model' })).toHaveCount(0)
+    expect(await onScreen(view)).toMatchObject(onScreenNow)
+    expect((await view.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await tapInPlace(page, view)
+    const empty = page.getByRole('dialog', { name: 'Files' }).getByText('No model in this chat yet.')
+    await expect(empty).toBeVisible()
+    expect(await onScreen(empty)).toMatchObject(onScreenNow)
+    await page.screenshot({ path: test.info().outputPath('empty-files.png') })
+  })
+}
+
 test('a large model offers no download while the Mac is offline', async ({ page }) => {
   await open(page, phone, { files: [{ ...assembly, size: plate.size + 1 }] })
   await holdReads(page)

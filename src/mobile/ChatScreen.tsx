@@ -467,7 +467,7 @@ export default function ChatScreen({
       {typeof menu === 'string' && menu !== 'files' && (
         <DesignMenu start={menu} chat={chat} models={modelsError ? [] : models ?? []} loading={!models && !modelsError} online={online} error={modelsError}
           retry={() => setTries((n) => n + 1)} onPick={onPick} close={() => setMenu(null)}>
-          {file && files && <FileActions files={files} browse={choose} share={demoBanner ? undefined : () => setMenu({ share: file })} />}
+          {files && <FileActions files={files} browse={choose} share={file && !demoBanner ? () => setMenu({ share: file }) : undefined} />}
         </DesignMenu>
       )}
     </section>
