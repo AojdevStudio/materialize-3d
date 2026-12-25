@@ -1,3 +1,4 @@
+import { partsFile } from './modelFixture'
 import { devices, expect, type Locator, type Page } from '@playwright/test'
 import { asTheApp, expectOnlyAllowed, settle, test } from '../analytics/posthog.fixture'
 import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelFile, ModelOption } from '../../sidecar/src/protocol'
@@ -84,6 +85,9 @@ type Setup = {
   /** The computer never answers which files the chat has. */
   filesWait?: boolean
   modelFailsOnce?: boolean
+  parts?: number[]
+  draftFails?: boolean
+  sending?: boolean
   holdList?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
@@ -117,7 +121,10 @@ function fakeDevice(setup: Setup) {
       setTimeout(() => tell({ kind: 'connected' }))
       return null
     },
-    draft_load: () => setup.draft,
+    draft_load: () => {
+      if (setup.draftFails) throw new Error('Could not read the draft.')
+      return setup.draft
+    },
     draft_save: () => null,
     stop_model_reads: () => null,
   }
@@ -152,6 +159,7 @@ function fakeDevice(setup: Setup) {
         setup.holdList = false
         resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
       },
+      m3dReplaceFile: () => { setup.files![0].modifiedMs += 1 },
       m3dFailFiles: () => (setup.filesFail = true),
       m3dOffline: () => tell({ kind: 'offline', detail: 'Disconnected' }),
     })
@@ -163,12 +171,24 @@ function fakeDevice(setup: Setup) {
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
     if (setup.holdList && path === '/api/v1/chats') return held
+    if (setup.sending && path.endsWith('/draft')) return held
     if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
     if (path.includes('/files/')) {
       if (setup.modelFailsOnce) {
         setup.modelFailsOnce = false
         return new Response('The file changed.', { status: 404 })
+      }
+      if (path.includes('.3mf?') && setup.parts) return new Response(new Uint8Array(setup.parts))
+      if (path.includes('.gltf?')) {
+        const points = new Float32Array([0, 0, 0, 3, 0, 0, 0, 2, 0])
+        return Response.json({
+          asset: { version: '2.0' }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+          meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+          accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [3, 2, 0] }],
+          bufferViews: [{ buffer: 0, byteLength: points.byteLength }],
+          buffers: [{ uri: 'data:application/octet-stream;base64,' + btoa(String.fromCharCode(...new Uint8Array(points.buffer))), byteLength: points.byteLength }],
+        })
       }
       // A real STL triangle. The viewer still has to fetch, parse and draw it.
       return new Response('solid plate\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 40 0 0\nvertex 0 25 0\nendloop\nendfacet\nendsolid plate')
@@ -1389,10 +1409,20 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     const close = closeModel(page)
     await expect(close).toBeFocused()
     await check(close)
-    await check(dialog.getByRole('button', { name: 'plate.stl', pressed: true }))
+    expect(await dialog.getByRole('button', { name: 'plate.stl' }).count()).toBe(0)
+    await expect(dialog.getByRole('heading', { name: chats[0].title })).toBeVisible()
+    await expect(dialog.getByRole('group', { name: 'Parts' })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Share' })).toHaveCount(0)
     const reset = dialog.getByRole('button', { name: 'Reset view' })
     await check(reset)
-    await expect.poll(() => canvas.boundingBox()).toEqual({ x: 0, y: 0, width: size.width, height: size.height })
+    const frame = (await model.boundingBox())!
+    await expect.poll(async () => (await canvas.boundingBox())!.width).toBe(Math.round(frame.width))
+    expect(Math.min(frame.width, frame.height)).toBeGreaterThan(150)
+    if (size.width > size.height && !size.tablet) {
+      expect(frame.height).toBeGreaterThanOrEqual(size.height - 1)
+      expect(frame.x + frame.width).toBeLessThanOrEqual((await reset.boundingBox())!.x)
+    }
+    await page.screenshot({ path: test.info().outputPath('viewer.png') })
     expect(await outOfReach(page, size)).toEqual([])
     await tapInPlace(page, reset)
     await page.keyboard.press('Escape')
@@ -1478,6 +1508,7 @@ for (const size of [...sizes, cutoutOnSide]) {
       await tapInPlace(page, viewModel(page))
       const viewer = page.locator('.mobile-viewer')
       await expect(viewer.getByText(words)).toBeVisible()
+      await expect(viewer.getByRole('button', { name: /Reset view|Zoom|Ask for a change/ })).toHaveCount(0)
       // The computer's next answer makes the app read the files again, and that read fails.
       await page.evaluate((project) => {
         const fake = window as unknown as { m3dFailFiles(): void; m3dReply(project: string, text: string): void }
@@ -1573,3 +1604,123 @@ for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
     expect(await downloads(page)).toHaveLength(1)
   })
 }
+
+const assembly = { ...plate, rel: 'parts.3mf' }
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: every viewer tool is reachable with both parts and with large text`, async ({ page }) => {
+    if (size === duo.closed) await page.addInitScript(() => localStorage.setItem('materialize-3d.theme', 'dark'))
+    await open(page, size, { files: [assembly], parts: [...partsFile()], draft: noPhoto })
+    await openChat(page)
+    await tapInPlace(page, viewModel(page))
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('img')).toBeVisible()
+    if (size === duo.closed) await expect(dialog).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+    await page.screenshot({ path: test.info().outputPath('parts.png') })
+    expect(await dialog.getByRole('button', { name: 'Both parts', pressed: true }).count()).toBe(1)
+    const tools = dialog.getByRole('region', { name: 'Model tools' })
+    for (const large of [false, true]) {
+      if (large) await page.addStyleTag({ content: 'html { font-size: 150% }' })
+      for (const name of ['Both parts', 'Wing', 'Part 2', 'Turn', 'Front', 'Back', 'Side', 'Top', 'Under', 'Reset view', 'Zoom in', 'Zoom out', 'Ask for a change']) {
+        const button = tools.getByRole('button', { name, exact: true })
+        if (!(await onScreen(button)).touchable || !(await onScreen(button)).inside) await swipeToTouch(page, tools, button)
+        expect(await onScreen(button), name).toMatchObject(onScreenNow)
+        const box = (await button.boundingBox())!
+        expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44)
+        expect(box.x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+        expect(box.x + box.width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+        if (size === duo.openOnSide) expect(box.x).toBeGreaterThanOrEqual(size.width / 2)
+        if (size === duo.open) expect(box.y).toBeGreaterThanOrEqual(size.height / 2)
+      }
+      expect(await onScreen(closeModel(page))).toMatchObject(onScreenNow)
+    }
+    await tapInPlace(page, tools.getByRole('button', { name: 'Ask for a change' }))
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()
+  })
+}
+
+test('angles, zoom, dragging and reset change the drawing without losing the selected part', async ({ page }) => {
+  await open(page, phone, { files: [assembly, plate], parts: [...partsFile(true)] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  const dialog = page.getByRole('dialog')
+  const canvas = dialog.locator('canvas')
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const tap = (name: string) => tapInPlace(page, button(name))
+  await expect(button('All parts')).toHaveAttribute('aria-pressed', 'true')
+  await tap('Part 2')
+  const original = await canvas.screenshot()
+  for (const name of ['Front', 'Back', 'Side', 'Top', 'Under']) {
+    await tap(name)
+    await expect(button(name)).toHaveAttribute('aria-pressed', 'true')
+    expect((await canvas.screenshot()).equals(original), name).toBe(false)
+  }
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + 50, box.y + 50)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 115, box.y + 90)
+  await page.mouse.up()
+  await expect(button('Turn')).toHaveAttribute('aria-pressed', 'true')
+  await tap('Turn')
+  await expect.poll(async () => (await canvas.screenshot()).equals(original)).toBe(true)
+  await tap('Zoom in')
+  expect((await canvas.screenshot()).equals(original)).toBe(false)
+  await tap('Zoom out')
+  await expect.poll(async () => (await canvas.screenshot()).equals(original)).toBe(true)
+  for (const name of ['Zoom in', 'Zoom out']) {
+    const place = await button(name).boundingBox()
+    for (let i = 0; i < 12; i += 1) await tap(name)
+    // At its limit the button stays under the finger, dims, and does nothing.
+    await expect(button(name)).toHaveAttribute('aria-disabled', 'true')
+    expect(await button(name).boundingBox()).toEqual(place)
+    await tap('Reset view')
+    await expect(button(name)).toHaveAttribute('aria-disabled', 'false')
+  }
+  await tap('Front')
+  await tap('Zoom out')
+  await tap('Reset view')
+  await expect(button('Part 2')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => (await canvas.screenshot()).equals(original)).toBe(true)
+  expect(await downloads(page)).toHaveLength(1)
+  await page.evaluate((project) => {
+    const fake = window as unknown as { m3dReplaceFile(): void; m3dReply(project: string, text: string): void }
+    fake.m3dReplaceFile()
+    fake.m3dReply(project, 'The part changed.')
+  }, chats[0].id)
+  await expect(button('All parts')).toHaveAttribute('aria-pressed', 'true')
+  await tap('Wing')
+  await tap('plate.stl')
+  await expect(dialog.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await tap('parts.3mf')
+  await expect(button('All parts')).toHaveAttribute('aria-pressed', 'true')
+})
+
+for (const sending of [false, true]) {
+  test(`Ask for a change returns to View model when ${sending ? 'sending' : 'the draft did not load'}`, async ({ page }) => {
+    await open(page, phone, { files: [plate], draftFails: !sending, sending })
+    await openRow(page, chats[0].title)
+    if (sending) {
+      const send = page.getByRole('button', { name: 'Send' })
+      await expect(send).toBeEnabled()
+      await tapInPlace(page, send)
+      await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled()
+    } else {
+      await expect(page.getByText(/Could not read the draft/)).toBeVisible()
+    }
+    await tapInPlace(page, viewModel(page))
+    const ask = page.getByRole('button', { name: 'Ask for a change' })
+    await expect(ask).toBeVisible()
+    await tapInPlace(page, ask)
+    await expect(viewModel(page)).toBeFocused()
+  })
+}
+
+test('a glTF has the same angles and zoom', async ({ page }) => {
+  await open(page, phone, { files: [{ ...plate, rel: 'shape.gltf' }] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('img')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Turn', pressed: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Zoom in' })).toBeVisible()
+  await expect(dialog.getByText('Drag to turn. Pinch to zoom.', { exact: true })).toBeVisible()
+})

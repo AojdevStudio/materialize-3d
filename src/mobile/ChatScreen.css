@@ -247,8 +247,7 @@
 }
 
 .mobile-close,
-.mobile-file,
-.mobile-reset {
+.mobile-file {
   position: absolute;
   z-index: 1;
   background: var(--s-raised);
@@ -286,12 +285,6 @@
 .mobile-file button[aria-pressed='true'] {
   border-color: var(--s-text);
   color: var(--s-text);
-}
-
-.mobile-reset {
-  right: calc(var(--right) + 10px);
-  bottom: calc(var(--bottom) + 10px);
-  font-size: 0.875rem;
 }
 
 .mobile-model-pane[role='dialog'] .model-view .preview-note {

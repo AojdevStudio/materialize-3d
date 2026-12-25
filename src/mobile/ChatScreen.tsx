@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ComputerModelNames } from '../studio/ModelName'
@@ -8,6 +9,7 @@ import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
 import Messages from './Messages'
 import { conversation, stepWords } from './conversation'
+import ViewerTools from './ViewerTools'
 import { standingLine, standingOf } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
 import { linkLine, useSession } from './live'
@@ -56,10 +58,10 @@ async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
  * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Designs, or a file too large
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
  */
-function RemoteModelView(props: { url: string; ext: string; reset: number }) {
+function RemoteModelView({ url, ext, full, title, ask }: { url: string; ext: string; full: boolean; title: string; ask: () => void }) {
   useEffect(() => modelReadsStopper(), [])
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
-  return <ModelView key={props.url} {...props} retry />
+  return <ModelView key={url} url={url} ext={ext} retry mobile={{ full, tools: (view) => <ViewerTools view={view} title={title} ask={ask} /> }} />
 }
 
 const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
@@ -131,8 +133,12 @@ export default function ChatScreen({
   const [requested, setRequested] = useState<string>()
   /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
-  /** Bumped by Reset view, which turns the viewer back to its first angle without loading the model again. */
-  const [viewing, setViewing] = useState(0)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const ask = () => {
+    // Remove inert and restore View model before focusing the draft, still inside the tap for iOS.
+    flushSync(() => setPresentation('preview'))
+    composer.current?.focus()
+  }
 
   // A text save still waiting is written when the app leaves the screen, as before iOS suspends it.
   useEffect(() => {
@@ -298,7 +304,7 @@ export default function ChatScreen({
                 <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>Try again</button>
               </div>
             ) : load ? (
-              <RemoteModelView url={url} ext={extensionOf(file.rel)} reset={viewing} />
+              <RemoteModelView url={url} ext={extensionOf(file.rel)} full={full} title={chat.title} ask={ask} />
             ) : (
               <div className="mobile-model-note">
                 <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>
@@ -310,18 +316,16 @@ export default function ChatScreen({
                 }}>Load the model</button>
               </div>
             )}
-            {full ? (
-              <>
-                <div className="mobile-file">
-                  {files?.map((f) => (
-                    <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
-                      {f.rel}
-                    </button>
-                  ))}
-                </div>
-                {load && <button type="button" className="mobile-reset" onClick={() => setViewing(viewing + 1)}>Reset view</button>}
-              </>
-            ) : (
+            {full && files && files.length > 1 && (
+              <div className="mobile-file">
+                {files.map((f) => (
+                  <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
+                    {f.rel}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!full && (
               <button ref={viewButton} type="button" className="mobile-expand" onClick={() => setPresentation('full')}>
                 <ModelIcon /> View model
               </button>
@@ -383,7 +387,7 @@ export default function ChatScreen({
                 ))}
               </ul>
             )}
-            <textarea value={message.text} rows={1} placeholder="Reply or attach a photo" aria-label="Message" disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
+            <textarea ref={composer} value={message.text} rows={1} placeholder="Reply or attach a photo" aria-label="Message" disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
             <div className="composer-bar">
               <label className="attach" aria-disabled={!editable}>
                 Add a photo
