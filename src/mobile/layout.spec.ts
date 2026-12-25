@@ -278,6 +278,7 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
           }),
       )
     }
+    expect(await reached(), 'the swipes reached the target').toBe(true)
   } finally {
     await chrome.detach()
   }
@@ -549,7 +550,10 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await touch.detach()
   const turned = await angle()
   expect(turned.equals(before)).toBe(false)
+  // A slow runner can drop a tap that lands while the page still draws the turn.
+  await page.evaluate(() => new Promise((idle) => requestAnimationFrame(() => setTimeout(idle, 100))))
   await tapInPlace(page, viewModel(page))
+  await expect(closeModel(page)).toBeFocused()
 
   await fold(page, duo.openOnSide)
   await tapInPlace(page, closeModel(page))
@@ -566,16 +570,18 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await expect.poll(async () => (await angle()).equals(turned)).toBe(true)
 })
 
-test('a fold keeps a reader at the newest line, or at the message they scrolled up to', async ({ page }) => {
+for (const spacing of [0, 1]) test(`a fold keeps a reader at the newest line, or at the message they scrolled up to, with ${spacing ? 'wide' : 'normal'} letters`, async ({ page }) => {
   await open(page, duo.closed, { files: [plate], draft: noPhoto })
   await openChat(page)
+  await page.addStyleTag({ content: `* { letter-spacing: ${spacing}px !important }` })
   const messages = page.getByTestId('messages')
   const newest = messages.locator('.msg-agent').last()
   for (const size of [duo.openOnSide, duo.closedOnSide, duo.open, duo.closed]) {
     await fold(page, size)
     await expect.poll(() => onScreen(newest), { message: size.name }).toMatchObject(onScreenNow)
   }
-  const read = messages.locator('.msg-agent').nth(12)
+  // A few answers up: far enough to leave the newest line, near enough for a few swipes in any font.
+  const read = messages.locator('.msg-agent').nth(25)
   await swipeToTouch(page, messages, read)
   await tapInPlace(page, viewModel(page))
   await page.keyboard.press('Escape')
