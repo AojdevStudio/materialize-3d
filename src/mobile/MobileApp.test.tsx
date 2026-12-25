@@ -2368,9 +2368,11 @@ describe('live news and the read of a chat', () => {
     await linkIs({ kind: 'offline', detail: 'Disconnected' })
     await linkIs({ kind: 'connected' })
     await act(async () => answer(named('New name')))
-    await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('New name'))
+    fireEvent.click(screen.getByRole('button', { name: 'Design menu' }))
+    const lead = screen.getByRole('button', { name: /Who does the work/ })
+    await waitFor(() => expect(lead.textContent).toContain('New name'))
     await act(async () => older(named('Old name')))
-    expect(screen.getByTestId('model-picker').textContent).toBe('New name')
+    expect(lead.textContent).toContain('New name')
   })
 
   it('keeps what it shows when the read fails, and shows all of it after Try again', async () => {
