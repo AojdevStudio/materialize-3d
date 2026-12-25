@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { extensionOf, isAgentFile, isPart, isPrintFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ComputerModelNames } from '../studio/ModelName'
 import DesignMenu, { type MenuPage } from './DesignMenu'
-import ModelView from '../studio/ModelView'
+import ModelView, { type ModelCopy } from '../studio/ModelView'
+import { DesignFiles, FileActions, FileProblem, LoadForShare, sameFile, ShareModel } from './DesignFiles'
 import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
 import Messages from './Messages'
@@ -12,13 +13,15 @@ import ReplyBox, { ReplyStatus } from './ReplyBox'
 import { conversation, stepWords } from './conversation'
 import ViewerTools from './ViewerTools'
 import { standingLine, standingOf } from './designs'
-import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
+import { BackIcon, CloseIcon, ModelIcon, ShareIcon, standingIcons } from './icons'
 import { useSession } from './live'
 import { emptyDraft, missingReplies, PRINT_REQUEST } from './outbox'
 import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl } from './remote'
 
 /** The models a chat's next message runs with: its lead, and its helper or null for none. */
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
+
+type Sheet = MenuPage | 'files' | { share: ModelFile }
 
 const MB = 1024 * 1024
 const AUTO_LOAD_LIMIT = 10 * MB
@@ -46,10 +49,22 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
  * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Designs, or a file too large
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
  */
-function RemoteModelView({ url, ext, full, title, ask }: { url: string; ext: string; full: boolean; title: string; ask: () => void }) {
+function RemoteModelView({ url, file, full, title, ask, panel, retry, banner }: {
+  url: string
+  file: ModelFile
+  full: boolean
+  title: string
+  ask: () => void
+  panel: (copy: ModelCopy) => ReactNode
+  retry: number
+  banner: ReactNode
+}) {
   useEffect(() => modelReadsStopper(), [])
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
-  return <ModelView key={url} url={url} ext={ext} retry mobile={{ full, tools: (view) => <ViewerTools view={view} title={title} ask={ask} /> }} />
+  return (
+    <ModelView key={`${url}:${file.size}`} url={url} ext={extensionOf(file.rel)} retry reset={retry}
+      mobile={{ full, panel, tools: (view) => <ViewerTools view={view} title={title} ask={ask} banner={banner} /> }} />
+  )
 }
 
 /**
@@ -63,6 +78,7 @@ function RemoteModelView({ url, ext, full, title, ask }: { url: string; ext: str
  */
 export default function ChatScreen({
   chat,
+  demoBanner,
   from = 'Designs',
   side = 'chat',
   writing,
@@ -71,6 +87,7 @@ export default function ChatScreen({
   onBack,
 }: {
   chat: MobileChat
+  demoBanner?: ReactNode
   /** The tab the design was opened from, where Back returns. */
   from?: 'Designs' | 'Library'
   /** What the person asked for: a tile of the Library opens the model full screen. */
@@ -86,16 +103,18 @@ export default function ChatScreen({
   const kept = useSyncExternalStore(sender.subscribe, sender.saved)
   const [view, setView] = useState<SavedChat | null>(null)
   const [error, setError] = useState<string | null>(null)
-  /** Null until the computer says which files the chat has. */
-  const [files, setFiles] = useState<ModelFile[] | null>(null)
+  // Retry a failed download only after Reload files confirms which version to ask for.
+  const [reloads, setReloads] = useState(0)
+  const [listing, setListing] = useState<{ files: ModelFile[]; reload: number }>()
+  const files = listing?.files ?? null
   const [filesError, setFilesError] = useState<string | null>(null)
   const [names, setNames] = useState<NamedModel[]>()
   const [models, setModels] = useState<ModelOption[]>()
   const [modelsError, setModelsError] = useState<string | null>(null)
   const [presentation, setPresentation] = useState<'preview' | 'full'>(side === 'model' ? 'full' : 'preview')
-  const [menu, setMenu] = useState<MenuPage | null>(null)
+  const [menu, setMenu] = useState<Sheet | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
-  const openMenu = (page: MenuPage, button: HTMLButtonElement) => {
+  const openMenu = (page: Sheet, button: HTMLButtonElement) => {
     opener.current = button
     setMenu(page)
   }
@@ -109,7 +128,7 @@ export default function ChatScreen({
   useEffect(() => {
     if (!full) return
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPresentation('preview')
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setPresentation('preview')
     }
     document.addEventListener('keydown', escape)
     return () => {
@@ -121,7 +140,7 @@ export default function ChatScreen({
   }, [full])
 
   // Permission to load a large file belongs to that version, even if the Mac replaces it under the same name.
-  const [requested, setRequested] = useState<string>()
+  const [requested, setRequested] = useState<ModelFile>()
   /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
@@ -218,7 +237,7 @@ export default function ChatScreen({
     remoteJson<ModelFile[]>(`${chatPath(chat.id)}/files`).then(
       (found) => {
         if (!current) return
-        setFiles(found)
+        setListing({ files: found, reload: reloads })
         setFilesError(null)
       },
       (err) => current && setFilesError(`The model files did not load. ${errorText(err)}`),
@@ -226,7 +245,7 @@ export default function ChatScreen({
     return () => {
       current = false
     }
-  }, [chat.id, link, sends, reconnects, tries, ended])
+  }, [chat.id, link, sends, reconnects, tries, ended, reloads])
 
   // The screen says a turn runs or ended only as the chat it shows does. `running` can know of news that still waits.
   const working = view === null || view.running
@@ -249,7 +268,28 @@ export default function ChatScreen({
   const url = file && fits(file)
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
     : undefined
-  const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || requested === url)
+  const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || sameFile(file, requested))
+  const sharing = menu && typeof menu === 'object' ? menu.share : null
+  const changed = sharing && !sameFile(sharing, file)
+  const choose = () => setMenu('files')
+  const reload = () => {
+    if (online) setFilesError(null)
+    setReloads((n) => n + 1)
+    choose()
+  }
+  const chatAgain = () => {
+    setMenu(null)
+    setPresentation('preview')
+  }
+  const recovery = { choose, reload, chat: chatAgain }
+  const panel = (copy: ModelCopy) => {
+    if (sharing && !demoBanner && !changed) {
+      return <ShareModel path={`${chatPath(chat.id)}/files`} selected={sharing} files={files ?? []} copy={copy}
+        close={() => setMenu(null)} {...recovery} />
+    }
+    if (full && !menu && copy === 'failed') return <FileProblem {...recovery} />
+    return null
+  }
   // The status can miss a model, such as one a person attached, so only the file list says there is none.
   const awaited = link === 'offline' ? 'Model files show when your computer is back.' : 'Loading the model files'
   const noModel = files === null ? awaited : 'No model in this chat yet.'
@@ -285,6 +325,8 @@ export default function ChatScreen({
       </header>
       <div className="mobile-standing" inert={full}>
         {line}
+        {file && <button type="button" className="mobile-link" aria-haspopup="dialog"
+          onClick={(event) => openMenu('files', event.currentTarget)}>View files</button>}
         {!online && <p className="mobile-linkline">{link === 'offline' ? 'Computer not reachable' : 'Connecting'}</p>}
       </div>
       <div className="mobile-model-pane" role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? chat.title : undefined}>
@@ -292,6 +334,10 @@ export default function ChatScreen({
           <button ref={close} type="button" className="mobile-close" aria-label="Close" autoFocus onClick={() => setPresentation('preview')}>
             <CloseIcon />
           </button>
+        )}
+        {full && file && !demoBanner && (
+          <button type="button" className="viewer-share" aria-label="Share the model" aria-haspopup="dialog"
+            onClick={(event) => openMenu({ share: file }, event.currentTarget)}><ShareIcon /></button>
         )}
         {/* A reread that fails leaves the model already shown in place. */}
         {filesError !== null && (
@@ -312,12 +358,12 @@ export default function ChatScreen({
                 <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>Try again</button>
               </div>
             ) : load ? (
-              <RemoteModelView url={url} ext={extensionOf(file.rel)} full={full} title={chat.title} ask={ask} />
+              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={ask} panel={panel} retry={listing?.reload ?? 0} banner={demoBanner} />
             ) : (
               <div className="mobile-model-note">
                 <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>
                 <button type="button" className="mobile-link" onClick={() => {
-                  setRequested(url)
+                  setRequested(file)
                   // This button goes away, so the focus moves to one that stays.
                   const target = close.current ?? viewButton.current
                   target?.focus()
@@ -376,10 +422,27 @@ export default function ChatScreen({
         </Messages>
         <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />
       </div>
-      {menu && (
+      {menu === 'files' && (
+        <DesignFiles title={chat.title} standing={line} banner={demoBanner} files={files ?? []} error={filesError}
+          loading={online && !filesError && listing?.reload !== reloads}
+          reload={reload} close={() => setMenu(null)} open={(next) => {
+            setChosenFile(next.rel)
+            setMenu(null)
+            setPresentation('full')
+            opener.current = close.current
+          }} />
+      )}
+      {changed && <FileProblem {...recovery} />}
+      {!changed && file && !url && (sharing || (full && !menu)) && <FileProblem large {...recovery} />}
+      {sharing && !changed && url && !load && (
+        <LoadForShare file={sharing} load={() => setRequested(sharing)} close={() => setMenu(null)} choose={choose} />
+      )}
+      {typeof menu === 'string' && menu !== 'files' && (
         <DesignMenu start={menu} chat={chat} models={modelsError ? [] : models ?? []} loading={!models && !modelsError} online={online} error={modelsError}
           retired={view?.waiting?.kind === 'error' ? view.waiting.retired : undefined}
-          retry={() => setTries((n) => n + 1)} onPick={onPick} close={() => setMenu(null)} />
+          retry={() => setTries((n) => n + 1)} onPick={onPick} close={() => setMenu(null)}>
+          {file && files && <FileActions files={files} browse={choose} share={demoBanner ? undefined : () => setMenu({ share: file })} />}
+        </DesignMenu>
       )}
     </section>
   )

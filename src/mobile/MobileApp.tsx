@@ -230,6 +230,7 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
     <SessionContext.Provider value={session}>
       <ChatScreen
         chat={open}
+        demoBanner={banner}
         from={nav.tab === 'library' ? 'Library' : 'Designs'}
         side={nav.open?.side}
         writing={held}
