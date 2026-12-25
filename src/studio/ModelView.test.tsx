@@ -400,6 +400,8 @@ describe('the sizes and parts of a printed file on the phone', () => {
     ['a scaled part turned by 13 degrees, to 6 digits', box(100, 100, 10), '0.487185 0.112476 0 -0.224951 0.97437 0 0 0 1 0 0 0', [50, 100, 10]],
     ['a long part stood on end with 32-bit numbers', box(1, 1, 1), '-0.0000010927847 0 -25 0 1 0 1 0 -4.3711388e-8 0 0 0', [1, 1, 25]],
     ['a part made thin along its first side and turned by 1 degree', box(256, 256, 10), '0.009998 0.000175 0 -0.017452 0.999848 0 0 0 1 0 0 0', [2.56, 256, 10]],
+    ['the same on its side', box(256, 10, 256), '0.009998 0.000175 0 0 0 1.000000 0.017452 -0.999848 0 0 0 0', [2.56, 256, 10]],
+    ['the same on its end', box(10, 256, 256), '0 0 -1.000000 -0.000175 0.009998 0 0.999848 0.017452 0 0 0 0', [2.56, 256, 10]],
   ] as const)('gives %s its size', (_name, mesh, transform, sides) => {
     const file = printFile({ objects: [object(1, mesh)], items: [item(1, transform)] })
     const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts

@@ -79,15 +79,19 @@ function standing(part: Object3D, stray: number) {
   return { upright, box: upright ? box : new Box3().setFromObject(part, true) }
 }
 
-/** `matrix` with its turn about the printer's upright axis undone. */
+/**
+ * `matrix` with its turn about the printer's upright axis undone. The longest of the sides that lie flat tells the turn,
+ * since rounding turns a short one further. The first of them then runs along the width.
+ */
 function straightened(matrix: Matrix4) {
   const e = matrix.elements
-  const [first, second] = [Math.hypot(e[0], e[1]), Math.hypot(e[4], e[5])]
-  // A shape on its end has its first axis upright, and then its second one tells the turn. Otherwise the longer one
-  // does, since rounding turns a short one further.
-  const onEnd = first <= Math.hypot(e[0], e[1], e[2]) * 1e-6
-  const turn = onEnd ? Math.atan2(e[5], e[4]) : second > first ? Math.atan2(e[5], e[4]) - Math.PI / 2 : Math.atan2(e[1], e[0])
-  return new Matrix4().makeRotationZ(-turn).multiply(matrix)
+  const flat = [0, 4, 8]
+    .map((axis) => ({ length: Math.hypot(e[axis], e[axis + 1]), angle: Math.atan2(e[axis + 1], e[axis]), rise: Math.abs(e[axis + 2]) }))
+    .filter(({ length, rise }) => length > rise)
+  if (flat.length === 0) return matrix
+  const { angle } = flat.reduce((longest, side) => (side.length > longest.length ? side : longest))
+  const quarter = Math.PI / 2
+  return new Matrix4().makeRotationZ(-angle - Math.round((flat[0].angle - angle) / quarter) * quarter).multiply(matrix)
 }
 
 /**
