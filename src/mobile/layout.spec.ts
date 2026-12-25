@@ -2311,6 +2311,32 @@ test('a share checks its file again when the file list changes', async ({ page }
   await expect(send).toBeEnabled()
 })
 
+test('a download begun before the link dropped that fails after it is back is tried once more', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  // The first download waits for the test to fail it, and every later one is the real one.
+  await page.evaluate(() => {
+    const read = window.fetch
+    let first = true
+    window.fetch = async (input, init) => {
+      const response = await read(input, init)
+      if (!String(input).includes('/files/') || !first) return response
+      first = false
+      return new Promise<Response>((resolve) => Object.assign(window, { failModel: () => resolve(new Response('The link broke.', { status: 502 })) }))
+    }
+  })
+  await openChat(page)
+  await expect.poll(() => downloads(page)).toHaveLength(1)
+  await cut(page, true)
+  await cut(page, false)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  // The list is read again before the old download gives up.
+  await expect(page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'plate.stl' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => (window as unknown as { failModel(): void }).failModel())
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
 for (const size of [...sizes, cutoutOnSide]) {
   test(`${size.name}: a design with no file keeps View files, which opens the empty list`, async ({ page }) => {
     await open(page, size, { files: [] })

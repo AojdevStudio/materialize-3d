@@ -103,6 +103,13 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       setAttempt((n) => n + 1)
     }
   }
+  // Whether the file stopped being askable at some point since the newest download began, and whether it still is not.
+  const interrupted = useRef(false)
+  const unreachable = useRef(away)
+  useLayoutEffect(() => {
+    unreachable.current = away
+    if (away) interrupted.current = true
+  }, [away])
   const [loaded, setLoaded] = useState(false)
   const [copy, setCopy] = useState<ModelCopy>('loading')
   const keepCopy = !!mobile?.panel
@@ -124,6 +131,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     setView(undefined)
     // The computer sends the file as it is now, which need not be what an old list says.
     if (away) return
+    interrupted.current = false
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -231,7 +239,10 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       setLoaded(true)
     }
     load().catch((err: unknown) => {
-      if (!disposed) setError(err instanceof Error ? err.message : String(err))
+      if (disposed) return
+      // A download the link cut can give up only after the link is back, so nothing else would ask for it again.
+      if (interrupted.current && !unreachable.current) setAttempt((n) => n + 1)
+      else setError(err instanceof Error ? err.message : String(err))
     })
 
     return () => {

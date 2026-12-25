@@ -22,14 +22,18 @@
 (*   Return   the link comes back. The list on screen is the old one.      *)
 (*   List     the list is read on the new connection. A failed model then  *)
 (*            loads by itself. A list that fails is this step not taken.   *)
+(*                                                                         *)
+(* A download the link cut can give up after the list is read, when        *)
+(* nothing else would ask again, so that failure starts it once more.      *)
 (***************************************************************************)
 EXTENDS Naturals
 
 CONSTANT Mutant   \* "none" is the code. "late" lets a download the viewer left still land. "any-file" lets one tap
                   \* allow every large file. "no-return" leaves a failed model failed when the link comes back.
                   \* "early" asks for a file before the list of this connection is read, and retries on Return.
+                  \* "late-failure" leaves a download the link cut failed when it gives up after the list is read.
 
-Mutants == {"none", "late", "any-file", "no-return", "early"}
+Mutants == {"none", "late", "any-file", "no-return", "early", "late-failure"}
 ASSUME Mutant \in Mutants
 
 Large == {"big", "huge"}
@@ -47,9 +51,10 @@ VARIABLES
   view,     \* "ask", "loading", "drawn" or "failed"
   picture,  \* the file whose shape is on screen
   online,   \* the link to the Mac
-  waiting   \* the failed model on screen waits for the Mac, with no Try again
+  waiting,  \* the failed model on screen waits for the Mac, or did when its download was cut
+  cut       \* the link dropped since the newest download began
 
-vars == <<shown, mac, listed, allowed, try, out, view, picture, online, waiting>>
+vars == <<shown, mac, listed, allowed, try, out, view, picture, online, waiting, cut>>
 
 \* The viewer may ask for a file: the link is up and the list is of this connection.
 Current == online /\ listed
@@ -62,13 +67,13 @@ MayLoad(file, tapped) == file \notin Large \/ tapped = file \/ (Mutant = "any-fi
 Open(file, tapped, up, read, there) ==
   /\ picture' = None
   /\ IF ~MayLoad(file, tapped)
-       THEN view' = "ask" /\ waiting' = FALSE /\ UNCHANGED <<try, out>>
+       THEN view' = "ask" /\ waiting' = FALSE /\ UNCHANGED <<try, out, cut>>
        ELSE IF (up /\ read) \/ Mutant = "early"
          THEN /\ try < MaxTries
               /\ try' = try + 1
               /\ out' = out \cup {[file |-> file, try |-> try + 1, tapped |-> tapped, got |-> IF up THEN there ELSE None]}
-              /\ view' = "loading" /\ waiting' = FALSE
-         ELSE view' = "failed" /\ waiting' = TRUE /\ UNCHANGED <<try, out>>
+              /\ view' = "loading" /\ waiting' = FALSE /\ cut' = FALSE
+         ELSE view' = "failed" /\ waiting' = TRUE /\ UNCHANGED <<try, out, cut>>
 
 Init ==
   /\ shown = "small"
@@ -81,6 +86,7 @@ Init ==
   /\ picture = None
   /\ online = TRUE
   /\ waiting = FALSE
+  /\ cut = FALSE
 
 \* A file picked from a list that may be old can be any version on the Mac by now.
 Choose ==
@@ -103,19 +109,20 @@ Retry ==
 Drop ==
   /\ online /\ online' = FALSE
   /\ waiting' = (view = "failed")
+  /\ cut' = TRUE
   /\ UNCHANGED <<shown, mac, listed, allowed, try, out, view, picture>>
 
 Replace ==
   /\ ~Current
   /\ \E there \in Files \ {mac} : mac' = there
-  /\ UNCHANGED <<shown, listed, allowed, try, out, view, picture, online, waiting>>
+  /\ UNCHANGED <<shown, listed, allowed, try, out, view, picture, online, waiting, cut>>
 
 Return ==
   /\ ~online /\ online' = TRUE /\ listed' = FALSE
   /\ UNCHANGED <<shown, mac, allowed>>
   /\ IF view = "failed" /\ Mutant = "early"
        THEN Open(shown, allowed, TRUE, FALSE, mac)
-       ELSE UNCHANGED <<try, out, view, picture, waiting>>
+       ELSE UNCHANGED <<try, out, view, picture, waiting, cut>>
 
 List ==
   /\ online /\ ~listed /\ listed' = TRUE
@@ -123,19 +130,25 @@ List ==
   /\ UNCHANGED <<mac, allowed, online>>
   /\ IF mac # shown \/ (view = "failed" /\ Mutant # "no-return")
        THEN Open(mac, allowed, TRUE, TRUE, mac)
-       ELSE UNCHANGED <<try, out, view, picture, waiting>>
+       ELSE UNCHANGED <<try, out, view, picture, waiting, cut>>
 
 \* A download the Mac never got cannot end well.
 Land ==
   \E load \in out, ok \in BOOLEAN :
     /\ ok => load.got # None
-    /\ out' = out \ {load}
-    /\ IF (view = "loading" /\ load.try = try) \/ Mutant = "late"
-         THEN /\ view' = IF ok THEN "drawn" ELSE "failed"
-              /\ picture' = IF ok THEN load.file ELSE None
-              /\ waiting' = (~ok /\ ~Current)
-         ELSE UNCHANGED <<view, picture, waiting>>
-    /\ UNCHANGED <<shown, mac, listed, allowed, try, online>>
+    /\ IF ~ok /\ view = "loading" /\ load.try = try /\ cut /\ Current /\ try < MaxTries /\ Mutant # "late-failure"
+         THEN \* The link cut it and the list is read already, so it starts once more.
+              /\ try' = try + 1
+              /\ out' = (out \ {load}) \cup {[file |-> shown, try |-> try + 1, tapped |-> allowed, got |-> mac]}
+              /\ view' = "loading" /\ picture' = None /\ waiting' = FALSE /\ cut' = FALSE
+         ELSE /\ out' = out \ {load}
+              /\ UNCHANGED <<try, cut>>
+              /\ IF (view = "loading" /\ load.try = try) \/ Mutant = "late"
+                   THEN /\ view' = IF ok THEN "drawn" ELSE "failed"
+                        /\ picture' = IF ok THEN load.file ELSE None
+                        /\ waiting' = (~ok /\ (~Current \/ cut))
+                   ELSE UNCHANGED <<view, picture, waiting>>
+    /\ UNCHANGED <<shown, mac, listed, allowed, online>>
 
 Next == Choose \/ Allow \/ Retry \/ Land \/ Drop \/ Replace \/ Return \/ List
 
@@ -147,7 +160,7 @@ TypeOK ==
   /\ try \in 1..MaxTries
   /\ view \in {"ask", "loading", "drawn", "failed"}
   /\ picture \in Files \cup {None}
-  /\ listed \in BOOLEAN /\ online \in BOOLEAN /\ waiting \in BOOLEAN
+  /\ listed \in BOOLEAN /\ online \in BOOLEAN /\ waiting \in BOOLEAN /\ cut \in BOOLEAN
 
 \* The shape on screen is the file the person looks at, and a file that waits for a tap shows none.
 RightPicture == picture = IF view = "drawn" THEN shown ELSE None
