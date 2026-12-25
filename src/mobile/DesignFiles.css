@@ -39,14 +39,6 @@
   }
 }
 
-.viewer-title:has(.mobile-demo) {
-  max-height: 36vh;
-}
-
-.viewer-title .mobile-demo {
-  margin: 0 0 6px;
-}
-
 .file-sheet {
   text-align: left;
   font-size: 1rem;

@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { extensionOf, isAgentFile, isPart, isPrintFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ComputerModelNames } from '../studio/ModelName'
+import { DemoBanner } from './DemoGuide'
 import DesignMenu, { type MenuPage } from './DesignMenu'
 import ModelView, { type ModelCopy } from '../studio/ModelView'
 import { is3mf } from '../studio/files'
@@ -57,7 +58,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
  * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Designs, or a file too large
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
  */
-function RemoteModelView({ url, file, full, title, ask, panel, retry, banner, away, changed }: {
+function RemoteModelView({ url, file, full, title, ask, panel, retry, away, changed }: {
   url: string
   file: ModelFile
   full: boolean
@@ -65,7 +66,6 @@ function RemoteModelView({ url, file, full, title, ask, panel, retry, banner, aw
   ask: () => void
   panel: (copy: ModelCopy) => ReactNode
   retry: number
-  banner: ReactNode
   away?: string
   changed: () => void
 }) {
@@ -73,7 +73,7 @@ function RemoteModelView({ url, file, full, title, ask, panel, retry, banner, aw
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
   return (
     <ModelView key={`${url}:${file.size}`} url={url} ext={extensionOf(file.rel)} retry reset={retry}
-      mobile={{ full, panel, away, changed, tools: (view) => <ViewerTools view={view} title={title} ask={ask} banner={banner} /> }} />
+      mobile={{ full, panel, away, changed, tools: (view) => <ViewerTools view={view} title={title} ask={ask} /> }} />
   )
 }
 
@@ -88,7 +88,6 @@ function RemoteModelView({ url, file, full, title, ask, panel, retry, banner, aw
  */
 export default function ChatScreen({
   chat,
-  demoBanner,
   from = 'Designs',
   side = 'chat',
   writing,
@@ -97,7 +96,6 @@ export default function ChatScreen({
   onBack,
 }: {
   chat: MobileChat
-  demoBanner?: ReactNode
   /** The tab the design was opened from, where Back returns. */
   from?: 'Designs' | 'Library'
   /** What the person asked for: a tile of the Library opens the model full screen. */
@@ -107,6 +105,7 @@ export default function ChatScreen({
   onPick: (change: Partial<Roles>) => void
   onBack: () => void
 }) {
+  const demoBanner = useContext(DemoBanner)
   const { link, sends, reconnects, listen, sender: senderOf } = useSession()
   const sender = senderOf(chat.id)
   const outbox = useSyncExternalStore(sender.subscribe, sender.outbox)
@@ -217,8 +216,7 @@ export default function ChatScreen({
     }
   }, [chat.id, link, reconnects, listen, sender])
 
-  // The link stays up through a send, so no news is missed and none waits. One more read brings the message sooner, and
-  // in the demo, which has no news, it is the only word of it. If it fails, the news still tells.
+  // One more read brings the message sooner. If it fails, the news still tells.
   const readFor = useRef(sends)
   useEffect(() => {
     if (readFor.current === sends) return
@@ -354,12 +352,12 @@ export default function ChatScreen({
           <span>{from}</span>
         </button>
         <h1>{chat.title}</h1>
-        <button type="button" className="design-more mobile-nav-top" aria-label="Design menu" aria-haspopup="dialog"
+        {!demoBanner && <button type="button" className="design-more mobile-nav-top" aria-label="Design menu" aria-haspopup="dialog"
           onClick={(event) => openMenu('menu', event.currentTarget)}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
           </svg>
-        </button>
+        </button>}
       </header>
       <div className="mobile-standing" inert={full}>
         {line}
@@ -373,6 +371,7 @@ export default function ChatScreen({
             <CloseIcon />
           </button>
         )}
+        {full && demoBanner}
         {full && file && !demoBanner && (
           <button type="button" className="viewer-share" aria-label="Share the model" aria-haspopup="dialog"
             onClick={(event) => openMenu({ share: file }, event.currentTarget)}><ShareIcon /></button>
@@ -396,7 +395,7 @@ export default function ChatScreen({
                 {!away && <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>Try again</button>}
               </div>
             ) : load ? (
-              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={ask} panel={panel} retry={listing?.reload ?? 0} banner={demoBanner} away={wait && WAIT[wait]} changed={() => setTries((n) => n + 1)} />
+              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={ask} panel={panel} retry={listing?.reload ?? 0} away={wait && WAIT[wait]} changed={() => setTries((n) => n + 1)} />
             ) : (
               <div className="mobile-model-note">
                 <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>
@@ -408,7 +407,7 @@ export default function ChatScreen({
                 }}>Load the model</button>}
               </div>
             )}
-            {full && files && files.length > 1 && (
+            {full && !demoBanner && files && files.length > 1 && (
               <div className="mobile-file">
                 {files.map((f) => (
                   <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
@@ -450,15 +449,15 @@ export default function ChatScreen({
           onChoose={openMenu}
           notice={`${missing.length}:${pictures.length}:${saved}:${!!print}:${outbox.kind}`}
         >
-          <ReplyStatus
+          {!demoBanner && <ReplyStatus
             replies={missing}
             outbox={outbox}
             saved={saved}
             remove={(index) => sender.removePicture(index)}
             print={print ? () => send('print') : undefined}
-          />
+          />}
         </Messages>
-        <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />
+        {!demoBanner && <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />}
       </div>
       {listOpen && (
         <DesignFiles title={chat.title} standing={line} banner={demoBanner} files={files ?? []} error={filesError}

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useContext } from 'react'
+import { DemoBanner } from './DemoGuide'
 import { angles, type Inspection } from '../studio/modelInspection'
 import { RefreshIcon } from './icons'
 import './ViewerTools.css'
@@ -13,12 +14,12 @@ function ZoomIcon({ plus = false }: { plus?: boolean }) {
   )
 }
 
-export default function ViewerTools({ view, title, ask, banner }: { view: Inspection; title: string; ask: () => void; banner?: ReactNode }) {
+export default function ViewerTools({ view, title, ask }: { view: Inspection; title: string; ask: () => void }) {
+  const demo = useContext(DemoBanner)
   return (
     <>
       <header className="viewer-title">
         <h2>{title}</h2>
-        {banner}
         {view.line && <p aria-live="polite">{view.line}</p>}
       </header>
       <section className="viewer-tools" aria-label="Model tools">
@@ -47,7 +48,7 @@ export default function ViewerTools({ view, title, ask, banner }: { view: Inspec
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
             <path d="M3 14a8 8 0 1 1 3 3l-4 1z" />
           </svg>
-          Ask for a change
+          {demo ? 'Return to chat' : 'Ask for a change'}
         </button>
       </section>
     </>

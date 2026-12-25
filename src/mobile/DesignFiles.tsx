@@ -78,6 +78,8 @@ export function DesignFiles({ title, standing, banner, files, error, loading, go
   const group = (print: boolean) => {
     const rows = files.filter((file) => is3mf(file.rel) === print)
     if (!rows.length) return null
+    // The sample print bundles every STL here. A Mac's file list makes no such promise.
+    const parts = banner && print ? files.filter((file) => !is3mf(file.rel)).length : 0
     return (
       <>
         <h4>{print ? 'Print file' : 'Models'}</h4>
@@ -87,7 +89,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, go
           return (
             <button type="button" className="ai-row" key={file.rel} aria-label={name} aria-describedby={detail} onClick={() => open(file)}>
               {print ? <PrintIcon /> : <ModelIcon />}
-              <span><strong>{name}</strong><small id={detail}>{formatSize(file.size)} · {when(file.modifiedMs, now)}</small></span>
+              <span><strong>{name}</strong><small id={detail}>{parts > 1 && `${parts} parts · `}{formatSize(file.size)} · {when(file.modifiedMs, now)}</small></span>
               <NextIcon />
             </button>
           )

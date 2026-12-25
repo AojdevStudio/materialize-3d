@@ -21,9 +21,9 @@ vi.mock('@tauri-apps/plugin-barcode-scanner', () => ({ Format: { QRCode: 'QR_COD
 vi.mock('./qr', () => ({ readQrPicture: async () => qrText.value }))
 vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
 Element.prototype.scrollIntoView = () => {}
+HTMLDialogElement.prototype.showModal = function () { this.open = true }
 
 import { answerWithDrafts, computer, invoke, stream } from './computerMock'
-import { DEMO_REPLY, demoDevice } from './demo'
 import MobileApp from './MobileApp'
 import privacy from '../../site/src/privacy.tsx?raw'
 
@@ -57,41 +57,99 @@ afterEach(async () => {
 })
 
 describe('the demo', () => {
-  it('shows every screen on sample chats with no request or Rust write, starts fresh each time, leaves no trace, and a real pairing works after it', async () => {
+  const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  async function start() {
     network(() => new Response('Not found', { status: 404 }))
     answerWithDrafts({ paired_computer: null, pair: computer })
     render(<MobileApp />)
     fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
+    await screen.findByRole('heading', { name: 'Designs' })
+  }
 
-    // The banner stays on Designs and Settings.
-    await screen.findByText('Demo with sample chats. Nothing here reaches a computer.', { exact: false })
-    expect(screen.getByRole('heading', { name: 'Designs' })).toBeTruthy()
-    await screen.findByText('Printed · you marked it')
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  it('offers four sample designs at distinct stages without suggesting a Mac is connected', async () => {
+    await start()
+    const stages = [
+      ['Twist planter', 'Ready to print'],
+      ['Bud vase', 'Working · checking the walls'],
+      ['Pencil cup', 'Model made · no print file yet'],
+      ['Ripple bowl', 'Printed · you marked it'],
+    ]
+    for (const [name, stage] of stages) {
+      const row = await screen.findByRole('button', { name })
+      expect(row.textContent).toContain(stage)
+    }
+    expect(screen.queryByText(/Start new designs on your Mac|Synced|New design/)).toBeNull()
+    tap('Library')
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('radio', { name: 'Print files' }))
+    expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Twist planter Ready to print'])
+  })
+
+  it.each([
+    ['Twist planter', 'drain hole', 'planter.3mf'],
+    ['Bud vase', 'prepared example', 'vase.stl'],
+    ['Pencil cup', 'pencils', 'cup.stl'],
+    ['Ripple bowl', 'ripple', 'bowl.stl'],
+  ])('opens %s with its model and steps, without write or share actions', async (name, answer, file) => {
+    await start()
+    fireEvent.click(await screen.findByRole('button', { name }))
+    await screen.findByText(new RegExp(answer, 'i'), { selector: '.msg-agent p' })
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]?.endsWith('#/' + file)).toBe(true))
+    expect(screen.queryByRole('button', { name: /reply|print|Share|Stop|Design menu|photo/i })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText(/while your Mac works/)).toBeNull()
+    const working = name === 'Bud vase'
+    tap(working ? 'See the steps so far' : 'See the steps')
+    expect(screen.getByRole('dialog').textContent).toContain(working ? 'Building and checking' : 'Built and checked')
+    expect(screen.getByRole('dialog').textContent).toContain('Demo · Resets on exit')
+    expect(requests).toEqual([])
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
+  })
+
+  it('names both models in Files and offers only the local print example', async () => {
+    await start()
+    tap('Twist planter')
+    fireEvent.click(await screen.findByRole('button', { name: 'View files' }))
+    const files = screen.getByRole('dialog', { name: 'Files' })
+    expect(files.textContent).toContain('2 parts')
+    for (const name of ['planter.3mf', 'planter.stl', 'saucer.stl']) expect(screen.getByRole('button', { name })).toBeTruthy()
+    expect(files.textContent).not.toMatch(/Mark as printed|Share|your Mac/)
+  })
+
+  it('opens the full sample list from the guide even after a search', async () => {
+    await start()
+    tap('Search designs')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing' } })
+    expect(screen.getByText('No matches')).toBeTruthy()
+    tap('Settings')
+    expect(screen.getByRole('button', { name: 'Help and privacy' })).toBeTruthy()
+    tap('Demo guide')
+    expect(screen.getByText('Try a sample design')).toBeTruthy()
+    tap('Open sample designs')
+    expect(screen.queryByText('No matches')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Twist planter' })).toBeTruthy()
+  })
+
+  it('confirms reset and restores all four designs after filtering the library', async () => {
+    await start()
+    tap('Library')
+    fireEvent.click(screen.getByRole('radio', { name: 'Printed' }))
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    tap('Settings')
+    tap('Reset sample designs')
+    await screen.findByText('Sample designs reset.')
+    tap('Library')
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(4))
+    expect(requests).toEqual([])
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('leaves a labelled demo without a trace and can pair a real computer afterwards', async () => {
+    await start()
+    await screen.findByText('Demo · Resets on exit', { exact: false })
+    tap('Settings')
     expect(screen.queryByText(/Paired Mac|Sample computer|Forget/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Leave demo' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
-    expect(screen.queryByRole('navigation')).toBeNull()
-
-    // A chat, its model, and a send that the sample computer answers.
-    await screen.findByText('The bracket is ready. Open the model to turn it around.')
-    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;base64,.*#\/bracket\.stl$/))
-    fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
-    const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
-    await waitFor(() => expect(send().disabled).toBe(false))
-    fireEvent.click(send())
-    await screen.findByText(DEMO_REPLY)
-    expect(screen.getByText('Make it thicker')).toBeTruthy()
-    expect(screen.getByText('Demo with sample chats. Nothing here reaches a computer.', { exact: false })).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
-    // Straight back in: a new demo starts from the sample, with none of the last one's message.
-    fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
-    await screen.findByText('The bracket is ready. Open the model to turn it around.')
-    expect(screen.queryByText(DEMO_REPLY)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
+    tap('Leave demo')
     await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -117,11 +175,7 @@ describe('the demo', () => {
   }, 30_000)
 
   it('reads the policy locally and leaves sample settings behind when pairing a Mac', async () => {
-    network(() => new Response('Not found', { status: 404 }))
-    answerWithDrafts({ paired_computer: null })
-    render(<MobileApp />)
-    const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
+    await start()
     tap('Settings')
     expect(screen.getByText('The demo sends nothing')).toBeTruthy()
     tap('Privacy')
@@ -146,14 +200,5 @@ describe('the demo', () => {
     expect(requests).toEqual([])
     expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
     expect(localStorage.length).toBe(0)
-  })
-
-  it('keeps the name of a photo sent with no words', async () => {
-    const demo = demoDevice()
-    const chat = '/api/v1/chats/desk-hook'
-    await demo.request(`${chat}/draft`, { method: 'PUT', body: JSON.stringify({ text: '', pictures: [{ name: 'desk.jpg', data: 'AA==' }] }) })
-    await demo.request(`${chat}/send`, { method: 'POST', body: JSON.stringify({ rev: 1 }) })
-    const view = (await (await demo.request(chat)).json()) as { entries: { kind: string; images?: string[] }[] }
-    expect(view.entries.filter((entry) => entry.kind === 'user').pop()?.images).toEqual(['desk.jpg'])
   })
 })

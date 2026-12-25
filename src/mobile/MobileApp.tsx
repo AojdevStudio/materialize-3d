@@ -2,6 +2,7 @@ import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { flushSync } from 'react-dom'
 import Pairing from './Pairing'
 import { useAppearance, type Appearance } from './appearance'
+import { DemoBanner } from './DemoGuide'
 import Settings from './Settings'
 import ChatScreen from './ChatScreen'
 import DesignsScreen, { type Navigation } from './DesignsScreen'
@@ -16,7 +17,7 @@ import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/Usag
 import '../studio/studio.css'
 import './mobile.css'
 
-type Screen = { kind: 'loading' } | { kind: 'unpaired'; startPairing?: boolean } | { kind: 'paired'; computer: Computer; demo: boolean }
+type Screen = { kind: 'loading' } | { kind: 'unpaired'; startPairing?: boolean } | { kind: 'paired'; computer: Computer; demo: boolean; resets: number }
 
 export default function MobileApp() {
   const sidebar = useScreen()
@@ -46,9 +47,9 @@ export default function MobileApp() {
    * picked with the screen, so no later step can hand it to the wrong one. It stays in place after the screens go,
    * which leaves the calls they make on the way out on the device they ran on. The pairing screen uses none.
    */
-  const showPaired = (computer: Computer, demo: boolean) => {
+  const showPaired = (computer: Computer, demo: boolean, resets = 0) => {
     runOn(demo ? demoDevice() : null)
-    setScreen({ kind: 'paired', computer, demo })
+    setScreen({ kind: 'paired', computer, demo, resets })
   }
 
   return (
@@ -66,7 +67,8 @@ export default function MobileApp() {
         />
       )}
       {screen.kind === 'paired' && (
-        <Paired sidebar={sidebar} computer={screen.computer} demo={screen.demo} appearance={appearance}
+        <Paired key={screen.resets} reset={screen.resets > 0} onReset={() => showPaired(DEMO_COMPUTER, true, screen.resets + 1)}
+          sidebar={sidebar} computer={screen.computer} demo={screen.demo} appearance={appearance}
           onForgot={(startPairing) => setScreen({ kind: 'unpaired', startPairing })} />
       )}
     </main>
@@ -79,13 +81,17 @@ const tabScreens: Record<Navigation['tab'], UsageScreen | null> = { designs: 'ch
  * `PairedComputer` owns what the tabs and open design show and every write. Only a real pairing tracks usage data.
  * The demo never does, and it never asks.
  */
-function Paired({ computer, demo, sidebar, appearance, onForgot }: {
+function Paired({ computer, demo, sidebar, appearance, onForgot, reset, onReset }: {
+  reset: boolean
+  onReset: () => void
   computer: Computer
   demo: boolean
   sidebar: boolean
   appearance: Appearance
   onForgot: (startPairing: boolean) => void
 }) {
+  const [notice, setNotice] = useState(reset)
+  const [browse, setBrowse] = useState(0)
   const pairAfterDemo = useRef(false)
   // Each message the computer took is one event, counted where the computer takes it, not from a render.
   const [paired] = useState(
@@ -120,7 +126,7 @@ function Paired({ computer, demo, sidebar, appearance, onForgot }: {
   // Leaving the demo forgets its sample computer, so it closes the way Forget does and leaves nothing behind.
   const banner = demo && (
     <p className="mobile-demo" role="status">
-      Demo with sample chats. Nothing here reaches a computer.{' '}
+      Demo · Resets on exit{' '}
       <button type="button" className="mobile-link" onClick={paired.forget}>
         Leave demo
       </button>
@@ -135,7 +141,6 @@ function Paired({ computer, demo, sidebar, appearance, onForgot }: {
     <SessionContext.Provider value={session}>
       <ChatScreen
         chat={open}
-        demoBanner={banner}
         from={nav.tab === 'library' ? 'Library' : 'Designs'}
         side={nav.open?.side}
         writing={held}
@@ -157,14 +162,17 @@ function Paired({ computer, demo, sidebar, appearance, onForgot }: {
   // Keep the list's scroll position and search while a design is open. Its timer can stop until Back.
   const designs = (
     <Activity mode={onList ? 'visible' : 'hidden'}>
-      <DesignsScreen
+      <DesignsScreen key={browse}
         view={view}
         tab={nav.tab}
-        demo={demo}
         sidebar={sidebar}
         inert={asking}
         title={listTitle}
-        onTab={(tab) => setNav({ tab, open: null })}
+        onTab={(tab) => {
+          setNotice(false)
+          setNav({ tab, open: null })
+        }}
+        notice={notice ? 'Sample designs reset.' : undefined}
         onOpen={(id, side = 'chat') => !paired.forgetting() && setNav({ tab: nav.tab === 'settings' ? 'designs' : nav.tab, open: { id, side } })}
         refresh={paired.retry}
       >
@@ -173,6 +181,12 @@ function Paired({ computer, demo, sidebar, appearance, onForgot }: {
             appearance={appearance}
             access={demo ? {
               kind: 'demo',
+              designs: () => {
+                // Leave any search or filter behind so the guide always opens all four samples.
+                setBrowse((n) => n + 1)
+                setNav({ tab: 'designs', open: null })
+              },
+              reset: onReset,
               pair: () => {
                 pairAfterDemo.current = true
                 void paired.forget()
@@ -184,12 +198,12 @@ function Paired({ computer, demo, sidebar, appearance, onForgot }: {
     </Activity>
   )
   return (
-    <>
+    <DemoBanner.Provider value={banner}>
       {banner}
       {designs}
       {chat}
       {asking && <UsageAsk onClosed={() => listTitle.current?.focus()} />}
-    </>
+    </DemoBanner.Provider>
   )
 }
 

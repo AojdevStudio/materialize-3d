@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Role, Waiting } from '../../sidecar/src/protocol'
 import mark from '../assets/brand/mark-small-32.svg'
 import { fileName } from '../studio/files'
@@ -6,6 +6,7 @@ import { useModelName } from '../studio/ModelName'
 import Markdown from '../studio/Markdown'
 import type { ChatItem } from '../studio/transcript'
 import { useChatScroll } from '../studio/useChatScroll'
+import { DemoBanner } from './DemoGuide'
 import { stepWords, type Step, type Turn } from './conversation'
 import { BackIcon, CloseIcon, ListIcon, standingIcons } from './icons'
 import { openSheet } from './sheet'
@@ -81,6 +82,7 @@ function Steps({ title, standing, steps, running, close, onError }: {
   close: () => void
   onError: OnError
 }) {
+  const banner = useContext(DemoBanner)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => openSheet(dialog.current), [])
   /** The calls whose details the person opened, by place in the turn. A step that ends can join the one before it. */
@@ -91,6 +93,7 @@ function Steps({ title, standing, steps, running, close, onError }: {
         <button type="button" className="mobile-back" aria-label="Back" onClick={close}><BackIcon /></button>
         <h2 id="steps-heading">{running ? 'Steps so far' : 'Steps'}</h2>
       </header>
+      {banner}
       <section aria-label="Work on this design">
         <h3>{title}</h3>
         {standing}
@@ -135,6 +138,7 @@ export default function Messages({ title, standing, items, turns, running, onlin
   // A waiting event can reach the phone before the first whole read.
   const shown: Turn[] = waiting && turns.length === 0 ? [{ answers: [], steps: [] }] : turns
   const latest = shown.length - 1
+  const banner = useContext(DemoBanner)
   return (
     <>
       <div ref={list} className="messages" data-testid="messages">
@@ -170,7 +174,7 @@ export default function Messages({ title, standing, items, turns, running, onlin
             </Fragment>
           )
         })}
-        {running && online && !waiting && <p className="chat-working">You can write while your Mac works, or close the app. The work goes on.</p>}
+        {running && online && !waiting && !banner && <p className="chat-working">You can write while your Mac works, or close the app. The work goes on.</p>}
         {children}
         <div ref={end} />
       </div>
