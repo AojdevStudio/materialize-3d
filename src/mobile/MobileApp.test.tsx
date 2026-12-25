@@ -523,7 +523,7 @@ describe('MobileApp', () => {
       const stand = listedChat('stand', 'Cafe stand')
       stand.status.lastMs = Date.now()
       answer({ paired_computer: computer })
-      computerAnswers(() => Response.json([clip, stand, listedChat('cafe', 'Tray')]))
+      computerAnswers(() => Response.json([stand, clip, listedChat('cafe', 'Tray')]))
       render(<MobileApp />)
       await screen.findByText('Cafe stand')
       tap('Search designs')
@@ -747,6 +747,25 @@ describe('MobileApp', () => {
     await linkIs(ended('cup'))
     expect(screen.getByRole('button', { name: 'Pen cup', description: /^No model yet/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeTruthy()
+  })
+
+  it('keeps Search and Filter in place while the list on screen is read again, and after that read fails', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Desk cable clip' })
+    let fail!: () => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (fail = () => resolve(new Response('List unavailable', { status: 500 })))))
+    const filter = await screen.findByRole('button', { name: 'Filter designs' })
+    filter.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByText('Refreshing')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter designs' }))
+    expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
+    await act(async () => fail())
+    await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: 'Filter designs' }).textContent).toContain('Filter designs')
+    expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
   })
 
   it('says why the designs did not load when the Mac refuses this device and no list was kept', async () => {

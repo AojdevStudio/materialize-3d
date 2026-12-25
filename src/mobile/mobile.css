@@ -384,6 +384,13 @@ body,
   margin-left: auto;
 }
 
+.design-heading .design-filter-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--s-accent);
+}
+
 .design-heading .design-chip {
   padding: 8px 14px;
   border-radius: 24px;

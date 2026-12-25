@@ -89,7 +89,7 @@ const count = (n: number) => (n === 1 ? '1 design' : `${n} designs`)
 
 function Search({ chats, query, change, back, ...rows }: Rows & { query: string; change: (text: string) => void; back: () => void }) {
   const field = useRef<HTMLInputElement>(null)
-  const results = chats.filter((chat) => matches(chat.title, query)).sort((a, b) => b.status.lastMs - a.status.lastMs)
+  const results = chats.filter((chat) => matches(chat.title, query))
   const clear = () => {
     change('')
     field.current?.focus()
@@ -245,7 +245,7 @@ function DesignList({ view, refresh, now, onOpen, standing, filter, showAll }: P
 
 /** Keep the list mounted under Settings so the browser holds its scroll position. */
 export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
-  const { chats, link, reading, readMs, error, forgetError } = view
+  const { chats, link, reading, readMs, forgetError } = view
   const [page, setPage] = useState<Page>({ kind: 'all' })
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -262,7 +262,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
     }
   }, [])
   const offline = link === 'offline'
-  const canFind = !!chats?.length && (offline || (!reading && !error))
+  const canFind = !!chats?.length
   const standing = page.kind === 'standing' ? page.standing : null
   const showAll = () => setPage({ kind: 'all' })
   useEffect(() => {
@@ -348,8 +348,8 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
               standing={standing}
               showAll={showAll}
               filter={canFind && (
-                <button ref={trigger} type="button" aria-label="Filter designs" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
-                  <FilterIcon />
+                <button ref={trigger} type="button" className="design-filter-open" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+                  <FilterIcon /> Filter designs
                 </button>
               )}
             />
