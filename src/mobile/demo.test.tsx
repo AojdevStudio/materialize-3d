@@ -62,10 +62,16 @@ describe('the demo', () => {
     render(<MobileApp />)
     fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
 
-    // The chat list, under the banner.
+    // The banner stays on Designs and Settings.
     await screen.findByText('Demo with sample chats. Nothing here reaches a computer.', { exact: false })
-    expect(screen.getByRole('heading', { name: 'Sample computer' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Designs' })).toBeTruthy()
+    await screen.findByText('Printed · you marked it')
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByText('Sample computer')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Leave demo' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
+    expect(screen.queryByRole('navigation')).toBeNull()
 
     // A chat, its model, and a send that the sample computer answers.
     await screen.findByText('The bracket is ready. Open the model to turn it around.')
@@ -97,9 +103,11 @@ describe('the demo', () => {
     network((url) => (url === 'm3dremote://localhost/api/v1/chats' ? Response.json(realChats) : new Response('Not found', { status: 404 })))
     qrText.value = 'https://studio.tail1234.ts.net:47380/pair?code=abc'
     fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
-    await screen.findByRole('heading', { name: 'Studio Mac' })
+    await screen.findByRole('heading', { name: 'Designs' })
     await screen.findByRole('button', { name: 'Desk cable clip' })
     expect(screen.queryByText('Leave demo')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByText(computer.name)).toBeTruthy()
     expect(invoke.mock.calls.map(([command]) => command)).toContain('link_watch')
     expect(requests).toContain('m3dremote://localhost/api/v1/chats')
     // It walks the whole demo, which takes over 5 seconds on a loaded machine.

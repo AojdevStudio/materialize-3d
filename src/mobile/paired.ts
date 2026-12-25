@@ -116,7 +116,8 @@ export class PairedComputer {
     this.#sent = sent
     const kept = savedChats(computer.id)
     this.#view = {
-      chats: kept?.chats ?? null,
+      // A saved empty list cannot tell us there are still no designs.
+      chats: kept?.chats.length ? kept.chats : null,
       readMs: kept?.readMs ?? null,
       reading: false,
       link: 'connecting',
