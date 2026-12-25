@@ -2401,6 +2401,41 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
   })
 }
 
+// The camera is a native view behind the page, so whatever the page leaves unpainted shows it, undimmed. A loud color
+// stands in for it here.
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name}: the camera shows only inside the scan screen's frame`, async ({ page }) => {
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await page.addStyleTag({ content: 'body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: #f0f } * { letter-spacing: 0.5px !important }' })
+    await page.getByRole('button', { name: 'Pair your Mac' }).click()
+    await page.getByRole('button', { name: 'Scan pairing code' }).click()
+    await expect(page.getByRole('heading', { name: 'Scan pairing code' })).toBeVisible()
+    const frame = (await page.locator('.scan-guide').boundingBox())!
+    const square = (await page.locator('.scan-square').boundingBox())!
+    const shot = await page.screenshot({ scale: 'css', path: test.info().outputPath('camera.png') })
+    const seen = await page.evaluate(async ({ png, frame, square }) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: 'image/png' }))
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(0, 0, image.width, image.height)
+      const at = (x: number, y: number) => [...data.slice(4 * (y * image.width + x), 4 * (y * image.width + x) + 3)]
+      let outside = 0
+      for (let y = 0; y < image.height; y++) {
+        for (let x = 0; x < image.width; x++) {
+          // One pixel of slack for a frame edge that falls inside a pixel.
+          if (x >= frame.x - 1 && x <= frame.x + frame.width && y >= frame.y - 1 && y <= frame.y + frame.height) continue
+          const [r, g, b] = at(x, y)
+          if (r - g > 40 && b - g > 40) outside++
+        }
+      }
+      return { outside, inSquare: at(Math.round(square.x + square.width / 2), Math.round(square.y + square.height / 2)) }
+    }, { png: shot.toString('base64'), frame, square })
+    expect(seen).toEqual({ outside: 0, inSquare: [255, 0, 255] })
+  })
+}
+
 test('the welcome bracket turns under a finger and a fold keeps the same local model', async ({ page }) => {
   await fold(page, duo.closed)
   await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)

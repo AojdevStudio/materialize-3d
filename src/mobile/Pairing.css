@@ -216,18 +216,26 @@
   to { transform: rotate(1turn); }
 }
 
-/* The plugin draws the camera under the web view. Only the square lets it through undimmed. */
+/* The plugin draws the camera under the web view. Only the frame between the header and the actions lets it through,
+   and only the square there undimmed. So the scan screen takes the whole screen, safe areas too, and the frame's shadow
+   paints everything around it. */
 html:has(.mobile-scan),
 html:has(.mobile-scan) :is(body, #root, .mobile) {
   background: transparent;
 }
 
 .mobile-scan {
+  position: fixed;
+  inset: 0;
+  align-self: stretch;
+  box-sizing: border-box;
   width: 100%;
-  padding: 0;
+  padding: var(--top) max(16px, var(--right)) var(--bottom) max(16px, var(--left));
 }
 
 .mobile-scan > :is(header, .pair-actions) {
+  position: relative;
+  z-index: 1;
   background: var(--s-bg);
   padding-block: 12px;
 }
@@ -247,6 +255,7 @@ html:has(.mobile-scan) :is(body, #root, .mobile) {
   gap: clamp(10px, 5vh, 54px);
   color: white;
   text-align: center;
+  box-shadow: 0 0 0 100vmax var(--s-bg);
 }
 
 .scan-guide p {
@@ -300,7 +309,7 @@ html:has(.mobile-scan) :is(body, #root, .mobile) {
   .welcome-example { align-self: stretch; }
   .welcome-example .model-view { max-height: none; }
   .mobile .welcome-copy h1 { font-size: 1.75rem; margin-bottom: 10px; }
-  .mobile-scan { padding-inline: 6px; }
+  .mobile-scan { padding-inline: calc(max(16px, var(--left)) + 6px) calc(max(16px, var(--right)) + 6px); }
   .mobile-scan .design-bar { grid-area: 1 / 2; }
   .mobile-scan .pair-actions { grid-area: 2 / 2; margin: auto 0; }
   .scan-guide { grid-area: 1 / 1 / 3; align-self: stretch; gap: 8px; }
