@@ -45,12 +45,23 @@ describe('model measurements', () => {
   })
   const own = (name: string) => `${name}: 20 wide × 20 deep × 20 high, in mm`
 
-  it.each([-4, -0.05])('gives no size for a part that reaches %d mm below the bed, nor for the whole with it', (z) => {
-    expect(sizes(two(30, z))).toEqual({ whole: undefined, parts: [own('Lid'), undefined] })
+  /** What each slicer adds to a project it has laid out. */
+  const laidOut = ['Metadata/model_settings.config', 'Metadata/Slic3r_PE_model.config'].map((name) => ({ [name]: '<config/>' }))
+
+  it.each(laidOut)('gives no size for a part that a slicer left below the bed, nor for the whole with it', (extra) => {
+    for (const z of [-4, -0.05]) {
+      expect(sizes({ ...two(30, z), extra })).toEqual({ whole: undefined, parts: [own('Lid'), undefined] })
+    }
   })
 
   it('keeps the size of a part whose numbers leave it a hair under the bed', () => {
-    expect(sizes(two(30, -0.005)).parts).toEqual([own('Lid'), own('Base')])
+    expect(sizes({ ...two(30, -0.005), extra: laidOut[0] }).parts).toEqual([own('Lid'), own('Base')])
+  })
+
+  // Bambu Studio 02.08.02.61 puts such a file's part on the bed when it opens it, so all of it prints.
+  it('keeps the size of a part below zero in a file that no slicer laid out', () => {
+    expect(sizes({ objects: [object(1, box(20, 20, 20), 'name="Cube"')], items: [item(1, '1 0 0 0 1 0 0 0 1 0 0 -10')] }).whole)
+      .toBe('20 wide × 20 deep × 20 high, in mm')
   })
 
   // Bambu Studio moves a part that started below the bed up by its component and its item together.

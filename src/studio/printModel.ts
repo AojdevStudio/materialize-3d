@@ -194,7 +194,8 @@ function slicerSettings(read: (name: string) => Element | undefined, text: (name
   // parser takes that, so the bed numbers are read from the text.
   const beds = text('Metadata/Prusa_Slicer_wipe_tower_information.xml')?.matchAll(/\bbed_idx="(\d+)"/g) ?? []
   const severalBeds = new Set(Array.from(beds, (bed) => bed[1])).size > 1
-  return { names, cut, plates, severalBeds, unsure }
+  const laidOut = ['Metadata/model_settings.config', 'Metadata/Slic3r_PE_model.config'].some((name) => text(name) !== undefined)
+  return { names, cut, plates, severalBeds, laidOut, unsure }
 }
 
 /** Reads the parts a 3MF prints: what lies where, and how large each is. */
@@ -293,8 +294,9 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
     group.add(object)
     stoodOn.add(settings.plates.get(`${id} ${copy}`))
     const { box } = standing(object, stray)
-    // What lies under the bed is not printed, so the part's box is then larger than what comes off the printer.
-    const sunk = box.min.z < -stray
+    // What a slicer's project keeps under the bed is not printed, so the part's box is then larger than what comes off
+    // the printer. A part in any other file is put on the bed when a slicer opens it.
+    const sunk = settings.laidOut && box.min.z < -stray
     parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box, size: sunk ? undefined : size })
   }
   if (parts.length === 0) throw new Error('This 3MF holds no shapes the viewer can read.')
