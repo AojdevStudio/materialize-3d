@@ -68,8 +68,8 @@ final class LayoutsAndRolesUITests: XCTestCase {
     }
 
     private func pickNewestPicture() {
-        // Unit 5 makes this a button over a hidden file input. Its label finds it whatever role the web view gives it.
-        pickNewestPicture(from: web.buttons["Choose a picture of the code"])
+        tap("Pair your Mac")
+        pickNewestPicture(from: web.buttons["Choose code from Photos"])
     }
 
     /// Opens the photo picker from `opener` and picks the newest picture.
@@ -147,7 +147,7 @@ final class LayoutsAndRolesUITests: XCTestCase {
 
     func testLayoutsRolesAndViewer() throws {
         app.launch()
-        XCTAssertTrue(web.staticTexts["Pair with your computer"].waitForExistence(timeout: 60))
+        XCTAssertTrue(web.buttons["Pair your Mac"].waitForExistence(timeout: 60))
         pickNewestPicture()
         openChat()
         sleep(4)

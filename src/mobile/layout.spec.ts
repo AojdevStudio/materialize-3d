@@ -76,6 +76,7 @@ type Setup = {
   pairs?: Computer
   /** The camera sees no code, so a scan lasts until Cancel. */
   scanWaits?: boolean
+  scanResults?: string[]
   chats: MobileChat[]
   entries: ChatEntry[]
   models: ModelOption[]
@@ -109,10 +110,20 @@ function fakeDevice(setup: Setup) {
   const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     // A pairing outlives a reload, as the Keychain's does a launch.
     paired_computer: () => JSON.parse(sessionStorage.getItem('m3d.fake.paired') ?? 'null') ?? setup.computer,
-    'plugin:barcode-scanner|check_permissions': () => ({ camera: 'granted' }),
-    'plugin:barcode-scanner|scan': () => (setup.scanWaits ? new Promise((_, reject) => (endScan = reject)) : { content: 'm3d-pair://code', format: 'QR_CODE' }),
+    'plugin:barcode-scanner|check_permissions': () => ({ camera: setup.scanResults?.[0] === 'denied' ? 'prompt' : 'granted' }),
+    'plugin:barcode-scanner|request_permissions': () => ({ camera: setup.scanResults?.shift() }),
+    'plugin:barcode-scanner|scan': () => {
+      const result = setup.scanResults?.shift()
+      if (result === 'noCamera') throw { message: 'No camera available on this device (e.g., iOS Simulator)' }
+      if (setup.scanWaits || result === 'scan') return new Promise((_, reject) => (endScan = reject))
+      return { content: result ?? 'm3d-pair://code', format: 'QR_CODE' }
+    },
     'plugin:barcode-scanner|cancel': () => endScan('cancelled'),
-    pair: () => {
+    pairing_generation: () => 1,
+    cancel_pair: () => null,
+    pair: ({ link }) => {
+      if (link === 'waiting') return new Promise(() => {})
+      if (setup.scanResults) throw { kind: link, message: 'The computer refused to pair (500).' }
       sessionStorage.setItem('m3d.fake.paired', JSON.stringify(setup.pairs))
       return setup.pairs
     },
@@ -546,29 +557,22 @@ for (const size of Object.values(duo)) {
     }
   })
 
-  test(`${size.name} ${size.width}x${size.height}: pairing, a scan, and the usage ask are clear of the clock`, async ({ page }) => {
+  test(`${size.name} ${size.width}x${size.height}: the usage ask is clear of the clock`, async ({ page }) => {
     await fold(page, size)
-    await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
-    await page.goto('./')
-    await expect(page.getByRole('heading', { name: 'Pair with your computer' })).toBeVisible()
-    expect(await outOfReach(page, size), 'pairing').toEqual([])
-    await tapInPlace(page, page.getByRole('button', { name: 'Scan the code' }))
-    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
-    expect(await outOfReach(page, size), 'a scan').toEqual([])
-
     await page.addInitScript(fakeDevice, { computer, chats: [], entries, models, draft } satisfies Setup)
-    await page.reload()
+    await page.goto('./')
     await expect(page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })).toBeVisible()
     expect(await outOfReach(page, size), 'the usage ask').toEqual([])
   })
 }
 
-test('a scan in progress lives through a fold, and Cancel still ends it', async ({ page }) => {
+test('a scan in progress lives through a fold, and Close still ends it', async ({ page }) => {
   await fold(page, duo.closed)
   await page.addInitScript(fakeDevice, { computer: null, scanWaits: true, chats, entries, models, draft } satisfies Setup)
   await page.goto('./')
-  await page.getByRole('button', { name: 'Scan the code' }).tap()
-  const cancel = page.getByRole('button', { name: 'Cancel' })
+  await page.getByRole('button', { name: 'Pair your Mac' }).tap()
+  await page.getByRole('button', { name: 'Scan pairing code' }).tap()
+  const cancel = page.getByRole('button', { name: 'Close' })
   for (const size of [duo.openOnSide, duo.open, duo.closedOnSide]) {
     await fold(page, size)
     await expect.poll(() => onScreen(cancel), { message: size.name }).toMatchObject(onScreenNow)
@@ -576,7 +580,7 @@ test('a scan in progress lives through a fold, and Cancel still ends it', async 
   const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
   expect(calls.filter((call) => call.endsWith('|scan'))).toHaveLength(1)
   await tapInPlace(page, cancel)
-  await expect(page.getByRole('button', { name: 'Scan the code' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Scan pairing code' })).toBeEnabled()
 })
 
 test('an open Duo splits a chat at the hinge, both ways up', async ({ page }) => {
@@ -1110,7 +1114,7 @@ for (const size of sizes) {
     await fold(page, size)
     await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
     await page.goto('./')
-    const pairing = page.getByRole('heading', { name: 'Pair with your computer' })
+    const pairing = page.getByRole('heading', { name: /Design a 3D print/ })
     await expect(pairing).toBeVisible()
     await shot('1-pairing')
 
@@ -1252,7 +1256,8 @@ test.describe('usage data', () => {
     await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
     await page.getByRole('button', { name: 'Leave demo' }).tap()
 
-    await page.getByRole('button', { name: 'Scan the code' }).tap()
+    await page.getByRole('button', { name: 'Pair your Mac' }).tap()
+    await page.getByRole('button', { name: 'Scan pairing code' }).tap()
     await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
     await expect(ask).toBeVisible()
@@ -2319,3 +2324,132 @@ for (const size of [{ name: 'iPad in Split View', width: 694, height: 650, table
     }
   })
 }
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name}: first run, pairing help, scanner and recovery actions stay in reach`, async ({ page }) => {
+    const scanResults = ['scan', 'denied', 'noCamera', 'invalid', 'codeRefused', 'keychain', 'other', 'waiting', 'unreachable']
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, scanResults, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const check = async (heading: string | RegExp) => {
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+      const panel = page.locator('.mobile-pair, .mobile-scan')
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      for (const action of await page.getByRole('button').all()) {
+        const box = (await action.boundingBox())!
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+        expect(box.x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+        expect(box.x + box.width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+      }
+    }
+    const tap = async (name: string) => {
+      const target = button(name)
+      await swipeToTouch(page, page.locator('.mobile-pair, .mobile-scan'), target)
+      expect(await onScreen(target), name).toMatchObject(onScreenNow)
+      await tapInPlace(page, target)
+    }
+    await check(/Design a 3D print/)
+    await expect(page.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
+    await expect(page.locator('canvas')).toHaveCount(1)
+    await page.screenshot({ path: test.info().outputPath('welcome.png') })
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px !important }' })
+    await tap('Pair your Mac')
+    await check('Show the pairing code')
+    await page.screenshot({ path: test.info().outputPath('pair.png') })
+    await tap('Get help finding the code')
+    await check('Can’t see a code?')
+    await tap('Return to pairing')
+    await expect(button('Get help finding the code')).toBeFocused()
+    await tap('Scan pairing code')
+    await check('Scan pairing code')
+    expect(await outOfReach(page, size)).toEqual([])
+    const square = (await page.locator('.scan-square').boundingBox())!
+    expect(Math.abs(square.height - square.width)).toBeLessThan(1)
+    await page.screenshot({ path: test.info().outputPath('scan.png') })
+    await tap('Close')
+    await expect(button('Scan pairing code')).toBeFocused()
+    const chooser = page.waitForEvent('filechooser')
+    await tap('Choose code from Photos')
+    await (await chooser).setFiles({ name: 'blank.png', mimeType: 'image/png', buffer: Buffer.from(draft.pictures[0].data, 'base64') })
+    await check('No code in this picture')
+    await tap('Scan pairing code')
+    await check('Camera access is off')
+    await tap('Back')
+    await tap('Scan pairing code')
+    await check('No camera available')
+    await tap('Return to pairing')
+    await tap('Scan pairing code')
+    await check('This isn’t a pairing code')
+    await tap('Scan pairing code')
+    await check('This code didn’t work')
+    await tap('Scan new code')
+    await check('Couldn’t save the pairing')
+    await tap('Return to pairing')
+    await tap('Scan pairing code')
+    await check('Couldn’t pair your Mac')
+    await tap('Return to pairing')
+    await tap('Scan pairing code')
+    await check('Connecting to your Mac')
+    await tap('Cancel')
+    await tap('Scan pairing code')
+    await check('Can’t reach your Mac')
+    await tap('Get pairing help')
+    await check('Can’t see a code?')
+    await page.keyboard.press('Escape')
+    await expect(button('Get pairing help')).toBeFocused()
+  })
+}
+
+test('the welcome bracket turns under a finger and a fold keeps the same local model', async ({ page }) => {
+  await fold(page, duo.closed)
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.addInitScript(() => localStorage.setItem('materialize-3d.theme', 'dark'))
+  await page.goto('./')
+  const canvas = page.getByRole('img', { name: '3D model bracket.stl' }).locator('canvas')
+  await expect(canvas).toBeVisible()
+  const original = await canvas.elementHandle()
+  const before = await canvas.screenshot()
+  const box = (await canvas.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  for (let move = 1; move <= 6; move++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 10 * move, y }] })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.detach()
+  expect((await canvas.screenshot()).equals(before)).toBe(false)
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await page.screenshot({ path: test.info().outputPath('dark-welcome.png') })
+  for (const size of [duo.open, duo.openOnSide, duo.closed]) {
+    await fold(page, size)
+    await expect.poll(() => onScreen(canvas)).toMatchObject(onScreenNow)
+    expect(await canvas.evaluate((el, first) => el === first, original)).toBe(true)
+  }
+  const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  expect(calls).toEqual(['paired_computer', expect.stringMatching(/^data:model\/stl;/)])
+})
+
+test('the iPad still offers pairing and the demo at large type without a 3D drawing', async ({ page }) => {
+  await fold(page, sizes[3])
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPad' })
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+    HTMLCanvasElement.prototype.getContext = () => null
+  })
+  await page.goto('./')
+  await page.addStyleTag({ content: 'html { font-size: 150% } * { letter-spacing: .5px }' })
+  await expect(page.getByRole('heading', { name: 'Design a 3D print from your iPad.' })).toBeVisible()
+  const panel = page.locator('.mobile-pair')
+  for (const name of ['Pair your Mac', 'Try a demo']) {
+    const button = page.getByRole('button', { name })
+    await swipeToTouch(page, panel, button)
+    await tapInPlace(page, button)
+    if (name === 'Pair your Mac') {
+      await expect(page.getByText('Show the pairing code')).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+  }
+  await expect(page.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+})
