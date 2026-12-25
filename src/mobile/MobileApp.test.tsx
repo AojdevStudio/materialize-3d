@@ -558,6 +558,46 @@ describe('MobileApp', () => {
     expect(screen.getByRole('button', { name: 'Wall hook', description: 'Model made · no print file yet Just now' })).toBeTruthy()
   })
 
+  /** The list with one design, whose reads the test answers one by one, in any order. */
+  async function heldReads(keptList: boolean) {
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date(2026, 6, 8, 12))
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: Date.now() }
+    const listed = (change: object) => Response.json([{ ...listedChat('hook', 'Wall hook'), status: { ...status, ...change } }])
+    const answers: ((response: Response) => void)[] = []
+    answer({ paired_computer: computer })
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
+    if (keptList) localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [{ ...listedChat('hook', 'Wall hook'), status: { ...status, running: true } }] }))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    const turn = (running: boolean, seq: number) =>
+      linkIs({ kind: 'event', event: { type: 'chat', project: 'hook', entries: [], waiting: null, turn: null, handoffs: [], running, seq } })
+    const land = (read: number, response: Response) => act(async () => answers[read](response))
+    return { answers, listed, turn, land }
+  }
+
+  it('reads again when an older answer lands after the read for a finished turn failed', async () => {
+    const { answers, listed, turn, land } = await heldReads(true)
+    const older = answers.length - 1
+    await turn(false, 4)
+    await land(older + 1, new Response('List unavailable', { status: 500 }))
+    await land(older, listed({ running: true }))
+    await waitFor(() => expect(answers.length).toBe(older + 3))
+    await land(older + 2, listed({ parts: 1 }))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Model made/ })).toBeTruthy()
+  })
+
+  it('shows what a turn made on a design that was not listed when the turn ran', async () => {
+    const { answers, listed, turn, land } = await heldReads(false)
+    const older = answers.length - 1
+    await turn(true, 2)
+    await turn(false, 3)
+    await land(older, listed({}))
+    const newest = answers.length - 1
+    expect(newest).toBeGreaterThan(older)
+    await land(newest, listed({ parts: 1 }))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Model made/ })).toBeTruthy()
+  })
+
   it('leaves a design as the newest list has it when another design’s turn ends', async () => {
     const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 }
     const hook = { ...listedChat('hook', 'Wall hook'), status }

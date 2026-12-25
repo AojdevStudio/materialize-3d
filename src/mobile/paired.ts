@@ -97,6 +97,8 @@ export class PairedComputer {
   #heldAt = 0
   /** Each chat's newest turn event: whether a turn runs, and how many list reads were asked for before it. */
   readonly #turns = new Map<string, { running: boolean; reads: number }>()
+  /** How many list reads were asked for before the newest event that a turn began or ended. Those reads may lack what it made. */
+  #changedAt = 0
   /** Whether the link is up, as the newest link message said. */
   #connected = false
   /** Whether the error shown came from a list read, so the next read that works takes it away. */
@@ -185,11 +187,14 @@ export class PairedComputer {
         this.#senders.get(change.project)?.setRunning(change.running, change.seq)
         for (const heard of this.#listeners) heard(change)
         // The computer says a turn began or ended only here. The row says so at once, and one list read brings what the
-        // turn made. The turn's other events find the row right already, so they read nothing.
+        // turn made. The turn's other events tell nothing new, so they read nothing. A chat not listed yet is held
+        // against its last event.
         const { chats } = this.#view
+        const known = chats?.find((chat) => chat.id === change.project)?.status ?? this.#turns.get(change.project)
         this.#turns.set(change.project, { running: change.running, reads: this.#lists })
-        if (chats?.some((chat) => chat.id === change.project && chat.status.running !== change.running)) {
-          this.#set({ chats: this.#withTurns(chats, this.#applied) })
+        if (known?.running !== change.running) {
+          this.#changedAt = this.#lists
+          if (chats !== null) this.#set({ chats: this.#withTurns(chats, this.#applied) })
           // While this device's own writes are out, the read after them brings it.
           if (this.#finished === this.#started) this.refresh()
         }
@@ -245,10 +250,10 @@ export class PairedComputer {
         }
         // With no storage the save is lost, and the next launch reads the list from the computer.
         storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed, readMs }))
-        // An answer older than a turn event lacks what the turn made, so one more read brings it, unless a read asked
-        // for after the event is on its way.
-        const late = listed.some((chat, at) => chat !== answer[at] && this.#turns.get(chat.id)?.reads === this.#lists)
-        if (late) this.refresh()
+        // An answer asked for before a turn began or ended lacks what the turn made, so one more read brings it, unless
+        // a newer read is still on its way. One that failed is not.
+        const behind = this.#changedAt >= request || listed.some((chat, at) => chat !== answer[at])
+        if (behind && (request === this.#lists || !this.#view.reading)) this.refresh()
       },
       (err) => {
         if (request !== this.#lists || !(this.#view.held || this.#connected || !(err instanceof Unreachable))) return
