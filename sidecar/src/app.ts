@@ -151,6 +151,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   }
   // The pipe opens before the pass is asked for and before the reconcile, which asks Rust's Keychain whether a
   // waited-on login is there now.
+  await chats.prepareStops()
   const mobile = new Mobile({ store, chats, logins, version, pictures, events: phones, emit, port: mobilePort, pairingTtlMs })
   const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, engines, emit }), process.stdin)
   // Work a crash cut off resumes only with the pass. Without it an update is installing, and the work resumes after

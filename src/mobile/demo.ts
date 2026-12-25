@@ -88,7 +88,7 @@ function sample(): { chats: MobileChat[]; views: Map<string, ChatView>; files: M
     { id: 5, kind: 'assistant', text: 'The bracket is ready. Open the model to turn it around.', calls: [], model: LEAD },
   ]
   const hook: ChatEntry[] = [{ id: 1, kind: 'user', text: 'I want a hook for a backpack on the side of my desk.', images: [], files: [] }]
-  const view = (project: string, entries: ChatEntry[]): ChatView => ({ project, entries, running: false, waiting: null, turn: null, handoffs: [], seq: 1 })
+  const view = (project: string, entries: ChatEntry[]): ChatView => ({ project, entries, running: false, waiting: null, turn: null, work: null, handoffs: [], seq: 1 })
   return {
     chats: [
       { id: 'shelf-bracket', title: 'Shelf bracket', createdMs: MADE, lead: LEAD, helper: HELPER, status: { ...idle, printed: true, printFiles: 1, parts: 1 } },

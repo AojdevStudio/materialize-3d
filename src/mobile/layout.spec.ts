@@ -134,7 +134,7 @@ function fakeDevice(setup: Setup) {
 
   const entries = [...setup.entries]
   let seq = 1
-  const view = (project: string): ChatView => ({ project, entries, running: false, waiting: null, turn: null, handoffs: [], seq })
+  const view = (project: string): ChatView => ({ project, entries, running: false, waiting: null, turn: null, work: null, handoffs: [], seq })
   const answers: [RegExp, (path: string) => unknown][] = [
     [/^\/api\/v1\/chats$/, () => setup.chats],
     [/^\/api\/v1\/models$/, () => setup.models],

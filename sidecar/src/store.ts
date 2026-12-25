@@ -78,7 +78,7 @@ const SettingsDoc = defineDoc<Settings>({
  * a send of that revision again makes no other project and still sends what went out, even after the project's draft
  * changed.
  */
-const ProjectsDoc = defineDoc<{ projects: Project[]; madeFor: Record<string, { project: string; draft: SavedDraft }> }>({
+const ProjectsDoc = defineDoc<{ projects: Project[]; madeFor: Record<string, { project: string; draft: SavedDraft; device?: string }> }>({
   kind: 'm3d.projects',
   version: 1,
   scope: 'conversation',
@@ -171,6 +171,12 @@ const isDeviceDraft = (key: string) => key.startsWith('device/')
 
 /** A device as the window and the phone see it, without its token's hash. */
 const shown = ({ id, name, pairedMs }: PairedDevice): PairedDevice => ({ id, name, pairedMs })
+
+export class DeviceForgotten extends Error {
+  constructor() {
+    super('This device is not paired with this computer.')
+  }
+}
 
 export class StoreInUse extends Error {}
 
@@ -335,8 +341,9 @@ export class Store {
   }
 
   /** Saves a draft, or removes an empty one, and answers its revision. */
-  async setDraft(key: string, draft: Draft): Promise<number> {
+  async setDraft(key: string, draft: Draft, device?: string): Promise<number> {
     return this.harness.commit(async (tx) => {
+      await this.requireDevice(tx, device)
       const doc = await tx.doc(DraftsDoc, this.root.id)
       const rev = doc.seq + 1
       doc.seq = rev
@@ -355,18 +362,21 @@ export class Store {
    * that revision made and the draft it moved, and changes nothing. The project gets `helper`. A retired one is refused.
    * The project builds with `engine`, or with the engine a retry carries until its chat's first message (`send`).
    */
-  async startProject(rev: number, lead: ModelChoice | undefined, helper: ModelChoice | null, engine: Engine): Promise<{ project: Project; draft: SavedDraft }> {
+  async startProject(rev: number, lead: ModelChoice | undefined, helper: ModelChoice | null, engine: Engine, device?: string): Promise<{ project: Project; draft: SavedDraft }> {
     const now = new Date()
     // The person's own date, as the folder name shows it.
     const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
     return this.harness.commit(async (tx) => {
+      await this.requireDevice(tx, device)
       const index = await tx.doc(ProjectsDoc, this.root.id)
       const before = index.madeFor[rev]
+      if (before !== undefined && before.device !== device) throw new DraftChanged()
       const made = index.projects.find((p) => p.id === before?.project)
       // A plain copy, since the documents a commit hands out are only valid inside it.
       if (before !== undefined && made !== undefined) return JSON.parse(JSON.stringify({ project: made, draft: before.draft }))
       const { drafts } = await tx.doc(DraftsDoc, this.root.id)
-      const draft = drafts[START]
+      const key = device === undefined ? START : deviceDraft(device, '')
+      const draft = drafts[key]
       if (!holds(draft, rev)) throw new DraftChanged()
       const title = (draft.text.split('\n')[0] ?? '').trim().slice(0, 80) || 'New part'
       const base = `${today}-${slug(title)}`
@@ -390,9 +400,10 @@ export class Store {
       }
       index.projects.push(created)
       const moved: SavedDraft = { text: draft.text, attachments: [...draft.attachments], rev }
-      index.madeFor[rev] = { project: id, draft: moved }
-      drafts[id] = draft
-      delete drafts[START]
+      index.madeFor[rev] = { project: id, draft: moved, ...(device === undefined ? {} : { device }) }
+      // The window can recover its own first message. A phone recovers only through madeFor.
+      if (device === undefined) drafts[id] = draft
+      delete drafts[key]
       return JSON.parse(JSON.stringify({ project: created, draft: moved }))
     }, context)
   }
@@ -461,7 +472,7 @@ export class Store {
     if (gone !== undefined) throw new RoleRetired(this.retiredFix(gone))
     const { drafts } = await tx.doc(DraftsDoc, this.root.id)
     if (holds(drafts[key], rev)) delete drafts[key]
-    else if (isDeviceDraft(key)) throw new DraftChanged()
+    else if (isDeviceDraft(key) && !newChat) throw new DraftChanged()
     return { lead: copy(model), helper: helper === null ? null : copy(helper), thinking, saves: await this.loginSavesIn(tx, model.provider) }
   }
 
@@ -605,11 +616,12 @@ export class Store {
     }, context)
   }
 
-  async markPrinted(id: string): Promise<void> {
-    await this.harness.commit(async (tx) => {
-      const project = (await tx.doc(ProjectsDoc, this.root.id)).projects.find((p) => p.id === id)
-      if (project === undefined) throw new Error(`no project ${id}`)
-      project.printed = true
+  async markPrinted(id: string, printed = true, device?: string): Promise<Project> {
+    return this.harness.commit(async (tx) => {
+      await this.requireDevice(tx, device)
+      const project = await this.#projectIn(tx, id)
+      project.printed = printed
+      return JSON.parse(JSON.stringify(project))
     }, context)
   }
 
@@ -653,6 +665,11 @@ export class Store {
   async deviceFor(tokenHash: string): Promise<PairedDevice | undefined> {
     const device = (await this.harness.snapshot(MobileDoc, this.root.id, context))?.devices.find((d) => d.tokenHash === tokenHash)
     return device === undefined ? undefined : shown(device)
+  }
+
+  /** A phone may have been forgotten since the HTTP request arrived. The window has no device. */
+  async requireDevice(tx: Tx, device: string | undefined): Promise<void> {
+    if (device !== undefined && !(await tx.doc(MobileDoc, this.root.id)).devices.some(({ id }) => id === device)) throw new DeviceForgotten()
   }
 
   /** Forgets a paired device and its drafts, in one commit, and answers the devices left. */

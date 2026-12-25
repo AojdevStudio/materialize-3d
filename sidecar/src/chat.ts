@@ -62,7 +62,7 @@ export const model = obj({ provider: str(), modelId: str() })
 export const roles = obj({ lead: opt(model), helper: opt(nullable(model)) })
 
 /** What a project's current turn runs with, frozen in the commit that sent it. */
-const TurnDoc = defineDoc<{ turn: Turn | null }>({
+const TurnDoc = defineDoc<{ turn: Turn | null; stopping?: string; retried?: string[] }>({
   kind: 'm3d.turn',
   version: 1,
   scope: 'conversation',
@@ -187,6 +187,10 @@ type State = {
   seq: number
 }
 
+const workOf = (turn: Turn | null) => turn === null ? null : turn.work ?? turn.requestId
+
+type DeviceWork = { device: string; work: string }
+
 /** What the window sees of a chat. Every view and `chat` event is made here. */
 const view = (project: string, entries: ChatEntry[], { running, waiting, turn, handoffs, seq }: State): ChatView => ({
   project,
@@ -194,6 +198,7 @@ const view = (project: string, entries: ChatEntry[], { running, waiting, turn, h
   running,
   waiting,
   turn,
+  work: workOf(turn),
   handoffs,
   seq,
 })
@@ -220,6 +225,9 @@ type DeviceSend = { sent: Project } | { refused: 'changed' | 'working' | 'retire
 
 export class Chats {
   readonly #o: ChatsOptions
+  /** One abort per saved stop. Other stops of the same run wait for it. */
+  readonly #stops = new Map<string, Promise<void>>()
+  readonly #boot = Promise.withResolvers<void>()
   readonly #watches = new Map<string, WatchHandle<ConversationView>>()
   /**
    * The watches on helper conversations whose call still runs, by that conversation's id, with the chat they show in.
@@ -331,6 +339,15 @@ export class Chats {
     return watch
   }
 
+  /** Read only the named entry, in this project's conversation. Imported messages can have photos too. */
+  async photo(project: string, message: number, index: number): Promise<string | undefined> {
+    const conversation = await this.#conversation(project)
+    const id = message as EntryRecord['id']
+    const { items } = await conversation.entries({ minEntryId: id, maxEntryId: id }, 1, undefined, context)
+    const entry = items[0] && chatEntry(items[0])
+    return entry && 'images' in entry ? entry.images[index] : undefined
+  }
+
   /** The whole chat, and from now on its changes as `chat` events. */
   async open(project: string): Promise<ChatView> {
     const conversation = await this.#conversation(project)
@@ -408,7 +425,9 @@ export class Chats {
     const project = removed === undefined ? undefined : await store.projectOf(conversation.id)
     return store.harness.commit(async (tx) => {
       // A send that came after this failure started a new turn, which this failure must not hold.
-      if ((await tx.doc(TurnDoc, conversation.id)).turn?.requestId !== turn?.requestId) return false
+      const current = await tx.doc(TurnDoc, conversation.id)
+      if (current.stopping || workOf(current.turn) !== workOf(turn)) return false
+      if ((await tx.doc(WaitingDoc, conversation.id)).failure === failure.taskId) return false
       const retired = removed === undefined || project === undefined ? undefined : await store.retire(tx, project, 'lead', removed)
       const waiting: Waiting = login
         ? { kind: 'login', provider, name, fix: `Sign in to ${name}. The message picks up where it stopped.` }
@@ -445,13 +464,13 @@ export class Chats {
    * answer. A replay that already went out is the answer then, and otherwise the revision is retired, so a replay once the
    * agent is idle or the role changed sends nothing. Any other failure throws, and may have come after the commit.
    */
-  async sendFromDevice(device: string, project: string, rev: number): Promise<DeviceSend> {
+  async sendFromDevice(device: string, project: string | undefined, rev: number): Promise<DeviceSend> {
     try {
-      return { sent: await this.#send(deviceDraft(device, project), rev, project) }
+      return { sent: await this.#send(project, rev, undefined, 'manifold', device) }
     } catch (error) {
       if (error instanceof DraftChanged) return { refused: 'changed', message: error.message }
       if (!(error instanceof SendRefused)) throw error
-      if (await this.settle(device, project, rev)) return { sent: await this.#o.store.project(project) }
+      if (project !== undefined && await this.settle(device, project, rev)) return { sent: await this.#o.store.project(project) }
       return { refused: error.reason, message: error.message }
     }
   }
@@ -462,7 +481,7 @@ export class Chats {
    */
   async send(key: string, rev: number, pair: SentRoles | undefined, engine: Engine): Promise<Project> {
     if (pair !== undefined) this.#refuseUnrunnable(pair)
-    return this.#send(key, rev, key, pair, engine)
+    return this.#send(key === START ? undefined : key, rev, pair, engine)
   }
 
   /**
@@ -491,8 +510,7 @@ export class Chats {
   }
 
   /**
-   * Sends the draft saved as revision `rev` under `key`, a project id, `START`, or a paired device's key for `to`,
-   * and answers the project it went to.
+   * Sends revision `rev` to `to`, or starts a project when it is absent.
    * Each step is safe to run again after a crash or a lost answer: the project a start screen revision made is found,
    * not made again, a message already committed as `draft-<rev>` is not sent again, and the files are copied once.
    * The message, the settings its turn runs with, and the removal of the draft commit together. Only that revision's
@@ -501,7 +519,7 @@ export class Chats {
    * and builds with `engine` from its first message: a retry of a first try that never went out carries the engine
    * picked since. Every other turn runs the engine its project builds with.
    */
-  async #send(key: string, rev: number, to: string, pair?: SentRoles, engine: Engine = 'manifold'): Promise<Project> {
+  async #send(to: string | undefined, rev: number, pair: SentRoles | undefined, engine: Engine, device?: string): Promise<Project> {
     const { store, extension, version, busy } = this.#o
     // A start screen send goes out as the draft its project took, even if the project's draft changed since, as after a
     // crash before the message. Any other send goes out as its draft, only while that is still this revision.
@@ -510,18 +528,20 @@ export class Chats {
     // found here, as it reads a sign-in, and the commit takes it only while the Astra setting is on then.
     // An engine this machine cannot run now makes no project and moves no draft. A revision that already made its
     // project goes on as a replay, and the check below decides whether its message still goes out.
-    const checked = key === START && !(await store.madeFor(rev)) ? { engine, kit: await this.#ready(engine) } : null
-    const astra = key === START && pair?.helper === undefined ? await this.#newHelper() : null
-    const started = key === START ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine) : undefined
-    const project = started?.project ?? (await store.project(to))
-    const saved = started === undefined ? key : project.id
+    const checked = to === undefined && !(await store.madeFor(rev)) ? { engine, kit: await this.#ready(engine) } : null
+    const astra = to === undefined && pair?.helper === undefined ? await this.#newHelper() : null
+    const { project, draft: started } = to === undefined
+      ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine, device)
+      : { project: await store.project(to), draft: undefined }
+    const saved = device === undefined ? project.id : deviceDraft(device, to ?? '')
     const conversation = await this.#conversation(project.id)
     const requestId = sendName(rev)
     // The message and the draft are read together, so an overlapping send of this revision, as a phone's replay, finds
     // the message its twin committed or the draft its twin has yet to take.
     const draft = await store.harness.commit(async (tx) => {
+      await store.requireDevice(tx, device)
       if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) return undefined
-      return started?.draft ?? store.draftIn(tx, saved, rev)
+      return started ?? store.draftIn(tx, saved, rev)
     }, context)
     if (draft === undefined) {
       await this.#watch(project.id, conversation)
@@ -540,10 +560,13 @@ export class Chats {
     const { content, shown, named } = userContent(folder, draft.text, attachments)
     try {
       await busy.during(() => store.harness.commit(async (tx) => {
+        await store.requireDevice(tx, device)
         if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) return
+        const record = await tx.doc(TurnDoc, conversation.id)
+        if (record.stopping) throw new SendRefused('The agent is still working on the last message.', 'working')
         // Both roles freeze here, the carried ones as carried and the rest as saved now: the lead in the conversation's
         // model, and the helper in the turn the helper call reads. A start screen send also keeps them as its project's.
-        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, runs, started === undefined ? undefined : { astra, first: (await tx.doc(TurnDoc, conversation.id)).turn === null })
+        const { lead, helper: frozen, thinking, saves } = await store.send(tx, project.id, saved, rev, pair, runs, started === undefined ? undefined : { astra, first: record.turn === null })
         const offered = frozen === null ? engineTools.filter((tool) => tool.name !== HELPER) : engineTools
         await conversation.submit(tx, {
           type: 'input',
@@ -555,6 +578,7 @@ export class Chats {
         await configure(tx, conversation.id, { model: lead, thinkingLevel: thinking, extensions: [extension], tools: offered, instructions: workflow.text, cwd: folder })
         const turn: Turn = {
           requestId,
+          work: crypto.randomUUID(),
           model: lead,
           helper: frozen,
           engine: runs,
@@ -564,7 +588,7 @@ export class Chats {
           app: version,
           startedMs: Date.now(),
         }
-        ;(await tx.doc(TurnDoc, conversation.id)).turn = turn
+        record.turn = turn
         await wait(tx, conversation.id, null, { saves })
       }, context))
     } catch (error) {
@@ -589,16 +613,21 @@ export class Chats {
    * a late one never lets go a newer wait from the same refused login. Such a turn goes on by itself, so it waits for
    * the pass while an update installs, instead of failing and being left waiting when the install fails.
    */
-  async #continue(project: string, login?: number): Promise<void> {
+  async #continue(project: string, login?: number, request?: DeviceWork): Promise<'started' | 'repeated' | 'stale'> {
     const { store, version } = this.#o
     const conversation = await this.#conversation(project)
     const commit = () =>
       store.harness.commit(async (tx) => {
+        await store.requireDevice(tx, request?.device)
+        const record = await tx.doc(TurnDoc, conversation.id)
+        const { turn } = record
+        if (request && record.retried?.includes(request.work)) return 'repeated' as const
         const waiting = await tx.doc(WaitingDoc, conversation.id)
-        if (login !== undefined && (waiting.waiting?.kind !== 'login' || waiting.failure !== login)) return
-        const { turn } = await tx.doc(TurnDoc, conversation.id)
+        if (record.stopping || turn === null || !waiting.waiting || waiting.tool || (await tx.doc(LiveDoc, conversation.id)).run) return 'stale' as const
+        if (login !== undefined && (waiting.waiting.kind !== 'login' || waiting.failure !== login)) return 'stale' as const
+        if (request && (workOf(turn) !== request.work || waiting.waiting.kind !== 'error')) return 'stale' as const
         // A turn sent before pairs offered Astra as the `astra` tool, which this app calls `helper`.
-        if (turn !== null && turn.helper === undefined) {
+        if (turn.helper === undefined) {
           turn.helper = turn.tools.includes(ASTRA) ? { ...ASTRA_MODEL } : null
           if (turn.helper !== null) {
             const names = turn.tools.map((name) => (name === ASTRA ? HELPER : name))
@@ -607,7 +636,7 @@ export class Chats {
           }
         }
         // A lead this chat found retired goes on with the lead the person chose since, and waits until they choose one.
-        if (turn !== null && waiting.waiting?.kind === 'error' && waiting.waiting.retired?.role === 'lead') {
+        if (waiting.waiting.kind === 'error' && waiting.waiting.retired?.role === 'lead') {
           const gone = (await store.retiredIn(tx, project)).find((r) => r.role === 'lead')
           if (gone !== undefined) throw new RoleRetired(store.retiredFix(gone))
           const lead = await store.leadIn(tx, project)
@@ -615,13 +644,16 @@ export class Chats {
           turn.model = lead
         }
         await conversation.submit(tx, { type: 'continue' })
-        if (turn !== null) turn.app = version
-        const saves = turn === null ? undefined : await store.loginSavesIn(tx, turn.model.provider)
+        if (login === undefined) record.retried = [...(record.retried ?? []), turn.work ?? turn.requestId]
+        turn.work = crypto.randomUUID()
+        turn.app = version
+        const saves = await store.loginSavesIn(tx, turn.model.provider)
         await wait(tx, conversation.id, null, { tool: 'kept', saves })
+        return 'started' as const
       }, context)
-    if (login === undefined) await this.#o.busy.during(commit)
-    else await this.#o.busy.duringWhenAllowed(commit)
-    await this.#watch(project, conversation)
+    const result = login === undefined ? await this.#o.busy.during(commit) : await this.#o.busy.duringWhenAllowed(commit)
+    if (result === 'started') await this.#watch(project, conversation)
+    return result ?? 'stale'
   }
 
   /**
@@ -725,8 +757,8 @@ export class Chats {
     return Object.fromEntries(rows)
   }
 
-  async retry(project: string): Promise<void> {
-    await this.#continue(project)
+  retry(project: string, request?: DeviceWork) {
+    return this.#continue(project, undefined, request)
   }
 
   async tools(project: string): Promise<string[]> {
@@ -734,12 +766,61 @@ export class Chats {
     return agent.tools.map((tool) => tool.name)
   }
 
-  /** Stops the turn. What it waited on is forgotten, so a later sign-in does not start it again. */
-  async stop(project: string): Promise<void> {
+  /** Save the stop before aborting. No send or continuation may cross it, even if the run ends by itself. */
+  async stop(project: string, request?: DeviceWork): Promise<boolean> {
+    const { store } = this.#o
     const conversation = await this.#conversation(project)
-    await conversation.abort(context)
-    await this.#o.store.harness.commit((tx) => wait(tx, conversation.id, null), context)
+    const saved = await store.harness.commit(async (tx) => {
+      await store.requireDevice(tx, request?.device)
+      const record = await tx.doc(TurnDoc, conversation.id)
+      const work = workOf(record.turn)
+      if (work === null || (request && request.work !== work)) return
+      if (!(await tx.doc(LiveDoc, conversation.id)).run) {
+        // The window can also dismiss a sign-in wait after a run failed.
+        if (!request && !record.stopping && (await tx.doc(WaitingDoc, conversation.id)).waiting?.kind === 'login') await wait(tx, conversation.id, null)
+        return
+      }
+      if (record.stopping) return { work, joined: true }
+      record.stopping = work
+      return { work, joined: false }
+    }, context)
+    if (saved === undefined) {
+      if (!request) await this.#show(project)
+      return false
+    }
+    if (saved.joined) await this.#stops.get(saved.work)
+    else await this.#finishStop(conversation, saved.work)
     await this.#show(project)
+    return true
+  }
+
+  #finishStop(conversation: Conversation, work: string, ready?: Promise<void>): Promise<void> {
+    const finish = async () => {
+      if (ready) await ready
+      await conversation.abort(context)
+      await this.#o.store.harness.commit(async (tx) => {
+        // A failure can arrive between saving the stop and aborting. A late read must not restore that wait.
+        const failure = (await tx.doc(LiveDoc, conversation.id)).runFailure
+        await wait(tx, conversation.id, null, failure ? { failure: failure.taskId } : {})
+        delete (await tx.doc(TurnDoc, conversation.id)).stopping
+      }, context)
+    }
+    const done = finish().finally(() => this.#stops.delete(work))
+    this.#stops.set(work, done)
+    return done
+  }
+
+  /** Conversation.abort enables scheduling. Mark every interrupted run first, while the scheduler is still paused. */
+  async prepareStops(): Promise<void> {
+    const { store } = this.#o
+    for (const project of await store.projects()) {
+      const id = project.conversation as ConversationId
+      const work = (await store.harness.snapshot(TurnDoc, id, context))?.stopping
+      if (!work) continue
+      const run = (await store.harness.snapshot(LiveDoc, id, context))?.run
+      if (run) await store.harness.abortTask(run.taskId, context)
+      void this.#finishStop(await this.#conversationOf(project), work, this.#boot.promise)
+    }
   }
 
   /** A turn that started on another version of the app waits for the person to go on with this one. */
@@ -776,6 +857,8 @@ export class Chats {
    * go on.
    */
   async reconcile(): Promise<void> {
+    this.#boot.resolve()
+    await Promise.all(this.#stops.values())
     const { store } = this.#o
     const projects = await store.projects()
     const outdated: Conversation[] = []
