@@ -2065,6 +2065,35 @@ describe('a draft and the link to the computer', () => {
     expect(messages.queryByText('Sending to your Mac')).toBeNull()
   })
 
+  it('shows a reply sent before a relaunch once, when the Mac’s copy is in the chat and delivery is unchecked', async () => {
+    const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
+    computerSide.chat = { ...view, entries: [previous] }
+    computerSide.settleAnswer = () => new Response('Upstream failed', { status: 500 })
+    computerSide.nextSend = { commits: true, answer: () => new Response('Upstream failed', { status: 500 }) }
+    await readyToSend(previous.text)
+    fireEvent.click(sendButton())
+    await screen.findByText('Did your reply arrive?')
+
+    cleanup()
+    // An unchecked reply takes the message box's place, so the row is opened without waiting for the box.
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByText('Did your reply arrive?')
+    const copies = () => within(screen.getByTestId('messages')).getAllByText(previous.text)
+    // The older message with the same words must not stand in for this one.
+    await waitFor(() => expect(copies()).toHaveLength(2))
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 3, entries: [{ ...previous, id: 3 }] } })
+    expect(screen.getByText('Did your reply arrive?')).toBeTruthy()
+    expect(copies()).toHaveLength(2)
+
+    computerSide.settleAnswer = null
+    computerSide.chat = { ...view, seq: 3, entries: [previous, { ...previous, id: 3 }] }
+    fireEvent.click(screen.getByRole('button', { name: 'Check delivery' }))
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    expect(copies()).toHaveLength(2)
+  })
+
   it('keeps a reply sent before the chat was read, though an older one has the same words', async () => {
     const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
     computerSide.chat = { ...view, entries: [previous] }
@@ -2155,7 +2184,7 @@ describe('a draft and the link to the computer', () => {
     const finish = hold('POST /chats/desk-clip/send')
     act(() => { print.click(); print.click() })
     expect(screen.getByText('Make the print file.')).toBeTruthy()
-    await waitFor(() => expect(kept.get('desk-clip')).toEqual({ text: 'Make the print file.', pictures: [], sent: { rev: 41 } }))
+    await waitFor(() => expect(kept.get('desk-clip')).toEqual({ text: 'Make the print file.', pictures: [], sent: { rev: 41, after: -1 } }))
     expect(action()).toBeNull()
     finish()
     await waitFor(() => expect(computerSide.sent).toEqual([41]))
@@ -2295,7 +2324,7 @@ describe('a draft and the link to the computer', () => {
     computerSide.nextSend = { commits: true, answer: lost }
     fireEvent.click(sendButton())
     await screen.findByText('Did your reply arrive?')
-    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41 })
+    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41, after: -1 })
     // The settle the send asked for at once found no computer, so it waits for the link.
     await waitFor(() => expect(settles()).toBe(1))
     await quietSpell()
@@ -2381,7 +2410,7 @@ describe('a draft and the link to the computer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Check/ }))
     await waitFor(() => expect(settles()).toBe(2))
-    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41 })
+    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41, after: -1 })
 
     computerSide.settleAnswer = null
     await linkIs({ kind: 'offline', detail: 'The link dropped.' })
@@ -2439,7 +2468,7 @@ describe('a draft and the link to the computer', () => {
     await linkIs({ kind: 'connected' })
     await waitFor(() => expect(settles()).toBe(2))
     expect(await screen.findByText(/cannot read/)).toBeTruthy()
-    expect(kept.get('desk-clip')).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [], sent: { rev: 41 } })
+    expect(kept.get('desk-clip')).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [], sent: { rev: 41, after: -1 } })
     expect(screen.getByText('Make the clip 2 mm thicker')).toBeTruthy()
     expect(screen.queryByRole('textbox')).toBeNull()
   })
@@ -2708,7 +2737,7 @@ describe('a draft and the link to the computer', () => {
     fireEvent.click(sendButton())
     await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
     const sentAs = invoke.mock.calls.find(([command, args]) => command === 'draft_save' && args.draft.sent?.rev === 41)?.[1]
-    expect(sentAs?.draft).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [{ name: 'clip.jpg', data: btoa('jpg') }], sent: { rev: 41 } })
+    expect(sentAs?.draft).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [{ name: 'clip.jpg', data: btoa('jpg') }], sent: { rev: 41, after: -1 } })
     expect(computerSide.sent).toEqual([41])
   })
 

@@ -98,7 +98,11 @@ export interface Picture {
  * Only the sending pairing can settle a revision. A new pairing can only warn that the message may have arrived, until
  * the person edits it or a new send of it arrives.
  */
-export type Delivery = { sent: { rev: number } | null; mayHaveArrived?: true }
+export type Delivery = {
+  /** `after` is the last chat entry on screen at the tap (`LocalReply`), absent when the chat was not read yet. */
+  sent: { rev: number; after?: number } | null
+  mayHaveArrived?: true
+}
 
 /** A draft as this device keeps it (`src-mobile/src/drafts.rs`). */
 export type DeviceDraft = Delivery & {

@@ -37,8 +37,8 @@ export const emptyDraft = (box: Outbox) =>
 
 /**
  * A bubble kept until the transcript catches up. Never retain photo bytes for a sent reply. `after` is the last entry on
- * screen at the tap, or null when the chat was not read yet or the app started again since. An older entry can then hold
- * the same words, so words alone match nothing.
+ * screen at the tap, kept with the sent revision for a relaunch, or null when the chat was not read yet. An older entry
+ * can then hold the same words, so words alone match nothing.
  */
 export type LocalReply = { after: number | null; text: string; photos: string[]; rev: number | null }
 
@@ -138,7 +138,7 @@ export class Sender {
       (saved) => {
         const message = saved === null ? EMPTY : { text: saved.text, pictures: saved.pictures }
         this.#written = message
-        if (saved?.sent) this.#replies = [bubble(message, null, saved.sent.rev)]
+        if (saved?.sent) this.#replies = [bubble(message, saved.sent.after ?? null, saved.sent.rev)]
         const mayHaveArrived = saved?.mayHaveArrived
         this.#set(saved?.sent ? { kind: 'unconfirmed', message, rev: saved.sent.rev, refused: null, mayHaveArrived } : draft(message, null, mayHaveArrived))
         void this.settle()
@@ -204,10 +204,13 @@ export class Sender {
   /** Writes the message and its delivery state after every write before it. Rejects once the sender is closed. */
   #save(message: Message, delivery: Delivery): Promise<void> {
     const gate = this.#gate
+    // The newest bubble is the send that is out, so its tap goes to the file with its revision.
+    const after = this.#replies[this.#replies.length - 1]?.after ?? undefined
+    const sent = delivery.sent && { ...delivery.sent, after }
     const saved = this.#writes.then(async () => {
       await gate
       if (this.#closed) throw new Error(FORGOT)
-      await deviceDrafts.save(this.project, { ...message, ...delivery })
+      await deviceDrafts.save(this.project, { ...message, ...delivery, sent })
       this.#written = message
       this.#tell()
     })
