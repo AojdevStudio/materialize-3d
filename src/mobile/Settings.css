@@ -94,7 +94,7 @@
   border-bottom: 1px solid var(--s-line);
 }
 
-.setting-row:active {
+.setting-row:not(:has(:checked)):active {
   background: var(--s-soft);
 }
 

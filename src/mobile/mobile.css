@@ -279,7 +279,7 @@ body,
 }
 
 .design-row:active,
-.mobile-actions button:active {
+.mobile-actions button:not([aria-current]):active {
   background: var(--s-soft);
 }
 

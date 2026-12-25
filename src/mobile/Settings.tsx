@@ -98,6 +98,11 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
 function PairedMac({ mac, children }: { mac: Mac; children: ReactNode }) {
   const { view } = mac
   const heard = view.readMs === null ? null : new Date(view.readMs)
+  /** The last read when a check began. The link comes back on its own, so a check only says what it found. */
+  const [asked, setAsked] = useState<{ readMs: number | null }>()
+  const found = !asked || view.reading ? null
+    : view.readMs === asked.readMs ? 'Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.'
+      : 'Your Mac answered. This device is connecting again.'
   return (
     <>
       <div className="setting-symbol"><MacIcon /></div>
@@ -108,10 +113,17 @@ function PairedMac({ mac, children }: { mac: Mac; children: ReactNode }) {
         : 'No sync time available'}</p>
       <p>Leave Materialize 3D open on this Mac. You can pair one Mac at a time.</p>
       {view.link === 'offline' && (
-        <button className="mobile-secondary" disabled={view.reading} onClick={mac.check}>
-          <RefreshIcon />{view.reading ? 'Checking' : 'Check connection'}
-        </button>
+        <>
+          <button className="mobile-secondary" disabled={view.reading} onClick={() => {
+            setAsked({ readMs: view.readMs })
+            mac.check()
+          }}>
+            <RefreshIcon />{view.reading ? 'Checking' : 'Check connection'}
+          </button>
+          <p role="status">{view.error ? null : found}</p>
+        </>
       )}
+      {view.error && <p className="mobile-error" role="alert">{view.error}</p>}
       {children}
     </>
   )

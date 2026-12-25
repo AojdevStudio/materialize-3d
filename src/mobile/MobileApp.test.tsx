@@ -1329,6 +1329,28 @@ describe('MobileApp', () => {
     expect(document.activeElement).toBe(button('Get pairing help'))
   })
 
+  it('says what Check connection found while the link stays down', async () => {
+    let up = false
+    answer({ paired_computer: computer })
+    computerAnswers(() => (up ? chats() : new Response('The computer did not answer.', { status: 502 })))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    fireEvent.click(button('Settings'))
+    fireEvent.click(button('Paired Mac'))
+    expect(screen.queryByText(/did not answer|refused|answered/)).toBeNull()
+    fireEvent.click(button('Check connection'))
+    expect(await screen.findByText('Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.')).toBeTruthy()
+    up = true
+    fireEvent.click(button('Check connection'))
+    expect(await screen.findByText('Your Mac answered. This device is connecting again.')).toBeTruthy()
+    expect(screen.queryByText(/did not answer/)).toBeNull()
+    computerAnswers(() => Response.json({ error: 'This device is not paired.' }, { status: 401 }))
+    fireEvent.click(button('Check connection'))
+    expect((await screen.findByRole('alert')).textContent).toContain('This device is not paired.')
+    await linkIs({ kind: 'connected' })
+    expect(screen.queryByText(/did not answer|answered/)).toBeNull()
+  })
+
   it('explains Forget, keeps a draft on cancel or failure and retries only on confirmation', async () => {
     answerWithDrafts({ paired_computer: computer })
     kept.set('desk-clip', { text: 'Keep this', pictures: [], sent: null })

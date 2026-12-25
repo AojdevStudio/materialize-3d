@@ -731,9 +731,9 @@ const made = chats.map((chat, i) => ({
   status: { ...chat.status, parts: i === 0 ? 1 : 0, printFiles: i > 1 ? 2 : 0, printed: i === 3 || i === 4, running: i === 4 },
 }))
 
-test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in light and dark', async ({ page }) => {
+for (const size of [sizes[0], sizes[3]]) test(`${size.name} › words keep a contrast of 4.5 to 1 on every ground of the Designs page, in light and dark`, async ({ page }) => {
   const standings = [{ running: true }, { printFiles: 1 }, { printed: true }, { parts: 1 }]
-  await open(page, sizes[3], { chats: chats.map((chat, i) => ({ ...chat, status: { ...chat.status, ...standings[i % 4] } })) })
+  await open(page, size, { chats: chats.map((chat, i) => ({ ...chat, status: { ...chat.status, ...standings[i % 4] } })) })
   const low = () =>
     page.evaluate(() => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
@@ -764,6 +764,13 @@ test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in 
       return [...found]
     })
   const look = async (when: string) => expect(await low(), when).toEqual([])
+  const press = async (target: Locator, when: string) => {
+    const box = (await target.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await look(when)
+    await page.mouse.up()
+  }
   await look('light')
   await tapInPlace(page, page.getByRole('button', { name: 'Filter designs' }))
   await tapInPlace(page, page.getByRole('dialog').getByText('Ready to print', { exact: true }))
@@ -773,9 +780,11 @@ test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in 
   const dark = async (on: boolean) => {
     await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Settings' }))
     await look('Settings')
+    await press(page.getByRole('navigation').getByRole('button', { name: 'Settings' }), 'the current tab, pressed')
     await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
     await tapInPlace(page, page.getByRole('radio', { name: on ? 'Dark' : 'Light' }))
     await look('Appearance')
+    await press(page.locator('.setting-row:has(:checked)'), 'the picked appearance, pressed')
     await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Designs' }))
   }
   await dark(true)
