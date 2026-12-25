@@ -57,12 +57,14 @@ function disposeModel(object: THREE.Object3D) {
   })
 }
 
+export type ModelCopy = 'loading' | 'failed' | { file: File; line?: string }
+
 type Props = {
   url: string
   ext: string
   reset?: number
   retry?: boolean
-  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode }
+  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode }
 }
 
 /** The file a model URL names, for the view's label. */
@@ -86,6 +88,8 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
   /** Bumped when a reset finds the model never loaded, which loads it again. */
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState(false)
+  const [copy, setCopy] = useState<ModelCopy>('loading')
+  const keepCopy = !!mobile?.panel
   const [view, setView] = useState<Inspection>()
   const phone = mobile !== undefined
   const full = useRef(false)
@@ -100,6 +104,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     if (!element) return
     setError(null)
     setLoaded(false)
+    setCopy('loading')
     setView(undefined)
     let renderer: THREE.WebGLRenderer
     try {
@@ -181,6 +186,11 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
           paint(useTheme.getState().theme)
         }, setView)
         resize()
+        if (keepCopy) {
+          // Only the File survives parsing. The share sheet uses it directly, even after a cancelled share.
+          const type = ext === 'glb' ? 'model/gltf-binary' : ext === 'gltf' ? 'model/gltf+json' : `model/${ext}`
+          setCopy({ file: new File([data], fileName(url), { type }), line: measurements.whole.line })
+        }
         setLoaded(true)
         return
       }
@@ -217,7 +227,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt, phone])
+  }, [url, ext, attempt, phone, keepCopy])
 
   // Each new `reset` turns the view back to its first angle, and the model stays loaded. A model that failed to load
   // is loaded again.
@@ -238,6 +248,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
         )}
       </div>
       {loaded && view && mobile?.full && mobile.tools(view)}
+      {mobile?.panel?.(error ? 'failed' : copy)}
     </>
   )
 }
