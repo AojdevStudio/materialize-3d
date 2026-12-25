@@ -1,0 +1,131 @@
+import { useRef, type RefObject } from 'react'
+import { extensionOf } from '../../sidecar/src/fileKinds'
+import { CheckIcon, standingIcons } from './icons'
+import { deviceName } from './live'
+import { canSend, type Link, type LocalReply, type Outbox, type Sender } from './outbox'
+import type { Picture } from './remote'
+import './ReplyBox.css'
+
+/** A picture the person picked, as the computer's draft route takes it. A name the computer would refuse is replaced. */
+async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error ?? new Error('This device could not read the picture.'))
+    reader.readAsDataURL(file)
+  })
+  const ext = /\.[A-Za-z0-9]{1,5}$/.exec(file.name)?.[0] ?? '.jpg'
+  const usable = /^[^./][^/]*$/.test(file.name) && !taken.some((p) => p.name === file.name)
+  return { name: usable ? file.name : `photo-${taken.length + 1}${ext}`, data: url.slice(url.indexOf(',') + 1) }
+}
+
+export function ReplyStatus({ replies, outbox, saved, remove, print }: {
+  replies: LocalReply[]
+  outbox: Outbox
+  saved: boolean
+  remove: (index: number) => void
+  print?: () => void
+}) {
+  const uncertain = outbox.kind === 'checking' || outbox.kind === 'unconfirmed' ? outbox.rev : undefined
+  const photos = outbox.kind === 'draft' ? outbox.message.pictures : []
+  return (
+    <>
+      {replies.map(({ text, photos, rev }) => (
+        <div className="msg-user" key={rev ?? 'sending'}>
+          {photos.length > 0 && <ul className="msg-files">{photos.map((file, i) => <li key={i}>{file}</li>)}</ul>}
+          {text && <div className="bubble">{text}</div>}
+          {rev !== uncertain && (
+            <span className="reply-sending" role="status">{standingIcons.progress}Sending to your Mac</span>
+          )}
+        </div>
+      ))}
+      {print && (
+        <div className="print-request">
+          <strong>Happy with it?</strong>
+          <button type="button" className="mobile-secondary" onClick={print}>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" />
+            </svg>
+            Make the print file
+          </button>
+        </div>
+      )}
+      {photos.length > 0 && (
+        <div className="mobile-pictures">
+          <ul>
+            {photos.map((photo, index) => (
+              <li key={index}>
+                <img src={`data:image/${extensionOf(photo.name) === 'png' ? 'png' : 'jpeg'};base64,${photo.data}`} alt={photo.name} id={`photo-${index}`} />
+                <button type="button" className="mobile-link" aria-describedby={`photo-${index}`} onClick={() => remove(index)}>Remove photo</button>
+              </li>
+            ))}
+          </ul>
+          <p>{photos.length} {photos.length === 1 ? 'photo' : 'photos'} attached</p>
+          <p>Your photo goes to your Mac when you send the reply.</p>
+        </div>
+      )}
+      {saved && (
+        <div className="reply-saved" role="status">
+          <span><CheckIcon />Reply saved on this {deviceName()}</span>
+          Send it when your Mac is back.
+        </div>
+      )}
+      {outbox.kind === 'draft' && outbox.refused && <p className="mobile-error" role="alert">{outbox.refused}</p>}
+    </>
+  )
+}
+
+export default function ReplyBox({ composer, sender, outbox, link, writing, running, send }: {
+  composer: RefObject<HTMLTextAreaElement | null>
+  sender: Sender
+  outbox: Outbox
+  link: Link
+  writing: boolean
+  running: boolean
+  send: () => void
+}) {
+  const file = useRef<HTMLInputElement>(null)
+  if (outbox.kind === 'loading') return null
+  if (outbox.kind === 'broken') return (
+    <p className="mobile-error">
+      {outbox.detail} <button type="button" className="mobile-link" onClick={sender.reload}>Try again</button>
+    </p>
+  )
+  if (outbox.kind === 'unconfirmed' || outbox.kind === 'checking') return (
+    <div className="reply-delivery" role="status">
+      <strong>Did your reply arrive?</strong>
+      <p>Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.</p>
+      {outbox.refused && <details><summary>Details</summary>{outbox.refused}</details>}
+      {link === 'connected' && (
+        <button type="button" className="mobile-primary" onClick={sender.settle} disabled={outbox.kind === 'checking'}>
+          {outbox.kind === 'checking' ? 'Checking delivery' : 'Check delivery'}
+        </button>
+      )}
+    </div>
+  )
+  const editable = outbox.kind === 'draft'
+  return (
+    <form className="composer" onSubmit={(event) => {
+      event.preventDefault()
+      send()
+    }}>
+      <textarea ref={composer} value={editable ? outbox.message.text : ''} rows={1} placeholder="Ask for a change"
+        aria-label="Ask for a change" disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
+      <div className="composer-bar">
+        <button type="button" className="mobile-link attach" disabled={!editable} onClick={() => file.current?.click()}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M11 3H3v14h14v-7M3 15l5-5 3 3 2-2 4 4M16 1v7M13 4h6" /><circle cx="7" cy="7" r="1" />
+          </svg>
+          {editable && outbox.message.pictures.length ? 'Add another' : 'Add photo'}
+        </button>
+        <input ref={file} type="file" accept="image/*" className="mobile-picker" tabIndex={-1} aria-hidden="true"
+          aria-label="Choose photo" disabled={!editable} onChange={(event) => {
+            const picked = event.target.files?.[0]
+            event.target.value = ''
+            if (picked) void sender.addPicture(readPicture(picked, outbox.message.pictures))
+          }} />
+        <button type="submit" className="mobile-primary" disabled={!canSend(link, outbox, running) || writing}>Send reply</button>
+      </div>
+    </form>
+  )
+}

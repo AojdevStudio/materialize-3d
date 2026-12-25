@@ -55,7 +55,7 @@ const steps = fc.array(fc.tuple(action, fc.nat({ max: 3 })), { minLength: 1, max
 /** What a picker shows for a model: the short name, or None for no helper. */
 const shownOf = (model: ModelChoice | null) => (model === null ? 'None' : model.modelId === ASTRA.modelId ? 'Astra' : 'GPT 6.1 Sol')
 // Text queries, not role queries: the checks run after every answer, and jsdom computes roles slowly.
-const sendButton = () => screen.queryByText<HTMLButtonElement>('Send', { selector: 'button' })
+const sendButton = () => screen.queryByText<HTMLButtonElement>('Send reply', { selector: 'button' })
 const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
 
 /**
@@ -130,7 +130,7 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
       up = true
       fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
       await screen.findByText('No model in this chat yet.')
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
       await waitFor(() => expect(sendButton()?.disabled).toBe(false))
       racing = true
 
@@ -185,7 +185,7 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
             epochs.screen += 1
             moves[step.to] += 1
             fireEvent.click(button)
-            const shows = step.to === 'Shelf bracket' ? screen.queryByLabelText('Message') : screen.queryByRole('button', { name: refresh })
+            const shows = step.to === 'Shelf bracket' ? screen.queryByLabelText('Ask for a change') : screen.queryByRole('button', { name: refresh })
             if (shows === null) broken.push(`${step.to} did not show its screen`)
             return
           }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
+import { extensionOf, isAgentFile, isPart, isPrintFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ComputerModelNames } from '../studio/ModelName'
 import DesignMenu, { type MenuPage } from './DesignMenu'
@@ -8,13 +8,14 @@ import ModelView from '../studio/ModelView'
 import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
 import Messages from './Messages'
+import ReplyBox, { ReplyStatus } from './ReplyBox'
 import { conversation, stepWords } from './conversation'
 import ViewerTools from './ViewerTools'
 import { standingLine, standingOf } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
-import { linkLine, useSession } from './live'
-import { canSend, type Outbox } from './outbox'
-import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture } from './remote'
+import { useSession } from './live'
+import { emptyDraft, missingReplies, PRINT_REQUEST } from './outbox'
+import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl } from './remote'
 
 /** The models a chat's next message runs with: its lead, and its helper or null for none. */
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
@@ -41,19 +42,6 @@ function shownModel(files: ModelFile[], chosen: string | null): ModelFile | unde
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** A picture the person picked, as the computer's draft route takes it. A name the computer would refuse is replaced. */
-async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('This device could not read the picture.'))
-    reader.readAsDataURL(file)
-  })
-  const ext = /\.[A-Za-z0-9]{1,5}$/.exec(file.name)?.[0] ?? '.jpg'
-  const usable = /^[^./][^/]*$/.test(file.name) && !taken.some((p) => p.name === file.name)
-  return { name: usable ? file.name : `photo-${taken.length + 1}${ext}`, data: url.slice(url.indexOf(',') + 1) }
-}
-
 /**
  * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Designs, or a file too large
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
@@ -62,12 +50,6 @@ function RemoteModelView({ url, ext, full, title, ask }: { url: string; ext: str
   useEffect(() => modelReadsStopper(), [])
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
   return <ModelView key={url} url={url} ext={ext} retry mobile={{ full, tools: (view) => <ViewerTools view={view} title={title} ask={ask} /> }} />
-}
-
-const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
-  sending: 'Sending',
-  unconfirmed: 'Sent, not confirmed yet. The app asks the computer when it is back.',
-  checking: 'Asking the computer whether it got this message',
 }
 
 /**
@@ -271,9 +253,20 @@ export default function ChatScreen({
   // The status can miss a model, such as one a person attached, so only the file list says there is none.
   const awaited = link === 'offline' ? 'Model files show when your computer is back.' : 'Loading the model files'
   const noModel = files === null ? awaited : 'No model in this chat yet.'
-  const editable = outbox.kind === 'draft'
-  const message = outbox.kind === 'loading' || outbox.kind === 'broken' ? null : outbox.message
-  const shownLink = linkLine(link, kept)
+  const replies = useSyncExternalStore(sender.subscribe, sender.replies)
+  const missing = useMemo(() => missingReplies(replies, view?.entries ?? []), [replies, view])
+  useEffect(() => {
+    if (!missing.length && outbox.kind === 'draft') sender.caughtUp(replies)
+  }, [sender, replies, missing, outbox.kind])
+  const last = view?.entries[view.entries.length - 1]
+  const print = online && !writing && view && !running && !chat.status.running && !chat.status.printFiles &&
+    !filesError && files?.some((f) => isPart(f.rel)) && !files.some((f) => isPrintFile(f.rel)) &&
+    !replies.length && emptyDraft(outbox) && !(last?.kind === 'user' && last.text === PRINT_REQUEST)
+  const send = (request?: 'print') => {
+    if (confirmed()) void sender.send(last?.id ?? -1, request)
+  }
+  const saved = link === 'offline' && outbox.kind === 'draft' && outbox.reading === 0 && kept
+  const pictures = outbox.kind === 'draft' ? outbox.message.pictures : []
 
   const screen = (
     <section className="mobile-chat" data-view={presentation}>
@@ -292,7 +285,7 @@ export default function ChatScreen({
       </header>
       <div className="mobile-standing" inert={full}>
         {line}
-        {link !== 'connected' && <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>}
+        {!online && <p className="mobile-linkline">{link === 'offline' ? 'Computer not reachable' : 'Connecting'}</p>}
       </div>
       <div className="mobile-model-pane" role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? chat.title : undefined}>
         {full && (
@@ -371,71 +364,17 @@ export default function ChatScreen({
           hidden={full}
           onError={setError}
           onChoose={openMenu}
-        />
-        {outbox.kind === 'broken' && (
-          <p className="mobile-error">
-            {outbox.detail}{' '}
-            <button type="button" className="mobile-link" onClick={sender.reload}>
-              Try again
-            </button>
-          </p>
-        )}
-        {message && (
-          <form
-            className="composer"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (confirmed()) void sender.send()
-            }}
-          >
-            {message.pictures.length > 0 && (
-              <ul className="mobile-pictures">
-                {message.pictures.map((picture, at) => (
-                  <li key={`${at}-${picture.name}`}>
-                    <img src={`data:image/${extensionOf(picture.name) === 'png' ? 'png' : 'jpeg'};base64,${picture.data}`} alt={picture.name} />
-                    {editable && (
-                      <button type="button" className="mobile-link" aria-label={`Remove ${picture.name}`} onClick={() => sender.removePicture(at)}>
-                        Remove
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <textarea ref={composer} value={message.text} rows={1} placeholder="Reply or attach a photo" aria-label="Message" disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
-            <div className="composer-bar">
-              <label className="attach" aria-disabled={!editable}>
-                Add a photo
-                <input
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  disabled={!editable}
-                  onChange={(event) => {
-                    const picked = event.target.files?.[0]
-                    event.target.value = ''
-                    if (picked !== undefined) void sender.addPicture(readPicture(picked, message.pictures))
-                  }}
-                />
-              </label>
-              <span className="spacer" />
-              <button type="submit" className="primary" disabled={!canSend(link, outbox, running) || writing}>
-                Send
-              </button>
-            </div>
-            {(OUTBOX_NOTE[outbox.kind] || outbox.kind === 'unconfirmed') && (
-              <p className="mobile-outbox">
-                {OUTBOX_NOTE[outbox.kind] && <span className="preview-note">{OUTBOX_NOTE[outbox.kind]}</span>}
-                {outbox.kind === 'unconfirmed' && (
-                  <button type="button" className="mobile-link" onClick={sender.settle}>
-                    Check again
-                  </button>
-                )}
-              </p>
-            )}
-            {'refused' in outbox && outbox.refused && <p className="mobile-error">{outbox.refused}</p>}
-          </form>
-        )}
+          notice={`${missing.length}:${pictures.length}:${saved}:${!!print}:${outbox.kind}`}
+        >
+          <ReplyStatus
+            replies={missing}
+            outbox={outbox}
+            saved={saved}
+            remove={(index) => sender.removePicture(index)}
+            print={print ? () => send('print') : undefined}
+          />
+        </Messages>
+        <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />
       </div>
       {menu && (
         <DesignMenu start={menu} chat={chat} models={modelsError ? [] : models ?? []} loading={!models && !modelsError} online={online} error={modelsError}

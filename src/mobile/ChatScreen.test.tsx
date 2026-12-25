@@ -117,11 +117,11 @@ describe('ChatScreen', () => {
         <ChatScreen chat={{ ...chat, status: { ...chat.status, running: true } }} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
       </SessionContext.Provider>,
     )
-    await screen.findByRole('button', { name: 'Send' })
+    await screen.findByRole('button', { name: 'Send reply' })
     expect(screen.getByText('Was working when last seen')).toBeTruthy()
     expect(screen.queryByText(/^Working|The work goes on/)).toBeNull()
     // Send still waits for the turn the sender last heard of.
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('lets Send go once a read of the chat says the turn ended, even when it has the seq of the running news', async () => {
@@ -134,8 +134,8 @@ describe('ChatScreen', () => {
       </SessionContext.Provider>,
     )
     await screen.findAllByRole('button', { name: 'See the steps' })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ask for a change' }), { target: { value: 'Make it thicker' } })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement).disabled).toBe(false))
   })
 
   it('brings a reply that came behind the model into view on the way back, and keeps the place when nothing came', async () => {
@@ -231,10 +231,10 @@ describe('ChatScreen', () => {
       </SessionContext.Provider>
     )
     const { rerender } = render(screenWith(true))
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
-    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Ask for a change' }), { target: { value: 'Make it thicker' } })
+    expect(screen.getByRole('button', { name: 'Send reply' }).hasAttribute('disabled')).toBe(true)
 
     rerender(screenWith(false))
-    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Send reply' }).hasAttribute('disabled')).toBe(false)
   })
 })

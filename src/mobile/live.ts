@@ -19,16 +19,6 @@ export function deviceName(): string {
   return /iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : 'iPhone'
 }
 
-/**
- * The line under the chat title that says whether the computer can be reached, and what that means for the draft.
- * `saved` is whether this device's file holds the draft as it reads now.
- */
-export function linkLine(link: Link, saved: boolean): { tone: 'ok' | 'off' | 'wait'; text: string } {
-  if (link === 'connected') return { tone: 'ok', text: 'Connected' }
-  if (link === 'connecting') return { tone: 'wait', text: 'Connecting' }
-  return { tone: 'off', text: saved ? `Computer not reachable. Draft saved on this ${deviceName()}` : 'Computer not reachable' }
-}
-
 export type ChatListener = (change: ChatView) => void
 
 /** The paired computer as a chat screen uses it. The paired screen provides it from `PairedComputer` (`paired.ts`). */

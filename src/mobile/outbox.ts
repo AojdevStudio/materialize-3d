@@ -1,3 +1,4 @@
+import type { ChatEntry } from '../../sidecar/src/protocol'
 import { deviceDrafts, Refused, saveDraft, sendDraft, settleSend, type Picture } from './remote'
 
 /** The link to the paired computer, as the event stream shows it. */
@@ -29,6 +30,33 @@ export type Outbox =
   | { kind: 'unconfirmed'; message: Message; rev: number; refused: string | null }
   | { kind: 'checking'; message: Message; rev: number; refused: string | null }
 
+export const PRINT_REQUEST = 'Make the print file.'
+
+export const emptyDraft = (box: Outbox) =>
+  box.kind === 'draft' && box.reading === 0 && box.message.text === '' && !box.message.pictures.length
+
+/** A bubble kept until the transcript catches up. Never retain photo bytes for a sent reply. */
+export type LocalReply = { after: number; text: string; photos: string[]; rev: number | null }
+
+const bubble = (message: Message, after: number, rev: number | null): LocalReply =>
+  ({ after, text: message.text, photos: message.pictures.map((picture) => picture.name), rev })
+
+/** Chat entries lack a send id. Match each new user entry once, after the history visible at the tap.
+ * A photo can be renamed or listed as a file. Its folder still names the exact revision. */
+export function missingReplies(replies: LocalReply[], entries: ChatEntry[]) {
+  const unmatched = replies.slice()
+  for (const entry of entries) {
+    if (!unmatched.length) break
+    if (entry.kind !== 'user') continue
+    const files = [...entry.images, ...entry.files]
+    const index = unmatched.findIndex(({ after, text, photos, rev }) =>
+      rev !== null && entry.id > after && entry.text === text && files.length === photos.length &&
+      files.every((file) => file.startsWith(`refs/draft-${rev}/`) || photos.includes(file)))
+    if (index >= 0) unmatched.splice(index, 1)
+  }
+  return unmatched
+}
+
 const EMPTY: Message = { text: '', pictures: [] }
 
 const draft = (message: Message, refused: string | null = null): Outbox => ({ kind: 'draft', message, refused, reading: 0 })
@@ -54,6 +82,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
  */
 export class Sender {
   #outbox: Outbox = { kind: 'loading' }
+  #replies: LocalReply[] = []
   #link: Link
   #saving: ReturnType<typeof setTimeout> | undefined
   /** The device file's writes go out one at a time, in order, so an older draft never lands after a newer one. */
@@ -102,6 +131,7 @@ export class Sender {
       (saved) => {
         const message = saved === null ? EMPTY : { text: saved.text, pictures: saved.pictures }
         this.#written = message
+        if (saved?.sent) this.#replies = [bubble(message, -1, saved.sent.rev)]
         this.#set(saved?.sent ? { kind: 'unconfirmed', message, rev: saved.sent.rev, refused: null } : draft(message))
         void this.settle()
       },
@@ -122,6 +152,14 @@ export class Sender {
   }
 
   outbox = () => this.#outbox
+  replies = () => this.#replies
+
+  /** A send answer and its chat event can arrive in either order. Keep the bubbles through both. */
+  caughtUp(replies: LocalReply[]) {
+    if (this.#replies !== replies || !replies.length || this.#outbox.kind !== 'draft') return
+    this.#replies = []
+    this.#tell()
+  }
 
   /** Whether this device's file holds the message as it reads now, with words or a picture in it. An edit makes it false until its write lands. */
   saved = () => {
@@ -265,13 +303,24 @@ export class Sender {
    * Sends the draft. The computer saves it as a new revision, and the device saves that revision before the send goes,
    * so a send whose answer is lost, even across a relaunch, is settled by its revision and never sent as a second job.
    */
-  async send() {
-    const outbox = this.#outbox
+  async send(after: number, request?: 'print') {
+    let outbox = this.#outbox
+    if (request === 'print') {
+      if (!emptyDraft(outbox) || this.#replies.length) return
+      outbox = draft({ text: PRINT_REQUEST, pictures: [] })
+    }
     if (!canSend(this.#link, outbox, this.#running) || outbox.kind !== 'draft') return
     const { message } = outbox
     clearTimeout(this.#saving)
+    this.#replies = [...this.#replies, bubble(message, after, null)]
     this.#set({ kind: 'sending', message })
     await this.#order(() => this.#sendNow(message))
+  }
+
+  #restore(message: Message, refused: string | null) {
+    this.#replies = this.#replies.slice(0, -1)
+    this.#set(draft(message, refused))
+    this.flush()
   }
 
   async #sendNow(message: Message) {
@@ -285,17 +334,18 @@ export class Sender {
       await this.#gate
     } catch (err) {
       // No send went out, so the draft stays as it was.
-      this.#set(draft(message, errorText(err)))
-      this.flush()
+      this.#restore(message, errorText(err))
       return
     }
     try {
+      const reply = this.#replies[this.#replies.length - 1]
+      this.#replies = [...this.#replies.slice(0, -1), { ...reply, rev }]
+      this.#tell()
       await sendDraft(this.#chat, this.project, rev)
     } catch (err) {
       if (err instanceof Refused) {
         // Refused before it committed, so this revision never goes out, and the next send saves the draft again.
-        this.#set(draft(message, errorText(err)))
-        this.flush()
+        this.#restore(message, errorText(err))
         return
       }
       this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err) })
@@ -330,7 +380,6 @@ export class Sender {
     }
     if (accepted) return this.#done()
     // The computer retired the revision, so the draft comes back, and the next send saves it as a new one.
-    this.#set(draft(message, refused))
-    this.flush()
+    this.#restore(message, refused)
   }
 }

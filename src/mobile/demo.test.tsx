@@ -76,8 +76,8 @@ describe('the demo', () => {
     // A chat, its model, and a send that the sample computer answers.
     await screen.findByText('The bracket is ready. Open the model to turn it around.')
     await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;base64,.*#\/bracket\.stl$/))
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-    const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+    fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+    const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
     await waitFor(() => expect(send().disabled).toBe(false))
     fireEvent.click(send())
     await screen.findByText(DEMO_REPLY)

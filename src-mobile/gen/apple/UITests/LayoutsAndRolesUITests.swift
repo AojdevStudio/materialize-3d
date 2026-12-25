@@ -189,9 +189,8 @@ final class LayoutsAndRolesUITests: XCTestCase {
         tap("Save")
 
         if !iPad {
-            // A phone on its side leaves the role menu little room above the composer, and a draft picture makes the
-            // composer taller still. The menu's first choice must stay on screen, with the rest a scroll away.
-            pickNewestPicture(from: web.descendants(matching: .any)["Add a photo"].firstMatch)
+            // The choice sheet must still open at the top with a photo in the draft on a sideways phone.
+            pickNewestPicture(from: web.buttons["Add photo"])
             let removePicture = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove ")).firstMatch
             XCTAssertTrue(removePicture.waitForExistence(timeout: 20), "the draft holds the picture")
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -223,7 +222,7 @@ final class LayoutsAndRolesUITests: XCTestCase {
         let message = web.textViews.firstMatch
         message.tap()
         message.typeText("ask: Draw it as an HTML page.")
-        tap("Send")
+        tap("Send reply")
         sleep(8)
         // Opening the chat again reads it as the computer saved it.
         tap("Designs")

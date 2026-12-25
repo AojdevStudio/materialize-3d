@@ -617,7 +617,7 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await fold(page, duo.openOnSide)
   await tapInPlace(page, closeModel(page))
   await expect(viewModel(page)).toBeFocused()
-  const message = page.getByRole('textbox', { name: 'Message' })
+  const message = page.getByRole('textbox', { name: 'Ask for a change' })
   await message.fill('Make the arm 5 mm thicker')
   for (const size of [duo.closedOnSide, duo.closedOnOtherSide, duo.closed, duo.open, duo.openOnSide, duo.closed]) {
     await fold(page, size)
@@ -667,7 +667,7 @@ test('turning a closed Duo from one side to the other moves the controls with th
         return Math.abs(back.x + back.width / 2 - camera)
       }, { message: size.name })
       .toBeLessThan(2)
-    expect(await onScreen(page.getByRole('button', { name: 'Send' })), size.name).toMatchObject(onScreenNow)
+    expect(await onScreen(page.getByRole('button', { name: 'Send reply' })), size.name).toMatchObject(onScreenNow)
   }
 })
 
@@ -817,10 +817,10 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await tapInPlace(page, first)
     await expect(closeModel(page)).toBeFocused()
     await expect(page.getByText('is too large to show on this device')).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Message' })).toBeHidden()
+    await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeHidden()
     await tapInPlace(page, closeModel(page))
     await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeVisible()
     await expect(viewModel(page)).toBeFocused()
     const back = page.getByRole('button', { name: 'Library' })
     expect(await onScreen(back)).toMatchObject(onScreenNow)
@@ -1076,7 +1076,7 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
     await keyboard(page, height, offset)
     if (!size.tablet || size === duo.open) await expect(model).toBeHidden()
     else expect(await onScreen(model)).toMatchObject(onScreenNow)
-    for (const target of [page.getByRole('textbox', { name: 'Message' }), page.getByRole('button', { name: 'Send' })]) {
+    for (const target of [page.getByRole('textbox', { name: 'Ask for a change' }), page.getByRole('button', { name: 'Send reply' })]) {
       const box = (await target.boundingBox())!
       expect(box.y, size.name).toBeGreaterThanOrEqual(offset)
       expect(box.y + box.height, size.name).toBeLessThanOrEqual(offset + height)
@@ -1088,7 +1088,7 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
   expect(await canvas!.evaluate((node) => node.isConnected)).toBe(true)
   expect(await downloads(page)).toHaveLength(1)
   await expect(page.getByRole('button', { name: 'Design menu' })).toBeVisible()
-  const box = (await page.getByRole('button', { name: 'Send' }).boundingBox())!
+  const box = (await page.getByRole('button', { name: 'Send reply' }).boundingBox())!
   expect(box.y).toBeGreaterThan(cutoutOnSide.height / 2)
 })
 
@@ -1137,7 +1137,7 @@ for (const size of sizes) {
     await expect(page.getByText('Connected', { exact: true })).toHaveCount(0)
     await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
-    expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)
+    expect(await onScreen(page.getByRole('button', { name: 'Send reply' }))).toMatchObject(onScreenNow)
     await expect(page.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
     await shot('3-demo-chat-and-model')
     const messages = page.getByTestId('messages')
@@ -1513,9 +1513,9 @@ test('the design keeps its standing alongside the offline draft status, with a s
   await expect(design.getByText('No model in this chat yet.')).toBeVisible()
   expect((await design.locator('.mobile-model-pane').boundingBox())!.height).toBeLessThan(120)
   await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
-  await expect(design.getByText('Computer not reachable. Draft saved on this iPhone')).toBeVisible()
+  await expect(design.getByText('Reply saved on this iPhone')).toBeVisible()
   expect(await onScreen(design.getByText('Was working when last seen'))).toMatchObject(onScreenNow)
-  expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)
+  expect(await onScreen(page.getByRole('button', { name: 'Send reply' }))).toMatchObject(onScreenNow)
 })
 
 test('the preview retries a failed model without leaving the transcript', async ({ page }) => {
@@ -1672,7 +1672,7 @@ for (const size of [...sizes, cutoutOnSide]) {
       expect(await onScreen(closeModel(page))).toMatchObject(onScreenNow)
     }
     await tapInPlace(page, tools.getByRole('button', { name: 'Ask for a change' }))
-    await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeFocused()
   })
 }
 
@@ -1738,10 +1738,10 @@ for (const sending of [false, true]) {
     await open(page, phone, { files: [plate], draftFails: !sending, sending })
     await openRow(page, chats[0].title)
     if (sending) {
-      const send = page.getByRole('button', { name: 'Send' })
+      const send = page.getByRole('button', { name: 'Send reply' })
       await expect(send).toBeEnabled()
       await tapInPlace(page, send)
-      await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled()
+      await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeDisabled()
     } else {
       await expect(page.getByText(/Could not read the draft/)).toBeVisible()
     }
@@ -1764,3 +1764,47 @@ test('a glTF has the same angles and zoom without a print size or grid measureme
   await expect(dialog.getByText('Drag to turn. Pinch to zoom.', { exact: true })).toBeVisible()
   await expect(dialog.getByText(/mm/)).toHaveCount(0)
 })
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: photos, print requests and delivery stay in reach`, async ({ page }) => {
+    await open(page, size, { chats: made, files: [plate], sending: true })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const check = async (target: Locator) => {
+      await expect(target).toBeVisible()
+      expect(await onScreen(target)).toMatchObject(onScreenNow)
+      const box = (await target.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+      expect(box.x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+    }
+    await check(button('Add another'))
+    await check(button('Remove photo'))
+    await check(button('Send reply'))
+    await page.screenshot({ path: test.info().outputPath('photo.png') })
+    await tapInPlace(page, button('Remove photo'))
+    await check(button('Add photo'))
+    const print = button('Make the print file')
+    await check(print)
+    await page.screenshot({ path: test.info().outputPath('print.png') })
+    await tapInPlace(page, print)
+    const messages = page.getByTestId('messages')
+    await expect.poll(() => onScreen(messages.getByText('Sending to your Mac'))).toMatchObject(onScreenNow)
+    expect(await onScreen(messages.getByText('Make the print file.'))).toMatchObject(onScreenNow)
+    await page.screenshot({ path: test.info().outputPath('sending.png') })
+
+    await page.goto('about:blank')
+    await open(page, size, { files: [plate], draft: { ...noPhoto, text: 'Round the edge', sent: { rev: 2 } } })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    await expect(page.getByText('Did your reply arrive?')).toBeVisible()
+    await expect(button('Check delivery')).toBeEnabled()
+    await check(button('Check delivery'))
+    await check(viewModel(page))
+    await expect.poll(() => onScreen(messages.getByText('Round the edge'))).toMatchObject(onScreenNow)
+    await expect(page.getByRole('textbox')).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('delivery.png') })
+  })
+}

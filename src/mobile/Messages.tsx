@@ -117,15 +117,17 @@ interface MessageProps {
   online: boolean
   waiting: Waiting | null
   hidden: boolean
+  children: ReactNode
+  notice: string
   onChoose: Choose
   onError: OnError
 }
 
-export default function Messages({ title, standing, items, turns, running, online, waiting, hidden, onChoose, onError }: MessageProps) {
+export default function Messages({ title, standing, items, turns, running, online, waiting, hidden, onChoose, onError, children, notice }: MessageProps) {
   /** The place of the turn whose Steps are open. Turns only come after it, since the chat is read whole first. */
   const [open, setOpen] = useState<number | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
-  const { list, end } = useChatScroll(items, running, { hidden, keepPlace: true, readingSteps: open !== null, notice: waiting?.kind })
+  const { list, end } = useChatScroll(items, running, { hidden, keepPlace: true, readingSteps: open !== null, notice: `${waiting?.kind}:${notice}` })
   useEffect(() => {
     if (open !== null) return () => opener.current?.focus({ preventScroll: true })
   }, [open])
@@ -168,6 +170,7 @@ export default function Messages({ title, standing, items, turns, running, onlin
           )
         })}
         {running && online && !waiting && <p className="chat-working">You can write while your Mac works, or close the app. The work goes on.</p>}
+        {children}
         <div ref={end} />
       </div>
       {open !== null && (
