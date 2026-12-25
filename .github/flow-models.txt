@@ -102,3 +102,9 @@ Model: src/studio/flow/SlicerLook.tla
 Passes: src/studio/flow/SlicerLookHolds.cfg
 Fails: src/studio/flow/SlicerLookOwnAnswer.cfg
 Fails: src/studio/flow/SlicerLookStaleAnswer.cfg
+
+# The model above a design's chat on the phone: a retry, another file, and a download that ends late (src/mobile/ChatScreen.tsx, src/studio/ModelView.tsx).
+Model: src/mobile/flow/ModelPreview.tla
+Passes: src/mobile/flow/ModelPreviewHolds.cfg
+Fails: src/mobile/flow/ModelPreviewLate.cfg
+Fails: src/mobile/flow/ModelPreviewAnyFile.cfg

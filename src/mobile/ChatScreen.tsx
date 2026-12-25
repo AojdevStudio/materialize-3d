@@ -206,9 +206,9 @@ export default function ChatScreen({
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
     : undefined
   const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || requested === url)
-  const hasModel = chat.status.parts > 0 || chat.status.printFiles > 0
-  const waiting = link === 'offline' ? 'The model shows when your computer is back.' : 'Loading the model'
-  const noModel = files === null && hasModel ? waiting : 'No model in this chat yet.'
+  // The status can miss a model, such as one a person attached, so only the file list says there is none.
+  const awaited = link === 'offline' ? 'Model files show when your computer is back.' : 'Loading the model files'
+  const noModel = files === null ? awaited : 'No model in this chat yet.'
   const editable = outbox.kind === 'draft'
   const message = outbox.kind === 'loading' || outbox.kind === 'broken' ? null : outbox.message
   const shownLink = linkLine(link, kept)

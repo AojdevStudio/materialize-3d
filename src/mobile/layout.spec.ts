@@ -545,13 +545,14 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   const before = await angle()
   const touch = await page.context().newCDPSession(page)
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  for (let step = 1; step <= 5; step += 1) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 13 * step, y }] })
+  // The finger rests before it lifts. Chrome takes the next tap after a fling as the one that stops it.
+  await page.waitForTimeout(150)
   await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 65, y }] })
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await touch.detach()
   const turned = await angle()
   expect(turned.equals(before)).toBe(false)
-  // A slow runner can drop a tap that lands while the page still draws the turn.
-  await page.evaluate(() => new Promise((idle) => requestAnimationFrame(() => setTimeout(idle, 100))))
   await tapInPlace(page, viewModel(page))
   await expect(closeModel(page)).toBeFocused()
 
@@ -586,7 +587,8 @@ for (const spacing of [0, 1]) test(`a fold keeps a reader at the newest line, or
   await tapInPlace(page, viewModel(page))
   await page.keyboard.press('Escape')
   await expect(viewModel(page)).toBeFocused()
-  expect(await onScreen(read)).toMatchObject(onScreenNow)
+  // The chat puts its place back in the frame after the focus.
+  await expect.poll(() => onScreen(read)).toMatchObject(onScreenNow)
   for (const size of [duo.openOnSide, duo.closed]) {
     await fold(page, size)
     await expect.poll(() => onScreen(read), { message: size.name }).toMatchObject(onScreenNow)
@@ -1477,11 +1479,13 @@ for (const size of [...sizes, cutoutOnSide]) {
   })
 }
 
-test('a design with a model never says it has none while its files are not known', async ({ page }) => {
-  await open(page, phone, { chats: made, filesWait: true })
-  await openChat(page)
-  await expect(page.getByText('Loading the model', { exact: true })).toBeVisible()
-  await expect(page.getByText('No model in this chat yet.')).toHaveCount(0)
-  await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
-  await expect(page.getByText('The model shows when your computer is back.')).toBeVisible()
-})
+for (const [what, list] of [['a design with a model', made], ['a design with only a photo or a stale status', chats]] as const) {
+  test(`${what} never says it has no model while its files are not known`, async ({ page }) => {
+    await open(page, phone, { chats: list, filesWait: true })
+    await openChat(page)
+    await expect(page.getByText('Loading the model files', { exact: true })).toBeVisible()
+    await expect(page.getByText('No model in this chat yet.')).toHaveCount(0)
+    await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
+    await expect(page.getByText('Model files show when your computer is back.')).toBeVisible()
+  })
+}
