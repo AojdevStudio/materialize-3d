@@ -27,7 +27,8 @@ CONSTANTS
 
 Mutants == {"none", "token-once", "made-unrecorded", "message-again",
             "stop-unnamed", "stop-unsaved", "stop-twice", "stop-forgotten",
-            "retry-unnamed", "retry-split", "words-twice"}
+            "retry-unnamed", "retry-split", "words-twice",
+            "any-turn-counts"}
 ASSUME Mutant \in Mutants /\ Paired \subseteq Phones
 
 Mac == "mac"    \* the computer's own window, which needs no pairing
@@ -42,6 +43,7 @@ VARIABLES
   up,         \* the sidecar runs and takes requests
   recorded,   \* the store knows which project the draft made
   message,    \* the draft's message is in its chat
+  taken,      \* the person at the computer edited or sent a cut-off start's words
   work,       \* the id of the newest work, 0 before the first
   phase,      \* that work: "none", "running", "failed", or "ended"
   stopping,   \* the work a saved stop still has to end, or 0
@@ -51,10 +53,12 @@ VARIABLES
   jobs,       \* times the draft's message started work
   reruns,     \* work -> times a retry that named it ran it again
   intruded,   \* a phone that was not paired saved a change
-  overreach   \* a stop or a retry acted on work it did not name
+  overreach,  \* a stop or a retry acted on work it did not name
+  misled      \* a start was answered yes with its words still unsent
 
 vars == <<paired, req, asks, restarts, up, recorded, message, work, phase,
-          stopping, recover, designs, jobs, reruns, intruded, overreach>>
+          stopping, recover, taken, designs, jobs, reruns, intruded, overreach,
+          misled>>
 
 Free == [kind |-> "none", who |-> Mac, work |-> 0, at |-> "free"]
 
@@ -75,6 +79,8 @@ Init ==
   /\ reruns = [w \in 1..MaxWork |-> 0]
   /\ intruded = FALSE
   /\ overreach = FALSE
+  /\ taken = FALSE
+  /\ misled = FALSE
 
 ----------------------------------------------------------------------------
 Known(who) == who = Mac \/ who \in paired
@@ -127,18 +133,25 @@ RecordDesign(r) ==
   /\ UNCHANGED <<paired, req, asks, restarts, up, message, work, phase,
                  stopping, designs, jobs, reruns, intruded, overreach>>
 
-(* Start, second commit: the message and its work. A cut-off start leaves   *)
-(* its words at the computer, and a turn there means the person sent them.  *)
+(* Start, second commit: the message and its work. A cut-off start leaves  *)
+(* its words at the computer. A repeat is answered yes once they are in    *)
+(* the chat or the person there took them over, waits its turn while other *)
+(* work runs, and otherwise sends them.                                    *)
 SendMessage(r) ==
   /\ up /\ req[r].at = "made" /\ recorded
-  /\ IF \/ ~Allowed(req[r].who)
-        \/ (message /\ Mutant /= "message-again")
-        \/ (work > 0 /\ Mutant \notin {"message-again", "words-twice"})
-     THEN Refuse(r)
+  /\ IF ~Allowed(req[r].who) THEN Refuse(r) /\ UNCHANGED misled
+     ELSE IF \/ (message /\ Mutant /= "message-again")
+             \/ (taken /\ Mutant /= "words-twice")
+             \/ (work > 0 /\ Mutant = "any-turn-counts")
+     THEN Refuse(r) /\ misled' = (misled \/ ~(message \/ taken))
+     ELSE IF phase = "running" \/ stopping /= 0 THEN Refuse(r) /\ UNCHANGED misled
      ELSE
+       /\ work < MaxWork
        /\ message' = TRUE
        /\ jobs' = jobs + 1
-       /\ IF work = 0 THEN work' = 1 /\ phase' = "running" ELSE UNCHANGED <<work, phase>>
+       /\ work' = work + 1
+       /\ phase' = "running"
+       /\ UNCHANGED misled
        /\ Saves(req[r].who)
        /\ Done(r)
        /\ UNCHANGED <<paired, asks, restarts, up, recorded, stopping, designs,
@@ -227,15 +240,18 @@ WorkEnds ==
                  stopping, designs, jobs, reruns, intruded, overreach>>
 
 SendWordsHere ==
-  /\ up /\ recorded /\ ~message /\ work = 0
-  /\ work' = 1
+  /\ up /\ recorded /\ ~message /\ ~taken
+  /\ phase /= "running" /\ stopping = 0 /\ work < MaxWork
+  /\ taken' = TRUE
+  /\ work' = work + 1
   /\ phase' = "running"
   /\ jobs' = jobs + 1
   /\ UNCHANGED <<paired, req, asks, restarts, up, recorded, message, stopping,
                  designs, reruns, intruded, overreach>>
 
+(* Any other message in the design, also before the draft's own went out.  *)
 NextMessage ==
-  /\ up /\ work > 0 /\ phase \in {"failed", "ended"} /\ stopping = 0 /\ work < MaxWork
+  /\ up /\ recorded /\ phase /= "running" /\ stopping = 0 /\ work < MaxWork
   /\ work' = work + 1
   /\ phase' = "running"
   /\ UNCHANGED <<paired, req, asks, restarts, up, recorded, message, stopping,
@@ -263,7 +279,8 @@ Boot ==
   /\ up' = TRUE
   /\ recover' = IF stopping /= 0 /\ Mutant /= "stop-forgotten" THEN "abort" ELSE "none"
   /\ UNCHANGED <<paired, req, asks, restarts, recorded, message, work, phase,
-                 stopping, designs, jobs, reruns, intruded, overreach>>
+                 stopping, taken, designs, jobs, reruns, intruded, overreach,
+                 misled>>
 
 FinishStop ==
   /\ up
@@ -278,19 +295,25 @@ FinishStop ==
         /\ recover' = "none"
         /\ UNCHANGED <<phase, overreach>>
   /\ UNCHANGED <<paired, req, asks, restarts, up, recorded, message, work,
-                 designs, jobs, reruns, intruded>>
+                 taken, designs, jobs, reruns, intruded, misled>>
 
 Step(r) ==
-  /\ \/ ReadToken(r) \/ MakeDesign(r) \/ RecordDesign(r) \/ SendMessage(r)
-     \/ SaveStop(r) \/ Abort(r) \/ ClearStop(r) \/ JoinedStop(r)
-     \/ Retry(r) \/ NumberRerun(r) \/ Mark(r)
-  /\ UNCHANGED recover
+  /\ \/ SendMessage(r)
+     \/ /\ \/ ReadToken(r) \/ MakeDesign(r) \/ RecordDesign(r)
+           \/ SaveStop(r) \/ Abort(r) \/ ClearStop(r) \/ JoinedStop(r)
+           \/ Retry(r) \/ NumberRerun(r) \/ Mark(r)
+        /\ UNCHANGED misled
+  /\ UNCHANGED <<recover, taken>>
 
 Next ==
-  \/ \E r \in Reqs : Step(r) \/ (Ask(r) /\ UNCHANGED recover)
-  \/ (WorkEnds \/ SendWordsHere \/ NextMessage) /\ UNCHANGED recover
-  \/ Crash \/ Boot \/ FinishStop
-  \/ \E p \in Phones : Forget(p) /\ UNCHANGED recover
+  \/ \E r \in Reqs : Step(r)
+  \/ /\ \/ \E r \in Reqs : Ask(r)
+        \/ \E p \in Phones : Forget(p)
+        \/ WorkEnds \/ NextMessage
+     /\ UNCHANGED <<recover, taken, misled>>
+  \/ SendWordsHere /\ UNCHANGED <<recover, misled>>
+  \/ Crash /\ UNCHANGED <<taken, misled>>
+  \/ Boot \/ FinishStop
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Boot) /\ WF_vars(FinishStop) /\ \A r \in Reqs : WF_vars(Step(r))
 
@@ -301,6 +324,10 @@ OnlyPairedPhonesChange == ~intruded
 
 (* One draft makes at most one design and starts at most one job.          *)
 OneDraftOneDesign == designs <= 1 /\ jobs <= 1
+
+(* A start is answered yes only once its words are in the chat, or the     *)
+(* person at the computer took them over.                                  *)
+YesMeansSent == ~misled
 
 (* A late stop or retry never touches newer work.                          *)
 OnlyTheWorkSeen == ~overreach

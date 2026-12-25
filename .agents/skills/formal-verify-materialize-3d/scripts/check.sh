@@ -16,6 +16,7 @@ update-wakes            UpdateRestart UpdateRestartBuildsStop  PROPERTY  UpdateG
 update-not-starved      UpdateRestart UpdateRestart            PROPERTY  UpdateGoesAhead         fails
 phone-paired-only       PhoneRequests PhoneRequests            INVARIANT OnlyPairedPhonesChange  holds
 draft-one-design        PhoneRequests PhoneRequests            INVARIANT OneDraftOneDesign       holds
+yes-means-sent          PhoneRequests PhoneRequests            INVARIANT YesMeansSent            holds
 late-tap-harmless       PhoneRequests PhoneRequests            INVARIANT OnlyTheWorkSeen         holds
 retry-runs-once         PhoneRequests PhoneRequests            INVARIANT OneRetryOneRun          holds
 saved-stop-ends         PhoneRequests PhoneRequestsStop        PROPERTY  SavedStopEnds           holds
@@ -34,6 +35,7 @@ token-once     phone-paired-only
 made-unrecorded draft-one-design
 message-again  draft-one-design
 words-twice    draft-one-design
+any-turn-counts yes-means-sent
 stop-unnamed   late-tap-harmless
 stop-unsaved   late-tap-harmless
 stop-twice     late-tap-harmless

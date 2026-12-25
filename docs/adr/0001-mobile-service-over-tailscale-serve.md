@@ -55,7 +55,7 @@ These seven came later, so `requests` names each one:
 | Route | Body | Answer |
 |---|---|---|
 | `PUT /api/v1/new/draft` | `{ text, pictures: [{ name, data }] }` | `{ rev }`. This device's unsent start of a design. |
-| `POST /api/v1/new/send` | `{ rev }` | `{ project }`. Makes the design and starts its work, with the computer's default models and engine. The same `rev` again answers the same design, also after a restart. `409` when `rev` is not this device's saved draft, and `422` when the engine cannot run. A start that was cut off leaves its message as the design's unsent draft at the computer. If the person sends that first, the same `rev` answers the design and adds nothing. |
+| `POST /api/v1/new/send` | `{ rev }` | `{ project }`. Makes the design and starts its work, with the computer's default models and engine. The same `rev` again answers the same design, also after a restart. `409` when `rev` is not this device's saved draft, and `422` when the engine cannot run. A start that was cut off leaves its message as the design's unsent draft at the computer. While that draft is unsent, the same `rev` sends it, and answers `423` while the agent works on another message there. Once the person at the computer edits or sends it, the same `rev` answers the design and adds nothing. |
 | `POST /api/v1/chats/<project>/stop` | `{ work }` | `{ stopped: true }` once that piece of work, and no other, has ended. `409` when it is not the work that runs. |
 | `POST /api/v1/chats/<project>/retry` | `{ work }` | `{ retried: true }` when it runs that failed work again. `{ retried: false }` when an earlier retry already did, also after a restart. `409` when it is not the work that waits, and `422` when its lead was retired. |
 | `PUT /api/v1/chats/<project>/printed` | `{ printed }` | `{ printed }`. Sets or clears the printed mark. It is a label, and no printer hears of it. |
@@ -68,7 +68,7 @@ A phone on a bad link asks again, and a tap can land long after the screen it wa
 
 - **Work id.** Each run of a turn has its own id, saved in the commit that starts it. A chat shows it as `work`. Stop and Retry name it, so a late one finds another id and does nothing. A retried run gets a new id, so asking again runs nothing.
 - **A stop is saved first.** One commit checks the work and saves the stop. Until its abort is done, no new work starts in that chat, so the abort can only end the work that stop named. A restart carries out a saved stop before anything else runs.
-- **Pairing is checked again in the commit.** The token is read when a request arrives, and the device's pairing again inside each commit the request makes. A device forgotten in between changes nothing more and gets a 401. Work a commit already started goes on. A device forgotten between the two commits of a start leaves a design at the computer with its message unsent.
+- **Pairing is checked again in the commit.** The token is read when a request arrives, and the device's pairing again inside each commit the request makes. A device forgotten in between changes nothing more and gets a 401. Work a commit already started goes on. A device forgotten between the two commits of a start leaves a design at the computer with its message unsent, and the open window shows both at once. That message goes to the window alone, in a `draft` event no device hears.
 
 `PhoneRequests.tla`, in the `formal-verify-materialize-3d` skill, checks these rules in every order of steps within its bounds.
 

@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/event', async () => (await import('./sidecarMock')).tau
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: () => Promise.resolve() }))
 vi.mock('@tauri-apps/api/webview', async () => (await import('./sidecarMock')).tauriWebview())
 
-import type { AppState, Project } from '../../sidecar/src/protocol'
+import type { AppState, ChatView, Project } from '../../sidecar/src/protocol'
 import type { ProjectFile } from './api'
 import { draftRevs, emit, held, invokeMock, listeners, LOST, made, mockSidecar, models, projectA, projectB, resetSidecar, settings, sidecarCalls, view } from './sidecarMock'
 import StudioApp from './StudioApp'
@@ -381,6 +381,29 @@ describe('StudioApp', () => {
     expect(within(done).getByText('Project B')).toBeTruthy()
     expect(screen.queryByTestId('group-ready')).toBeNull()
     expect(within(done).queryByRole('button', { name: 'Project B menu' })).toBeNull()
+  })
+
+  it("shows a phone's cut-off start with its unsent words, keeps an edit made here, and clears words that went out", async () => {
+    mockSidecar({}, [projectA])
+    render(<StudioApp />)
+    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    await sidebar.findByText(projectA.title)
+    const cutOff = (id: string, title: string) => {
+      emit({ type: 'project', project: { ...projectB, id, title } })
+      emit({ type: 'draft', project: id, draft: { text: title, attachments: [], rev: 7 } })
+    }
+    const wentOut = (id: string) => emit({ type: 'chat', ...view(id, { turn: { requestId: 'draft-7' } as ChatView['turn'] }) })
+    cutOff('2026-12-25-hook', 'A hook')
+    fireEvent.click(await sidebar.findByText('A hook'))
+    await waitFor(() => expect(prompt().value).toBe('A hook'))
+    wentOut('2026-12-25-hook')
+    await waitFor(() => expect(prompt().value).toBe(''))
+    cutOff('2026-12-25-tray', 'A tray')
+    fireEvent.click(await sidebar.findByText('A tray'))
+    await waitFor(() => expect(prompt().value).toBe('A tray'))
+    type('A deeper tray')
+    wentOut('2026-12-25-tray')
+    await waitFor(() => expect(prompt().value).toBe('A deeper tray'))
   })
 
   it('moves the row back when a phone clears a printed mark made here', async () => {

@@ -412,6 +412,25 @@ export class Store {
     return (await this.harness.snapshot(ProjectsDoc, this.root.id, context))?.madeFor[rev] !== undefined
   }
 
+  /** Whether the draft saved as `rev` is still unsent under `key`. */
+  async unsentIn(tx: Tx, key: string, rev: number): Promise<boolean> {
+    return holds((await tx.doc(DraftsDoc, this.root.id)).drafts[key], rev)
+  }
+
+  /** The projects paired devices' cut-off starts made, each with the message that never went out. */
+  async cutOff(): Promise<{ project: Project; draft: SavedDraft }[]> {
+    return this.harness.commit(async (tx) => {
+      const { projects, madeFor } = await tx.doc(ProjectsDoc, this.root.id)
+      const { drafts } = await tx.doc(DraftsDoc, this.root.id)
+      const left = Object.entries(madeFor).flatMap(([rev, made]) => {
+        const project = projects.find((p) => p.id === made.project)
+        const draft = drafts[made.project]
+        return made.device !== undefined && project !== undefined && holds(draft, Number(rev)) ? [{ project, draft }] : []
+      })
+      return JSON.parse(JSON.stringify(left))
+    }, context)
+  }
+
   /** A copy of the draft saved as `rev` under `key`, a project id or a device's key, while no newer save took its place. */
   async draftIn(tx: Tx, key: string, rev: number): Promise<SavedDraft> {
     const draft = (await tx.doc(DraftsDoc, this.root.id)).drafts[key]

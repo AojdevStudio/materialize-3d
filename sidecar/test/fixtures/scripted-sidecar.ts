@@ -12,7 +12,7 @@
  * `M3D_PAIRING_TTL_MS` set the phone service's port and how long a pairing code works. `M3D_READ_GATE` lets a test
  * hold a read, as `holdReads` says.
  */
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type AssistantMessage, type Context, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type Model } from '@earendil-works/pi-ai'
 import { type JsonObject, LiveDoc } from '@earendil-works/pi-durable'
@@ -236,6 +236,10 @@ function holdReads(gate: string) {
     prototype.abort = async function (...args: unknown[]) {
       appendFileSync(join(gate, 'aborts'), 'abort\n')
       while (existsSync(join(gate, 'hold-abort'))) await Bun.sleep(25)
+      if (existsSync(join(gate, 'fail-abort'))) {
+        rmSync(join(gate, 'fail-abort'))
+        throw new Error('the abort failed')
+      }
       return Reflect.apply(abort, this, args)
     }
     const { harness } = store

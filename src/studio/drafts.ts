@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { type AppState, type Draft, type Engine, type Project, type SentRoles, START } from '../../sidecar/src/protocol'
-import { onFileDrop, onQuitFlush, sidecar } from './api'
+import { type AppState, type Draft, type Engine, type Project, type SavedDraft, type SentRoles, type SidecarEvent, START } from '../../sidecar/src/protocol'
+import { onFileDrop, onQuitFlush, onSidecarEvent, sidecar } from './api'
 import { releaseAttachment, savedAttachment, type Attachment, type PastedPicture } from './Composer'
 import { checkReady, onNextReady, reopen, setError, show as showProject, start, takeProject, useStudio } from './store'
 
@@ -69,6 +69,8 @@ export function createDrafts(clock: Clock) {
   const previews = new Map<string, string>()
   /** A second click can use the same row before the composer redraws. */
   const removedRows = new WeakSet<Attachment>()
+  /** The projects whose screen holds what a paired phone's cut-off start left unsent. */
+  const cutOff = new Set<string>()
   /** Whether the person changed the start screen's pictures, so its saved ones no longer fill it. */
   let startPicturesTouched = false
 
@@ -77,6 +79,13 @@ export function createDrafts(clock: Clock) {
 
   const setShown = (shown: Draft) =>
     state.setState({ shown, attachments: shown.attachments.map((path) => ({ ...savedAttachment(path), previewUrl: previews.get(path) })) })
+
+  /** Fills a screen with a draft the store holds. */
+  const fill = (key: string, { text, attachments, rev }: SavedDraft) => {
+    const draft: Draft = { text, attachments }
+    screens[key] = { draft, saved: { draft, rev } }
+    if (key === openKey()) setShown(draft)
+  }
 
   const put = (key: string, draft: Draft) => {
     ;(screens[key] ??= { draft }).draft = draft
@@ -259,16 +268,31 @@ export function createDrafts(clock: Clock) {
     take: (saved: AppState) => {
       for (const [key, { text, attachments, rev }] of Object.entries(saved.drafts)) {
         const local = screens[key]
-        if (local === undefined) {
-          const draft: Draft = { text, attachments }
-          screens[key] = { draft, saved: { draft, rev } }
-          if (key === openKey()) setShown(draft)
-        } else if (key === START && !startPicturesTouched && local.draft.attachments.length === 0 && attachments.length > 0) {
+        if (local === undefined) fill(key, { text, attachments, rev })
+        else if (key === START && !startPicturesTouched && local.draft.attachments.length === 0 && attachments.length > 0) {
           // The person only typed on the start screen before the saved state came, so its pictures come back. That
           // changes the draft. A project's screen never takes them back.
           put(START, { ...local.draft, attachments })
           autosave(START)
         }
+      }
+    },
+
+    /**
+     * A paired phone's start that was cut off leaves its message as its project's draft. It fills a screen this window
+     * has not changed, and leaves it once the message goes out, as when the phone asks again.
+     */
+    heard: (event: SidecarEvent) => {
+      if (event.type === 'draft') {
+        if (screens[event.project] === undefined) fill(event.project, event.draft)
+        if (screens[event.project].saved?.rev === event.draft.rev) cutOff.add(event.project)
+      } else if (event.type === 'chat' && cutOff.has(event.project)) {
+        const screen = screens[event.project]
+        if (event.turn?.requestId !== `draft-${screen.saved?.rev}`) return
+        cutOff.delete(event.project)
+        if (changed(screen)) return
+        delete screen.saved
+        put(event.project, EMPTY)
       }
     },
 
@@ -321,6 +345,7 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
       .then(drafts.take)
       .catch((err: unknown) => setError(String(err)))
   }, [drafts])
+  useEffect(() => onSidecarEvent(drafts.heard).stop, [drafts])
   useEffect(() => drafts.close, [drafts])
   useEffect(() => onQuitFlush(() => quit(drafts.quit)).stop, [drafts])
   // Files dropped anywhere on the window join the next message, as Attach adds them.

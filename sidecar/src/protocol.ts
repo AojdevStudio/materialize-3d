@@ -433,6 +433,8 @@ export type SidecarEvent =
   | ({ type: 'chat' } & ChatView)
   /** A project that started, or whose roles or printed mark changed, from the window or a paired device, as it is now. */
   | { type: 'project'; project: Project }
+  /** The message a paired device's cut-off start left unsent in the project it made. Only the window hears it, as it names files here. */
+  | { type: 'draft'; project: string; draft: SavedDraft }
   /** A device redeemed the pairing code, which is spent now, and the devices paired after it. */
   | { type: 'paired'; device: PairedDevice; devices: PairedDevice[] }
   | { type: 'engine'; state: (typeof ENGINE_STATES)[number]; detail: string }
