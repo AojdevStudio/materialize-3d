@@ -123,3 +123,9 @@ Fails: src/mobile/flow/ReplyOld.cfg
 Fails: src/mobile/flow/ReplyOverwrite.cfg
 Fails: src/mobile/flow/ReplyDouble.cfg
 Fails: src/mobile/flow/ReplyResend.cfg
+
+# Share only the file selected and checked on the phone (src/mobile/DesignFiles.tsx, ChatScreen.tsx, src/studio/ModelView.tsx).
+Model: src/mobile/flow/ShareModel.tla
+Passes: src/mobile/flow/ShareModelHolds.cfg
+Fails: src/mobile/flow/ShareModelUnchecked.cfg
+Fails: src/mobile/flow/ShareModelSwitched.cfg
