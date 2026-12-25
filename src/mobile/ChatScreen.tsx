@@ -285,8 +285,13 @@ export default function ChatScreen({
       {paused ? 'Paused · your Mac needs you' : current ? `Working · ${stepWords[current.action].running.toLowerCase()}` : label}
     </div>
   )
-  // A picked file that a later list no longer holds. No other takes its place until the list has said so.
-  const gone = files && chosenFile !== null && !files.some((f) => f.rel === chosenFile) ? chosenFile : undefined
+  const sharing = menu && typeof menu === 'object' ? menu.share : null
+  // A picked file that a later list no longer holds. For someone who looks at it, no other takes its place until the
+  // list has said so. In the chat, the preview goes on with the model it shows by itself.
+  const lost = files !== null && chosenFile !== null && !files.some((f) => f.rel === chosenFile)
+  const watched = full || sharing || menu === 'files'
+  if (lost && !watched) setChosenFile(null)
+  const gone = lost && watched ? chosenFile : undefined
   const file = gone === undefined ? shownModel(files ?? [], chosenFile) : undefined
   // The list opens by itself for that, but not over the design menu, where the person is choosing something else.
   const listOpen = menu === 'files' || (gone !== undefined && typeof menu !== 'string')
@@ -294,7 +299,6 @@ export default function ChatScreen({
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
     : undefined
   const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || sameFile(file, requested))
-  const sharing = menu && typeof menu === 'object' ? menu.share : null
   const changed = sharing && !sameFile(sharing, file)
   const choose = () => setMenu('files')
   const reload = () => {

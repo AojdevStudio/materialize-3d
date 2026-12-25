@@ -2307,6 +2307,23 @@ test('a share of a picked file that is gone gives way to the list that says so',
   await expect(page.getByRole('dialog', { name: /Share model|Model preview/ })).toHaveCount(0)
 })
 
+test('a file looked at before and gone now does not open the list over the chat', async ({ page }) => {
+  await open(page, phone, { files: [plate, { ...plate, rel: 'lid.stl' }] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  await tapInPlace(page, page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'lid.stl' }))
+  await expect(page.getByRole('img', { name: '3D model lid.stl' })).toBeVisible()
+  await tapInPlace(page, page.getByRole('button', { name: 'Close', exact: true }))
+  await page.getByLabel('Ask for a change').fill('Make it')
+  await fake(page, 'm3dRemoveFile', 'lid.stl')
+  await fake(page, 'm3dReply', chats[0].id, 'Removed the lid.')
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByLabel('Ask for a change')).toBeFocused()
+  await tapInPlace(page, page.getByRole('button', { name: 'View model' }))
+  await expect(page.getByRole('dialog', { name: 'Files' })).toHaveCount(0)
+})
+
 /** Makes the next share sheets close as a person closing them does. */
 const dismissShares = (page: Page) => page.evaluate(() => {
   Object.assign(window, { m3dShared: 0 })
