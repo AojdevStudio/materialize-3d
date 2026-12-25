@@ -95,14 +95,29 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
   )
 }
 
-function PairedMac({ mac, children }: { mac: Mac; children: ReactNode }) {
-  const { view } = mac
-  const heard = view.readMs === null ? null : new Date(view.readMs)
+/** Shown only while the link is down, so what one check found is gone by the next time the Mac goes away. */
+function CheckConnection({ view, check }: Pick<Mac, 'view' | 'check'>) {
   /** The last read when a check began. The link comes back on its own, so a check only says what it found. */
   const [asked, setAsked] = useState<{ readMs: number | null }>()
   const found = !asked || view.reading ? null
     : view.readMs === asked.readMs ? 'Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.'
       : 'Your Mac answered. This device is connecting again.'
+  return (
+    <>
+      <button className="mobile-secondary" disabled={view.reading} onClick={() => {
+        setAsked({ readMs: view.readMs })
+        check()
+      }}>
+        <RefreshIcon />{view.reading ? 'Checking' : 'Check connection'}
+      </button>
+      <p role="status">{view.error ? null : found}</p>
+    </>
+  )
+}
+
+function PairedMac({ mac, children }: { mac: Mac; children: ReactNode }) {
+  const { view } = mac
+  const heard = view.readMs === null ? null : new Date(view.readMs)
   return (
     <>
       <div className="setting-symbol"><MacIcon /></div>
@@ -112,17 +127,7 @@ function PairedMac({ mac, children }: { mac: Mac; children: ReactNode }) {
         ? `Last heard from at ${heard.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} on ${heard.toLocaleDateString()}`
         : 'No sync time available'}</p>
       <p>Leave Materialize 3D open on this Mac. You can pair one Mac at a time.</p>
-      {view.link === 'offline' && (
-        <>
-          <button className="mobile-secondary" disabled={view.reading} onClick={() => {
-            setAsked({ readMs: view.readMs })
-            mac.check()
-          }}>
-            <RefreshIcon />{view.reading ? 'Checking' : 'Check connection'}
-          </button>
-          <p role="status">{view.error ? null : found}</p>
-        </>
-      )}
+      {view.link === 'offline' && <CheckConnection view={view} check={mac.check} />}
       {view.error && <p className="mobile-error" role="alert">{view.error}</p>}
       {children}
     </>
@@ -144,7 +149,10 @@ export default function Settings({ access, appearance }: { access: Access; appea
   const restore = useRef<Page | null>(null)
   const sharing = useConsent(analytics) === 'granted' && analytics.enabled
   const open = (next: Page) => setPath([...path, next])
+  // Forget cannot be called back once it runs, so its page stays until it has ended.
+  const forgetting = access.kind === 'paired' && access.forgetting
   function back() {
+    if (forgetting) return
     if (path.length === 1) {
       if (access.kind === 'welcome') access.back()
       return
@@ -203,10 +211,10 @@ export default function Settings({ access, appearance }: { access: Access; appea
             <div className="setting-symbol">{unlink}</div>
             <h1 tabIndex={-1}>{titles.forget}</h1>
             <p>This removes the pairing and chat list from this {deviceName()} and tries to delete your unsent messages here. Your Mac keeps its chats and files. To block this {deviceName()} too, remove it on your Mac in Settings, Phone and tablet.</p>
-            <button className="mobile-primary setting-end" disabled={access.forgetting} onClick={access.forget}>
-              {access.forgetting ? 'Forgetting…' : 'Forget this Mac'}
+            <button className="mobile-primary setting-end" disabled={forgetting} onClick={access.forget}>
+              {forgetting ? 'Forgetting…' : 'Forget this Mac'}
             </button>
-            <button className="mobile-secondary" disabled={access.forgetting} onClick={back}>Keep pairing</button>
+            <button className="mobile-secondary" disabled={forgetting} onClick={back}>Keep pairing</button>
           </>
         )
       case 'appearance':
@@ -246,7 +254,7 @@ export default function Settings({ access, appearance }: { access: Access; appea
     <section key={page} className="mobile-settings" ref={panel} data-page={page}>
       {page === 'settings' ? <h1 tabIndex={-1}>{title}</h1> : (
         <header className="design-bar">
-          <button aria-label="Back" onClick={back}><BackIcon /></button>
+          <button aria-label="Back" disabled={forgetting} onClick={back}><BackIcon /></button>
           {page === 'forget' || page === 'pairing'
             ? <strong>{page === 'forget' ? titles.mac : title}</strong>
             : <h1 tabIndex={-1}>{title}</h1>}

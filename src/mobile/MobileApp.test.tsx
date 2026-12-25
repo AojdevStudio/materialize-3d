@@ -1351,6 +1351,40 @@ describe('MobileApp', () => {
     expect(screen.queryByText(/did not answer|answered/)).toBeNull()
   })
 
+  it('says nothing about the Mac answering when it goes away again before a new check', async () => {
+    let up = false
+    answer({ paired_computer: computer })
+    computerAnswers(() => (up ? chats() : new Response('The computer did not answer.', { status: 502 })))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    fireEvent.click(button('Settings'))
+    fireEvent.click(button('Paired Mac'))
+    fireEvent.click(button('Check connection'))
+    await screen.findByText(/did not answer/)
+    up = true
+    await linkIs({ kind: 'connected' })
+    await screen.findByText(/Last heard from/)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    expect(button('Check connection')).toBeTruthy()
+    expect(screen.queryByText(/did not answer|answered/)).toBeNull()
+  })
+
+  it('stays on the Forget page until Forget has ended', async () => {
+    let refuse = (_: unknown) => {}
+    answer({ paired_computer: computer, forget: new Promise((_, reject) => { refuse = reject }) })
+    computerAnswers(chats)
+    render(<MobileApp />)
+    await forget()
+    expect(await screen.findByRole('button', { name: 'Forgetting…' })).toBeTruthy()
+    fireEvent.click(button('Back'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('heading', { name: 'Forget this Mac?' })).toBeTruthy()
+    refuse('The Keychain is locked.')
+    expect((await screen.findByRole('alert')).textContent).toContain('The Keychain is locked.')
+    fireEvent.click(button('Back'))
+    expect(screen.queryByRole('heading', { name: 'Forget this Mac?' })).toBeNull()
+  })
+
   it('explains Forget, keeps a draft on cancel or failure and retries only on confirmation', async () => {
     answerWithDrafts({ paired_computer: computer })
     kept.set('desk-clip', { text: 'Keep this', pictures: [], sent: null })
