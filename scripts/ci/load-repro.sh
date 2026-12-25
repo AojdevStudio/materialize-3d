@@ -59,6 +59,9 @@ status=0
 "${run[@]}" "$@" || status=$?
 spinning 'after the suite'
 echo "load-repro: $suite exit $status after $((SECONDS - started))s, $burners burners on $cores cores, load average $(cut -d' ' -f1 /proc/loadavg)"
-bun "$root/scripts/ci/test-margin.ts" "$suite" "$TEST_MARGIN_REPORT" || status=1
+# A suite that breaks before its tests run writes no report, and its own error says why.
+if ((status == 0)) || [[ -f $TEST_MARGIN_REPORT ]]; then
+  bun "$root/scripts/ci/test-margin.ts" "$suite" "$TEST_MARGIN_REPORT" || status=1
+fi
 if ((status == 0)); then echo 'load-repro: PASS'; else echo 'load-repro: FAIL'; fi
 exit "$status"

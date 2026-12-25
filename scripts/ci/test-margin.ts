@@ -54,27 +54,41 @@ function value(node: ts.Expression, source: ts.SourceFile): number {
   }
   if (ts.isIdentifier(node)) {
     const set = nodes(source).filter(ts.isVariableDeclaration).filter(({ name }) => name.getText() === node.text);
-    if (set.length === 1 && set[0].initializer) return value(set[0].initializer, source);
+    const constant = set.length === 1 && (set[0].parent.flags & ts.NodeFlags.Const) !== 0;
+    if (constant && set[0].initializer) return value(set[0].initializer, source);
   }
+  return unread(node, source);
+}
+
+/** A limit that cannot be read fails the check. Taken as the default, it could hide a slow test. */
+function unread(node: ts.Node, source: ts.SourceFile): never {
   throw new Error(`test-margin: cannot read the limit \`${node.getText()}\` in ${source.fileName}. Write it as a number.`);
 }
 
-/** The limit of the test call that starts on `line`: its third argument, a number or `{ timeout }`, or the default. */
+/** The limit of the test call whose name is on `line`, the line bun reports: a number, `{ timeout }`, or the default. */
 export function limitAt(source: ts.SourceFile, line: number): number {
   const call = nodes(source)
     .filter(ts.isCallExpression)
     .find(
-      (node) =>
-        source.getLineAndCharacterOfPosition(node.getStart()).line + 1 === line &&
-        /^(test|it)\b/.test(node.expression.getText()) &&
-        node.arguments.length > 1,
+      ({ expression, arguments: [name, body] }) =>
+        body !== undefined &&
+        source.getLineAndCharacterOfPosition(name.getStart()).line + 1 === line &&
+        /^(test|it)\b/.test(expression.getText()),
     );
   // No call there: a test that a library registered, such as Pi's storage conformance suite.
-  const own = call?.arguments[2];
+  if (!call) return BUN_DEFAULT;
+  // Options may also come before the test's body.
+  const own = ts.isObjectLiteralExpression(call.arguments[1]) ? call.arguments[1] : call.arguments[2];
   if (!own) return BUN_DEFAULT;
   if (!ts.isObjectLiteralExpression(own)) return value(own, source);
-  const timeout = own.properties.filter(ts.isPropertyAssignment).find(({ name }) => name.getText() === "timeout");
-  return timeout ? value(timeout.initializer, source) : BUN_DEFAULT;
+  for (const option of own.properties) {
+    // A spread or a computed name could set the limit unseen.
+    if (!option.name || ts.isComputedPropertyName(option.name)) return unread(option, source);
+    if (option.name.text !== "timeout") continue;
+    if (ts.isShorthandPropertyAssignment(option)) return value(option.name, source);
+    return ts.isPropertyAssignment(option) ? value(option.initializer, source) : unread(option, source);
+  }
+  return BUN_DEFAULT;
 }
 
 const entities: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };

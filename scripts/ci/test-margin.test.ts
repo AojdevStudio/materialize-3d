@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bunTimes, nearLimit } from "./test-margin";
 
@@ -8,14 +9,13 @@ import { bunTimes, nearLimit } from "./test-margin";
 const root = join(import.meta.dir, "../..");
 let dir: string;
 beforeAll(() => {
-  // Inside the repo, so its Vitest resolves.
-  dir = mkdtempSync(join(root, "node_modules/.test-margin-"));
+  dir = mkdtempSync(join(tmpdir(), "m3d-test-margin-"));
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-/** Runs a suite in `dir`, which must pass. */
-function run(command: string[], env: Record<string, string> = {}) {
-  const { exitCode, stdout, stderr } = Bun.spawnSync(command, { cwd: dir, env: { ...process.env, ...env } });
+/** Runs a suite, which must pass. */
+function run(command: string[], cwd: string, env: Record<string, string> = {}) {
+  const { exitCode, stdout, stderr } = Bun.spawnSync(command, { cwd, env: { ...process.env, ...env } });
   if (exitCode !== 0) throw new Error(`${command.join(" ")} exited ${exitCode}\n${stdout}${stderr}`);
 }
 
@@ -40,10 +40,21 @@ const wait = 2_000;
 test("none <&> \\"quoted\\"", () => {});
 test("slow", () => Bun.sleep(1_200), wait);
 test("sum", () => {}, wait * 2 + 1_000);
-test("option", () => {}, { timeout: 700 });
+const timeout = 7_000;
+test("option", () => {}, { timeout });
+test("quoted option", () => {}, { "timeout": 7_100 });
+test("option first", { timeout: 7_200 }, () => {});
 test("other option", () => {}, { retry: 1 });
 describe("nested", () => {
-  test.each([1, 2])("row %d", () => {}, 800);
+  test.each([
+    1,
+    2,
+  ])("row %d", () => {}, 8_000);
+  test(
+    "on its own line",
+    () => {},
+    9_000,
+  );
 });
 describe.skip("off", () => {
   test("never runs", () => {});
@@ -51,24 +62,32 @@ describe.skip("off", () => {
 `,
   );
   const report = join(dir, "junit.xml");
-  run([process.execPath, "test", "--reporter=junit", `--reporter-outfile=${report}`, "./limits.test.ts"]);
+  run([process.execPath, "test", "--reporter=junit", `--reporter-outfile=${report}`, "./limits.test.ts"], dir);
   const ran = bunTimes(readFileSync(report, "utf8"), dir);
   expect(named(ran)).toMatchObject({
     'none <&> "quoted"': 5000,
     slow: 2000,
     sum: 5000,
-    option: 700,
+    option: 7000,
+    "quoted option": 7100,
+    "option first": 7200,
     "other option": 5000,
-    "row 1": 800,
-    "row 2": 800,
+    "row 1": 8000,
+    "row 2": 8000,
+    "on its own line": 9000,
   });
   expect(nearLimit(ran).map((t) => t.test)).toEqual(["limits.test.ts:4  slow"]);
 }, 30_000);
 
-test("a limit the check cannot read fails, instead of passing as the default", () => {
-  writeFileSync(join(dir, "unread.test.ts"), `test("odd", () => {}, limitOf("odd"));\n`);
-  const report = `<testcase name="odd" time="0.1" file="unread.test.ts" line="1" />`;
-  expect(() => bunTimes(report, dir)).toThrow('cannot read the limit `limitOf("odd")` in unread.test.ts');
+test.each([
+  ['limitOf("odd")', 'limitOf("odd")'],
+  ["{ ...options }", "...options"],
+  ['{ ["time" + "out"]: 800 }', '["time" + "out"]: 800'],
+  ["changing", "changing"],
+])("a limit the check cannot read, %s, fails instead of passing as the default", (limit, named) => {
+  writeFileSync(join(dir, "unread.test.ts"), `let changing = 10_000;\ntest("odd", () => {}, ${limit});\n`);
+  const report = `<testcase name="odd" time="0.1" file="unread.test.ts" line="2" />`;
+  expect(() => bunTimes(report, dir)).toThrow(`cannot read the limit \`${named}\` in unread.test.ts`);
 });
 
 test("the Vitest reporter writes each test's time and limit", async () => {
@@ -80,10 +99,10 @@ it("slow", () => new Promise((done) => setTimeout(done, 1_200)), 2_000);
 it.skip("never runs", () => {});
 `,
   );
-  // Vitest skips node_modules, where this suite is, unless told not to.
-  writeFileSync(join(dir, "vitest.config.mjs"), `export default { test: { include: ["*.vitest.ts"], exclude: [] } };\n`);
+  writeFileSync(join(dir, "vitest.config.mjs"), `export default { test: { include: ["*.vitest.ts"] } };\n`);
   const report = join(dir, "vitest.json");
-  run(["bunx", "vitest", "run", "--root", dir, `--reporter=${join(root, "scripts/ci/test-margin.ts")}`], {
+  // From the repo, whose Vitest this is.
+  run(["bunx", "vitest", "run", "--root", dir, `--reporter=${join(root, "scripts/ci/test-margin.ts")}`], root, {
     TEST_MARGIN_REPORT: report,
   });
   const ran = await Bun.file(report).json();
