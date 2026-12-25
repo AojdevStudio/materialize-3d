@@ -1537,6 +1537,16 @@ describe('MobileApp', () => {
 
     const pickLead = (name: string) => pickRole('lead', name)
 
+    // A send can find a model retired while the chat on the phone says nothing of it, so choosing it again is what clears it.
+    it.each(['lead', 'helper'] as const)('saves the same %s when the person chooses it again', async (role) => {
+      const { saves } = computerWithRoles()
+      await openBracket()
+
+      pickRole(role, role === 'lead' ? 'GPT 6.1 Sol' : 'Astra')
+
+      await waitFor(() => expect(saves).toEqual([{ [role]: role === 'lead' ? SOL : ASTRA }]))
+    })
+
     it('saves a picked lead through the computer, and a chat opened again shows it', async () => {
       const { saves } = computerWithRoles()
       await openBracket({ forget: null })

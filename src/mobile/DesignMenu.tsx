@@ -1,5 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
-import type { MobileChat, ModelChoice, ModelOption, Retired, Role } from '../../sidecar/src/protocol'
+import type { MobileChat, ModelChoice, ModelOption, Role } from '../../sidecar/src/protocol'
 import { sameModel } from '../studio/agents'
 import { useModelName } from '../studio/ModelName'
 import type { Roles } from './ChatScreen'
@@ -22,7 +22,6 @@ type Props = {
   children?: ReactNode
   start: MenuPage
   chat: MobileChat
-  retired?: Retired
   models: ModelOption[]
   error: string | null
   loading: boolean
@@ -32,7 +31,7 @@ type Props = {
   close: () => void
 }
 
-export default function DesignMenu({ children, start, chat, retired, models, error, loading, online, retry, onPick, close }: Props) {
+export default function DesignMenu({ children, start, chat, models, error, loading, online, retry, onPick, close }: Props) {
   const name = useModelName()
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLElement>(null)
@@ -47,10 +46,10 @@ export default function DesignMenu({ children, start, chat, retired, models, err
   const choosing = page === 'lead' || page === 'helper'
   const title = page === 'menu' ? chat.title : choosing ? 'Choose an AI' : 'Who does the work'
   const offered = (model: ModelChoice) => models.some((item) => sameModel(model, item))
-  const changed = (role: Role, model: ModelChoice) =>
-    !chat[role] || !sameModel(chat[role], model) || (retired?.role === role && sameModel(retired.model, model))
-  const saveLead = edits.lead && changed('lead', lead)
-  const saveHelper = edits.helper !== undefined && (helper === null ? chat.helper !== null : changed('helper', helper))
+  // Done saves an AI even when it is the one in use: the Mac can have retired it without this device hearing, and only a
+  // save lets that go. A helper switched off that was never on has nothing to save.
+  const saveLead = edits.lead !== undefined
+  const saveHelper = edits.helper !== undefined && (helper !== null || chat.helper !== null)
   const canSave = online && (!saveLead || offered(lead)) && (!saveHelper || !helper || offered(helper))
 
   useLayoutEffect(() => {
