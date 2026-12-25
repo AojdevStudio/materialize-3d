@@ -348,8 +348,9 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
               standing={standing}
               showAll={showAll}
               filter={canFind && (
-                <button ref={trigger} type="button" className="design-filter-open" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
-                  <FilterIcon /> Filter designs
+                <button ref={trigger} type="button" className="design-filter-open" aria-label="Filter designs" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+                  {/* Beside a filter and its count a phone has room for one word. */}
+                  <FilterIcon /> {standing ? 'Filter' : 'Filter designs'}
                 </button>
               )}
             />

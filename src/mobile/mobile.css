@@ -156,7 +156,7 @@ body,
   color: var(--s-accent);
 }
 
-[data-keyboard] .mobile-actions {
+[data-keyboard] .designs-shell:not(.with-sidebar) .mobile-actions {
   display: none;
 }
 

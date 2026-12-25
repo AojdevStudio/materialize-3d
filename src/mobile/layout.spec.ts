@@ -598,7 +598,9 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     const height = size.height <= 402 ? 110 : size.height <= 466 ? 168 : size.height <= 678 ? 310 : 417
     const offset = size.height === 466 ? 114 : 0
     await keyboard(page, height, offset)
-    await expect(page.getByRole('navigation')).toBeHidden()
+    // A phone's tabs give their place to the keyboard. A tablet's sidebar is beside the page, so it stays.
+    const sidebar = size === desktop || size.name === 'tablet'
+    await expect(page.getByRole('navigation')).toBeVisible({ visible: sidebar })
     for (const target of [button('Back'), field, button('Clear text'), list.getByRole('button', { name: 'Chat 4', exact: true })]) {
       const box = await check(target)
       expect(box.y).toBeGreaterThanOrEqual(offset)
@@ -628,7 +630,9 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await tapInPlace(page, apply)
     await expect(filter).toBeFocused()
     await check(filter)
-    await check(button('Remove the filter No model yet'))
+    const chip = await check(button('Remove the filter No model yet'))
+    // The count and the filter button share the chip's line.
+    expect(Math.abs((await filter.boundingBox())!.y - chip.y)).toBeLessThan(12)
     await expect(list.getByText('40 designs')).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('filtered.png') })
     expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
