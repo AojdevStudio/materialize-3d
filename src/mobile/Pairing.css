@@ -48,9 +48,9 @@
   font-size: 1.125rem;
 }
 
-/* The title keeps the middle column while a pairing stops, with no Back button before it. */
-.mobile-pair .design-bar strong {
-  grid-column: 2;
+/* While a pairing stops there is no Back button, so the title has the whole bar. */
+.mobile-pair .design-bar strong:only-child {
+  grid-column: 1 / -1;
 }
 
 .mobile-pair strong {

@@ -2399,6 +2399,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     const title = (await page.getByText('Pair your Mac', { exact: true }).boundingBox())!
     const bar = (await page.locator('.design-bar').boundingBox())!
     expect(title.height).toBeLessThan(44)
+    expect(title.width).toBeGreaterThan(bar.width - 1)
     expect(Math.abs(title.x + title.width / 2 - (bar.x + bar.width / 2))).toBeLessThan(1)
     await page.screenshot({ path: test.info().outputPath('stopping.png') })
     await page.evaluate(() => (window as unknown as { m3dStopped: () => void }).m3dStopped())
