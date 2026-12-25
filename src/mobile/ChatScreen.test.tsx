@@ -136,6 +136,9 @@ describe('ChatScreen', () => {
     try {
       await show()
       expect(under()).toBe('')
+      // Whether a print file is there is not known before the list is.
+      await show(undefined, { ...chat.status, parts: 1 })
+      expect(under()).toBe('Model made')
       await show([])
       expect(under()).toBe('No model yet')
       // The summary does not count a file the person attached.

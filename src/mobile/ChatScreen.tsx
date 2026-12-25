@@ -282,7 +282,7 @@ export default function ChatScreen({
   const paused = online && view !== null && view.running && view.waiting !== null
   const current = online && view?.running && !paused ? turns[turns.length - 1]?.steps.slice().reverse().find((step) => step.state === 'running') : undefined
   // Files lists a 3MF the person attached as a print file too, which the summary does not count.
-  const label = shown && (standing === 'made' && !files?.some((f) => is3mf(f.rel)) ? shown.text : shown.label)
+  const label = shown && (standing === 'made' && files && !files.some((f) => is3mf(f.rel)) ? shown.text : shown.label)
   const line = shown && (
     <div className="design-standing" data-tone={paused ? 'muted' : shown.tone}>
       {standingIcons[paused ? 'unknown' : shown.icon]}
