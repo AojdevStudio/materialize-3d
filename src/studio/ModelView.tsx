@@ -64,7 +64,8 @@ type Props = {
   ext: string
   reset?: number
   retry?: boolean
-  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode }
+  /** `away` is what to say of a model that failed while the phone's computer is out of reach, where no retry helps. */
+  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string }
 }
 
 /** The file a model URL names, for the view's label. */
@@ -237,13 +238,19 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     else controlling.current?.reset()
   }, [reset])
 
+  // A model that failed while the computer was away loads again by itself when it is back.
+  const away = mobile?.away
+  useEffect(() => {
+    if (!away && error !== null) setAttempt((n) => n + 1)
+  }, [away])
+
   return (
     <>
       <div className="model-view" ref={host} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
         {error && (
           <p className="preview-note">
-            Could not show this model. {error}
-            {retry && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+            {away ?? `Could not show this model. ${error}`}
+            {retry && !away && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
           </p>
         )}
       </div>

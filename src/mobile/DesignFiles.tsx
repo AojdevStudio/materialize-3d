@@ -4,8 +4,12 @@ import { fileName, formatSize, is3mf } from '../studio/files'
 import type { ModelCopy } from '../studio/ModelView'
 import { when } from './designs'
 import { BackIcon, CloseIcon, FilesIcon, ModelIcon, NextIcon, PrintIcon, ShareIcon } from './icons'
+import { useSession } from './live'
 import { remoteJson } from './remote'
 import './DesignFiles.css'
+
+/** Said wherever a file needs the computer while the link is down, in the design menu's words. */
+export const AWAY = 'Mac offline. Its files come back when your Mac does.'
 
 export function sameFile(a: ModelFile, b: ModelFile | undefined) {
   return a.rel === b?.rel && a.modifiedMs === b.modifiedMs && a.size === b.size
@@ -40,12 +44,13 @@ function FileSheet({ title, close, children }: { title: string; close: () => voi
   useLayoutEffect(() => {
     dialog.current?.showModal()
   }, [])
-  const back = title === 'Files'
+  // The arrow or cross a person sees is the name VoiceOver reads.
+  const cross = title === 'Share model'
   return (
     <dialog ref={dialog} className="design-menu file-sheet" aria-label={title} onClose={close}>
       <header>
-        <button type="button" className="mobile-back" aria-label={back ? 'Back' : 'Close'} onClick={close}>
-          {title === 'Share model' ? <CloseIcon /> : <BackIcon />}
+        <button type="button" className="mobile-back" aria-label={cross ? 'Close' : 'Back'} onClick={close}>
+          {cross ? <CloseIcon /> : <BackIcon />}
         </button>
         <h2>{title}</h2>
       </header>
@@ -65,6 +70,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
   open: (file: ModelFile) => void
   close: () => void
 }) {
+  const away = useSession().link === 'offline'
   const now = Date.now()
   const group = (print: boolean) => {
     const rows = files.filter((file) => is3mf(file.rel) === print)
@@ -91,7 +97,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
       {banner}
       <h3>{title}</h3>
       {standing}
-      {error && <div role="alert">{error} <button type="button" className="mobile-link" onClick={reload}>Reload files</button></div>}
+      {away ? <p role="status">{AWAY}</p> : error && <div role="alert">{error} <button type="button" className="mobile-link" onClick={reload}>Reload files</button></div>}
       {loading ? <p role="status">Loading the model files</p> : (
         <>
           {group(true)}
@@ -107,15 +113,18 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
 type Recovery = { choose: () => void; reload: () => void; chat: () => void }
 
 export function FileProblem({ large, choose, reload, chat }: Recovery & { large?: boolean }) {
+  // A file too large to show stays so with the link up. Any other failure with the link down is the link's.
+  const away = useSession().link === 'offline' && !large
   return (
     <FileSheet title="Model preview" close={chat}>
       <div className="file-warning"><ModelIcon /></div>
-      <h3>{large ? 'This model is over 64 MB' : 'Can’t open the model'}</h3>
+      <h3>{large ? 'This model is over 64 MB' : away ? 'Mac offline' : 'Can’t open the model'}</h3>
       <p>{large
         ? 'Open it in Materialize 3D on your Mac, or choose a smaller file. You can still read and reply in this chat.'
+        : away ? 'The files come back when your Mac does.'
         : 'The file may have changed on your Mac. Reload the list to see the latest files.'}</p>
       <div className="file-actions">
-        <button type="button" className="mobile-primary" onClick={large ? choose : reload}>{large ? 'Choose another file' : 'Reload files'}</button>
+        {!away && <button type="button" className="mobile-primary" onClick={large ? choose : reload}>{large ? 'Choose another file' : 'Reload files'}</button>}
         <button type="button" className="mobile-secondary" onClick={chat}>Return to chat</button>
       </div>
     </FileSheet>
@@ -129,22 +138,31 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
   copy: ModelCopy
   close: () => void
 }) {
-  const [current, setCurrent] = useState<boolean>()
+  const { link, reconnects } = useSession()
+  // An answer counts only for the connection that gave it: the Mac may replace a file while the link is down.
+  const [check, setCheck] = useState<{ on: number; answer: 'same' | 'changed' | 'none' }>()
+  const [tries, setTries] = useState(0)
+  const answer = check?.on === reconnects ? check.answer : undefined
   const [sending, setSending] = useState(false)
+  // Set within the tap, so a second tap that lands before the screen draws again opens no second sheet.
+  const inSheet = useRef(false)
   const [error, setError] = useState<string>()
   // Check the listing before the tap. iOS needs the share call in the tap itself.
   useEffect(() => {
+    if (link !== 'connected') return
     let active = true
     remoteJson<ModelFile[]>(path).then(
-      (list) => active && setCurrent(list.some((file) => sameFile(selected, file))),
-      () => active && setCurrent(false),
+      (list) => active && setCheck({ on: reconnects, answer: list.some((file) => sameFile(selected, file)) ? 'same' : 'changed' }),
+      () => active && setCheck({ on: reconnects, answer: 'none' }),
     )
     return () => { active = false }
-  }, [path, selected])
+  }, [path, selected, link, reconnects, tries])
 
-  if (current === false || copy === 'failed') return <FileProblem {...recovery} />
+  if (link === 'offline' || answer === 'changed' || copy === 'failed') return <FileProblem {...recovery} />
 
   const send = async (file: File) => {
+    if (inSheet.current) return
+    inSheet.current = true
     setError(undefined)
     setSending(true)
     try {
@@ -160,6 +178,7 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
         setError(`Couldn’t share this copy. ${reason}`)
       }
     } finally {
+      inSheet.current = false
       setSending(false)
     }
   }
@@ -174,7 +193,15 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
       <p className="file-size-line">This copy won’t include later changes on your Mac.</p>
       <div className="file-actions">
         {error && <div role="alert">{error}</div>}
-        {current && copy !== 'loading' ? (
+        {answer === 'none' ? (
+          <>
+            <div role="alert">Couldn’t check this file with your Mac.</div>
+            <button type="button" className="mobile-primary" onClick={() => {
+              setCheck(undefined)
+              setTries((n) => n + 1)
+            }}>Try again</button>
+          </>
+        ) : answer === 'same' && copy !== 'loading' ? (
           <button type="button" className="mobile-primary" disabled={sending} onClick={() => send(copy.file)}>
             <ShareIcon /> Share a copy
           </button>
@@ -185,13 +212,14 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
   )
 }
 
-export function LoadForShare({ file, load, close, choose }: { file: ModelFile; load: () => void; close: () => void; choose: () => void }) {
+export function LoadForShare({ file, files, load, close, choose }: { file: ModelFile; files: ModelFile[]; load: () => void; close: () => void; choose: () => void }) {
+  const away = useSession().link === 'offline'
   return (
     <FileSheet title="Share model" close={close}>
-      <h3 className="file-name">{file.rel}</h3>
+      <h3 className="file-name">{label(file, files)}</h3>
       <p>{formatSize(file.size)}</p>
       <div className="file-actions">
-        <button type="button" className="mobile-primary" onClick={load}>Load the model</button>
+        {away ? <div role="status">{AWAY}</div> : <button type="button" className="mobile-primary" onClick={load}>Load the model</button>}
         <button type="button" className="mobile-secondary" onClick={choose}>Choose another file</button>
       </div>
     </FileSheet>

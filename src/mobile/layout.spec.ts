@@ -336,6 +336,8 @@ const noPhoto = { ...draft, pictures: [] }
 const downloads = (page: Page) => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls.filter((url) => url.includes('/files/')))
 const viewModel = (page: Page) => page.getByRole('button', { name: 'View model' })
 const closeModel = (page: Page) => page.getByRole('button', { name: 'Close', exact: true })
+/** The arrow of the sheet that says a model cannot be shown, which returns to the chat. */
+const problemBack = (page: Page) => page.getByRole('dialog', { name: 'Model preview' }).getByRole('button', { name: 'Back', exact: true })
 
 for (const size of sizes) {
   test.describe(`${size.name} ${size.width}x${size.height}`, () => {
@@ -535,7 +537,7 @@ for (const size of Object.values(duo)) {
       if (more.filesFail) expect(await onScreen(page.getByRole('button', { name: 'Try again' }))).toMatchObject(onScreenNow)
       if (words !== null) continue
       await tapInPlace(page, viewModel(page))
-      await expect(closeModel(page)).toBeFocused()
+      await expect(problemBack(page)).toBeFocused()
       expect(await outOfReach(page, size)).toEqual([])
       expect(await onScreen(page.getByRole('heading', { name: 'Can’t open the model' }))).toMatchObject(onScreenNow)
     }
@@ -821,9 +823,9 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     expect(await onScreen(first)).toMatchObject(onScreenNow)
     await tapInPlace(page, first)
     await expect(page.getByRole('heading', { name: 'This model is over 64 MB' })).toBeVisible()
-    await expect(closeModel(page)).toBeFocused()
+    await expect(problemBack(page)).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeHidden()
-    await tapInPlace(page, closeModel(page))
+    await tapInPlace(page, problemBack(page))
     await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeVisible()
     await expect(viewModel(page)).toBeFocused()
@@ -2035,13 +2037,15 @@ test('a share with the link down says the Mac is offline, and goes on when it is
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
   await cut(page, true)
   await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
-  const sheet = page.getByRole('dialog')
+  // The full screen model is a dialog too, so the sheet is named.
+  const sheet = page.getByRole('dialog', { name: 'Model preview' })
   await expect(sheet.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
   await expect(sheet.getByText('The files come back when your Mac does.')).toBeVisible()
   // Nothing to press but the way back: no share that cannot check the file, and no reload that cannot read it.
   await expect(sheet.getByRole('button')).toHaveText(['', 'Return to chat'])
   await expect(sheet.getByRole('button').first()).toHaveAccessibleName('Back')
   await expect(page.getByText(/Preparing your copy|Can’t open|may have changed/)).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('offline-share.png') })
   await cut(page, false)
   await expect(page.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
   // The list kept from before says why its files do not open.
@@ -2050,6 +2054,7 @@ test('a share with the link down says the Mac is offline, and goes on when it is
   const list = page.getByRole('dialog', { name: 'Files' })
   await expect(list.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
   await expect(list.getByRole('button', { name: 'Reload files' })).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('offline-files.png') })
   await tapInPlace(page, list.getByRole('button', { name: 'parts.3mf' }))
   await expect(page.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Reload files|Try again/ })).toHaveCount(0)
@@ -2071,6 +2076,7 @@ test('a model the link cut off says so, and loads by itself when the Mac is back
   await page.evaluate(() => (window as unknown as { finishModel(): void }).finishModel())
   await expect(page.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Try again|Reload files/ })).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('offline-preview.png') })
   await cut(page, false)
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
 })
