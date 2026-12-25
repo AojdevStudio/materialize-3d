@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { BoxGeometry, Mesh, MeshBasicMaterial } from 'three'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { partsFile } from './modelFixture'
+import { box, item, object, printFile } from './printFixtures'
 import { measureModel } from '../studio/modelMeasurements'
 import { readPrintModel } from '../studio/printModel'
 
@@ -29,6 +30,36 @@ describe('model measurements', () => {
       { name: 'Wing', line: 'Wing: 51 wide × 25 deep × 6.4 high, in mm', square: 10 },
       { name: 'Part 2', line: 'Part 2: 25 wide × 51 deep × 6.4 high, in mm', square: 10 },
     ])
+  })
+
+  const sizes = (file: Parameters<typeof printFile>[0]) => {
+    const print = readPrintModel(new Uint8Array(printFile(file)).buffer, new MeshBasicMaterial())
+    print.object.rotation.x = -Math.PI / 2
+    const { whole, parts } = measureModel(print.object, '3mf', print)
+    return { whole: whole.line, parts: parts.map((part) => part.line) }
+  }
+  /** Two 20 mm parts, the second `x` to the right and `z` up from the first. */
+  const two = (x: number, z = 0) => ({
+    objects: [object(1, box(20, 20, 20), 'name="Lid"'), object(2, box(20, 20, 20), 'name="Base"')],
+    items: [item(1), item(2, `1 0 0 0 1 0 0 0 1 ${x} 0 ${z}`)],
+  })
+  const own = (name: string) => `${name}: 20 wide × 20 deep × 20 high, in mm`
+
+  it.each([-4, -0.05])('gives no size for a part that reaches %d mm below the bed, nor for the whole with it', (z) => {
+    expect(sizes(two(30, z))).toEqual({ whole: undefined, parts: [own('Lid'), undefined] })
+  })
+
+  it('keeps the size of a part whose numbers leave it a hair under the bed', () => {
+    expect(sizes(two(30, -0.005)).parts).toEqual([own('Lid'), own('Base')])
+  })
+
+  // Bambu Studio moves a part that started below the bed up by its component and its item together.
+  it('keeps the size of a part a slicer lifted onto the bed', () => {
+    const cube = '<mesh><vertices><vertex x="-10" y="-10" z="-10"/><vertex x="10" y="-10" z="-10"/><vertex x="-10" y="10" z="-10"/><vertex x="-10" y="-10" z="10"/></vertices>' +
+      '<triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles></mesh>'
+    const lifted = '<components><component objectid="1" transform="1 0 0 0 1 0 0 0 1 10 10 2"/></components>'
+    expect(sizes({ objects: [object(1, cube), object(2, lifted, 'name="Cube"')], items: [item(2, '1 0 0 0 1 0 0 0 1 90 90 8')] }).whole)
+      .toBe('20 wide × 20 deep × 20 high, in mm')
   })
 
   it.each(['glb', 'gltf'])('makes no print size claim for %s', (ext) => {

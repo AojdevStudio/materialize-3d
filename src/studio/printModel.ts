@@ -288,7 +288,10 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
     place(object, matrix)
     group.add(object)
     stoodOn.add(settings.plates.get(`${id} ${copy}`))
-    parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box: standing(object, stray).box, size })
+    const { box } = standing(object, stray)
+    // What lies under the bed is not printed, so the part's box is then larger than what comes off the printer.
+    const sunk = box.min.z < -stray
+    parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box, size: sunk ? undefined : size })
   }
   if (parts.length === 0) throw new Error('This 3MF holds no shapes the viewer can read.')
 
