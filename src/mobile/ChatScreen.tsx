@@ -159,18 +159,19 @@ export default function ChatScreen({
   useEffect(() => {
     if (link !== 'connected') return
     let landed = false
+    let read: MobileChatView | undefined
     const opened = openChat({
       read: async (project) => {
-        const whole = await remoteJson<MobileChatView>(chatPath(project)).catch((err: unknown) => {
+        read = await remoteJson<MobileChatView>(chatPath(project)).catch((err: unknown) => {
           // `openChat` turns a failure into a string, and the words alone read better than an Error's own.
           throw errorText(err)
         })
-        setNames(whole.modelNames)
-        return whole
+        return read
       },
       show: (next) => {
         if (!landed) setError(null)
         landed = true
+        setNames(read?.modelNames)
         setView(next)
         sender.setRunning(next.running, next.seq)
       },

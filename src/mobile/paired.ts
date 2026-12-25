@@ -168,6 +168,9 @@ export class PairedComputer {
         // read begun before the link came back, so an older answer cannot let Send go.
         if (this.#connected) return
         this.#connected = true
+        // What was said while the link was down was not heard, so a chat opened before now hears nothing more. The
+        // screen opens it again with a whole read, which has whatever comes until then.
+        this.#listeners.clear()
         this.#hold(true)
         this.#set({ link: 'connected', error: null, reconnects: this.#view.reconnects + 1 })
         this.refresh()
@@ -334,7 +337,7 @@ export class PairedComputer {
     return sender
   }
 
-  /** Hears each chat change the computer streams, until the returned function is called. */
+  /** Hears each chat change the computer streams, until the link comes up again or the returned function is called. */
   listen = (heard: ChatListener) => {
     this.#listeners.add(heard)
     return () => this.#listeners.delete(heard)

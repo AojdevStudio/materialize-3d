@@ -22,6 +22,11 @@ Fails: src/studio/flow/OpenChatCloseKeepsLoad.cfg
 Fails: src/studio/flow/OpenChatEarlyDropped.cfg
 Fails: src/studio/flow/OpenChatReloadMergesStale.cfg
 
+# The open chat on a phone whose link drops and returns before the screen redraws (src/mobile/paired.ts, ChatScreen.tsx).
+Model: src/mobile/flow/ChatLink.tla
+Passes: src/mobile/flow/ChatLinkHolds.cfg
+Fails: src/mobile/flow/ChatLinkKeepsListening.cfg
+
 # The open project's file list: overlapping lists, failures, and project switches can land in any order (src/studio/projectFiles.ts).
 Model: src/studio/flow/ProjectFiles.tla
 Passes: src/studio/flow/ProjectFilesHolds.cfg

@@ -2143,6 +2143,33 @@ describe('live news and the read of a chat', () => {
     expect(screen.getByText('And one more')).toBeTruthy()
   })
 
+  it('waits for the whole chat when the drop, the return and the first news come together', async () => {
+    await start()
+    const first = [said(1, 'user', 'First ask'), said(2, 'assistant', 'First answer')]
+    await read(4, first)
+    // One batch outside act, as the native channel delivers it, so the screen redraws only after the news.
+    stream.heard?.({ kind: 'offline', detail: 'Disconnected' })
+    stream.heard?.({ kind: 'connected' })
+    stream.heard?.({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 9, entries: [said(4, 'assistant', 'Missed answer')] } })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(shown()).toEqual(['First ask', 'First answer'])
+    await read(10, [...first, said(3, 'user', 'Missed ask'), said(4, 'assistant', 'Missed answer')])
+    expect(shown()).toEqual(['First ask', 'First answer', 'Missed ask', 'Missed answer'])
+  })
+
+  it('keeps the model names of the newest read when an older one answers last', async () => {
+    await start()
+    const named = (name: string) => Response.json({ ...deskClip, seq: 4, entries: [said(2, 'assistant', 'First answer')], modelNames: [{ ...SOL, name }] })
+    const older = answer
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    await act(async () => answer(named('New name')))
+    expect(await screen.findByText('New name')).toBeTruthy()
+    await act(async () => older(named('Old name')))
+    expect(screen.queryByText('Old name')).toBeNull()
+    expect(screen.getByText('New name')).toBeTruthy()
+  })
+
   it('keeps what it shows when the read fails, and shows all of it after Try again', async () => {
     await start()
     await read(1, [said(1, 'user', 'First ask')])
