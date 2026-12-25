@@ -92,3 +92,22 @@ Model: src/studio/flow/SlicerLook.tla
 Passes: src/studio/flow/SlicerLookHolds.cfg
 Fails: src/studio/flow/SlicerLookOwnAnswer.cfg
 Fails: src/studio/flow/SlicerLookStaleAnswer.cfg
+
+# Phone requests: a revoke, a lost answer, a repeat, or a restart can land between any two steps of a start, a stop, or a retry.
+Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneHolds.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneTokenOnce.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMadeUnrecorded.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMessageAgain.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneWordsTwice.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneAnyTurnCounts.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnnamed.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnsaved.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopTwice.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetryUnnamed.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetrySplit.cfg
+
+# Liveness: a saved stop is always carried out, also across a restart, so it never leaves a chat blocked.
+Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneStopEnds.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopForgotten.cfg

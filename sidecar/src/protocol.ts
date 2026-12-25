@@ -180,6 +180,8 @@ export type Waiting =
  */
 export type Turn = {
   requestId: string
+  /** Identifies one run, including a retry. Earlier versions saved only the message's requestId. */
+  work?: string
   model: ModelChoice
   helper?: ModelChoice | null
   engine?: Engine
@@ -201,6 +203,7 @@ export type ChatView = {
   running: boolean
   waiting: Waiting | null
   turn: Turn | null
+  work: string | null
   /** The turn's helper calls that still run. */
   handoffs: HandoffProgress[]
   seq: number
@@ -293,7 +296,15 @@ export const MOBILE_PORT = 47380
 export type PairedDevice = { id: string; name: string; pairedMs: number }
 
 /** This computer as a paired device knows it. */
-export type Computer = { id: string; name: string; version: string }
+export type Computer = { id: string; name: string; version: string; requests?: string[] }
+
+const REQUESTS = ['new/draft', 'new/send', 'stop', 'retry', 'printed', 'preview', 'photos'] as const
+export type PhoneRequest = (typeof REQUESTS)[number]
+
+/** Older computers omit requests. A newer one can offer more than this phone knows. */
+export function readRequests({ requests }: { requests?: unknown }): PhoneRequest[] {
+  return Array.isArray(requests) ? requests.filter((name): name is PhoneRequest => REQUESTS.includes(name)) : []
+}
 
 /**
  * Where pairing a phone stands. `ready` shows a QR image of `url`, whose code works once until `expiresMs`. `setup`
@@ -420,8 +431,10 @@ export type SidecarEvent =
   | { type: 'ready'; version: string }
   | LoginEvent
   | ({ type: 'chat' } & ChatView)
-  /** A project whose roles changed, from the window or a paired device, as it is now. */
+  /** A project that started, or whose roles or printed mark changed, from the window or a paired device, as it is now. */
   | { type: 'project'; project: Project }
+  /** The message a paired device's cut-off start left unsent in the project it made. Only the window hears it, as it names files here. */
+  | { type: 'draft'; project: string; draft: SavedDraft }
   /** A device redeemed the pairing code, which is spent now, and the devices paired after it. */
   | { type: 'paired'; device: PairedDevice; devices: PairedDevice[] }
   | { type: 'engine'; state: (typeof ENGINE_STATES)[number]; detail: string }

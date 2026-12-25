@@ -5,7 +5,7 @@ import { merge } from './chatView'
 const lead = { provider: 'faux', modelId: 'faux-a' }
 const asked: ChatEntry = { id: 1, kind: 'user', text: 'Draw it', images: [], files: [] }
 const answered: ChatEntry = { id: 2, kind: 'assistant', text: 'Here is the page.', calls: [], model: lead }
-const read: ChatView = { project: 'desk-clip', entries: [asked], running: true, waiting: null, turn: null, handoffs: [], seq: 4 }
+const read: ChatView = { project: 'desk-clip', entries: [asked], running: true, waiting: null, turn: null, work: null, handoffs: [], seq: 4 }
 
 describe('a chat view taking a change', () => {
   it('shows the change itself when no chat is shown yet', () => {

@@ -146,7 +146,7 @@ export function handlers(services: Services) {
     'projects.markPrinted': {
       params: compile(obj({ project: str() })),
       run: async ({ project }) => {
-        await store.markPrinted(project)
+        await chats.markPrinted(project, true)
         return null
       },
     },

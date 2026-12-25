@@ -6,7 +6,7 @@ const asked: ChatEntry = { id: 1, kind: 'user', text: 'A clip', images: [], file
 const reply: ChatEntry = { id: 2, kind: 'assistant', model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, text: 'The clip is ready.', calls: [] }
 
 const chat = (project: string, change: Partial<ChatView> = {}): ChatView =>
-  ({ project, entries: [], running: false, waiting: null, turn: null, handoffs: [], seq: 1, ...change })
+  ({ project, entries: [], running: false, waiting: null, turn: null, work: null, handoffs: [], seq: 1, ...change })
 
 /** An open chat whose reads wait until the test answers them, with what it showed and what failed. */
 function harness() {

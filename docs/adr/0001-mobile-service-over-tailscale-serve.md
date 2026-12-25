@@ -1,10 +1,10 @@
 # 1. A paired phone reaches the computer through Tailscale Serve and a loopback service in the sidecar
 
-Status: accepted, 2026-11-24.
+Status: accepted, 2026-11-24. Changed 2026-12-25: a paired phone can also start a design, stop and retry work, set the printed mark, and see a design's picture and a chat's photos.
 
 ## Context
 
-A person's iPhone or iPad must open, read, and send to the chats on their computer, also over cellular. The person already runs the official Tailscale clients on both. The phone must do only what the mobile app needs. Desktop sign-ins and account settings stay on the computer.
+A person's iPhone or iPad must open, read, send to, and start the chats on their computer, and stop or retry their work, also over cellular. The person already runs the official Tailscale clients on both. The phone must do only what the mobile app needs. Desktop sign-ins and account settings stay on the computer.
 
 ## Decision
 
@@ -38,11 +38,11 @@ Every route takes and answers JSON, except where noted. Every request but `pair`
 | Route | Body | Answer |
 |---|---|---|
 | `POST /api/v1/pair` | `{ code, name }` | `{ token, device, computer }`. 403 for a code that is wrong, expired, or used. 413 for a body over 4 KB. |
-| `GET /api/v1/computer` | | `{ id, name, version, device }` |
+| `GET /api/v1/computer` | | `{ id, name, version, device, requests }`. `requests` names the added requests this computer supports, listed below. An older app sends no `requests`, which a phone reads as none. |
 | `GET /api/v1/models` | | The models both roles offer, as `models.list` answers the window. |
 | `GET /api/v1/chats` | | Each chat with its pair and status, newest activity first. |
 | `GET /api/v1/chats/<project>` | | The chat as `chat.open` answers it. Its changes then reach `/events`. |
-| `GET /api/v1/events` | | `text/event-stream`. Each `data:` line is one event, as the window gets it: `chat` for a chat's changes, and `project` with the whole project when its roles change on any device. Open it before you read a chat. Forget ends it. |
+| `GET /api/v1/events` | | `text/event-stream`. Each `data:` line is one event, as the window gets it: `chat` for a chat's changes, and `project` with the whole project when it starts, or its roles or printed mark change, on any device. Open it before you read a chat. Forget ends it. |
 | `PUT /api/v1/chats/<project>/draft` | `{ text, pictures: [{ name, data }] }` | `{ rev }`. `data` is base64. This device's draft for the chat. |
 | `POST /api/v1/chats/<project>/send` | `{ rev }` | `{ project }`. Sending the same `rev` again sends nothing more. A refusal before the send commits answers `{ error }` with the words to show, and `rev` never goes out: `409` when the device saved its draft again after `rev` or settled it, `422` when the chat's lead or helper was retired by its provider, and `423` while the agent still works on the last message. A `422` or `423` also retires `rev`, so a later send of it answers `409`. A refused send's picture copies stay in the project. Today's sweep at start covers only the pasted-pictures folder, and a sweep for these copies is planned (#366). Any other failure, or a `409`, `422`, or `423` whose body is not `{ error }`, may have come after the commit, so the device settles the send. |
 | `POST /api/v1/chats/<project>/sends/<rev>/settle` | | `{ accepted }`, the final word on the send of `rev`. `true` when the chat holds its message. Otherwise the computer takes away the device's draft while it is still `rev`, in the same commit, so a send of `rev` still on its way is refused and the answer stays `false`. It deletes no files. A device asks here when a send's answer was lost or could not be read. |
@@ -50,13 +50,37 @@ Every route takes and answers JSON, except where noted. Every request but `pair`
 | `GET /api/v1/chats/<project>/files` | | The chat's model files (`.stl`, `.3mf`, `.glb`): `[{ rel, size, modifiedMs }]`, newest first. |
 | `GET /api/v1/chats/<project>/files/<rel>` | | The file's bytes, with its model content type. |
 
+These seven came later, so `requests` names each one:
+
+| Route | Body | Answer |
+|---|---|---|
+| `PUT /api/v1/new/draft` | `{ text, pictures: [{ name, data }] }` | `{ rev }`. This device's unsent start of a design. |
+| `POST /api/v1/new/send` | `{ rev }` | `{ project }`. Makes the design and starts its work, with the computer's default models and engine. The same `rev` again answers the same design, also after a restart. `409` when `rev` is not this device's saved draft, and `422` when the engine cannot run. A start that was cut off leaves its message as the design's unsent draft at the computer. While that draft is unsent, the same `rev` sends it, and answers `423` while the agent works on another message there. Once the person at the computer edits or sends it, the same `rev` answers the design and adds nothing. |
+| `POST /api/v1/chats/<project>/stop` | `{ work }` | `{ stopped: true }` once that piece of work, and no other, has ended. `409` when it is not the work that runs. |
+| `POST /api/v1/chats/<project>/retry` | `{ work }` | `{ retried: true }` when it runs that failed work again. `{ retried: false }` when an earlier retry already did, also after a restart. `409` when it is not the work that waits, and `422` when its lead was retired. |
+| `PUT /api/v1/chats/<project>/printed` | `{ printed }` | `{ printed }`. Sets or clears the printed mark. It is a label, and no printer hears of it. |
+| `GET /api/v1/chats/<project>/preview` | | The design's picture as a PNG: `build/preview.png`, which the app's modeling helper draws. `404` when there is none, or it is no PNG or over 4 MB. |
+| `GET /api/v1/chats/<project>/photos/<message>/<number>` | | The picture at that position, from 0, in the message with that entry id. |
+
+### Repeats, late taps, and a phone forgotten mid-request
+
+A phone on a bad link asks again, and a tap can land long after the screen it was made on.
+
+- **Work id.** Each run of a turn has its own id, saved in the commit that starts it. A chat shows it as `work`. Stop and Retry name it, so a late one finds another id and does nothing. A retried run gets a new id, so asking again runs nothing.
+- **A stop is saved first.** One commit checks the work and saves the stop. Until its abort is done, no new work starts in that chat, so the abort can only end the work that stop named. A restart carries out a saved stop before anything else runs.
+- **Pairing is checked again in the commit.** The token is read when a request arrives, and the device's pairing again inside each commit the request makes. A device forgotten in between changes nothing more and gets a 401. Work a commit already started goes on. A device forgotten between the two commits of a start leaves a design at the computer with its message unsent, and the open window shows both at once. That message goes to the window alone, in a `draft` event no device hears.
+
+`PhoneRequests.tla`, in the `formal-verify-materialize-3d` skill, checks these rules in every order of steps within its bounds.
+
 The phone calls the service from Rust, not from its web view, so the service sends no CORS headers.
 
 ### What the phone cannot do
 
 - Read or change a sign-in, a key, the settings, setup, or the printer. No route names them, and the event stream carries `chat` and `project` events only, since sign-in events hold sign-in links and codes.
-- Name a file on the computer. A phone draft takes uploaded pictures only, never a path. A file read stays inside the project folder, takes model files only, skips the app's own records, and follows no link.
-- Overwrite the computer's unsent message. Each device keeps its own draft for a chat, apart from the desktop's.
+- Name a file on the computer. A phone draft takes uploaded pictures only, never a path. A file read stays inside the project folder, takes model files only, skips the app's own records, and follows no link. A preview has one fixed place, and a photo is named by its message and position, under the same rules.
+- Overwrite the computer's unsent message. Each device keeps its own draft for a chat and for a new design, apart from the desktop's.
+- Print, slice, or answer a sign-in. The agent a phone starts can do what one started at the computer can, with the accounts signed in there, and no more.
+- Change a design's title, or remove a design.
 
 ### Who is trusted with the chat folder
 

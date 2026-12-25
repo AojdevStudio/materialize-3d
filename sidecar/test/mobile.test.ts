@@ -1,9 +1,11 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { handlers, type Services } from '../src/methods'
 import type { ChatEntry, ChatView, MobileChat, MobileChatView, MobilePairing, ModelFile, PairedDevice, StoredState } from '../src/protocol'
+import { Mobile, type MobileOptions } from '../src/mobile'
+import * as protocol from '../src/protocol'
 import { eventually, spawnSidecar } from './sidecar'
 
 type App = ReturnType<typeof spawnSidecar>
@@ -42,15 +44,18 @@ async function start(serve: (port: number) => object, env: Record<string, string
   const setServe = (value: object) => writeFileSync(config, JSON.stringify(value))
   setServe(serve(port))
   const projects = join(dir, 'projects')
-  const app = spawnSidecar(join(dir, 'state'), projects, new Map(), {
+  const keychain = new Map<string, string>()
+  const launch = (version?: string) => spawnSidecar(join(dir, 'state'), projects, keychain, {
+    ...(version === undefined ? {} : { version }),
     script: 'models',
     env: { PATH: `${bin}:${process.env.PATH}`, M3D_MOBILE_PORT: String(port), ...env },
     ...rust,
   })
+  const app = launch()
   await app.next()
   await app.call('settings.set', { model: { provider: 'faux', modelId: 'faux-a' } })
   const base = `http://127.0.0.1:${port}/api/v1`
-  return { app, dir, port, projects, base, setServe }
+  return { app, dir, port, projects, base, setServe, launch, keychain }
 }
 
 const pairing = async (app: App) => (await app.call('mobile.pair')) as MobilePairing
@@ -77,7 +82,7 @@ const as =
   (path: string, init: { method?: string; body?: unknown } = {}) =>
     fetch(`${base}${path}`, {
       method: init.method ?? 'GET',
-      headers: { authorization: `Bearer ${token}` },
+      headers: token === '' ? {} : { authorization: `Bearer ${token}` },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     })
 
@@ -339,6 +344,522 @@ describe('a paired device', () => {
       asked: async () => ((await (await call(`/chats/${project}`)).json()) as ChatView).entries.flatMap((e) => (e.kind === 'user' ? [e.text] : [])),
     }
   }
+
+  describe('requests from a phone', () => {
+    const names = ['new/draft', 'new/send', 'stop', 'retry', 'printed', 'preview', 'photos']
+    const picture = { name: 'sample.png', data: PNG }
+    const png = Buffer.from(PNG, 'base64')
+    const put = (body: unknown) => ({ method: 'PUT', body })
+    const post = (body: unknown) => ({ method: 'POST', body })
+    const scratch = () => mkdtempSync(join(tmpdir(), 'm3d-phone-'))
+    let app: App
+    afterEach(async () => {
+      if (app?.child.exitCode === null) await app.quit()
+    })
+
+    async function computer(env: Record<string, string> = {}, rust: Parameters<typeof start>[2] = {}) {
+      const mac = await start(forwarding, env, rust)
+      app = mac.app
+      const restart = async (version?: string) => {
+        if (app.child.exitCode === null) await app.quit()
+        app = mac.launch(version)
+        await app.until((e) => e.type === 'ready')
+      }
+      return { ...mac, restart }
+    }
+
+    const read = async (project: string) => (await app.call('chat.open', { project })) as ChatView
+    const save = async (call: ReturnType<typeof as>, text: string) => {
+      const response = await call('/new/draft', put({ text, pictures: [] }))
+      expect(response.status).toBe(200)
+      return (await response.json()) as { rev: number }
+    }
+    const preview = (folder: string) => {
+      mkdirSync(join(folder, 'build'), { recursive: true })
+      const path = join(folder, 'build', 'preview.png')
+      writeFileSync(path, png)
+      return path
+    }
+
+    /** Exercise the whole paired API and keep the replies, including the stream through the final change. */
+    async function exercise({ base, projects }: Awaited<ReturnType<typeof start>>) {
+      const paired = await pair(app, base)
+      const answers = [JSON.stringify(paired)]
+      const requests: Parameters<ReturnType<typeof as>>[] = []
+      const request = as(base, paired.token)
+      const call: typeof request = async (...args) => {
+        const reply = await request(...args)
+        expect([args[0], reply.status]).toEqual([args[0], 200])
+        requests.push(args)
+        if (args[0] !== '/events') answers.push(await reply.clone().text())
+        return reply
+      }
+      const stream = eventStream(await call('/events'))
+      const first = await call('/new/draft', put({ text: 'wait here', pictures: [picture] }))
+      const sent = await call('/new/send', post(await first.json()))
+      const { project: { id } } = (await sent.json()) as { project: { id: string } }
+      const chat = `/chats/${id}`
+      const opened = (await (await call(chat)).json()) as ChatView
+      await call(`${chat}/stop`, post({ work: opened.work }))
+      const folder = join(projects, id)
+      preview(folder)
+      writeFileSync(join(folder, 'shape.stl'), 'solid')
+      await call(`${chat}/preview`)
+      await call(`${chat}/photos/${opened.entries.find((e) => e.kind === 'user')?.id}/0`)
+      for (const path of ['/computer', '/models', '/chats', `${chat}/files`, `${chat}/files/shape.stl`]) await call(path)
+      await call(`${chat}/roles`, put({ helper: null }))
+      const draft = await call(`${chat}/draft`, put({ text: 'Fail.', pictures: [] }))
+      const { rev } = (await draft.json()) as { rev: number }
+      await call(`${chat}/send`, post({ rev }))
+      await call(`${chat}/sends/${rev}/settle`, { method: 'POST' })
+      await eventually('failure', async () => (await read(id)).waiting?.kind === 'error')
+      const work = (await read(id)).work
+      await call(`${chat}/retry`, post({ work }))
+      await eventually('failure after retry', async () => (await read(id)).waiting?.kind === 'error')
+      await call(`${chat}/printed`, put({ printed: true }))
+      await stream.until((event) => event.type === 'project' && (event.project as protocol.Project).printed === true)
+      await stream.close()
+      answers.push(...stream.events.map((e) => JSON.stringify(e)))
+      return { ...paired, answers, id, requests }
+    }
+
+    async function denied(base: string, { requests, id }: Awaited<ReturnType<typeof exercise>>, token: string) {
+      const before = await app.call('state.get')
+      const { entries, work } = await read(id)
+      for (const args of requests) {
+        const res = await as(base, token)(...args)
+        expect([args[0], res.status]).toEqual([args[0], 401])
+      }
+      expect(await app.call('state.get')).toEqual(before)
+      expect(await read(id)).toMatchObject({ entries, work, running: false })
+    }
+
+    test('R1: only a token issued here grants access', async () => {
+      const mac = await computer()
+      const done = await exercise(mac)
+      await denied(mac.base, done, '')
+      await denied(mac.base, done, 'not-issued')
+    }, 60_000)
+
+    test('R2: forgetting a device also cancels its pending first send', async () => {
+      const { stall, hold, stalled } = stalling()
+      const mac = await computer({}, { hold })
+      const done = await exercise(mac)
+      const call = as(mac.base, done.token)
+      const draft = await save(call, 'paused')
+      const heard = eventStream(await as(mac.base, (await pair(app, mac.base)).token)('/events'))
+      stall.held = true
+      const sending = call('/new/send', post(draft))
+      const release = await stalled()
+      await app.call('mobile.forget', { device: done.device.id })
+      release()
+      expect((await sending).status).toBe(401)
+      const saved = (await app.call('state.get')) as StoredState
+      const made = saved.projects.find((p) => p.title === 'paused')!
+      expect(await read(made.id)).toMatchObject({ entries: [], running: false, work: null })
+      // The open window hears of the design and its unsent words at once.
+      await app.until((e) => e.type === 'project' && (e.project as protocol.Project).id === made.id, 5_000)
+      await app.until((e) => e.type === 'draft' && e.project === made.id && (e.draft as { text: string }).text === 'paused', 5_000)
+      // Another phone hears of the design, and of a later mark, and nothing of the draft in between.
+      await app.call('projects.markPrinted', { project: made.id })
+      await heard.until((e) => e.type === 'project' && (e.project as protocol.Project).id === made.id && (e.project as protocol.Project).printed === true)
+      expect(heard.events.map((e) => e.type)).toEqual(['project', 'project'])
+      await heard.close()
+      await denied(mac.base, done, done.token)
+    }, 60_000)
+
+    test('R2: a phone forgotten while its request arrives changes nothing', async () => {
+      const mac = await computer()
+      const id = await chat(app)
+      await app.sendDraft(id, 'Fail.')
+      await eventually('failure', async () => (await read(id)).waiting?.kind === 'error')
+      const failed = (await read(id)).work
+      const busy = await chat(app)
+      await app.sendDraft(busy, 'wait here')
+      const running = (await read(busy)).work
+      const writes: [string, string, (rev: { rev: number }) => unknown][] = [
+        ['PUT', '/new/draft', () => ({ text: 'late', pictures: [] })],
+        ['POST', '/new/send', (rev) => rev],
+        ['PUT', `/chats/${id}/draft`, () => ({ text: 'late', pictures: [] })],
+        ['POST', `/chats/${id}/retry`, () => ({ work: failed })],
+        ['POST', `/chats/${busy}/stop`, () => ({ work: running })],
+        ['PUT', `/chats/${id}/printed`, () => ({ printed: true })],
+        ['PUT', `/chats/${id}/roles`, () => ({ lead: { provider: 'faux', modelId: 'faux-b' } })],
+      ]
+      const before = [await read(id), await read(busy)].map(({ entries, work, waiting }) => ({ entries, work, waiting }))
+      for (const [method, path, payload] of writes) {
+        const { token, device } = await pair(app, mac.base)
+        const rev = await save(as(mac.base, token), 'first')
+        const { drafts, projects } = (await app.call('state.get')) as StoredState
+        const text = JSON.stringify(payload(rev))
+        let finish = () => {}
+        // The token is read once the head of the request is in. The rest of the body comes after the phone is forgotten.
+        const reply = fetch(`${mac.base}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}` },
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(text.slice(0, 1)))
+              finish = () => {
+                controller.enqueue(new TextEncoder().encode(text.slice(1)))
+                controller.close()
+              }
+            },
+          }),
+        })
+        await Bun.sleep(150)
+        await app.call('mobile.forget', { device: device.id })
+        finish()
+        const answer = await reply
+        expect([path, answer.status]).toEqual([path, 401])
+        const after = (await app.call('state.get')) as StoredState
+        expect([path, after.drafts, after.projects]).toEqual([path, drafts, projects])
+      }
+      expect([await read(id), await read(busy)].map(({ entries, work, waiting }) => ({ entries, work, waiting }))).toEqual(before)
+      expect((await read(busy)).running).toBe(true)
+    }, 60_000)
+
+    test('R3: the service exposes only the agreed verbs and paths', async () => {
+      const { base } = await computer()
+      const call = as(base, (await pair(app, base)).token)
+      expect(await (await call('/computer')).json()).toMatchObject({ requests: expect.arrayContaining(names) })
+      const routes = Mobile.routes({} as MobileOptions)
+      expect(routes.map(({ method, path }) => `${method} ${path.slice('/api/v1/'.length)}`).sort()).toEqual([
+        'GET computer', 'GET models', 'GET chats', 'GET chats/:project', 'GET events',
+        'PUT chats/:project/draft', 'POST chats/:project/send', 'POST chats/:project/sends/:rev/settle',
+        'PUT chats/:project/roles', 'GET chats/:project/files', 'GET chats/:project/files/*rel',
+        'PUT new/draft', 'POST new/send', 'POST chats/:project/stop', 'POST chats/:project/retry',
+        'PUT chats/:project/printed', 'GET chats/:project/preview', 'GET chats/:project/photos/:message/:number',
+      ].sort())
+    }, 60_000)
+
+    test('R4: the paired API never initiates or completes an account change', async () => {
+      const log = join(scratch(), 'accounts')
+      const mac = await computer({ M3D_LOGIN_LOG: log })
+      await app.call('auth.logout', { provider: 'anthropic' })
+      expect(readFileSync(log, 'utf8')).toBe('logout\n')
+      const { answers } = await exercise(mac)
+      expect(readFileSync(log, 'utf8')).toBe('logout\n')
+      for (const answer of answers) expect(answer).not.toMatch(/"(url|code|manual_code)"|"type":"login"/)
+    }, 60_000)
+
+    test('R5: replies and live changes omit the credential stored by the window', async () => {
+      const writes: unknown[] = []
+      const mac = await computer({}, { hold(request, answer) {
+        if (request.method === 'keychain.set' || request.method === 'keychain.delete') writes.push(request.method)
+        answer()
+      } })
+      const marker = crypto.randomUUID()
+      await app.call('auth.setKey', { provider: 'anthropic', key: marker })
+      expect(mac.keychain.get('anthropic')).toContain(marker)
+      const { answers } = await exercise(mac)
+      for (const answer of answers) expect(answer).not.toContain(marker)
+      expect(writes).toEqual(['keychain.set'])
+    }, 60_000)
+
+    test('R6: a phone hears a mark set at the computer', async () => {
+      const { base } = await computer()
+      const id = await chat(app)
+      const stream = eventStream(await as(base, (await pair(app, base)).token)('/events'))
+      await app.call('projects.markPrinted', { project: id })
+      await stream.until((e) => e.type === 'project' && (e.project as protocol.Project).printed === true, 5_000)
+      await stream.close()
+    }, 60_000)
+
+    test('R6: the sidebar hears both changes without any Bambu operation', async () => {
+      const operations: unknown[] = []
+      const { base } = await computer({}, { hold(request, answer) {
+        if (request.method === 'printer.check' || request.method === 'slice') operations.push(request.method)
+        answer()
+      } })
+      const id = await chat(app)
+      const call = as(base, (await pair(app, base)).token)
+      for (const printed of [true, false]) {
+        expect((await call(`/chats/${id}/printed`, put({ printed }))).status).toBe(200)
+        await app.until((e) => e.type === 'project' && (e.project as protocol.Project).id === id && (e.project as protocol.Project).printed === printed)
+        expect(await app.call('projects.status')).toMatchObject({ [id]: { printed } })
+        expect(await (await call('/chats')).json()).toMatchObject([{ id, status: { printed } }])
+      }
+      expect(operations).toEqual([])
+    }, 60_000)
+
+    test('R7: a start cut off before its message leaves the words at the computer, and one repeat sends them', async () => {
+      const { stall, hold, stalled } = stalling()
+      const { base, restart } = await computer({}, { hold })
+      const call = as(base, (await pair(app, base)).token)
+      const draft = await save(call, 'cut off')
+      stall.held = true
+      const lost = call('/new/send', post(draft)).catch(() => undefined)
+      await stalled()
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      stall.held = false
+      await restart()
+      const saved = (await app.call('state.get')) as StoredState
+      const made = saved.projects.filter((p) => p.title === 'cut off')
+      expect(made).toHaveLength(1)
+      expect(saved.drafts[made[0]!.id]).toMatchObject({ text: 'cut off' })
+      for (let ask = 0; ask < 2; ask++) expect(await (await call('/new/send', post(draft))).json()).toMatchObject({ project: { id: made[0]!.id } })
+      await settled(app, made[0]!.id, 'answered by faux-a')
+      const after = (await app.call('state.get')) as StoredState
+      expect(after.projects).toHaveLength(1)
+      expect(after.drafts).toEqual({})
+      expect((await read(made[0]!.id)).entries.map((e) => e.kind)).toEqual(['user', 'assistant'])
+    }, 60_000)
+
+    test('R7: a repeat adds nothing once the person sent the cut-off words at the computer', async () => {
+      const { stall, hold, stalled } = stalling()
+      const { base, restart } = await computer({}, { hold })
+      const call = as(base, (await pair(app, base)).token)
+      const draft = await save(call, 'cut off')
+      stall.held = true
+      const lost = call('/new/send', post(draft)).catch(() => undefined)
+      await stalled()
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      stall.held = false
+      await restart()
+      const id = ((await app.call('state.get')) as StoredState).projects[0]!.id
+      await app.sendDraft(id, 'cut off, and edited here')
+      await settled(app, id, 'answered by faux-a')
+      const before = await read(id)
+      expect(await (await call('/new/send', post(draft))).json()).toMatchObject({ project: { id } })
+      expect((await read(id)).entries).toEqual(before.entries)
+      expect((await read(id)).work).toBe(before.work)
+    }, 60_000)
+
+    test("R7: a repeat still sends its words when another phone's message reached the design first", async () => {
+      const { stall, hold, stalled } = stalling()
+      const { base, restart } = await computer({}, { hold })
+      const call = as(base, (await pair(app, base)).token)
+      const other = (await pair(app, base)).token
+      const draft = await save(call, 'mine')
+      stall.held = true
+      const lost = call('/new/send', post(draft)).catch(() => undefined)
+      await stalled()
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      stall.held = false
+      await restart()
+      const id = ((await app.call('state.get')) as StoredState).projects[0]!.id
+      const device = phone(base, other, id)
+      expect((await device.send(await device.draft('theirs'))).status).toBe(200)
+      await settled(app, id, 'answered by faux-a')
+      const texts = async () => (await read(id)).entries.flatMap((e) => (e.kind === 'user' ? [e.text] : []))
+      expect(await texts()).toEqual(['theirs'])
+      for (let ask = 0; ask < 2; ask++) {
+        expect((await call('/new/send', post(draft))).status).toBe(200)
+        await eventually('idle', async () => !(await read(id)).running)
+        expect(await texts()).toEqual(['theirs', 'mine'])
+      }
+    }, 60_000)
+
+    test('R7: a revision belongs to its sender across overlap and reboot', async () => {
+      const gate = scratch()
+      const { base, restart } = await computer({ M3D_READ_GATE: gate })
+      const call = as(base, (await pair(app, base)).token)
+      const other = as(base, (await pair(app, base)).token)
+      const stale = await save(call, 'before')
+      const draft = await save(call, 'bracket')
+      const send = () => call('/new/send', post(draft))
+      expect((await call('/new/send', post(stale))).status).toBe(409)
+      expect((await other('/new/send', post(draft))).status).toBe(409)
+      const [lost, seen] = await Promise.all([send(), send()])
+      expect([lost.status, seen.status]).toEqual([200, 200])
+      await lost.body?.cancel()
+      const { project } = (await seen.json()) as { project: protocol.Project }
+      expect(project).toMatchObject({ model: { modelId: 'faux-a' }, helper: null, engine: 'manifold' })
+      await settled(app, project.id, 'answered by faux-a')
+      await restart()
+      expect(await (await send()).json()).toEqual({ project })
+      expect((await other('/new/send', post(draft))).status).toBe(409)
+      expect((await app.call('state.get') as StoredState).projects).toEqual([project])
+      expect((await read(project.id)).entries.map((e) => e.kind)).toEqual(['user', 'assistant'])
+      expect(readFileSync(join(gate, 'messages'), 'utf8')).toBe('bracket\n')
+      const desk = await app.sendDraft('new', 'make the project')
+      expect((await call('/new/send', post({ rev: desk.rev }))).status).toBe(409)
+    }, 60_000)
+
+    test('R8: a stop joins its peer and a retry receipt survives another failure and restart', async () => {
+      const gate = scratch()
+      const { base, restart, projects } = await computer({ M3D_READ_GATE: gate })
+      const id = await chat(app)
+      const call = as(base, (await pair(app, base)).token)
+      const path = `/chats/${id}`
+      const work = async () => ((await (await call(path)).json()) as ChatView).work
+      const stop = (work: string | null) => call(`${path}/stop`, post({ work }))
+      const retry = (work: string | null) => call(`${path}/retry`, post({ work }))
+      const hold = join(gate, 'hold-abort')
+      const aborts = () => readFileSync(join(gate, 'aborts'), 'utf8')
+      const failed = () => eventually('model refused', async () => (await read(id)).waiting?.kind === 'error')
+      const first = await work()
+      await app.sendDraft(id, 'wait for me')
+      const running = await work()
+      expect((await stop(running)).status).toBe(200)
+      await app.sendDraft(id, 'wait for both')
+      const both = await work()
+      expect((await stop(running)).status).toBe(409)
+      expect(await read(id)).toMatchObject({ running: true, work: both })
+      writeFileSync(hold, '')
+      const one = stop(both)
+      await eventually('second abort reached', () => aborts() === 'abort\nabort\n')
+      let joined = false
+      const two = stop(both).then((response) => {
+        joined = true
+        return response
+      })
+      // Let the tool end on its own while the abort is still in flight.
+      writeFileSync(join(projects, id, 'go'), '')
+      await eventually('work ended before abort', async () => !(await read(id)).running)
+      const device = phone(base, (await pair(app, base)).token, id)
+      expect((await device.send(await device.draft('blocked'))).status).toBe(423)
+      const three = stop(both)
+      expect(joined).toBe(false)
+      rmSync(hold)
+      expect((await Promise.all([one, two, three])).map((r) => r.status)).toEqual([200, 200, 200])
+      expect(aborts()).toBe('abort\nabort\n')
+
+      await app.sendDraft(id, 'Fail.')
+      await failed()
+      const failure = await work()
+      expect((await retry(first)).status).toBe(409)
+      const lost = await retry(failure)
+      expect(lost.status).toBe(200)
+      await lost.body?.cancel()
+      await failed()
+      const again = await work()
+      expect(again).not.toBe(failure)
+      expect(await (await retry(failure)).json()).toEqual({ retried: false })
+      await restart()
+      expect(await (await retry(failure)).json()).toEqual({ retried: false })
+      expect(await work()).toBe(again)
+      expect(readFileSync(join(gate, 'messages'), 'utf8').split('\n').filter((s) => s === 'Fail.')).toHaveLength(2)
+
+      rmSync(join(projects, id, 'go'))
+      writeFileSync(hold, '')
+      await app.sendDraft(id, 'wait through restart')
+      expect((await retry(again)).status).toBe(409)
+      const interrupted = stop(await work()).catch(() => undefined)
+      await eventually('third abort reached', () => aborts() === 'abort\nabort\nabort\n')
+      await app.quit()
+      await interrupted
+      rmSync(hold)
+      await restart()
+      await eventually('startup completed the stop', async () => !(await read(id)).running)
+      expect((await read(id)).waiting).toBeNull()
+      expect(aborts()).toBe('abort\nabort\nabort\nabort\n')
+      await app.sendDraft(id, 'resumed')
+      await eventually('the new answer', async () => {
+        const view = await read(id)
+        return !view.running && view.entries.at(-1)?.kind === 'assistant'
+      })
+    }, 90_000)
+
+    test('R8: finishing a saved stop after an update starts no turn the old version left', async () => {
+      const gate = scratch()
+      const { base, restart } = await computer({ M3D_READ_GATE: gate })
+      const stopped = await chat(app)
+      const left = await chat(app)
+      const call = as(base, (await pair(app, base)).token)
+      await app.sendDraft(stopped, 'wait to be stopped')
+      await app.sendDraft(left, 'wait for the update')
+      writeFileSync(join(gate, 'hold-abort'), '')
+      const lost = call(`/chats/${stopped}/stop`, post({ work: (await read(stopped)).work })).catch(() => undefined)
+      await eventually('the stop was saved', () => existsSync(join(gate, 'aborts')))
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      rmSync(join(gate, 'hold-abort'))
+      const asked = readFileSync(join(gate, 'messages'), 'utf8')
+      await restart('10.0.0')
+      await eventually('the stop ended', async () => !(await read(stopped)).running)
+      expect((await read(stopped)).waiting).toBeNull()
+      expect(await read(left)).toMatchObject({ running: false, waiting: { kind: 'error', fix: 'Go on' } })
+      expect(readFileSync(join(gate, 'messages'), 'utf8')).toBe(asked)
+    }, 60_000)
+
+    test('R8: a stop whose abort failed is finished by the next stop', async () => {
+      const gate = scratch()
+      const { base } = await computer({ M3D_READ_GATE: gate })
+      const id = await chat(app)
+      const call = as(base, (await pair(app, base)).token)
+      await app.sendDraft(id, 'wait for me')
+      const { work } = await read(id)
+      writeFileSync(join(gate, 'fail-abort'), '')
+      expect((await call(`/chats/${id}/stop`, post({ work }))).status).toBe(500)
+      expect((await call(`/chats/${id}/stop`, post({ work }))).status).toBe(200)
+      expect((await read(id)).running).toBe(false)
+      await app.sendDraft(id, 'after the stop')
+      await settled(app, id, 'answered by faux-a')
+    }, 60_000)
+
+    test('R9: image reads stay with the selected entry and project', async () => {
+      const { base, projects } = await computer()
+      const { token } = await pair(app, base)
+      const id = await chat(app)
+      const device = phone(base, token, id)
+      const rev = await device.draft('reference', [picture])
+      expect((await device.send(rev)).status).toBe(200)
+      await settled(app, id, 'answered by faux-a')
+      const entry = (await read(id)).entries.find((e) => e.kind === 'user' && e.images.length > 0)
+      if (entry?.kind !== 'user') throw new Error('missing picture')
+      const folder = join(projects, id)
+      const image = preview(folder)
+      const path = `/chats/${id}`
+      const photo = `photos/${entry.id}/0`
+      for (const name of [photo, 'preview']) {
+        const res = await device.call(`${path}/${name}`)
+        expect(res.status).toBe(200)
+        expect(res.headers.get('content-type')).toBe('image/png')
+        expect(Buffer.from(await res.arrayBuffer())).toEqual(png)
+      }
+      // A photo keeps its name from the phone, whatever its bytes are.
+      const jpeg = Buffer.from('ffd8ffe000104a464946', 'hex')
+      const named = await device.draft('misnamed', [{ name: 'misnamed.png', data: jpeg.toString('base64') }])
+      expect((await device.send(named)).status).toBe(200)
+      const misnamed = (await read(id)).entries.findLast((e) => e.kind === 'user')
+      expect((await device.call(`${path}/photos/${misnamed?.id}/0`)).status).toBe(200)
+      await eventually('answered', async () => !(await read(id)).running)
+      const other = await chat(app)
+      for (const route of [`/chats/${other}/${photo}`, `/chats/${other}/preview`, `${path}/photos/${entry.id}/1`,
+        `${path}/photos/${entry.id}/0%2F..%2Fsample.png`, `${path}/photos/..%2F${other}/0`, `${path}/preview/..%2F${other}`]) {
+        expect([route, (await device.call(route)).status]).toEqual([route, 404])
+      }
+      writeFileSync(image, 'wrong format')
+      expect((await device.call(`${path}/preview`)).status).toBe(404)
+      writeFileSync(image, Buffer.concat([png, Buffer.alloc(8 * 1024 * 1024)]))
+      expect((await device.call(`${path}/preview`)).status).toBe(404)
+      const outside = preview(join(projects, other))
+      for (const [file, name] of [[image, 'preview'], [join(folder, entry.images[0]!), photo]] as const) {
+        rmSync(file)
+        symlinkSync(outside, file)
+        expect((await device.call(`${path}/${name}`)).status).toBe(404)
+      }
+    }, 60_000)
+
+    test('R10: three start drafts can be edited independently', async () => {
+      const { base } = await computer()
+      const first = as(base, (await pair(app, base)).token)
+      const second = as(base, (await pair(app, base)).token)
+      const { rev } = (await app.call('drafts.set', { key: 'new', text: 'desktop', attachments: [] })) as { rev: number }
+      const a = await save(first, 'one')
+      const b = await save(second, 'two')
+      for (const [call, draft, title] of [[first, a, 'one'], [second, b, 'two']] as const) {
+        expect(await (await call('/new/send', post(draft))).json()).toMatchObject({ project: { title } })
+        expect((await app.call('state.get') as StoredState).drafts).toEqual({ new: { text: 'desktop', rev, attachments: [] } })
+      }
+    }, 60_000)
+
+    test('R11: capabilities match registered routes and tolerate older and newer servers', async () => {
+      const { base } = await computer()
+      const call = as(base, (await pair(app, base)).token)
+      const info = (await (await call('/computer')).json()) as protocol.Computer
+      expect(info.requests?.slice().sort()).toEqual([...names].sort())
+      const routes = Mobile.routes({} as MobileOptions)
+      expect(protocol.readRequests(info)).toEqual(routes.flatMap((r) => r.name ?? []))
+      expect(protocol.readRequests({})).toEqual([])
+      expect(protocol.readRequests({ requests: ['future', 'printed'] })).toEqual(['printed'])
+    }, 60_000)
+  })
 
   test('settles a send whose answer was lost as accepted once the chat holds it, and a replay starts no second job', async () => {
     const { app, base } = await start(forwarding)

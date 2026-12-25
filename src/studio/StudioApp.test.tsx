@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/event', async () => (await import('./sidecarMock')).tau
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: () => Promise.resolve() }))
 vi.mock('@tauri-apps/api/webview', async () => (await import('./sidecarMock')).tauriWebview())
 
-import type { AppState, Project } from '../../sidecar/src/protocol'
+import type { AppState, ChatView, Project } from '../../sidecar/src/protocol'
 import type { ProjectFile } from './api'
 import { draftRevs, emit, held, invokeMock, listeners, LOST, made, mockSidecar, models, projectA, projectB, resetSidecar, settings, sidecarCalls, view } from './sidecarMock'
 import StudioApp from './StudioApp'
@@ -381,6 +381,60 @@ describe('StudioApp', () => {
     expect(within(done).getByText('Project B')).toBeTruthy()
     expect(screen.queryByTestId('group-ready')).toBeNull()
     expect(within(done).queryByRole('button', { name: 'Project B menu' })).toBeNull()
+  })
+
+  it("shows a phone's cut-off start with its unsent words, keeps an edit made here, and clears words that went out", async () => {
+    mockSidecar({}, [projectA])
+    render(<StudioApp />)
+    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    await sidebar.findByText(projectA.title)
+    const cutOff = (id: string, title: string) => {
+      emit({ type: 'project', project: { ...projectB, id, title } })
+      emit({ type: 'draft', project: id, draft: { text: title, attachments: [], rev: 7 } })
+    }
+    const wentOut = (id: string) => emit({ type: 'chat', ...view(id, { turn: { requestId: 'draft-7' } as ChatView['turn'] }) })
+    cutOff('2026-12-25-hook', 'A hook')
+    fireEvent.click(await sidebar.findByText('A hook'))
+    await waitFor(() => expect(prompt().value).toBe('A hook'))
+    wentOut('2026-12-25-hook')
+    await waitFor(() => expect(prompt().value).toBe(''))
+    cutOff('2026-12-25-tray', 'A tray')
+    fireEvent.click(await sidebar.findByText('A tray'))
+    await waitFor(() => expect(prompt().value).toBe('A tray'))
+    type('A deeper tray')
+    wentOut('2026-12-25-tray')
+    await waitFor(() => expect(prompt().value).toBe('A deeper tray'))
+  })
+
+  it('clears a cut-off start read from the saved state once its words went out', async () => {
+    mockSidecar({}, [projectA], { [projectA.id]: { text: 'A hook' } })
+    render(<StudioApp />)
+    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectA.title))
+    await waitFor(() => expect(prompt().value).toBe('A hook'))
+    emit({ type: 'chat', ...view(projectA.id, { turn: { requestId: `draft-${draftRevs}` } as ChatView['turn'] }) })
+    await waitFor(() => expect(prompt().value).toBe(''))
+  })
+
+  it('moves the row back when a phone clears a printed mark made here', async () => {
+    let printed = false
+    const project = { ...projectB, printed }
+    mockSidecar({
+      'projects.status': () => Promise.resolve({ [project.id]: { running: false, printed, printFiles: 1, lastMs: Date.now() } }),
+      'projects.markPrinted': () => {
+        printed = true
+        emit({ type: 'project', project: { ...project, printed } })
+        return Promise.resolve(null)
+      },
+    }, [project])
+    render(<StudioApp />)
+    const ready = await screen.findByTestId('group-ready')
+    fireEvent.click(within(ready).getByRole('button', { name: 'Project B menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as printed' }))
+    await screen.findByTestId('group-printed')
+    printed = false
+    await emit({ type: 'project', project })
+    expect(within(await screen.findByTestId('group-ready')).getByText(project.title)).toBeTruthy()
+    expect(screen.queryByTestId('group-printed')).toBeNull()
   })
 
   it('reads the status again when a chat changes, so a project that starts working moves to Working', async () => {

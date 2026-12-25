@@ -43,7 +43,7 @@ it('drops a chat load that answers after the window opened again', async () => {
   first.unmount()
   render(<Window />)
 
-  await act(async () => finishOpen({ project: project.id, entries: [], running: true, waiting: null, turn: null, handoffs: [], seq: 2 }))
+  await act(async () => finishOpen({ project: project.id, entries: [], running: true, waiting: null, turn: null, work: null, handoffs: [], seq: 2 }))
   expect(useStudio.getState().view).toBeNull()
 })
 
@@ -102,7 +102,7 @@ it('keeps the newest file list when an older list answers late', async () => {
   const lists: ((files: ProjectFile[]) => void)[] = []
   invokeMock.mockImplementation((command: string, { method }: { method?: string } = {}) => {
     if (command === 'studio_files') return new Promise((resolve) => lists.push(resolve))
-    if (command === 'sidecar' && method === 'chat.open') return Promise.resolve({ project: project.id, entries: [], running: true, waiting: null, turn: null, handoffs: [], seq: 2 })
+    if (command === 'sidecar' && method === 'chat.open') return Promise.resolve({ project: project.id, entries: [], running: true, waiting: null, turn: null, work: null, handoffs: [], seq: 2 })
     if (command === 'sidecar' && method === 'projects.status') return Promise.resolve({})
     return Promise.resolve([])
   })
