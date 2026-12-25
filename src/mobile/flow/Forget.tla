@@ -8,12 +8,16 @@
 (* step. Launch reads the Keychain, finishes the move, then sweeps. The    *)
 (* expected reply is independent of its file. The two sent replies model  *)
 (* a revision sent by the original device with or without a sender name.   *)
+(*                                                                          *)
+(* Settings asks first: Forget opens a page, and only its red button starts *)
+(* the Forget. A Keychain that refuses leaves everything for another tap.   *)
 (***************************************************************************)
 
 CONSTANT Mutant
 
 Mutants == {"none", "no-launch-drop", "no-launch-sweep", "move-first", "sweep-first",
-            "replace-first", "mix-macs", "reuse-forgotten", "late-pair", "settle-old", "lose-sender"}
+            "replace-first", "mix-macs", "reuse-forgotten", "late-pair", "settle-old", "lose-sender",
+            "skip-confirmation"}
 ASSUME Mutant \in Mutants
 
 Macs == {"A", "B"}
@@ -29,10 +33,11 @@ VARIABLES
   running,
   step,
   screen,
+  asked,     \* the page that asks before a Forget is open
   fresh,     \* no Forget or pairing ran since launch
   pending    \* a second scan started before a pairing or Forget
 
-vars == <<keychain, drafts, expected, list, running, step, screen, fresh, pending>>
+vars == <<keychain, drafts, expected, list, running, step, screen, asked, fresh, pending>>
 
 Owner == IF keychain \in {"old", "known"} THEN "A" ELSE keychain
 Folder == IF keychain = "old" THEN "old" ELSE Owner
@@ -47,6 +52,7 @@ Init ==
   /\ running = TRUE
   /\ step = "idle"
   /\ screen = "A"
+  /\ asked = FALSE
   /\ fresh = TRUE
   /\ pending = "none"
 
@@ -68,8 +74,15 @@ Settle ==
   /\ drafts' = [drafts EXCEPT ![Folder] = "none"]
   /\ UNCHANGED <<keychain, list, running, step, screen, fresh, pending>>
 
+\* The page opens, or closes again without a Forget.
+Ask ==
+  /\ Idle /\ screen \in Macs
+  /\ asked' = ~asked
+  /\ UNCHANGED <<keychain, drafts, expected, list, running, step, screen, fresh, pending>>
+
 Tap ==
   /\ Idle /\ screen \in Macs
+  /\ asked \/ Mutant = "skip-confirmation"
   /\ step' = "saving"
   /\ fresh' = FALSE
   /\ UNCHANGED <<keychain, drafts, expected, list, running, screen, pending>>
@@ -80,6 +93,12 @@ SaveLands ==
   /\ drafts' = [drafts EXCEPT ![Folder] = expected']
   /\ step' = "keychain"
   /\ UNCHANGED <<keychain, list, running, screen, fresh, pending>>
+
+\* The page stays open, so the person can tap again.
+Refused ==
+  /\ running /\ step = "keychain"
+  /\ step' = "idle"
+  /\ UNCHANGED <<keychain, drafts, expected, list, running, screen, fresh, pending>>
 
 KeychainGone ==
   /\ running /\ step = "keychain"
@@ -189,22 +208,29 @@ Sweep ==
   /\ step' = "idle"
   /\ UNCHANGED <<keychain, expected, running, fresh, pending>>
 
-Next == Use \/ Settle \/ Tap \/ SaveLands \/ KeychainGone \/ DraftsGone \/ DropList
+Next ==
+  \/ /\ Use \/ Settle \/ Tap \/ SaveLands \/ Refused \/ KeychainGone \/ DraftsGone
         \/ Learn \/ IdentifyAfterMove \/ Move \/ Scan \/ Prepare \/ Pair \/ LatePair
-        \/ Kill \/ Launch \/ Recover \/ Sweep
+        \/ Launch \/ Recover \/ Sweep
+     /\ UNCHANGED asked
+  \/ /\ DropList \/ Kill
+     /\ asked' = FALSE
+  \/ Ask
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
   /\ keychain \in Macs \cup {"none", "old", "known"}
   /\ drafts \in [Folders -> Replies] /\ expected \in Replies
-  /\ list \in BOOLEAN /\ running \in BOOLEAN /\ fresh \in BOOLEAN
+  /\ list \in BOOLEAN /\ running \in BOOLEAN /\ asked \in BOOLEAN /\ fresh \in BOOLEAN
   /\ step \in Macs \cup {"idle", "saving", "keychain", "drafts", "list", "identify", "move", "recover", "sweep"}
   /\ screen \in Macs \cup {"pairing"} /\ pending \in {"none", "scan", "late"}
 
 CleanAfterLaunch == (Idle /\ fresh /\ keychain = "none") => (drafts = Empty /\ ~list)
 PairingHoldsNothing == (Idle /\ screen = "pairing") => (keychain = "none" /\ ~list)
 ScreenMatchesKeychain == Idle => (screen = (IF keychain = "none" THEN "pairing" ELSE Owner))
+\* The first tap never starts a destructive write.
+AskedBeforeForget == (step \in {"saving", "keychain", "drafts", "list"}) => asked
 ReplySurvives == (Idle /\ keychain # "none") => drafts[Folder] = expected
 \* Learning the Mac's id changes no device, so it must not leave a send that nobody can settle.
 SenderCanSettle == (Idle /\ screen = "A" /\ keychain \in {"old", "known"} /\ drafts[Folder] \in {"labelled", "unlabelled"})

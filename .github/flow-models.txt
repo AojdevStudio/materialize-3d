@@ -82,6 +82,7 @@ Fails: src/mobile/flow/ForgetReuseForgotten.cfg
 Fails: src/mobile/flow/ForgetLatePair.cfg
 Fails: src/mobile/flow/ForgetSettleOld.cfg
 Fails: src/mobile/flow/ForgetLoseSender.cfg
+Fails: src/mobile/flow/ForgetSkipConfirmation.cfg
 
 # A design's row on the phone: a turn's event can overtake a list read asked for before it, and reads can fail (src/mobile/paired.ts).
 Model: src/mobile/flow/DesignRow.tla
