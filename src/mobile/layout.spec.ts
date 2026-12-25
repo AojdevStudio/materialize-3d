@@ -333,6 +333,16 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
   }
 }
 
+// No navigation after the fold, so nothing can hide a screen that takes a finger only part of the way down.
+test('the test screen scrolls under a finger right down to its bottom edge', async ({ page }) => {
+  await fold(page, sizes[2])
+  await page.setContent(`<meta name="viewport" content="width=device-width"><body style="margin: 0">
+    <div id="list" style="position: fixed; bottom: 0; width: 100%; height: 60px; overflow: auto">
+      <p style="margin: 0; height: 60px">first</p><p style="margin: 0; height: 60px">second</p>
+    </div>`)
+  await swipeToTouch(page, page.locator('#list'), page.getByText('second'))
+})
+
 async function openRow(page: Page, name: string) {
   const list = page.locator('.mobile-chats:visible')
   const row = list.getByRole('button', { name, exact: true })
