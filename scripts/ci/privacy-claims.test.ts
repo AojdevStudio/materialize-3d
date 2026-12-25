@@ -78,7 +78,7 @@ const CAMERA_PATTERNS = {
 
 /** The camera uses the page names, and the entry points in src/mobile that each one covers. */
 const CAMERA_USES = {
-  'uses the camera to scan the pairing code your computer shows': ['src/mobile/MobileApp.tsx scan(', 'src/mobile/MobileApp.tsx file input'],
+  'uses the camera to scan the pairing code your computer shows': ['src/mobile/Pairing.tsx scan(', 'src/mobile/Pairing.tsx file input'],
   'and to take a photo you add to a message': ['src/mobile/ReplyBox.tsx file input'],
 }
 

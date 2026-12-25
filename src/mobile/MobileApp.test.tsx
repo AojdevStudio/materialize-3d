@@ -7,8 +7,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 const { qrText, scanner, viewer } = vi.hoisted(() => ({
   /** The URL the model viewer loaded, each time it loaded one. */
   viewer: { loads: [] as string[] },
-  qrText: { value: null as string | Error | null },
-  scanner: { checkPermissions: vi.fn(), requestPermissions: vi.fn(), scan: vi.fn(), cancel: vi.fn() },
+  qrText: { value: null as string | Error | Promise<string> | null },
+  scanner: { checkPermissions: vi.fn(), requestPermissions: vi.fn(), scan: vi.fn(), cancel: vi.fn(), openAppSettings: vi.fn() },
 }))
 vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
 // jsdom has no WebGL. The viewer loads its model each time its URL changes, so this one records those URLs.
@@ -45,7 +45,7 @@ import remoteRs from '../../src-mobile/src/remote.rs?raw'
 const link = 'https://studio.tail1234.ts.net:47380/pair?code=K7Q2'
 
 function answer(commands: Record<string, unknown>) {
-  invoke.mockImplementation(async (command: string) => commands[command])
+  invoke.mockImplementation(async (command: string) => command === 'pairing_generation' ? 7 : commands[command])
 }
 
 /** A chat, in the shape the phone service lists it. */
@@ -93,26 +93,156 @@ afterEach(async () => {
 const choosePicture = () =>
   fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
 
+const button = (name: string) => screen.getByRole('button', { name })
+const startPairing = async () => fireEvent.click(await screen.findByRole('button', { name: 'Pair your Mac' }))
+
+describe('first run', () => {
+  it('shows the local model, requirements and Mac labels, and restores focus from help and pairing', async () => {
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    await screen.findByText('Design a 3D print from your phone.')
+    expect(screen.getByText(/ask for changes here/i)).toBeTruthy()
+    expect(screen.getByText('Needs your Mac and the Tailscale app.')).toBeTruthy()
+    expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;.*#\/bracket.stl$/)
+    await startPairing()
+    expect(document.activeElement).toBe(screen.getByText('Show the pairing code'))
+    expect(screen.getByRole('list').textContent).toMatch(/Tailscale.*Settings.*Phone and tablet.*Pair a device.*5 minutes.*New code/)
+    fireEvent.click(button('Get help finding the code'))
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.getByRole('list').textContent).toMatch(/Terminal.*Return.*Tailscale.*Check again/)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.activeElement).toBe(button('Get help finding the code'))
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Pair your Mac'))
+  })
+
+  it('keeps the saved pairing error and lets the same Mac pair again', async () => {
+    invoke.mockRejectedValueOnce({ kind: 'keychain', message: 'The Keychain refused the pairing. Locked.' })
+    answer({ pair: computer })
+    render(<MobileApp />)
+    expect((await screen.findByRole('alert')).textContent).toBe('The Keychain refused the pairing. Locked.')
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    await screen.findByText('Desk cable clip')
+  })
+
+  it('offers Settings when access is off and Photos when no camera is available', async () => {
+    answer({ paired_computer: null })
+    scanner.checkPermissions.mockResolvedValueOnce('prompt').mockResolvedValueOnce('granted')
+    scanner.requestPermissions.mockResolvedValue('denied')
+    scanner.scan.mockRejectedValue({ message: 'No camera available on this device (e.g., iOS Simulator)' })
+    scanner.openAppSettings.mockResolvedValue(undefined)
+    render(<MobileApp />)
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+    await screen.findByText('Camera access is off')
+    fireEvent.click(button('Open device settings'))
+    expect(scanner.openAppSettings).toHaveBeenCalledOnce()
+    fireEvent.click(button('Back'))
+    fireEvent.click(button('Scan pairing code'))
+    await screen.findByText('No camera available')
+    expect(button('Choose code from Photos')).toBeTruthy()
+    expect(screen.queryByText('Open device settings')).toBeNull()
+  })
+
+  it.each([
+    ['invalid', 'This isn’t a pairing code', 'Scan pairing code'],
+    ['codeRefused', 'This code didn’t work', 'Scan new code'],
+    ['unreachable', 'Can’t reach your Mac', 'Get pairing help'],
+    ['keychain', 'Couldn’t save the pairing', 'Return to pairing'],
+    ['other', 'The computer refused to pair (500).', 'Return to pairing'],
+  ])('recovers from %s using the kind, even with the same words', async (kind, heading, action) => {
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pair') throw { kind, message: 'The computer refused to pair (500).' }
+      return command === 'pairing_generation' ? 7 : null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    await screen.findByText(heading)
+    expect(button(action)).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.activeElement).toBe(button('Choose code from Photos'))
+  })
+
+  it('returns from offline help to the code instructions', async () => {
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    invoke.mockResolvedValueOnce(0).mockRejectedValueOnce({ kind: 'unreachable', message: 'No answer' })
+    choosePicture()
+    fireEvent.click(await screen.findByText('Get pairing help'))
+    fireEvent.click(button('Return to pairing'))
+    expect(screen.getByText('Show the pairing code')).toBeTruthy()
+  })
+
+  it('ignores a late scan after choosing Photos and a late photo after Cancel', async () => {
+    answer({ paired_computer: null, pair: computer })
+    let scanned!: (code: { content: string }) => void
+    let read!: (code: string) => void
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockReturnValue(new Promise((resolve) => (scanned = resolve)))
+    scanner.cancel.mockResolvedValue(undefined)
+    render(<MobileApp />)
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+    await waitFor(() => expect(scanner.scan).toHaveBeenCalledOnce())
+    fireEvent.click(button('Choose code from Photos'))
+    qrText.value = new Promise<string>((resolve) => (read = resolve))
+    choosePicture()
+    fireEvent.click(button('Cancel'))
+    await act(async () => { scanned({ content: link }); read(link) })
+    expect(scanner.cancel).toHaveBeenCalledOnce()
+    expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
+    expect(button('Scan pairing code')).toBeTruthy()
+  })
+
+  it('cancels the generation being redeemed and ignores its late answer during a retry', async () => {
+    let finish!: (computer: unknown) => void
+    const first = new Promise((resolve) => (finish = resolve))
+    let generation = 0
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_generation') return ++generation
+      if (command === 'pair') return generation === 1 ? first : computer
+      return null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+    await screen.findByText('Show the pairing code')
+    expect(invoke).toHaveBeenCalledWith('cancel_pair', { generation: 1 })
+    await act(async () => finish(computer))
+    expect(button('Scan pairing code')).toBeTruthy()
+    choosePicture()
+    await screen.findByText('Desk cable clip')
+  })
+})
+
 describe('MobileApp', () => {
   it('drops a chat list that an unfinished Forget left when the launch finds no pairing', async () => {
     localStorage.setItem('m3d.chats', JSON.stringify({ pairing: 'a70bf50e531ce1a8', chats: [] }))
     answer({ paired_computer: null })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     expect(localStorage.getItem('m3d.chats')).toBeNull()
   })
 
   it('pairs with the computer in a picture of its code, then lists that computer’s chats', async () => {
     answer({ paired_computer: null, pair: computer })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     qrText.value = link
     choosePicture()
 
     expect(await screen.findByText('Desk cable clip')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Designs' })).toBeTruthy()
-    expect(invoke).toHaveBeenCalledWith('pair', { link, device: 'iPhone' })
+    expect(invoke).toHaveBeenCalledWith('pair', { link, device: 'iPhone', generation: 7 })
     const nav = screen.getByRole('navigation')
     expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual(['Designs', 'Library', 'Settings'])
     expect(within(nav).getByText('Designs').closest('button')?.getAttribute('aria-current')).toBe('page')
@@ -129,11 +259,12 @@ describe('MobileApp', () => {
   it('says so when a picture holds no code, and pairs with nothing', async () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     choosePicture()
 
-    expect((await screen.findByRole('alert')).textContent).toBe('No pairing code was found in that picture.')
+    await screen.findByText('No code in this picture')
+    expect(button('Choose another picture')).toBeTruthy()
     expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
   })
 
@@ -142,18 +273,18 @@ describe('MobileApp', () => {
     render(<MobileApp />)
 
     expect(await screen.findByText('Desk cable clip')).toBeTruthy()
-    expect(screen.queryByText('Pair with your computer')).toBeNull()
+    expect(screen.queryByText('Pair your Mac')).toBeNull()
   })
 
   it('redeems one code at a time, so a second picture during pairing pairs nothing more', async () => {
     let paired: (computer: unknown) => void = () => {}
     invoke.mockImplementation(async (command: string) => (command === 'pair' ? new Promise((resolve) => (paired = resolve)) : null))
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     qrText.value = link
     choosePicture()
-    await screen.findByText('Pairing')
+    await screen.findByText('Connecting to your Mac')
     choosePicture()
     paired(computer)
 
@@ -175,7 +306,7 @@ describe('MobileApp', () => {
   it('shows why a picture could not be read, instead of saying it holds no code', async () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     qrText.value = new Error('This device could not read the picture.')
     choosePicture()
@@ -189,11 +320,12 @@ describe('MobileApp', () => {
     scanner.checkPermissions.mockReturnValue(new Promise((resolve) => (allow = resolve)))
     render(<MobileApp />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Scan the code' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+    fireEvent.click(button('Close'))
     allow('prompt')
 
-    expect(await screen.findByRole('button', { name: 'Scan the code' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Scan pairing code' })).toBeTruthy()
     expect(scanner.scan).not.toHaveBeenCalled()
     expect(scanner.requestPermissions).not.toHaveBeenCalled()
     expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
@@ -971,7 +1103,7 @@ describe('MobileApp', () => {
     expect(screen.getByText('Desk cable clip')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Forget' }))
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     expect(localStorage.getItem('m3d.chats')).toBeNull()
   })
 
@@ -1028,12 +1160,13 @@ describe('MobileApp', () => {
     expect(JSON.parse(localStorage.getItem('m3d.chats')!).readMs).toBe(readMs)
   })
 
-  it('opens the photo chooser from a real button, which pairing in progress disables', async () => {
+  it('opens the photo chooser from a real button, which gives way to Cancel during pairing', async () => {
     answer({ paired_computer: null })
     const opened = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
     render(<MobileApp />)
 
-    const button = await screen.findByRole('button', { name: 'Choose a picture of the code' })
+    await startPairing()
+    const button = await screen.findByRole('button', { name: 'Choose code from Photos' })
     button.focus()
     expect(document.activeElement).toBe(button)
     fireEvent.click(button)
@@ -1043,8 +1176,9 @@ describe('MobileApp', () => {
     invoke.mockImplementation(async (command: string) => (command === 'pair' ? new Promise(() => {}) : null))
     qrText.value = link
     choosePicture()
-    await screen.findByText('Pairing')
-    expect((screen.getByRole('button', { name: 'Choose a picture of the code' }) as HTMLButtonElement).disabled).toBe(true)
+    await screen.findByText('Connecting to your Mac')
+    expect(screen.queryByRole('button', { name: 'Choose code from Photos' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
   })
 
   describe('role picks', () => {
@@ -1932,7 +2066,7 @@ describe('a draft and the link to the computer', () => {
     await screen.findByText('Sending to your Mac')
     backToChats()
     await forget()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     release()
     await waitFor(() => expect(computerSide.requests).toContain('PUT /chats/desk-clip/draft'))
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1945,7 +2079,7 @@ describe('a draft and the link to the computer', () => {
     const release = hold('GET /chats')
     render(<MobileApp />)
     await forget()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     release()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(localStorage.getItem('m3d.chats')).toBeNull()
@@ -1977,7 +2111,7 @@ describe('a draft and the link to the computer', () => {
     backToChats()
     await forget()
     release()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(writes()).toEqual([])
     expect(kept.has('desk-clip')).toBe(false)
@@ -1995,7 +2129,7 @@ describe('a draft and the link to the computer', () => {
     fireEvent.click(screen.getByText('Desk drawer'))
     expect(screen.queryByLabelText('Ask for a change')).toBeNull()
     release()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 50))
     const drawer = invoke.mock.calls.filter(([command, args]) => command.startsWith('draft_') && args.project === 'desk-drawer')
     expect(drawer).toEqual([])
@@ -2101,7 +2235,7 @@ describe('a draft and the link to the computer', () => {
     answerWithDrafts({ paired_computer: null, pair: { id: '49e2bb7eab54cf09', name: 'Workshop PC', origin: 'https://workshop.tail1234.ts.net/' } })
     const release = hold('GET /chats')
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
     qrText.value = link
     choosePicture()
     expect(await screen.findByRole('heading', { name: 'Designs' })).toBeTruthy()

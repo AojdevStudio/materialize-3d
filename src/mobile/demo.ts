@@ -65,7 +65,7 @@ const BRACKET = bracketStl()
  * The bracket as a `data:` address, which the viewer reads with no request leaving the device. A fetch drops the
  * fragment, and the viewer names the model by the address's last `/` part, so the fragment gives it the file's name.
  */
-const BRACKET_URL = `data:model/stl;base64,${btoa(String.fromCharCode(...BRACKET))}#/bracket.stl`
+export const BRACKET_URL = `data:model/stl;base64,${btoa(String.fromCharCode(...BRACKET))}#/bracket.stl`
 
 const idle = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: MADE }
 

@@ -58,14 +58,16 @@ export function runOn(next: Device | null) {
 
 export const pairing = {
   current: () => invoke<Computer | null>('paired_computer'),
-  pair: (link: string, name: string) => invoke<Computer>('pair', { link, device: name }),
+  generation: () => invoke<number>('pairing_generation'),
+  pair: (link: string, device: string, generation: number) => invoke<Computer>('pair', { link, device, generation }),
+  cancel: (generation: number) => invoke<Computer | null>('cancel_pair', { generation }),
   forget: () => device.forget(),
 }
 
 /** Where the chat list waits between launches, on the device the screens run on. */
 export const storage = () => device.storage
 
-/** A rejection's words. Rust commands reject with a string, and a native plugin with an object that holds a message. */
+/** A rejection's words. Pairing and native plugins give a message, other commands a string. */
 export function errorText(err: unknown): string {
   if (typeof err === 'string') return err
   if (err instanceof Error) return err.message

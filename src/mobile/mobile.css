@@ -1,4 +1,5 @@
 @import './ChatScreen.css';
+@import './Pairing.css';
 
 /*
  * The iPhone and iPad window. A design has its own layout in `ChatScreen.css`.
@@ -45,22 +46,6 @@ body,
 .mobile h1 {
   font-size: 20px;
   margin: 12px 0;
-}
-
-.mobile-pair {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 15vh;
-  /* The page never scrolls, so on a phone on its side the screen scrolls inside itself to its last button. */
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.mobile-pair-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
 .mobile-primary,
@@ -828,36 +813,6 @@ body,
   border: 0;
 }
 
-@media (min-width: 600px) and (min-height: 600px) {
-  /* What to do on one side of the hinge, and the buttons on the other. */
-  .mobile-pair {
-    flex: 1;
-    display: grid;
-    margin: calc(-1 * var(--top)) 0 calc(-1 * var(--bottom));
-  }
-}
-
-@media (min-width: 600px) and (min-height: 600px) and (orientation: portrait) {
-  .mobile-pair {
-    grid-template-rows: 1fr 1fr;
-    gap: 32px;
-    width: min(100%, 480px);
-    align-self: center;
-  }
-
-  .mobile-pair > :first-child {
-    align-self: end;
-  }
-}
-
-@media (min-width: 600px) and (min-height: 600px) and (orientation: landscape) {
-  .mobile-pair {
-    grid-template-columns: calc(50vw - max(16px, var(--left)) - 32px) minmax(0, 1fr);
-    gap: 64px;
-    align-items: center;
-  }
-}
-
 /* On an upright Duo the grid scrolls below the fold. Keep room for the bar and the grid's edge padding. */
 @media (min-width: 600px) and (max-width: 743px) and (min-height: 600px) and (max-height: 1000px) and (orientation: portrait) {
   .mobile-library:not([hidden]):has(.library-views) {
@@ -919,25 +874,6 @@ body,
 .mobile-demo {
   margin: 8px 0 0;
   font-size: 14px;
-}
-
-/* While the native camera scans, the window is see-through over it, with only Cancel on top. */
-html:has(.mobile-scanning),
-html:has(.mobile-scanning) body,
-html:has(.mobile-scanning) #root,
-.mobile-scanning {
-  background: transparent;
-}
-
-.mobile-scan {
-  margin-top: auto;
-  margin-bottom: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  color: #fff;
-  text-align: center;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
 }
 
 /* Settings: the usage data switch, then the paired computer with Forget. */
