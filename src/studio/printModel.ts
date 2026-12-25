@@ -40,23 +40,26 @@ const children = (node: Element, name: string) => [...node.children].filter((chi
 /** Part names in a zip differ only in case and a leading slash from the names that point at them. */
 const partName = (name: string) => name.replace(/^\/+/, '').toLowerCase()
 
-/** Whether a matrix keeps every box a box, square to the axes: quarter turns, mirrors and scales. */
-function square(matrix: Matrix4) {
-  const e = matrix.elements
-  const rows = [0, 1, 2]
-  const rowLengths = rows.map((row) => Math.hypot(e[row], e[row + 4], e[row + 8]))
-  const used = new Set<number>()
-  for (const column of [0, 4, 8]) {
-    const length = Math.hypot(e[column], e[column + 1], e[column + 2])
-    // A skew lost in a long column can still account for much of a short row.
-    const matches = rows.filter((row) => {
-      const value = Math.abs(e[column + row])
-      return value > length * 1e-6 || value > rowLengths[row] * 1e-6
-    })
-    if (matches.length !== 1) return false
-    used.add(matches[0])
+/** How far a corner may stray, in millimetres, and its shape still counts as square to the axes. No size shows it. */
+const STRAY = 0.01
+
+/**
+ * Whether a shape stands square to the axes, by quarter turns, mirrors and scales alone. A file writes its numbers
+ * rounded, so this measures how far that moves a corner. `stray` is in the file's unit.
+ */
+function square(mesh: Mesh, stray: number) {
+  if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox()
+  const size = mesh.geometry.boundingBox!.getSize(new Vector3()).toArray()
+  const e = mesh.matrixWorld.elements
+  const along = new Set<number>()
+  const strays = [0, 0, 0]
+  for (const axis of [0, 1, 2]) {
+    const column = [0, 1, 2].map((row) => Math.abs(e[axis * 4 + row]))
+    const longest = Math.max(...column)
+    if (longest > 0) along.add(column.indexOf(longest))
+    column.forEach((value, row) => { if (row !== column.indexOf(longest)) strays[row] += value * size[axis] })
   }
-  return used.size === 3
+  return along.size === 3 && Math.max(...strays) <= stray
 }
 
 function place(object: Object3D, matrix: Matrix4) {
@@ -67,10 +70,10 @@ function place(object: Object3D, matrix: Matrix4) {
 }
 
 /** The box around a shape where it stands. Only a turned one needs every vertex walked. */
-function bounds(shape: Object3D) {
+function bounds(shape: Object3D, stray: number) {
   shape.updateMatrixWorld(true)
   let turned = false
-  shape.traverse((node) => { turned ||= !square(node.matrixWorld) })
+  shape.traverse((node) => { turned ||= node instanceof Mesh && !square(node, stray) })
   return new Box3().setFromObject(shape, turned)
 }
 
@@ -90,13 +93,13 @@ function straightened(matrix: Matrix4) {
  * or is skewed, or whose pieces are each turned, has no width, depth and height of its own. The caller places the part
  * again after this.
  */
-function sizeOf(part: Object3D, matrix: Matrix4) {
-  const meshes: Object3D[] = []
+function sizeOf(part: Object3D, matrix: Matrix4, stray: number) {
+  const meshes: Mesh[] = []
   part.traverse((node) => { if (node instanceof Mesh) meshes.push(node) })
   const [lies, straight] = [matrix, straightened(matrix)].map((placed) => {
     place(part, placed)
     part.updateMatrixWorld(true)
-    const upright = meshes.every((mesh) => square(mesh.matrixWorld))
+    const upright = meshes.every((mesh) => square(mesh, stray))
     return { upright, size: new Box3().setFromObject(part, !upright).getSize(new Vector3()) }
   })
   if (!lies.upright && !straight.upright) return
@@ -262,6 +265,7 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
 
   const root = model(rootPath).root
   const settings = slicerSettings(xml, text)
+  const stray = STRAY / (rootUnit ?? 1)
   const group = new Group()
   const parts: PrintPart[] = []
   const stoodOn = new Set<number | undefined>()
@@ -275,11 +279,11 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
     const object = shape(found)
     if (!object) continue
     const matrix = transformOf(item)
-    const size = settings.cut.has(id) ? undefined : sizeOf(object, matrix)
+    const size = settings.cut.has(id) ? undefined : sizeOf(object, matrix, stray)
     place(object, matrix)
     group.add(object)
     stoodOn.add(settings.plates.get(`${id} ${copy}`))
-    parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box: bounds(object), size })
+    parts.push({ name: settings.names.get(id) ?? found.object.getAttribute('name')?.trim() ?? '', object, box: bounds(object, stray), size })
   }
   if (parts.length === 0) throw new Error('This 3MF holds no shapes the viewer can read.')
 

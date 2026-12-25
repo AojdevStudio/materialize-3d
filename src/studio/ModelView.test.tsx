@@ -387,13 +387,29 @@ describe('the sizes and parts of a printed file on the phone', () => {
 
   it.each([
     ['nearly parallel axes', box(20, 10, 5), '1 0 0 1 1e-7 0 0 0 1 0 0 0', 20],
-    ['skew in a short row', box(20, 10, 5), '1e-6 0 0 5e-7 1 0 0 0 1 0 0 0', 2e-5],
     ['skew in a long column', box(10, 1e-5, 10), '1 0 0 2e6 1 0 0 0 1 0 0 0', 20],
   ] as const)('gives no size for %s and fits the actual corners', (_name, mesh, transform, right) => {
     const file = printFile({ objects: [object(1, mesh)], items: [item(1, transform)] })
     const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
     expect.soft(part.size).toBeUndefined()
     expect(part.box.max.x / right).toBeCloseTo(1, 6)
+  })
+
+  it.each([
+    ['a scaled part turned by 7 degrees, to 6 decimals', box(100, 100, 10), '0.496273 0.060935 0 -0.121869 0.992546 0 0 0 1 0 0 0', [50, 100, 10]],
+    ['a scaled part turned by 13 degrees, to 6 digits', box(100, 100, 10), '0.487185 0.112476 0 -0.224951 0.97437 0 0 0 1 0 0 0', [50, 100, 10]],
+    ['a long part stood on end with 32-bit numbers', box(1, 1, 1), '-0.0000010927847 0 -25 0 1 0 1 0 -4.3711388e-8 0 0 0', [1, 1, 25]],
+    ['a part of 300 mm turned by 45 degrees, to 5 decimals', box(300, 10, 10), '0.70711 0.70711 0 -0.70711 0.70711 0 0 0 1 0 0 0', [300, 10, 10]],
+  ] as const)('gives %s its size', (_name, mesh, transform, sides) => {
+    const file = printFile({ objects: [object(1, mesh)], items: [item(1, transform)] })
+    const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+    expect(part.size?.toArray().map((side) => Math.round(side * 100) / 100)).toEqual(sides)
+  })
+
+  it('gives no size to a part that leans by more than anyone rounds', async () => {
+    const file = printFile({ objects: [object(1, box(100, 100, 10))], items: [item(1, written(turn(['x', 0.1])))] })
+    const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+    expect(part.size).toBeUndefined()
   })
 
   it('gives a part its true height and sides however it is turned, or no size', () => {
