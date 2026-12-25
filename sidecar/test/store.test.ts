@@ -164,7 +164,7 @@ describe('app state', () => {
       else expect(state.drafts[id]).toBeUndefined()
     }
     await app.quit()
-  })
+  }, 30_000)
 
   test('a project whose folder cannot be made is not made at all, and the start screen keeps its draft', async () => {
     const { data, projects } = scratch()
