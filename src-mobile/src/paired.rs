@@ -79,11 +79,18 @@ pub enum Error {
 
 impl Serialize for Error {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+        let kind = match self {
+            Error::NotAPairingCode => "invalid",
+            Error::CodeRefused => "codeRefused",
+            Error::Unreachable(err) if !err.is_decode() => "unreachable",
+            Error::Keychain(_) => "keychain",
+            _ => "other",
+        };
+        serde_json::json!({ "kind": kind, "message": self.to_string() }).serialize(serializer)
     }
 }
 
-/// The pairing in memory, and its generation: how many pairings landed and Forgets succeeded. `paired_computer`, which
+/// The pairing in memory, and its generation: a save, Cancel or Forget advances it. `paired_computer`, which
 /// the window calls first, reads the pairing from the Keychain.
 #[derive(Default)]
 pub struct Paired(RwLock<Option<Pairing>>, AtomicU64);
@@ -98,8 +105,18 @@ impl Paired {
         self.1.load(Ordering::SeqCst)
     }
 
+    /// Cancel and save take the same lock. If the save already won, show the computer we actually kept.
+    fn cancel(&self, generation: u64) -> Option<Computer> {
+        let current = self.0.write().expect("pairing lock");
+        if self.generation() != generation {
+            return current.as_ref().map(Computer::from);
+        }
+        self.1.fetch_add(1, Ordering::SeqCst);
+        None
+    }
+
     /// Lands a pairing that started at `generation`. Under the pairing lock, `save` keeps it, and it becomes the current
-    /// pairing. A pairing that landed, or a Forget that succeeded, since the attempt started supersedes it, and then
+    /// pairing. A save, Cancel or Forget since the attempt started supersedes it, and then
     /// nothing changes, so a pairing that finishes late never sweeps away the drafts of the one that took its place. An
     /// attempt that was refused supersedes nothing, so a second scan of a spent code leaves the first to land.
     fn land(&self, generation: u64, pairing: Pairing, save: impl FnOnce(&Pairing) -> Result<(), Error>) -> Result<(), Error> {
@@ -161,6 +178,17 @@ fn parse_link(link: &str) -> Result<(Url, String), Error> {
     Ok((origin, code))
 }
 
+/// Give the window its generation before it submits the code. Cancel can reach Rust before the async pair task starts.
+#[tauri::command]
+pub fn pairing_generation(paired: tauri::State<'_, Paired>) -> u64 {
+    paired.generation()
+}
+
+#[tauri::command]
+pub fn cancel_pair(generation: u64, paired: tauri::State<'_, Paired>) -> Option<Computer> {
+    paired.cancel(generation)
+}
+
 /// Reads the saved pairing, and sweeps away the drafts of every other. A Keychain that refuses, or a damaged item,
 /// reaches the window, which offers to pair again.
 #[tauri::command]
@@ -179,8 +207,10 @@ pub fn paired_computer(paired: tauri::State<'_, Paired>, drafts: tauri::State<'_
 /// Redeems the code in a scanned link with the computer it names, saves the grant, and sweeps away the drafts of every
 /// other pairing.
 #[tauri::command]
-pub async fn pair(link: String, device: String, paired: tauri::State<'_, Paired>, drafts: tauri::State<'_, Drafts>) -> Result<Computer, Error> {
-    let generation = paired.generation();
+pub async fn pair(link: String, device: String, generation: u64, paired: tauri::State<'_, Paired>, drafts: tauri::State<'_, Drafts>) -> Result<Computer, Error> {
+    if paired.generation() != generation {
+        return Err(Error::Superseded);
+    }
     let (origin, code) = parse_link(&link)?;
     let reply = crate::remote::client()
         .post(crate::remote::url(&origin, "/api/v1/pair", None))
@@ -286,6 +316,34 @@ mod tests {
         assert_eq!(shown, serde_json::json!({ "id": "a70bf50e531ce1a8", "name": "Studio Mac", "origin": "https://studio.tail1234.ts.net:47380/" }));
         assert_eq!(pairing.id(), Pairing { token: "token-a".into(), ..pairing.clone() }.id());
         assert_ne!(pairing.id(), Pairing { token: "token-b".into(), ..pairing }.id());
+    }
+
+    #[test]
+    fn cancel_stops_a_late_grant_before_the_keychain_and_drafts_change() {
+        let paired = Paired::default();
+        let first = paired.generation();
+        assert!(paired.cancel(first).is_none());
+        let late = paired.land(first, pairing("late"), |_| panic!("saved a cancelled pairing"));
+        assert!(matches!(late, Err(Error::Superseded)));
+        assert_eq!(token(&paired), None);
+
+        let retry = paired.generation();
+        paired.land(retry, pairing("retry"), |_| Ok(())).expect("the next code works");
+        // If the save won the race, the window must show that pairing.
+        assert_eq!(paired.cancel(retry).unwrap().id, PairingId::of("retry"));
+        assert_eq!(token(&paired).as_deref(), Some("retry"));
+    }
+
+    #[test]
+    fn pairing_failures_give_the_window_a_kind_and_the_original_words() {
+        for (error, kind) in [
+            (Error::NotAPairingCode, "invalid"),
+            (Error::CodeRefused, "codeRefused"),
+            (Error::Keychain(keyring::Error::NoEntry), "keychain"),
+            (Error::Refused(500), "other"),
+        ] {
+            assert_eq!(serde_json::to_value(&error).unwrap(), serde_json::json!({ "kind": kind, "message": error.to_string() }));
+        }
     }
 
     #[test]
