@@ -5,7 +5,7 @@ import { ChatView } from '../studio/Chat'
 import { ComputerModelNames } from '../studio/ModelName'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
-import { merge } from '../studio/chatView'
+import { openChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
 import { standingLine, standingOf } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
@@ -143,8 +143,6 @@ export default function ChatScreen({
     }
   }, [sender])
 
-  useEffect(() => listen((change) => change.project === chat.id && setView((shown) => merge(shown, change))), [listen, chat.id])
-
   // The sender holds whether the turn runs, from the chat's events and whole reads, so Send and the send agree.
   const running = useSyncExternalStore(sender.subscribe, sender.running)
   // A turn that ends may have made a model, so the files are read again for each idle view whose last entry is new.
@@ -155,21 +153,40 @@ export default function ChatScreen({
   const [tries, setTries] = useState(0)
 
   // The chat is read whole each time the link comes up, since its changes while the link was down were not heard, and
-  // after each message the computer took from this device. The transcript and the models both roles offer load apart
-  // from the model files, so one failing leaves the others on screen.
+  // after each message the computer took from this device. News heard meanwhile waits for that read, as on the desktop
+  // (`openChat`), so a turn never shows without the ones before it. The last read stays on screen until then.
+  useEffect(() => {
+    if (link !== 'connected') return
+    let landed = false
+    const opened = openChat({
+      read: async (project) => {
+        const whole = await remoteJson<MobileChatView>(chatPath(project)).catch((err: unknown) => {
+          // `openChat` turns a failure into a string, and the words alone read better than an Error's own.
+          throw errorText(err)
+        })
+        setNames(whole.modelNames)
+        return whole
+      },
+      show: (next) => {
+        if (!landed) setError(null)
+        landed = true
+        setView(next)
+        sender.setRunning(next.running, next.seq)
+      },
+      fail: setError,
+    })
+    const unheard = listen(opened.heard)
+    opened.open(chat.id)
+    return () => {
+      unheard()
+      opened.close()
+    }
+  }, [chat.id, link, sends, reconnects, tries, listen, sender])
+
+  // The models both roles offer load apart from the chat and its files, so one failing leaves the others on screen.
   useEffect(() => {
     if (link !== 'connected') return
     let current = true
-    remoteJson<MobileChatView>(chatPath(chat.id)).then(
-      (opened) => {
-        if (!current) return
-        setNames(opened.modelNames)
-        setView((shown) => merge(shown, opened))
-        sender.setRunning(opened.running, opened.seq)
-        setError(null)
-      },
-      (err) => current && setError(errorText(err)),
-    )
     remoteJson<ModelOption[]>('/api/v1/models').then(
       (offered) => {
         if (!current) return

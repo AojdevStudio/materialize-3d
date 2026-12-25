@@ -14,7 +14,7 @@ Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/FlowWakes.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowLateSubscribe.cfg
 
-# The open chat: a project switch, an engine restart, or a window close can overtake a chat read (src/studio/openChat.ts).
+# The open chat, on the Mac and on a phone: a project switch, an engine restart or a link that comes back, or a close can overtake a chat read (src/studio/openChat.ts).
 Model: src/studio/flow/OpenChat.tla
 Passes: src/studio/flow/OpenChatHolds.cfg
 Fails: src/studio/flow/OpenChatStaleAnswer.cfg
