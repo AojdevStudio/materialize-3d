@@ -181,8 +181,6 @@ export function takeProject(incoming: Project) {
   if (row === undefined) return setProjects([incoming, ...projects])
   const taken = newest(row, incoming)
   if (JSON.stringify(taken) !== JSON.stringify(row)) setProjects(projects.map((p) => (p === row ? taken : p)))
-  // A local mark refreshes only the status. A phone can undo it with a project identical to the cached row.
-  else if (incoming.printed !== undefined) kept.status.refresh()
 }
 
 /** Takes in the saved project list. A project made while it was on its way is newer than the list, so it stays. */

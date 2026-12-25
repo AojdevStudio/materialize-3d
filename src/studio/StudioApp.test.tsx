@@ -390,6 +390,7 @@ describe('StudioApp', () => {
       'projects.status': () => Promise.resolve({ [project.id]: { running: false, printed, printFiles: 1, lastMs: Date.now() } }),
       'projects.markPrinted': () => {
         printed = true
+        emit({ type: 'project', project: { ...project, printed } })
         return Promise.resolve(null)
       },
     }, [project])

@@ -45,7 +45,8 @@ async function start(serve: (port: number) => object, env: Record<string, string
   setServe(serve(port))
   const projects = join(dir, 'projects')
   const keychain = new Map<string, string>()
-  const launch = () => spawnSidecar(join(dir, 'state'), projects, keychain, {
+  const launch = (version?: string) => spawnSidecar(join(dir, 'state'), projects, keychain, {
+    ...(version === undefined ? {} : { version }),
     script: 'models',
     env: { PATH: `${bin}:${process.env.PATH}`, M3D_MOBILE_PORT: String(port), ...env },
     ...rust,
@@ -359,9 +360,9 @@ describe('a paired device', () => {
     async function computer(env: Record<string, string> = {}, rust: Parameters<typeof start>[2] = {}) {
       const mac = await start(forwarding, env, rust)
       app = mac.app
-      const restart = async () => {
+      const restart = async (version?: string) => {
         if (app.child.exitCode === null) await app.quit()
-        app = mac.launch()
+        app = mac.launch(version)
         await app.until((e) => e.type === 'ready')
       }
       return { ...mac, restart }
@@ -474,6 +475,7 @@ describe('a paired device', () => {
         ['POST', `/chats/${id}/retry`, () => ({ work: failed })],
         ['POST', `/chats/${busy}/stop`, () => ({ work: running })],
         ['PUT', `/chats/${id}/printed`, () => ({ printed: true })],
+        ['PUT', `/chats/${id}/roles`, () => ({ lead: { provider: 'faux', modelId: 'faux-b' } })],
       ]
       const before = [await read(id), await read(busy)].map(({ entries, work, waiting }) => ({ entries, work, waiting }))
       for (const [method, path, payload] of writes) {
@@ -546,6 +548,15 @@ describe('a paired device', () => {
       expect(writes).toEqual(['keychain.set'])
     }, 60_000)
 
+    test('R6: a phone hears a mark set at the computer', async () => {
+      const { base } = await computer()
+      const id = await chat(app)
+      const stream = eventStream(await as(base, (await pair(app, base)).token)('/events'))
+      await app.call('projects.markPrinted', { project: id })
+      await stream.until((e) => e.type === 'project' && (e.project as protocol.Project).printed === true, 5_000)
+      await stream.close()
+    }, 60_000)
+
     test('R6: the sidebar hears both changes without any Bambu operation', async () => {
       const operations: unknown[] = []
       const { base } = await computer({}, { hold(request, answer) {
@@ -585,6 +596,27 @@ describe('a paired device', () => {
       expect(after.projects).toHaveLength(1)
       expect(after.drafts).toEqual({})
       expect((await read(made[0]!.id)).entries.map((e) => e.kind)).toEqual(['user', 'assistant'])
+    }, 60_000)
+
+    test('R7: a repeat adds nothing once the person sent the cut-off words at the computer', async () => {
+      const { stall, hold, stalled } = stalling()
+      const { base, restart } = await computer({}, { hold })
+      const call = as(base, (await pair(app, base)).token)
+      const draft = await save(call, 'cut off')
+      stall.held = true
+      const lost = call('/new/send', post(draft)).catch(() => undefined)
+      await stalled()
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      stall.held = false
+      await restart()
+      const id = ((await app.call('state.get')) as StoredState).projects[0]!.id
+      await app.sendDraft(id, 'cut off, and edited here')
+      await settled(app, id, 'answered by faux-a')
+      const before = await read(id)
+      expect(await (await call('/new/send', post(draft))).json()).toMatchObject({ project: { id } })
+      expect((await read(id)).entries).toEqual(before.entries)
+      expect((await read(id)).work).toBe(before.work)
     }, 60_000)
 
     test('R7: a revision belongs to its sender across overlap and reboot', async () => {
@@ -646,9 +678,10 @@ describe('a paired device', () => {
       await eventually('work ended before abort', async () => !(await read(id)).running)
       const device = phone(base, (await pair(app, base)).token, id)
       expect((await device.send(await device.draft('blocked'))).status).toBe(423)
+      const three = stop(both)
       expect(joined).toBe(false)
       rmSync(hold)
-      expect((await Promise.all([one, two])).map((r) => r.status)).toEqual([200, 200])
+      expect((await Promise.all([one, two, three])).map((r) => r.status)).toEqual([200, 200, 200])
       expect(aborts()).toBe('abort\nabort\n')
 
       await app.sendDraft(id, 'Fail.')
@@ -686,6 +719,28 @@ describe('a paired device', () => {
         return !view.running && view.entries.at(-1)?.kind === 'assistant'
       })
     }, 90_000)
+
+    test('R8: finishing a saved stop after an update starts no turn the old version left', async () => {
+      const gate = scratch()
+      const { base, restart } = await computer({ M3D_READ_GATE: gate })
+      const stopped = await chat(app)
+      const left = await chat(app)
+      const call = as(base, (await pair(app, base)).token)
+      await app.sendDraft(stopped, 'wait to be stopped')
+      await app.sendDraft(left, 'wait for the update')
+      writeFileSync(join(gate, 'hold-abort'), '')
+      const lost = call(`/chats/${stopped}/stop`, post({ work: (await read(stopped)).work })).catch(() => undefined)
+      await eventually('the stop was saved', () => existsSync(join(gate, 'aborts')))
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      rmSync(join(gate, 'hold-abort'))
+      const asked = readFileSync(join(gate, 'messages'), 'utf8')
+      await restart('10.0.0')
+      await eventually('the stop ended', async () => !(await read(stopped)).running)
+      expect((await read(stopped)).waiting).toBeNull()
+      expect(await read(left)).toMatchObject({ running: false, waiting: { kind: 'error', fix: 'Go on' } })
+      expect(readFileSync(join(gate, 'messages'), 'utf8')).toBe(asked)
+    }, 60_000)
 
     test('R9: image reads stay with the selected entry and project', async () => {
       const { base, projects } = await computer()

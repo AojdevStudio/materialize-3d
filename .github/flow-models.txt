@@ -99,6 +99,7 @@ Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneHolds.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneTokenOnce.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMadeUnrecorded.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMessageAgain.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneWordsTwice.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnnamed.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnsaved.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopTwice.cfg

@@ -603,8 +603,9 @@ export class Store {
    * Saves the roles given for the next turn of project `id`: its lead, and its helper or null for none, and answers the
    * project. Choosing a role lets go a version the chat found retired in it, the same version included.
    */
-  async setRoles(id: string, { lead, helper }: { lead?: ModelChoice; helper?: ModelChoice | null }): Promise<Project> {
+  async setRoles(id: string, { lead, helper }: { lead?: ModelChoice; helper?: ModelChoice | null }, device?: string): Promise<Project> {
     return this.harness.commit(async (tx) => {
+      await this.requireDevice(tx, device)
       const project = await this.#projectIn(tx, id)
       if (lead !== undefined) project.model = copy(lead)
       if (helper !== undefined) project.helper = helper === null ? null : copy(helper)
@@ -615,7 +616,7 @@ export class Store {
     }, context)
   }
 
-  async markPrinted(id: string, printed = true, device?: string): Promise<Project> {
+  async markPrinted(id: string, printed: boolean, device?: string): Promise<Project> {
     return this.harness.commit(async (tx) => {
       await this.requireDevice(tx, device)
       const project = await this.#projectIn(tx, id)

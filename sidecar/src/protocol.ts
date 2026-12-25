@@ -431,7 +431,7 @@ export type SidecarEvent =
   | { type: 'ready'; version: string }
   | LoginEvent
   | ({ type: 'chat' } & ChatView)
-  /** A project whose roles changed, from the window or a paired device, as it is now. */
+  /** A project that started, or whose roles or printed mark changed, from the window or a paired device, as it is now. */
   | { type: 'project'; project: Project }
   /** A device redeemed the pairing code, which is spent now, and the devices paired after it. */
   | { type: 'paired'; device: PairedDevice; devices: PairedDevice[] }

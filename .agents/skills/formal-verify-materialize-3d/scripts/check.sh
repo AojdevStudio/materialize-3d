@@ -33,6 +33,7 @@ guard-leaked   failed-update-reopens
 token-once     phone-paired-only
 made-unrecorded draft-one-design
 message-again  draft-one-design
+words-twice    draft-one-design
 stop-unnamed   late-tap-harmless
 stop-unsaved   late-tap-harmless
 stop-twice     late-tap-harmless
