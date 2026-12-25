@@ -537,7 +537,7 @@
 }
 
 .mobile:has(.mobile-chat) .mobile-demo {
-  padding: 0 16px;
+  margin-inline: 0;
 }
 
 .mobile-linkline {

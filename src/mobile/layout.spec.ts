@@ -1172,6 +1172,16 @@ for (const size of [...sizes, cutoutOnSide, desktop]) for (const theme of ['ligh
       return document.elementFromPoint(left + width / 2, top + height / 2) === el
     })
     expect(await firstWord, 'the banner’s first word is in sight').toBe(true)
+    // The banner runs to the screen's sides, or to a cutout, in one color everywhere.
+    const look = (at: Locator) => at.evaluate((el) => {
+      const safe = document.body.appendChild(document.createElement('div'))
+      safe.style.cssText = 'position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right)'
+      const [room, mine] = [safe.getBoundingClientRect(), el.getBoundingClientRect()]
+      safe.remove()
+      return { left: Math.round(mine.left - room.left), right: Math.round(mine.right - room.right), color: getComputedStyle(el).backgroundColor }
+    })
+    const lists = await look(banner)
+    expect(lists).toMatchObject({ left: 0, right: 0 })
     await shot('2-demo-chats')
     await visitLibrary(page)
     await expect(page.getByRole('listitem')).toHaveCount(4)
@@ -1212,6 +1222,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) for (const theme of ['ligh
     const files = page.getByRole('dialog', { name: 'Files' })
     await expect(files.getByRole('button', { name: 'planter.3mf' })).toBeVisible()
     expect(await onScreen(files.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
+    expect((await look(files.locator('.mobile-demo'))).color).toBe(lists.color)
     await shot('demo-files')
     await tapInPlace(page, files.getByRole('button', { name: 'Back' }))
     const messages = page.getByTestId('messages')
