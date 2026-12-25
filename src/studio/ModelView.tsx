@@ -88,10 +88,11 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
   const host = useRef<HTMLDivElement>(null)
   /** The viewer's controls, so a reset turns the same view back without loading the model again. */
   const controlling = useRef<OrbitControls | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const away = mobile?.away
+  /** Why no model shows. A viewer opened while its file cannot be asked for starts with that, so it loads once it can. */
+  const [error, setError] = useState<string | null>(away ?? null)
   /** Bumped when a reset finds the model never loaded, which loads it again. */
   const [attempt, setAttempt] = useState(0)
-  const away = mobile?.away
   // A model that failed while it could not be asked for loads again by itself once it can. That is decided while
   // drawing, so no frame says it could not be shown.
   const [wasAway, setWasAway] = useState(away)
@@ -117,10 +118,12 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
   useEffect(() => {
     const element = host.current
     if (!element) return
-    setError(null)
+    setError(away ?? null)
     setLoaded(false)
     setCopy('loading')
     setView(undefined)
+    // The computer sends the file as it is now, which need not be what an old list says.
+    if (away) return
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -178,8 +181,6 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
 
     let disposed = false
     const load = async () => {
-      // The computer sends the file as it is now, which need not be what an old list says.
-      if (away) throw new Error(away)
       const response = await fetch(url)
       if (!response.ok) throw new Error(await response.text())
       const data = await response.arrayBuffer()

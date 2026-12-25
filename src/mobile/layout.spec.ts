@@ -540,7 +540,7 @@ for (const size of Object.values(duo)) {
       if (more.filesFail) expect(await onScreen(page.getByRole('button', { name: 'Try again' }))).toMatchObject(onScreenNow)
       if (words !== null) continue
       await tapInPlace(page, viewModel(page))
-      await expect(problemBack(page)).toBeFocused()
+      await expect(page.getByRole('dialog', { name: 'Model preview' }).getByRole('heading', { name: 'Model preview' })).toBeFocused()
       expect(await outOfReach(page, size)).toEqual([])
       expect(await onScreen(page.getByRole('heading', { name: 'Can’t open the model' }))).toMatchObject(onScreenNow)
     }
@@ -826,7 +826,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     expect(await onScreen(first)).toMatchObject(onScreenNow)
     await tapInPlace(page, first)
     await expect(page.getByRole('heading', { name: 'This model is over 64 MB' })).toBeVisible()
-    await expect(problemBack(page)).toBeFocused()
+    await expect(page.getByRole('dialog', { name: 'Model preview' }).getByRole('heading', { name: 'Model preview' })).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeHidden()
     await tapInPlace(page, problemBack(page))
     await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
@@ -1028,7 +1028,8 @@ test('Escape closes the filter wherever the focus is, and nothing behind it take
   await tapInPlace(page, filter)
   const sheet = page.getByRole('dialog', { name: 'Filter designs' })
   await expect(sheet).toBeVisible()
-  await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused()
+  // Safari rings a focused button also after a tap, so the title has the focus.
+  await expect(sheet.getByRole('heading', { name: 'Filter designs' })).toBeFocused()
   const behind = () => page.evaluate(() => document.activeElement !== document.body && !document.activeElement!.closest('.design-filter'))
   for (let i = 0; i < 12; i += 1) {
     await page.keyboard.press('Tab')
@@ -1644,7 +1645,7 @@ for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
       for (const { x, width } of [box, heading]) expect(x + width, 'clear of the hinge').toBeLessThanOrEqual(size.width / 2)
       expect(box.x, 'clear of the edge').toBeGreaterThan(0)
     }
-    await expect(back).toBeFocused()
+    await expect(dialog.getByRole('heading', { name: 'Steps so far' })).toBeFocused()
     await check(back)
     await check(leave)
     if (size === sizes[0]) await expect(dialog).toHaveCSS('background-color', 'rgb(0, 0, 0)')
@@ -1663,7 +1664,7 @@ for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
     await expect(openSteps).toBeFocused()
     expect(await onScreen(openSteps)).toEqual(place)
     await tapInPlace(page, openSteps)
-    await expect(back).toBeFocused()
+    await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused()
     await tapInPlace(page, leave)
     await expect(openSteps).toBeFocused()
     expect(await downloads(page)).toHaveLength(1)
@@ -2161,9 +2162,26 @@ test('the offline sheet leaves full screen by itself, with the focus on Close', 
   await expect(page.getByRole('heading', { name: /Mac offline|Can’t open/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
   await expect(page.getByRole('button', { name: oldAsks })).toHaveCount(0)
+  // Gone again before the new list came.
+  await cut(page, true)
+  await expect(page.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
+  await cut(page, false)
+  await expect(page.getByRole('heading', { name: 'Mac offline' })).toHaveCount(0)
   await fake(page, 'landFiles')
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+})
+
+test('a drop and a return leave the focus alone while a loaded model fills the screen', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await cut(page, true)
+  await cut(page, false)
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
 })
 
 test('a file list that fails on return offers its own Try again, and the model loads once a list lands', async ({ page }) => {

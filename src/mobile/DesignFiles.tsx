@@ -6,6 +6,7 @@ import { when } from './designs'
 import { BackIcon, CloseIcon, FilesIcon, ModelIcon, NextIcon, PrintIcon, ShareIcon } from './icons'
 import { useSession } from './live'
 import { remoteJson } from './remote'
+import { openSheet } from './sheet'
 import './DesignFiles.css'
 
 /** Said wherever a file needs the computer while the link is down, in the design menu's words. */
@@ -41,9 +42,7 @@ export function FileActions({ files, browse, share }: { files: ModelFile[]; brow
 
 function FileSheet({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    dialog.current?.showModal()
-  }, [])
+  useLayoutEffect(() => openSheet(dialog.current), [])
   // The arrow or cross a person sees is the name VoiceOver reads.
   const cross = title === 'Share model'
   return (
@@ -112,7 +111,8 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
 
 type Recovery = { choose: () => void; reload: () => void; chat: () => void }
 
-export function FileProblem({ large, choose, reload, chat }: Recovery & { large?: boolean }) {
+export function FileProblem({ large, choose, reload, chat, gone }: Recovery & { large?: boolean; gone?: () => void }) {
+  useEffect(() => gone, [])
   // A file too large to show stays so with the link up. Any other failure with the link down is the link's.
   const away = useSession().link === 'offline' && !large
   return (

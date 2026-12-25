@@ -8,6 +8,7 @@ import type { ChatItem } from '../studio/transcript'
 import { useChatScroll } from '../studio/useChatScroll'
 import { stepWords, type Step, type Turn } from './conversation'
 import { BackIcon, CloseIcon, ListIcon, standingIcons } from './icons'
+import { openSheet } from './sheet'
 
 type OnError = (message: string) => void
 
@@ -81,7 +82,7 @@ function Steps({ title, standing, steps, running, close, onError }: {
   onError: OnError
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => dialog.current?.showModal(), [])
+  useEffect(() => openSheet(dialog.current), [])
   /** The calls whose details the person opened, by place in the turn. A step that ends can join the one before it. */
   const [opened, setOpened] = useState<number[]>([])
   return (

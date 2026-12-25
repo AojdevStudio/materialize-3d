@@ -983,7 +983,8 @@ html:has(.mobile-scanning) #root,
 }
 
 .mobile-sheet:focus,
-.mobile-chats h1:focus {
+.mobile-chats h1:focus,
+dialog h2:focus {
   outline: none;
 }
 

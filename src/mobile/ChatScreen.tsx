@@ -267,10 +267,6 @@ export default function ChatScreen({
   const away = link === 'offline'
   const stale = listing !== undefined && listing.on !== reconnects
   const wait = away ? 'offline' : stale ? (filesError === null ? 'listing' : 'unlisted') : undefined
-  // The sheet that said the Mac is offline goes by itself when it is back, which would leave the focus on the page.
-  useEffect(() => {
-    if (full && wait !== 'offline' && document.activeElement === document.body) close.current?.focus()
-  }, [wait])
   const status = view ? { ...chat.status, running: view.running } : chat.status
   // The summary does not count every model, such as one a person attached, so only the file list says there is none.
   // Until that list is known, a summary with no model says nothing.
@@ -314,7 +310,10 @@ export default function ChatScreen({
         copy={wait === 'listing' && copy === 'failed' ? 'loading' : copy} close={() => setMenu(null)} {...recovery} />
     }
     // With the list not read again, the screen behind says why, and a list that failed has its own Try again.
-    if (full && !menu && copy === 'failed' && !stale) return <FileProblem {...recovery} />
+    if (full && !menu && copy === 'failed' && (!stale || away)) {
+      // This sheet goes by itself when the Mac is back, which would leave the focus on the page.
+      return <FileProblem {...recovery} gone={() => { if (document.activeElement === document.body) close.current?.focus() }} />
+    }
     return null
   }
   const awaited = link === 'offline' ? 'Model files show when your computer is back.' : 'Loading the model files'
