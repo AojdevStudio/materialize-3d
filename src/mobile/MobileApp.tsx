@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { cancel, checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
 import { useTheme, useWindowTheme } from '../studio/theme'
@@ -224,31 +224,29 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
     if (!demo) analytics.track({ name: 'screen_viewed', screen: shown })
   }, [demo, shown])
 
-  if (nav.tab === 'designs' && open !== undefined)
-    return (
-      <SessionContext.Provider value={session}>
-        {banner}
-        <ChatScreen
-          chat={open}
-          writing={held}
-          confirmed={paired.confirmed}
-          onPick={(change) => paired.pick(open.id, change)}
-          onBack={() => setNav({ tab: 'designs', open: null })}
-        />
-        {error && (
-          <p className="mobile-error" role="alert">
-            {error}{' '}
-            <button type="button" className="mobile-link" onClick={paired.retry}>
-              Try again
-            </button>
-          </p>
-        )}
-      </SessionContext.Provider>
-    )
-  const asking = !demo && analytics.enabled && consent === 'pending'
-  return (
-    <>
-      {banner}
+  const chat = open && (
+    <SessionContext.Provider value={session}>
+      <ChatScreen
+        chat={open}
+        writing={held}
+        confirmed={paired.confirmed}
+        onPick={(change) => paired.pick(open.id, change)}
+        onBack={() => setNav({ tab: 'designs', open: null })}
+      />
+      {error && (
+        <p className="mobile-error" role="alert">
+          {error}{' '}
+          <button type="button" className="mobile-link" onClick={paired.retry}>
+            Try again
+          </button>
+        </p>
+      )}
+    </SessionContext.Provider>
+  )
+  const asking = onList && !demo && analytics.enabled && consent === 'pending'
+  // Keep the list's scroll position and search while a design is open. Its timer can stop until Back.
+  const designs = (
+    <Activity mode={onList ? 'visible' : 'hidden'}>
       <DesignsScreen
         view={view}
         tab={nav.tab}
@@ -291,6 +289,13 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
           </section>
         )}
       </DesignsScreen>
+    </Activity>
+  )
+  return (
+    <>
+      {banner}
+      {designs}
+      {chat}
       {asking && <UsageAsk onClosed={() => listTitle.current?.focus()} />}
     </>
   )

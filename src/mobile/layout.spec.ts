@@ -270,7 +270,7 @@ async function openRow(page: Page, name: string) {
 async function openChat(page: Page) {
   await openRow(page, chats[0].title)
   await expect(page.getByRole('heading', { name: chats[0].title })).toBeVisible()
-  await expect(page.getByText('Connected')).toBeVisible()
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible()
   await expect(page.getByTestId('model-picker')).toBeEnabled()
 }
 
@@ -622,7 +622,7 @@ for (const size of sizes) {
     await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
     await openRow(page, 'Shelf bracket')
     await expect(page.getByRole('heading', { name: 'Shelf bracket' })).toBeVisible()
-    await expect(page.getByText('Connected')).toBeVisible()
+    await expect(page.getByText('Connected', { exact: true })).toBeVisible()
     await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
     expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)

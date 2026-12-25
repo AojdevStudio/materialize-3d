@@ -879,7 +879,7 @@ describe('MobileApp', () => {
       failLists.next = 1
       answerNext()
 
-      expect(await screen.findByText('The chat list could not be read.')).toBeTruthy()
+      expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
       expect(send().disabled).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
       await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe('None'))
@@ -902,7 +902,7 @@ describe('MobileApp', () => {
       failLists.next = 1
       const older = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: SOL, helper: ASTRA }
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
-      expect(await screen.findByText('The chat list could not be read.')).toBeTruthy()
+      expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
       expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
       expect(send().disabled).toBe(true)
 
@@ -910,7 +910,7 @@ describe('MobileApp', () => {
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
       await waitFor(() => expect(send().disabled).toBe(false))
       expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
-      expect(screen.queryByText('The chat list could not be read.')).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
     })
 
     it('keeps Send off through a reconnect until the list read it brings, never on in between', async () => {
