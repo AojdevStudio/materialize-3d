@@ -1,5 +1,5 @@
-# TLC model check of the update restart. The model, the checks, and the code
-# it describes live in
+# TLC model checks of the update restart and of a paired phone's requests. The models, the checks, and the code
+# they describe live in
 # .agents/skills/formal-verify-materialize-3d/SKILL.md.
 #
 # It runs only when a covered source file, the skill, or this file changes. The
@@ -28,6 +28,8 @@ on:
       - sidecar/src/busy.ts
       - sidecar/src/chat.ts
       - sidecar/src/app.ts
+      - sidecar/src/mobile.ts
+      - sidecar/src/store.ts
       - .agents/skills/formal-verify-materialize-3d/**
       - .github/workflows/formal-verification.yml
   push:
