@@ -62,6 +62,20 @@ describe('model measurements', () => {
       .toBe('20 wide × 20 deep × 20 high, in mm')
   })
 
+  /** As PrusaSlicer writes it: one element a bed, and no element around them. */
+  const beds = (count: number) => ({
+    'Metadata/Prusa_Slicer_wipe_tower_information.xml': '<?xml version="1.0" encoding="utf-8"?>\n' +
+      Array.from({ length: count }, (_, bed) => `<wipe_tower_information bed_idx="${bed}" position_x="180" position_y="140" rotation_deg="0"/>\n`).join(''),
+  })
+
+  it('gives no combined size for parts on several PrusaSlicer beds, and each part its own', () => {
+    expect(sizes({ ...two(275), extra: beds(2) })).toEqual({ whole: undefined, parts: [own('Lid'), own('Base')] })
+  })
+
+  it('gives the combined size for parts on one PrusaSlicer bed', () => {
+    expect(sizes({ ...two(30), extra: beds(1) }).whole).toBe('50 wide × 20 deep × 20 high, in mm')
+  })
+
   it.each(['glb', 'gltf'])('makes no print size claim for %s', (ext) => {
     const { whole, parts } = measureModel(new Mesh(new BoxGeometry()), ext)
     expect(whole.line).toBeUndefined()

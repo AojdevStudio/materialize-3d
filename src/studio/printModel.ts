@@ -190,14 +190,18 @@ function slicerSettings(read: (name: string) => Element | undefined, text: (name
   }
   // PrusaSlicer keeps its modifiers inside the part's own mesh, so their triangles cannot be left out of its box.
   unsure ||= /NegativeVolume|ParameterModifier|SupportBlocker|SupportEnforcer/.test(text('Metadata/Slic3r_PE_model.config') ?? '')
-  return { names, cut, plates, unsure }
+  // PrusaSlicer lays its beds side by side in one build, and writes one element a bed with none around them. No XML
+  // parser takes that, so the bed numbers are read from the text.
+  const beds = text('Metadata/Prusa_Slicer_wipe_tower_information.xml')?.matchAll(/\bbed_idx="(\d+)"/g) ?? []
+  const severalBeds = new Set(Array.from(beds, (bed) => bed[1])).size > 1
+  return { names, cut, plates, severalBeds, unsure }
 }
 
 /** Reads the parts a 3MF prints: what lies where, and how large each is. */
 export function readPrintModel(data: ArrayBuffer, material: Material): PrintModel {
-  // Through the zip's central directory, and only the XML: the G-code and pictures stay packed.
+  // Through the zip's central directory, and only the XML read here: the G-code and pictures stay packed.
   const files = new Map(
-    Object.entries(unzipSync(new Uint8Array(data), { filter: ({ name }) => /\.(rels|model|config)$/i.test(name) }))
+    Object.entries(unzipSync(new Uint8Array(data), { filter: ({ name }) => /\.(rels|model|config)$|wipe_tower_information\.xml$/i.test(name) }))
       .map(([name, bytes]) => [partName(name), bytes]),
   )
   const decoder = new TextDecoder()
@@ -297,7 +301,7 @@ export function readPrintModel(data: ArrayBuffer, material: Material): PrintMode
 
   nameParts(parts)
   // Where Bambu Studio names its plates, parts lie together only when every one of them stands on the same plate.
-  const onePlate = settings.plates.size === 0 || (stoodOn.size === 1 && !stoodOn.has(undefined))
+  const onePlate = !settings.severalBeds && (settings.plates.size === 0 || (stoodOn.size === 1 && !stoodOn.has(undefined)))
   const together = () => parts.reduce((box, part) => box.union(part.box), new Box3()).getSize(new Vector3())
   const size = parts.length === 1 ? parts[0].size
     : onePlate && parts.every((part) => part.size) ? together() : undefined
