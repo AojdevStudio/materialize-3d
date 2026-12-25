@@ -1,6 +1,6 @@
 import XCTest
 
-/// The simulator proof of the Phase 3 phone and tablet layouts: tabs on iPhone, the model beside the chat on iPad, the
+/// The simulator proof of the phone and tablet layouts: the model and its chat together, the
 /// Lead and Helper pickers in the composer, and the model viewer. `scripts/mobile/layout-proof.sh` runs it on a fresh
 /// simulator against `sidecar/test/fixtures/scripted-computer.ts`, whose one chat holds a saved handoff from lead
 /// Astra to helper gpt-6.3-sol, with the chat's pairing code as the newest picture in Photos.
@@ -151,27 +151,22 @@ final class LayoutsAndRolesUITests: XCTestCase {
         sleep(4)
         XCTAssertEqual(count(saved, in: lines()), 1, "the saved handoff names its own pair: \(lines())")
 
+        modelDrawn()
+        shot("01 portrait, model above the chat")
+        tap("View model")
+        XCTAssertTrue(web.switches["cube-p2s-petg.3mf"].waitForExistence(timeout: 10), "the viewer names the file it shows")
+        XCTAssertEqual(count(saved, in: lines()), 0, "the handoff stays in the chat")
+        shot("02 full screen")
+        try orbitThenReset(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.15, dy: 0.35), orbited: "03 orbited", reset: "04 view reset")
+        tap("Close")
+        XCTAssertEqual(count(saved, in: lines()), 1)
         if iPad {
-            XCTAssertFalse(control("Model").exists, "the iPad shows no tabs")
-            XCTAssertTrue(web.switches["cube-p2s-petg.3mf"].exists, "the iPad shows the model beside the chat")
-            modelDrawn()
-            sleep(2)
-            shot("01 portrait, model above the chat")
-            try orbitThenReset(from: CGVector(dx: 0.5, dy: 0.2), to: CGVector(dx: 0.2, dy: 0.18), orbited: "02 portrait, orbited", reset: "02b portrait, view reset")
             XCUIDevice.shared.orientation = .landscapeLeft
             sleep(3)
-            shot("03 landscape, chat beside the model")
-            try orbitThenReset(from: CGVector(dx: 0.75, dy: 0.5), to: CGVector(dx: 0.55, dy: 0.45), orbited: "04 landscape, orbited", reset: "05 landscape, view reset")
-        } else {
-            shot("01 chat tab")
-            tap("Model")
-            XCTAssertTrue(web.switches["cube-p2s-petg.3mf"].waitForExistence(timeout: 10), "the Model tab names the file it shows")
-            modelDrawn()
-            sleep(4)
-            XCTAssertEqual(count(saved, in: lines()), 1, "the Model tab keeps the newest handoff line under the part")
-            shot("02 model tab, newest handoff under the part")
-            try orbitThenReset(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.15, dy: 0.35), orbited: "03 model tab, orbited", reset: "04 model tab, view reset")
-            tap("Chat")
+            shot("05 landscape, chat beside the model")
+            tap("View model")
+            try orbitThenReset(from: CGVector(dx: 0.75, dy: 0.5), to: CGVector(dx: 0.55, dy: 0.45), orbited: "05b landscape, orbited", reset: "05c landscape, view reset")
+            tap("Close")
         }
 
         // The lead first, then the helper, for the next message.

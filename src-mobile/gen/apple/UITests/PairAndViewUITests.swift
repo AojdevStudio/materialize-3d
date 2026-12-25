@@ -89,17 +89,16 @@ final class PairAndViewUITests: XCTestCase {
         XCTAssertTrue(web.buttons[chat].waitForExistence(timeout: 10))
         web.buttons[chat].tap()
         XCTAssertTrue(text(line).waitForExistence(timeout: 30), "the chat shows its transcript")
-        // The iPhone shows the model on its Model tab. The iPad shows it beside the chat.
-        let modelTab = web.descendants(matching: .any).matching(NSPredicate(format: "label == 'Model' AND elementType IN %@", [
-            XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.tab.rawValue,
-        ])).firstMatch
-        if modelTab.waitForExistence(timeout: 10) { modelTab.tap() }
+        XCTAssertTrue(web.buttons["View model"].waitForExistence(timeout: 30))
+        web.buttons["View model"].tap()
         // The file buttons carry aria-pressed, so the web view shows them as switches.
         XCTAssertTrue(web.switches.firstMatch.waitForExistence(timeout: 30), "the chat lists its model files")
         for name in expected {
             let model = web.switches[name]
             XCTAssertTrue(model.exists, "the chat lists \(name)")
             model.tap()
+            let load = web.buttons["Load the model"]
+            if load.waitForExistence(timeout: 2) { load.tap() }
             // ModelView names itself after the file, without its folder, once that file is drawn.
             let file = name.split(separator: "/").last.map(String.init) ?? name
             XCTAssertTrue(web.images["3D model \(file)"].waitForExistence(timeout: 90), "\(name) draws: \(lastLine())")

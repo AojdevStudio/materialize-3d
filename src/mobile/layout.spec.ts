@@ -439,6 +439,10 @@ for (const size of Object.values(duo)) {
     const tooLarge = page.getByText('is too large to show on this device')
     await expect(tooLarge).toBeVisible()
     expect(await outOfReach(page, size), 'the model').toEqual([])
+    if (size === duo.openOnSide) {
+      const retry = (await page.getByRole('button', { name: 'Try again' }).boundingBox())!
+      expect(retry.x + retry.width).toBeLessThan(size.width / 2)
+    }
     const row = (await page.locator('.mobile-file').boundingBox())!
     expect((await tooLarge.boundingBox())!.y, 'the line under the row of files').toBeGreaterThanOrEqual(row.y + row.height)
     await shot('4-model')
@@ -525,8 +529,23 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await tapInPlace(page, page.getByRole('button', { name: 'Shelf bracket', exact: true }))
   const model = page.getByRole('img', { name: '3D model bracket.stl' })
   await expect(model).toBeVisible()
-  // The same canvas after every fold is the same viewer, which holds the angle the person turned it to.
-  await model.locator('canvas').evaluate((canvas) => canvas.setAttribute('data-test-same', 'yes'))
+  const original = await model.locator('canvas').elementHandle()
+  await tapInPlace(page, closeModel(page))
+  await expect(viewModel(page)).toBeFocused()
+  // Drag the preview by touch. Compare the middle of the canvas, clear of the button and its focus ring.
+  const box = (await model.boundingBox())!
+  const x = Math.round(box.x + box.width / 2)
+  const y = Math.round(box.y + box.height / 2)
+  const angle = () => page.screenshot({ clip: { x: x - 50, y: y - 40, width: 100, height: 80 } })
+  const before = await angle()
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 65, y }] })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.detach()
+  const turned = await angle()
+  expect(turned.equals(before)).toBe(false)
+  await tapInPlace(page, viewModel(page))
 
   await fold(page, duo.openOnSide)
   await tapInPlace(page, closeModel(page))
@@ -538,8 +557,9 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
     await expect(page.getByRole('heading', { name: 'Shelf bracket' }), size.name).toBeVisible()
     await expect(message, size.name).toHaveValue('Make the arm 5 mm thicker')
     await expect.poll(() => onScreen(message), { message: size.name }).toMatchObject(onScreenNow)
-    await expect(page.locator('canvas[data-test-same]'), size.name).toHaveCount(1)
+    expect(await model.locator('canvas').evaluate((node, first) => node === first, original), size.name).toBe(true)
   }
+  await expect.poll(async () => (await angle()).equals(turned)).toBe(true)
 })
 
 test('a fold keeps a reader at the newest line, or at the message they scrolled up to', async ({ page }) => {
@@ -984,6 +1004,7 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
     await fold(page, size)
     await keyboard(page, height, offset)
     if (!size.tablet || size === duo.open) await expect(model).toBeHidden()
+    else expect(await onScreen(model)).toMatchObject(onScreenNow)
     for (const target of [page.getByRole('textbox', { name: 'Message' }), page.getByRole('button', { name: 'Send' })]) {
       const box = (await target.boundingBox())!
       expect(box.y, size.name).toBeGreaterThanOrEqual(offset)
@@ -1314,9 +1335,9 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
   test(`${size.name}: one download and one canvas from preview to full screen and back`, async ({ page }) => {
     await open(page, size, { chats: made, files: [plate], draft: noPhoto })
     await openChat(page)
-    await page.screenshot({ path: test.info().outputPath('design.png') })
     const model = page.getByRole('img', { name: '3D model plate.stl' })
     await expect(model).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('design.png') })
     const canvas = model.locator('canvas')
     const original = await canvas.elementHandle()
     const preview = (await canvas.boundingBox())!
@@ -1363,7 +1384,7 @@ for (const size of [phone, sizes[3]]) {
     await expect(load).toBeVisible()
     const panel = page.locator('.mobile-model-pane')
     await expect(panel).toContainText('plate.stl')
-    await expect(panel).toContainText(/10[.\d]* MB/)
+    await expect(panel).toContainText('10.1 MB')
     expect(await downloads(page)).toEqual([])
     await tapInPlace(page, viewModel(page))
     await expect(closeModel(page)).toBeFocused()
@@ -1375,6 +1396,7 @@ for (const size of [phone, sizes[3]]) {
     await tapInPlace(page, viewModel(page))
     await tapInPlace(page, page.getByRole('button', { name: 'base.stl' }))
     await expect(load).toBeVisible()
+    await expect(panel).toContainText('64 MB')
     expect(await downloads(page)).toHaveLength(1)
     await tapInPlace(page, load)
     await expect(page.getByRole('img', { name: '3D model base.stl' })).toBeVisible()
