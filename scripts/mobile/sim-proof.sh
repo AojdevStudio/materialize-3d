@@ -9,7 +9,7 @@
 # `test` erases the simulator's Keychain, so it runs only on a simulator made for the proof, named m3d-proof-*:
 #   xcrun simctl create m3d-proof-iphone "iPhone 18 Pro"
 # Erase it before each run, so the pairing picture is the newest in Photos. `test` needs M3D_COMPUTER, M3D_CHAT, M3D_LINE,
-# and M3D_MODELS: the computer's name, a chat, a line of that chat, and its model files separated by `;`. With
+# and M3D_MODELS: the name under Paired Mac in Settings, a row in Designs, a line of that chat, and its model files separated by `;`. With
 # M3D_DRAFT_PHOTO set to a picture, `test` also runs the draft and reconnect proof after pairing, against the link proxy
 # of scripts/mobile/link-lever.ts, whose control port M3D_LINK_CONTROL names (scripts/mobile/reconnect-proof.sh sets both
 # up).
