@@ -1,23 +1,23 @@
 /**
  * The phone service: a small HTTP API on loopback that a paired phone or tablet reaches through the person's own
  * Tailscale Serve. `docs/adr/0001-mobile-service-over-tailscale-serve.md` is its contract. It does only what the route
- * table in `Mobile` lists, each route through the same store and chat code the window's methods use, and it sends a
+ * table in `Mobile.routes` lists, each route through the same store and chat code the window's methods use, and it sends a
  * phone only `chat` and `project` events.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
-import { arr, compile, int, obj, str, type Validator } from '@earendil-works/pi-schema'
+import { arr, bool, compile, int, obj, str, type Validator } from '@earendil-works/pi-schema'
 import type { Server } from 'bun'
 import { renderSVG } from 'uqr'
 import { type Chats, roles as roleChange } from './chat'
-import { chatFolder, modelFiles, openModelFile } from './folder'
+import { chatFolder, modelFiles, openModelFile, openPhoto, openPreview } from './folder'
 import type { Logins } from './inference'
 import { offered } from './offered'
 import { savePicture } from './pictures'
-import type { Computer, MobileChat, MobilePairing, PairedDevice, SidecarEvent } from './protocol'
+import type { Computer, MobileChat, MobilePairing, PairedDevice, PhoneRequest, SidecarEvent } from './protocol'
 import { readServe } from './serve'
-import { deviceDraft, type Store } from './store'
+import { deviceDraft, DeviceForgotten, RoleRetired, type Store } from './store'
 
 /** Where Tailscale's command line lives in the Mac app, for a Mac that has no `tailscale` on its PATH. */
 const MAC_TAILSCALE = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
@@ -36,7 +36,7 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest()
 /** A refusal with its HTTP status. Every other error answers 500. */
 class Refused extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 422 | 423,
+    readonly status: 400 | 403 | 404 | 409 | 413 | 422 | 423,
     message: string,
   ) {
     super(message)
@@ -132,7 +132,12 @@ export interface MobileOptions {
 
 type Params = Record<string, string>
 /** A route a paired device can call. It runs for the device whose token the request carries. */
-type Route = { method: 'GET' | 'POST' | 'PUT'; path: string; run(request: Request, params: Params, device: PairedDevice): Promise<Response> }
+type Route = {
+  name?: PhoneRequest
+  method: 'GET' | 'POST' | 'PUT'
+  path: string
+  run(request: Request, params: Params, device: PairedDevice): Promise<Response>
+}
 
 /** The one route that takes no token: a device redeems the code on the computer's screen here. */
 const PAIR = '/api/v1/pair'
@@ -196,20 +201,27 @@ async function body<T>(request: Request, schema: Validator<T>, limit = Number.PO
 const json = (value: unknown) => Response.json(value)
 
 const drafted = compile(obj({ text: str(), pictures: arr(obj({ name: str({ pattern: '^[^./][^/]*$' }), data: str() })) }))
+const index = (value: string | undefined) => {
+  const n = Number(value)
+  return Number.isSafeInteger(n) && n >= 0 && String(n) === value ? n : undefined
+}
 const sent = compile(obj({ rev: int() }))
+const target = compile(obj({ work: str({ minLength: 1 }) }))
+const mark = compile(obj({ printed: bool() }))
 const roles = compile(roleChange)
 const pairs = compile(obj({ code: str(), name: str({ minLength: 1, maxLength: 100 }) }))
 
 /** The phone service. A port it cannot listen on leaves it off, with the reason, and the rest of the sidecar runs. */
 export class Mobile {
   readonly #o: MobileOptions
+  readonly #routes: Route[]
   readonly #pairing: Pairing
   readonly #listening: { on: true; server: Server<undefined>; port: number } | { on: false; detail: string }
 
   constructor(options: MobileOptions) {
     this.#o = options
     this.#pairing = new Pairing(options.pairingTtlMs)
-    const routes = this.#routes()
+    this.#routes = Mobile.routes(options)
     try {
       const server = Bun.serve({
         hostname: '127.0.0.1',
@@ -226,7 +238,7 @@ export class Mobile {
             if (request.method === 'POST' && path === PAIR) return await this.#pair(request)
             // Every other request, to a route or not, shows a paired device's token first, so a stranger learns nothing.
             const device = await this.#device(request)
-            for (const route of routes) {
+            for (const route of this.#routes) {
               const params = route.method === request.method ? match(route.path, path) : undefined
               if (params === undefined) continue
               // An event stream stays open with nothing to send for as long as no chat changes.
@@ -235,6 +247,8 @@ export class Mobile {
             }
             throw new Refused(404, `no route ${request.method} ${path}`)
           } catch (error) {
+            if (error instanceof DeviceForgotten) return Response.json({ error: error.message }, { status: 401 })
+            if (error instanceof RoleRetired) return Response.json({ error: error.message }, { status: 422 })
             if (error instanceof Refused) return Response.json({ error: error.message }, { status: error.status })
             return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 })
           }
@@ -251,8 +265,8 @@ export class Mobile {
   }
 
   /** The full surface a paired device can reach, beside `PAIR`. Each route needs the device's token. */
-  #routes(): Route[] {
-    const { store, chats, logins, pictures } = this.#o
+  static routes(options: MobileOptions): Route[] {
+    const { store, chats, logins, pictures } = options
     const project = async ({ project: id }: Params) => {
       const found = (await store.projects()).find((p) => p.id === id)
       if (found === undefined) throw new Refused(404, `no project ${id}`)
@@ -265,8 +279,21 @@ export class Mobile {
       if (folder === 'link') throw new Refused(404, `${id} is not a chat folder here`)
       return folder
     }
-    return [
-      { method: 'GET', path: '/api/v1/computer', run: async (_, __, device) => json({ ...(await this.#computer()), device }) },
+    const draft: Route['run'] = async (request, params, device) => {
+      const id = params.project === undefined ? '' : (await project(params)).id
+      const { text, pictures: added } = await body(request, drafted)
+      const attachments = added.map(({ name, data }) => savePicture(pictures, name, data))
+      return json({ rev: await store.setDraft(deviceDraft(device.id, id), { text, attachments }, device.id) })
+    }
+    const send: Route['run'] = async (request, params, device) => {
+      const id = params.project === undefined ? undefined : (await project(params)).id
+      const { rev } = await body(request, sent)
+      const outcome = await chats.sendFromDevice(device.id, id, rev)
+      if ('sent' in outcome) return json({ project: outcome.sent })
+      throw new Refused(({ changed: 409, retired: 422, engine: 422, working: 423 } as const)[outcome.refused], outcome.message)
+    }
+    const routes: Route[] = [
+      { method: 'GET', path: '/api/v1/computer', run: async (_, __, device) => json({ ...(await computer(options, routes)), device }) },
       { method: 'GET', path: '/api/v1/models', run: async () => json(await logins.runnable(offered(store.catalog))) },
       {
         method: 'GET',
@@ -292,28 +319,56 @@ export class Mobile {
           return json({ ...view, modelNames })
         },
       },
-      { method: 'GET', path: EVENTS, run: async (_, __, device) => this.#o.events.open(device.id) },
+      { method: 'GET', path: EVENTS, run: async (_, __, device) => options.events.open(device.id) },
+      { method: 'PUT', path: '/api/v1/chats/:project/draft', run: draft },
+      { method: 'POST', path: '/api/v1/chats/:project/send', run: send },
+      { name: 'new/draft', method: 'PUT', path: '/api/v1/new/draft', run: draft },
+      { name: 'new/send', method: 'POST', path: '/api/v1/new/send', run: send },
       {
-        method: 'PUT',
-        path: '/api/v1/chats/:project/draft',
+        name: 'stop', method: 'POST', path: '/api/v1/chats/:project/stop',
         run: async (request, params, device) => {
           const { id } = await project(params)
-          const { text, pictures: added } = await body(request, drafted)
-          const attachments = added.map(({ name, data }) => savePicture(pictures, name, data))
-          return json({ rev: await store.setDraft(deviceDraft(device.id, id), { text, attachments }) })
+          const stopped = await chats.stop(id, { ...(await body(request, target)), device: device.id })
+          if (!stopped) throw new Refused(409, 'This work is no longer running.')
+          return json({ stopped })
         },
       },
       {
-        method: 'POST',
-        path: '/api/v1/chats/:project/send',
+        name: 'retry', method: 'POST', path: '/api/v1/chats/:project/retry',
         run: async (request, params, device) => {
           const { id } = await project(params)
-          const { rev } = await body(request, sent)
-          // A refusal tells the device this revision never goes out. Any other failure answers 500, and the device
-          // settles the send.
-          const outcome = await chats.sendFromDevice(device.id, id, rev)
-          if ('sent' in outcome) return json({ project: outcome.sent })
-          throw new Refused(({ changed: 409, retired: 422, engine: 422, working: 423 } as const)[outcome.refused], outcome.message)
+          const result = await chats.retry(id, { ...(await body(request, target)), device: device.id })
+          if (result === 'stale') throw new Refused(409, 'This work is no longer waiting for a retry.')
+          return json({ retried: result === 'started' })
+        },
+      },
+      {
+        name: 'printed', method: 'PUT', path: '/api/v1/chats/:project/printed',
+        run: async (request, params, device) => {
+          const { id } = await project(params)
+          const { printed } = await body(request, mark)
+          const changed = await store.markPrinted(id, printed, device.id)
+          options.emit({ type: 'project', project: changed })
+          return json({ printed })
+        },
+      },
+      {
+        name: 'preview', method: 'GET', path: '/api/v1/chats/:project/preview',
+        run: async (_, params) => {
+          const folder = await folderOf(params)
+          return fileResponse(folder === 'unmade' ? undefined : openPreview(folder), 'No preview in this chat.')
+        },
+      },
+      {
+        name: 'photos', method: 'GET', path: '/api/v1/chats/:project/photos/:message/:number',
+        run: async (_, params) => {
+          const folder = await folderOf(params)
+          const message = index(params.message)
+          const number = index(params.number)
+          const missing = 'No such photo in this chat.'
+          if (folder === 'unmade' || !message || number === undefined) throw new Refused(404, missing)
+          const rel = await chats.photo(params.project!, message, number)
+          return fileResponse(rel === undefined ? undefined : openPhoto(folder, rel), missing)
         },
       },
       {
@@ -350,11 +405,11 @@ export class Mobile {
           const folder = await folderOf(params)
           const rel = params.rel ?? ''
           const file = folder === 'unmade' ? undefined : openModelFile(folder, rel)
-          if (file === undefined) throw new Refused(404, `${rel} is not a model file in this chat`)
-          return new Response(file.bytes, { headers: { 'content-type': file.type } })
+          return fileResponse(file, `${rel} is not a model file in this chat`)
         },
       },
     ]
+    return routes
   }
 
   /** Pairs a device with the live code. The code is taken before anything waits, so two redeems of it cannot both pair. */
@@ -366,19 +421,15 @@ export class Mobile {
     const device = await store.addDevice(name, sha256(token).toString('hex'))
     // Settings shows the new device, and that its code is spent, without being asked.
     emit({ type: 'paired', device, devices: await store.devices() })
-    return json({ token, device, computer: await this.#computer() })
+    return json({ token, device, computer: await computer(this.#o, this.#routes) })
   }
 
   /** The paired device the request's token belongs to. */
   async #device(request: Request): Promise<PairedDevice> {
     const token = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')?.[1]
     const device = token === undefined ? undefined : await this.#o.store.deviceFor(sha256(token).toString('hex'))
-    if (device === undefined) throw new Refused(401, 'This device is not paired with this computer.')
+    if (device === undefined) throw new DeviceForgotten()
     return device
-  }
-
-  async #computer(): Promise<Computer> {
-    return { id: await this.#o.store.computer(), name: hostname().replace(/\.local$/, ''), version: this.#o.version }
   }
 
   /**
@@ -411,4 +462,13 @@ export class Mobile {
   stop(): void {
     if (this.#listening.on) void this.#listening.server.stop(true)
   }
+}
+
+async function computer({ store, version }: MobileOptions, routes: Route[]): Promise<Computer> {
+  return { id: await store.computer(), name: hostname().replace(/\.local$/, ''), version, requests: routes.flatMap(({ name }) => name ?? []) }
+}
+
+function fileResponse(file: ReturnType<typeof openModelFile>, missing: string) {
+  if (file === undefined) throw new Refused(404, missing)
+  return new Response(file.bytes, { headers: { 'content-type': file.type } })
 }

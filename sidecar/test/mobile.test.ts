@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { handlers, type Services } from '../src/methods'
 import type { ChatEntry, ChatView, MobileChat, MobileChatView, MobilePairing, ModelFile, PairedDevice, StoredState } from '../src/protocol'
-import * as mobile from '../src/mobile'
+import { Mobile, type MobileOptions } from '../src/mobile'
 import * as protocol from '../src/protocol'
 import { eventually, spawnSidecar } from './sidecar'
 
@@ -360,7 +360,7 @@ describe('a paired device', () => {
       const mac = await start(forwarding, env, rust)
       app = mac.app
       const restart = async () => {
-        await app.quit()
+        if (app.child.exitCode === null) await app.quit()
         app = mac.launch()
         await app.until((e) => e.type === 'ready')
       }
@@ -462,7 +462,7 @@ describe('a paired device', () => {
       const { base } = await computer()
       const call = as(base, (await pair(app, base)).token)
       expect(await (await call('/computer')).json()).toMatchObject({ requests: expect.arrayContaining(names) })
-      const routes = mobile.phoneRoutes({} as mobile.MobileOptions)
+      const routes = Mobile.routes({} as MobileOptions)
       expect(routes.map(({ method, path }) => `${method} ${path.slice('/api/v1/'.length)}`).sort()).toEqual([
         'GET computer', 'GET models', 'GET chats', 'GET chats/:project', 'GET events',
         'PUT chats/:project/draft', 'POST chats/:project/send', 'POST chats/:project/sends/:rev/settle',
@@ -562,12 +562,17 @@ describe('a paired device', () => {
       writeFileSync(hold, '')
       const one = stop(both)
       await eventually('second abort reached', () => aborts() === 'abort\nabort\n')
-      const two = stop(both)
+      let joined = false
+      const two = stop(both).then((response) => {
+        joined = true
+        return response
+      })
       // Let the tool end on its own while the abort is still in flight.
       writeFileSync(join(projects, id, 'go'), '')
       await eventually('work ended before abort', async () => !(await read(id)).running)
       const device = phone(base, (await pair(app, base)).token, id)
       expect((await device.send(await device.draft('blocked'))).status).toBe(423)
+      expect(joined).toBe(false)
       rmSync(hold)
       expect((await Promise.all([one, two])).map((r) => r.status)).toEqual([200, 200])
       expect(aborts()).toBe('abort\nabort\n')
@@ -600,8 +605,12 @@ describe('a paired device', () => {
       await restart()
       await eventually('startup completed the stop', async () => !(await read(id)).running)
       expect((await read(id)).waiting).toBeNull()
-      await app.sendDraft(id, 'make the project')
-      await settled(app, id, 'made')
+      expect(aborts()).toBe('abort\nabort\nabort\nabort\n')
+      await app.sendDraft(id, 'resumed')
+      await eventually('the new answer', async () => {
+        const view = await read(id)
+        return !view.running && view.entries.at(-1)?.kind === 'assistant'
+      })
     }, 90_000)
 
     test('R9: image reads stay with the selected entry and project', async () => {
@@ -659,7 +668,7 @@ describe('a paired device', () => {
       const call = as(base, (await pair(app, base)).token)
       const info = (await (await call('/computer')).json()) as protocol.Computer
       expect(info.requests?.slice().sort()).toEqual([...names].sort())
-      const routes = mobile.phoneRoutes({} as mobile.MobileOptions)
+      const routes = Mobile.routes({} as MobileOptions)
       expect(protocol.readRequests(info)).toEqual(routes.flatMap((r) => r.name ?? []))
       expect(protocol.readRequests({})).toEqual([])
       expect(protocol.readRequests({ requests: ['future', 'printed'] })).toEqual(['printed'])
