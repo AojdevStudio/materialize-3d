@@ -2492,6 +2492,8 @@ test('the iPad still offers pairing and the demo at large type without a 3D draw
   await expect(page.getByRole('heading', { name: 'Design a 3D print from your iPad.' })).toBeVisible()
   const panel = page.locator('.mobile-pair')
   for (const name of ['Pair your Mac', 'Try a demo']) {
+    // Without 3D the model's place shrinks, which moves the buttons up. It has then written this, which stays hidden.
+    await expect(page.getByText(/not show this model/)).toBeAttached()
     const button = page.getByRole('button', { name })
     await swipeToTouch(page, panel, button)
     await tapInPlace(page, button)
