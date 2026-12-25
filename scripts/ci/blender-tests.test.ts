@@ -78,16 +78,21 @@ const value = (node: ts.Expression | undefined): ts.Expression | undefined =>
           : undefined,
       );
 
-/** The value of `name` in an object literal, written `name: value` or `name`. */
-function property(object: ts.Expression | undefined, name: string): ts.Expression | undefined {
+/** The value of `name` in an object literal or a name for one, written `name: value`, `"name": value` or `name`. */
+function property(node: ts.Expression | undefined, name: string): ts.Expression | undefined {
+  const object = value(node);
   if (object === undefined || !ts.isObjectLiteralExpression(object)) return undefined;
-  const found = object.properties.find((member) => member.name?.getText() === name);
+  const found = object.properties.find(
+    ({ name: key }) => key !== undefined && (ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === name,
+  );
   if (found === undefined) return undefined;
   return ts.isPropertyAssignment(found) ? found.initializer : ts.isShorthandPropertyAssignment(found) ? found.name : undefined;
 }
 
-const isText = (node: ts.Expression | undefined, ...texts: string[]) =>
-  node !== undefined && ts.isStringLiteralLike(node) && texts.includes(node.text);
+function isText(node: ts.Expression | undefined, ...texts: string[]): boolean {
+  const text = value(node);
+  return text !== undefined && ts.isStringLiteralLike(text) && texts.includes(text.text);
+}
 const calls = (node: ts.Expression | undefined, name: string): node is ts.CallExpression =>
   node !== undefined && ts.isCallExpression(node) && node.expression.getText() === name;
 
