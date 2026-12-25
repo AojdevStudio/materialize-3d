@@ -458,6 +458,56 @@ describe('a paired device', () => {
       await denied(mac.base, done, done.token)
     }, 60_000)
 
+    test('R2: a phone forgotten while its request arrives changes nothing', async () => {
+      const mac = await computer()
+      const id = await chat(app)
+      await app.sendDraft(id, 'Fail.')
+      await eventually('failure', async () => (await read(id)).waiting?.kind === 'error')
+      const failed = (await read(id)).work
+      const busy = await chat(app)
+      await app.sendDraft(busy, 'wait here')
+      const running = (await read(busy)).work
+      const writes: [string, string, (rev: { rev: number }) => unknown][] = [
+        ['PUT', '/new/draft', () => ({ text: 'late', pictures: [] })],
+        ['POST', '/new/send', (rev) => rev],
+        ['PUT', `/chats/${id}/draft`, () => ({ text: 'late', pictures: [] })],
+        ['POST', `/chats/${id}/retry`, () => ({ work: failed })],
+        ['POST', `/chats/${busy}/stop`, () => ({ work: running })],
+        ['PUT', `/chats/${id}/printed`, () => ({ printed: true })],
+      ]
+      const before = [await read(id), await read(busy)].map(({ entries, work, waiting }) => ({ entries, work, waiting }))
+      for (const [method, path, payload] of writes) {
+        const { token, device } = await pair(app, mac.base)
+        const rev = await save(as(mac.base, token), 'first')
+        const { drafts, projects } = (await app.call('state.get')) as StoredState
+        const text = JSON.stringify(payload(rev))
+        let finish = () => {}
+        // The token is read once the head of the request is in. The rest of the body comes after the phone is forgotten.
+        const reply = fetch(`${mac.base}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}` },
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(text.slice(0, 1)))
+              finish = () => {
+                controller.enqueue(new TextEncoder().encode(text.slice(1)))
+                controller.close()
+              }
+            },
+          }),
+        })
+        await Bun.sleep(150)
+        await app.call('mobile.forget', { device: device.id })
+        finish()
+        const answer = await reply
+        expect([path, answer.status]).toEqual([path, 401])
+        const after = (await app.call('state.get')) as StoredState
+        expect([path, after.drafts, after.projects]).toEqual([path, drafts, projects])
+      }
+      expect([await read(id), await read(busy)].map(({ entries, work, waiting }) => ({ entries, work, waiting }))).toEqual(before)
+      expect((await read(busy)).running).toBe(true)
+    }, 60_000)
+
     test('R3: the service exposes only the agreed verbs and paths', async () => {
       const { base } = await computer()
       const call = as(base, (await pair(app, base)).token)
@@ -511,6 +561,30 @@ describe('a paired device', () => {
         expect(await (await call('/chats')).json()).toMatchObject([{ id, status: { printed } }])
       }
       expect(operations).toEqual([])
+    }, 60_000)
+
+    test('R7: a start cut off before its message leaves the words at the computer, and one repeat sends them', async () => {
+      const { stall, hold, stalled } = stalling()
+      const { base, restart } = await computer({}, { hold })
+      const call = as(base, (await pair(app, base)).token)
+      const draft = await save(call, 'cut off')
+      stall.held = true
+      const lost = call('/new/send', post(draft)).catch(() => undefined)
+      await stalled()
+      app.child.kill('SIGKILL')
+      await Promise.all([lost, app.child.exited])
+      stall.held = false
+      await restart()
+      const saved = (await app.call('state.get')) as StoredState
+      const made = saved.projects.filter((p) => p.title === 'cut off')
+      expect(made).toHaveLength(1)
+      expect(saved.drafts[made[0]!.id]).toMatchObject({ text: 'cut off' })
+      for (let ask = 0; ask < 2; ask++) expect(await (await call('/new/send', post(draft))).json()).toMatchObject({ project: { id: made[0]!.id } })
+      await settled(app, made[0]!.id, 'answered by faux-a')
+      const after = (await app.call('state.get')) as StoredState
+      expect(after.projects).toHaveLength(1)
+      expect(after.drafts).toEqual({})
+      expect((await read(made[0]!.id)).entries.map((e) => e.kind)).toEqual(['user', 'assistant'])
     }, 60_000)
 
     test('R7: a revision belongs to its sender across overlap and reboot', async () => {
@@ -633,6 +707,13 @@ describe('a paired device', () => {
         expect(res.headers.get('content-type')).toBe('image/png')
         expect(Buffer.from(await res.arrayBuffer())).toEqual(png)
       }
+      // A photo keeps its name from the phone, whatever its bytes are.
+      const jpeg = Buffer.from('ffd8ffe000104a464946', 'hex')
+      const named = await device.draft('misnamed', [{ name: 'misnamed.png', data: jpeg.toString('base64') }])
+      expect((await device.send(named)).status).toBe(200)
+      const misnamed = (await read(id)).entries.findLast((e) => e.kind === 'user')
+      expect((await device.call(`${path}/photos/${misnamed?.id}/0`)).status).toBe(200)
+      await eventually('answered', async () => !(await read(id)).running)
       const other = await chat(app)
       for (const route of [`/chats/${other}/${photo}`, `/chats/${other}/preview`, `${path}/photos/${entry.id}/1`,
         `${path}/photos/${entry.id}/0%2F..%2Fsample.png`, `${path}/photos/..%2F${other}/0`, `${path}/preview/..%2F${other}`]) {

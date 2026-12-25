@@ -533,7 +533,8 @@ export class Chats {
     const { project, draft: started } = to === undefined
       ? await store.startProject(rev, pair?.lead, pair?.helper === undefined ? astra : pair.helper, engine, device)
       : { project: await store.project(to), draft: undefined }
-    const saved = device === undefined ? project.id : deviceDraft(device, to ?? '')
+    // A start moved its draft to the project it made, for the window and a phone alike.
+    const saved = device === undefined || to === undefined ? project.id : deviceDraft(device, to)
     const conversation = await this.#conversation(project.id)
     const requestId = sendName(rev)
     // The message and the draft are read together, so an overlapping send of this revision, as a phone's replay, finds

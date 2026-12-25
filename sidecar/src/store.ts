@@ -401,8 +401,7 @@ export class Store {
       index.projects.push(created)
       const moved: SavedDraft = { text: draft.text, attachments: [...draft.attachments], rev }
       index.madeFor[rev] = { project: id, draft: moved, ...(device === undefined ? {} : { device }) }
-      // The window can recover its own first message. A phone recovers only through madeFor.
-      if (device === undefined) drafts[id] = draft
+      drafts[id] = draft
       delete drafts[key]
       return JSON.parse(JSON.stringify({ project: created, draft: moved }))
     }, context)
@@ -472,7 +471,7 @@ export class Store {
     if (gone !== undefined) throw new RoleRetired(this.retiredFix(gone))
     const { drafts } = await tx.doc(DraftsDoc, this.root.id)
     if (holds(drafts[key], rev)) delete drafts[key]
-    else if (isDeviceDraft(key) && !newChat) throw new DraftChanged()
+    else if (isDeviceDraft(key)) throw new DraftChanged()
     return { lead: copy(model), helper: helper === null ? null : copy(helper), thinking, saves: await this.loginSavesIn(tx, model.provider) }
   }
 
