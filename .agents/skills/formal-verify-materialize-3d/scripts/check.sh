@@ -14,6 +14,11 @@ gate-held-until-restart UpdateRestart UpdateRestart            INVARIANT GateHel
 failed-update-reopens   UpdateRestart UpdateRestart            INVARIANT FailedUpdateReopens     holds
 update-wakes            UpdateRestart UpdateRestartBuildsStop  PROPERTY  UpdateGoesAhead         holds
 update-not-starved      UpdateRestart UpdateRestart            PROPERTY  UpdateGoesAhead         fails
+phone-paired-only       PhoneRequests PhoneRequests            INVARIANT OnlyPairedPhonesChange  holds
+draft-one-design        PhoneRequests PhoneRequests            INVARIANT OneDraftOneDesign       holds
+late-tap-harmless       PhoneRequests PhoneRequests            INVARIANT OnlyTheWorkSeen         holds
+retry-runs-once         PhoneRequests PhoneRequests            INVARIANT OneRetryOneRun          holds
+saved-stop-ends         PhoneRequests PhoneRequestsStop        PROPERTY  SavedStopEnds           holds
 '
 
 # mutant | check it must fail
@@ -25,6 +30,15 @@ ungated-turn   no-build-cut-off
 early-release  no-build-cut-off
 guard-dropped  no-build-cut-off
 guard-leaked   failed-update-reopens
+token-once     phone-paired-only
+made-unrecorded draft-one-design
+message-again  draft-one-design
+stop-unnamed   late-tap-harmless
+stop-unsaved   late-tap-harmless
+stop-twice     late-tap-harmless
+retry-unnamed  late-tap-harmless
+retry-split    retry-runs-once
+stop-forgotten saved-stop-ends
 '
 
 jar=${TLA2TOOLS_JAR:-}
