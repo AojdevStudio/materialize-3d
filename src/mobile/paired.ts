@@ -97,8 +97,8 @@ export class PairedComputer {
   #applied = 0
   /** The number of the last read begun before the latest hold. Its answer and those before it are dropped. */
   #heldAt = 0
-  /** Each chat's newest turn event: whether a turn runs, and how many list reads were asked for before it. */
-  readonly #turns = new Map<string, { running: boolean; reads: number }>()
+  /** Each chat's newest turn event by its `seq`: whether a turn runs, and how many list reads were asked for before it. */
+  readonly #turns = new Map<string, { running: boolean; reads: number; seq: number }>()
   /** How many list reads were asked for before the newest event that a turn began or ended. Those reads may lack what it made. */
   #changedAt = 0
   /** Whether the link is up, as the newest link message said. */
@@ -188,15 +188,19 @@ export class PairedComputer {
         // A chat that is not open still learns whether its turn runs, so it shows the right Send when it opens again.
         this.#senders.get(change.project)?.setRunning(change.running, change.seq)
         for (const heard of this.#listeners) heard(change)
+        // The computer numbers an event before it reads what the event says, so an older one can come after a newer one.
+        // It changes nothing shown. One that says otherwise tells of a turn not heard of, so the list is read again.
+        const last = this.#turns.get(change.project)
+        const late = last !== undefined && change.seq < last.seq
         // The computer says a turn began or ended only here. The row says so at once, and one list read brings what the
         // turn made. The turn's other events tell nothing new, so they read nothing. A chat not listed yet is held
         // against its last event.
         const { chats } = this.#view
-        const known = chats?.find((chat) => chat.id === change.project)?.status ?? this.#turns.get(change.project)
-        this.#turns.set(change.project, { running: change.running, reads: this.#lists })
+        const known = late ? last : (chats?.find((chat) => chat.id === change.project)?.status ?? last)
+        if (!late) this.#turns.set(change.project, { running: change.running, reads: this.#lists, seq: change.seq })
         if (known?.running !== change.running) {
           this.#changedAt = this.#lists
-          if (chats !== null) this.#set({ chats: this.#withTurns(chats, this.#applied) })
+          if (chats !== null && !late) this.#set({ chats: this.#withTurns(chats, this.#applied) })
           // While this device's own writes are out, the read after them brings it.
           if (this.#finished === this.#started) this.refresh()
         }

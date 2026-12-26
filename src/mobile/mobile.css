@@ -213,13 +213,26 @@ body,
   color: var(--s-muted);
 }
 
+/* On a tinted ground, the light theme's tones need more ink to read well. */
+.with-sidebar .mobile-actions,
+.design-card,
+.design-chip {
+  --ready: color-mix(in srgb, var(--s-ready) 85%, var(--s-text));
+  --working: color-mix(in srgb, var(--s-working) 85%, var(--s-text));
+  --accent: color-mix(in srgb, var(--s-accent) 85%, var(--s-text));
+}
+
+.designs-shell .design-card .mobile-link {
+  color: var(--accent);
+}
+
 .designs-shell [data-tone='connected'],
 .designs-shell [data-tone='ready'] {
-  color: var(--s-ready);
+  color: var(--ready, var(--s-ready));
 }
 
 .designs-shell [data-tone='working'] {
-  color: var(--s-working);
+  color: var(--working, var(--s-working));
 }
 
 .designs-shell [data-tone='offline'] {
@@ -422,7 +435,7 @@ body,
   padding: 8px 14px;
   border-radius: 24px;
   background: color-mix(in srgb, var(--s-accent) 10%, var(--s-bg));
-  color: var(--s-accent);
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -477,7 +490,7 @@ body,
   display: none;
 }
 
-.design-count {
+.design-unseen {
   position: absolute;
   width: 1px;
   height: 1px;

@@ -133,7 +133,7 @@ function Search({ chats, query, change, back, failure, ...rows }: Rows & { query
         </div>
       </div>
       {failure}
-      <span className="design-count" role="status">{count(results.length)}</span>
+      <span className="design-unseen" role="status">{count(results.length)}</span>
       {results.length ? (
         <>
           <h2>Designs</h2>
@@ -338,7 +338,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
   const offlineCard = offline && (
     <div className="design-card">
       <p>Wake your Mac and open Materialize 3D. You can still write replies here.</p>
-      <button type="button" className="mobile-link" aria-label="Check again" onClick={refresh}>
+      <button type="button" className="mobile-link" onClick={refresh}>
         <RefreshIcon />{reading ? 'Checking' : 'Check again'}
       </button>
     </div>
@@ -373,9 +373,9 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
             {(!sidebar || offline) && connection}
             {!offline && (
-              <button type="button" className="mobile-link" aria-label="Refresh" aria-describedby="design-read" onClick={refresh}>
+              <button type="button" className="mobile-link" aria-label={!reading && elapsed ? `Refresh, Synced ${elapsed}` : undefined} onClick={refresh}>
                 <RefreshIcon />
-                <span id="design-read">{reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}</span>
+                {reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}
               </button>
             )}
           </div>

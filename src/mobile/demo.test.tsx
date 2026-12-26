@@ -67,7 +67,7 @@ describe('the demo', () => {
     expect(screen.getByRole('heading', { name: 'Designs' })).toBeTruthy()
     await screen.findByText('Printed · you marked it')
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(screen.getByText('Sample computer')).toBeTruthy()
+    expect(screen.queryByText(/Paired Mac|Sample computer|Forget/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Leave demo' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))

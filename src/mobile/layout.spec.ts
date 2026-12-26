@@ -165,6 +165,7 @@ function fakeDevice(setup: Setup) {
     return new Response(JSON.stringify(answer[1](path)), { headers: { 'content-type': 'application/json' } })
   }
   Object.assign(window, {
+    m3dDrop: () => tell({ kind: 'offline', detail: 'The computer did not answer.' }),
     m3dReply: (project: string, text: string) => {
       const reply: ChatEntry = { id: entries.length + 1, kind: 'assistant', text, calls: [], model: setup.entries.find((e) => e.kind === 'assistant')!.model }
       entries.push(reply)
@@ -596,6 +597,63 @@ const made = chats.map((chat, i) => ({
   status: { ...chat.status, parts: i === 0 ? 1 : 0, printFiles: i > 1 ? 2 : 0, printed: i === 3 || i === 4, running: i === 4 },
 }))
 
+test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in light and dark', async ({ page }) => {
+  const standings = [{ running: true }, { printFiles: 1 }, { printed: true }, { parts: 1 }]
+  await open(page, sizes[3], { chats: chats.map((chat, i) => ({ ...chat, status: { ...chat.status, ...standings[i % 4] } })) })
+  const low = () =>
+    page.evaluate(() => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+      const rgb = (color: string) => {
+        canvas.clearRect(0, 0, 1, 1)
+        canvas.fillStyle = color
+        canvas.fillRect(0, 0, 1, 1)
+        return [...canvas.getImageData(0, 0, 1, 1).data]
+      }
+      const light = (color: number[]) => {
+        const [r, g, b] = color.map((c) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const ground = (el: Element | null): number[] => {
+        if (el === null) return [255, 255, 255]
+        const color = rgb(getComputedStyle(el).backgroundColor)
+        return color[3] === 255 ? color : ground(el.parentElement)
+      }
+      const words = document.createTreeWalker(document.querySelector('.designs-shell')!, NodeFilter.SHOW_TEXT)
+      const found = new Set<string>()
+      while (words.nextNode()) {
+        const el = words.currentNode.parentElement!
+        if (!words.currentNode.textContent!.trim() || !el.checkVisibility()) continue
+        const [a, b] = [light(rgb(getComputedStyle(el).color)), light(ground(el))].sort((x, y) => y - x)
+        const ratio = (a + 0.05) / (b + 0.05)
+        if (ratio < 4.5) found.add(`${words.currentNode.textContent} ${ratio.toFixed(2)}`)
+      }
+      return [...found]
+    })
+  const look = async (when: string) => expect(await low(), when).toEqual([])
+  await look('light')
+  await tapInPlace(page, page.getByRole('button', { name: 'Filter designs' }))
+  await tapInPlace(page, page.getByRole('dialog').getByText('Ready to print', { exact: true }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Show results' }))
+  await expect(page.locator('.design-chip')).toBeVisible()
+  await look('light, with a filter')
+  const dark = async (on: boolean) => {
+    await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Settings' }))
+    await page.getByRole('switch', { name: 'Dark mode' }).setChecked(on)
+    await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Designs' }))
+  }
+  await dark(true)
+  await look('dark, with a filter')
+  await tapInPlace(page, page.locator('.design-chip'))
+  await expect(page.locator('.design-chip')).toHaveCount(0)
+  await look('dark')
+  await dark(false)
+  await page.evaluate(() => (window as unknown as { m3dDrop: () => void }).m3dDrop())
+  await expect(page.getByText('As your Mac left them')).toBeVisible()
+  await look('light and offline')
+  await dark(true)
+  await look('dark and offline')
+})
+
 test('an open Duo turned the other way keeps the Library’s views off the hinge', async ({ page }) => {
   const turned: Size = { ...duo.openOnSide, name: 'open Duo on its other side', safe: { top: 0, right: 0, bottom: 34, left: 84 }, clock: [0, 0, 84, 100] }
   await open(page, turned, { chats: made })
@@ -734,7 +792,7 @@ test('Library distinguishes a pending read, a failed read and saved models offli
   await expect(library.getByRole('listitem')).toHaveCount(39)
   await page.evaluate(() => (window as unknown as { m3dOffline: () => void }).m3dOffline())
   await expect(library.getByText(/Mac offline/)).toBeVisible()
-  await expect(library.getByRole('button', { name: 'Check again' })).toBeVisible()
+  await expect(library.getByRole('button', { name: /^Check/ })).toBeVisible()
   await expect(library.getByRole('button', { name: 'Chat 5' })).toHaveAccessibleDescription('Was working when last seen')
 })
 
@@ -939,7 +997,9 @@ for (const size of sizes) {
     await shot('demo-library')
 
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-    await expect(page.getByText('Sample computer')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    // No Mac is paired in the demo, so nothing there says one is.
+    await expect(page.getByText(/Paired Mac|Sample computer|Forget/)).toHaveCount(0)
     expect(await onScreen(banner.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
     await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
     await openRow(page, 'Shelf bracket')

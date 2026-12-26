@@ -276,20 +276,23 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
                 <UsageSwitch id="mobile-usage" analytics={analytics} linkClass="mobile-link" />
               </section>
             )}
-            <section aria-labelledby="mobile-computer-title">
-              <h2 id="mobile-computer-title">Paired Mac</h2>
-              <div className="mobile-setting-row">
-                <span>{computer.name}</span>
-                <button type="button" className="mobile-link" onClick={paired.forget}>
-                  Forget
-                </button>
-              </div>
-              {forgetError && (
-                <p className="mobile-error" role="alert">
-                  {forgetError}
-                </p>
-              )}
-            </section>
+            {/* The demo has no Mac. Its banner leaves it. */}
+            {!demo && (
+              <section aria-labelledby="mobile-computer-title">
+                <h2 id="mobile-computer-title">Paired Mac</h2>
+                <div className="mobile-setting-row">
+                  <span>{computer.name}</span>
+                  <button type="button" className="mobile-link" onClick={paired.forget}>
+                    Forget
+                  </button>
+                </div>
+                {forgetError && (
+                  <p className="mobile-error" role="alert">
+                    {forgetError}
+                  </p>
+                )}
+              </section>
+            )}
           </section>
         )}
       </DesignsScreen>

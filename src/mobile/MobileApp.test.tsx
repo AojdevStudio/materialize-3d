@@ -472,7 +472,7 @@ describe('MobileApp', () => {
     expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
 
     listed = [listedChat('stand', 'Phone stand'), ...listed]
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }))
     expect(await screen.findByRole('button', { name: 'Phone stand' })).toBeTruthy()
   })
 
@@ -744,7 +744,7 @@ describe('MobileApp', () => {
     await linkIs(ended('hook'))
     // The hook works again, which a list read learns before the turn's own event comes.
     list = [{ ...hook, status: { ...status, running: true } }, cup]
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }))
     await screen.findByRole('button', { name: 'Wall hook', description: /^Working/ })
     vi.stubGlobal('fetch', () => new Promise(() => {}))
     await linkIs(ended('cup'))
@@ -761,7 +761,7 @@ describe('MobileApp', () => {
     vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (fail = () => resolve(new Response('List unavailable', { status: 500 })))))
     const filter = await screen.findByRole('button', { name: 'Filter designs' })
     filter.focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }))
     await screen.findByText('Refreshing')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter designs' }))
     expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
@@ -840,6 +840,30 @@ describe('MobileApp', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Library' }))
     expect(screen.getAllByText('The Keychain refused to forget the pairing.')).toHaveLength(1)
     device.forgetFails = null
+  })
+
+  it('keeps the newest turn event of a design when an older one comes after it', async () => {
+    const { listed, turn, land, answers } = await heldReads(true)
+    await land(answers.length - 1, listed({ running: true }))
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    await turn(false, 42)
+    expect(screen.queryByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeNull()
+    const asked = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', asked)
+    await turn(true, 41)
+    expect(screen.queryByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeNull()
+    // The late event tells of a turn, so the list is read for what it made.
+    expect(asked).toHaveBeenCalledOnce()
+    await turn(true, 43)
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeTruthy()
+  })
+
+  it('names Refresh by the words on it, so a person can say them', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    const refresh = await screen.findByRole('button', { name: 'Refresh, Synced just now' })
+    expect(refresh.textContent).toContain('Synced just now')
   })
 
   it('says why the designs did not load when the Mac refuses this device and no list was kept', async () => {
@@ -973,7 +997,7 @@ describe('MobileApp', () => {
     expect(screen.queryByText(/Last seen|Synced|Your first design|Loading designs/)).toBeNull()
     expect(!!screen.queryByText('Tray')).toBe(saved)
     computerAnswers(chats)
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Check/ }))
     await screen.findByText('Desk cable clip')
   })
 
@@ -1002,7 +1026,7 @@ describe('MobileApp', () => {
       return Promise.resolve(Response.json([listedChat('hook', 'Wall hook')]))
     })
     render(<MobileApp />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Refresh/ }))
     expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
 
     const readMs = JSON.parse(localStorage.getItem('m3d.chats')!).readMs
@@ -1265,7 +1289,7 @@ describe('MobileApp', () => {
       // The computer no longer lists the open chat, so the next list read takes it away and the list shows.
       gone = true
       await linkIs({ kind: 'event', event: { type: 'project', project: { id: 'bracket' } } })
-      const refresh = await screen.findByRole('button', { name: 'Refresh' })
+      const refresh = await screen.findByRole('button', { name: /^Refresh/ })
       reads.length = 0
       fireEvent.click(refresh)
       await waitFor(() => expect(reads).toHaveLength(1))
@@ -1603,7 +1627,7 @@ describe('a draft and the link to the computer', () => {
     await quietSpell()
     expect(settles()).toBe(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Check/ }))
     await waitFor(() => expect(settles()).toBe(2))
     expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41 })
 
