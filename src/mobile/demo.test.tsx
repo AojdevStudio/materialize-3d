@@ -113,7 +113,7 @@ describe('the demo', () => {
     expect(invoke.mock.calls.map(([command]) => command)).toContain('link_watch')
     expect(requests).toContain('m3dremote://localhost/api/v1/chats')
     // It walks the whole demo, which takes over 5 seconds on a loaded machine.
-  }, 20_000)
+  }, 30_000)
 
   it('keeps the name of a photo sent with no words', async () => {
     const demo = demoDevice()

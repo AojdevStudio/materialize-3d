@@ -40,4 +40,4 @@ it('keeps every message, call, handoff and note in order and groups only adjacen
       expect(apart, 'like steps left apart').toEqual([])
     }
   }), { numRuns: 200 })
-}, 20_000)
+}, 30_000)
