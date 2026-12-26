@@ -1120,6 +1120,7 @@ for (const size of sizes) {
     await expect(steps).toBeFocused()
     await tapInPlace(page, viewModel(page))
     await expect(closeModel(page)).toBeVisible()
+    await expect(page.getByText('60 wide × 20 deep × 60 high, in mm')).toBeVisible()
     await shot('4-demo-model')
     await tapInPlace(page, closeModel(page))
     await tapInPlace(page, banner.getByRole('button', { name: 'Leave demo' }))
@@ -1411,6 +1412,8 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await check(close)
     expect(await dialog.getByRole('button', { name: 'plate.stl' }).count()).toBe(0)
     await expect(dialog.getByRole('heading', { name: chats[0].title })).toBeVisible()
+    await expect(dialog.getByText('40 wide × 25 deep × 0.0 high, in mm')).toBeVisible()
+    await expect(dialog.getByText('Drag to turn. Pinch to zoom. Each square is 5 mm.')).toBeVisible()
     await expect(dialog.getByRole('group', { name: 'Parts' })).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: 'Share' })).toHaveCount(0)
     const reset = dialog.getByRole('button', { name: 'Reset view' })
@@ -1509,6 +1512,7 @@ for (const size of [...sizes, cutoutOnSide]) {
       const viewer = page.locator('.mobile-viewer')
       await expect(viewer.getByText(words)).toBeVisible()
       await expect(viewer.getByRole('button', { name: /Reset view|Zoom|Ask for a change/ })).toHaveCount(0)
+      await expect(viewer.getByText(/high, in mm/)).toHaveCount(0)
       // The computer's next answer makes the app read the files again, and that read fails.
       await page.evaluate((project) => {
         const fake = window as unknown as { m3dFailFiles(): void; m3dReply(project: string, text: string): void }
@@ -1609,11 +1613,12 @@ const assembly = { ...plate, rel: 'parts.3mf' }
 for (const size of [...sizes, cutoutOnSide]) {
   test(`${size.name}: every viewer tool is reachable with both parts and with large text`, async ({ page }) => {
     if (size === duo.closed) await page.addInitScript(() => localStorage.setItem('materialize-3d.theme', 'dark'))
-    await open(page, size, { files: [assembly], parts: [...partsFile()], draft: noPhoto })
+    await open(page, size, { files: [assembly], parts: [...partsFile('inch')], draft: noPhoto })
     await openChat(page)
     await tapInPlace(page, viewModel(page))
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('img')).toBeVisible()
+    await expect(dialog.getByText('127 wide × 51 deep × 6.4 high, in mm')).toBeVisible()
     if (size === duo.closed) await expect(dialog).toHaveCSS('background-color', 'rgb(0, 0, 0)')
     await page.screenshot({ path: test.info().outputPath('parts.png') })
     expect(await dialog.getByRole('button', { name: 'Both parts', pressed: true }).count()).toBe(1)
@@ -1639,7 +1644,7 @@ for (const size of [...sizes, cutoutOnSide]) {
 }
 
 test('angles, zoom, dragging and reset change the drawing without losing the selected part', async ({ page }) => {
-  await open(page, phone, { files: [assembly, plate], parts: [...partsFile(true)] })
+  await open(page, phone, { files: [assembly, plate], parts: [...partsFile('inch', true)] })
   await openChat(page)
   await tapInPlace(page, viewModel(page))
   const dialog = page.getByRole('dialog')
@@ -1648,6 +1653,7 @@ test('angles, zoom, dragging and reset change the drawing without losing the sel
   const tap = (name: string) => tapInPlace(page, button(name))
   await expect(button('All parts')).toHaveAttribute('aria-pressed', 'true')
   await tap('Part 2')
+  await expect(dialog.getByText('Part 2: 25 wide × 51 deep × 6.4 high, in mm')).toBeVisible()
   const original = await canvas.screenshot()
   for (const name of ['Front', 'Back', 'Side', 'Top', 'Under']) {
     await tap(name)
@@ -1689,7 +1695,7 @@ test('angles, zoom, dragging and reset change the drawing without losing the sel
   await expect(button('All parts')).toHaveAttribute('aria-pressed', 'true')
   await tap('Wing')
   await tap('plate.stl')
-  await expect(dialog.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await expect(dialog.getByText('40 wide × 25 deep × 0.0 high, in mm')).toBeVisible()
   await tap('parts.3mf')
   await expect(button('All parts')).toHaveAttribute('aria-pressed', 'true')
 })
@@ -1714,7 +1720,7 @@ for (const sending of [false, true]) {
   })
 }
 
-test('a glTF has the same angles and zoom', async ({ page }) => {
+test('a glTF has the same angles and zoom without a print size or grid measurement', async ({ page }) => {
   await open(page, phone, { files: [{ ...plate, rel: 'shape.gltf' }] })
   await openChat(page)
   await tapInPlace(page, viewModel(page))
@@ -1723,4 +1729,5 @@ test('a glTF has the same angles and zoom', async ({ page }) => {
   await expect(dialog.getByRole('button', { name: 'Turn', pressed: true })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Zoom in' })).toBeVisible()
   await expect(dialog.getByText('Drag to turn. Pinch to zoom.', { exact: true })).toBeVisible()
+  await expect(dialog.getByText(/mm/)).toHaveCount(0)
 })

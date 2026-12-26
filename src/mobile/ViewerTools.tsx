@@ -17,9 +17,10 @@ export default function ViewerTools({ view, title, ask }: { view: Inspection; ti
     <>
       <header className="viewer-title">
         <h2>{title}</h2>
+        {view.line && <p aria-live="polite">{view.line}</p>}
       </header>
       <section className="viewer-tools" aria-label="Model tools">
-        <p>Drag to turn. Pinch to zoom.</p>
+        <p>Drag to turn. Pinch to zoom.{view.square && ` Each square is ${view.square} mm.`}</p>
         {view.parts.length > 1 && (
           <div className="viewer-options" role="group" aria-label="Parts">
             <button type="button" aria-pressed={view.part === null} onClick={() => view.select(null)}>

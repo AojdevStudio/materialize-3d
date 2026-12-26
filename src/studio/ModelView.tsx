@@ -137,6 +137,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
 
     // The grid is sized to the model, so it comes once the model loads.
     let span = 0
+    let step: number | undefined
     let grid: THREE.GridHelper | undefined
     const paint = (theme: Theme) => {
       const colors = SCENE[theme]
@@ -145,8 +146,10 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
         scene.remove(grid)
         grid.dispose()
       }
-      const gridSize = Math.ceil((span * 2.5) / 10) * 10
-      grid = gridSize > 0 ? new THREE.GridHelper(gridSize, 20, colors.axis, colors.line) : undefined
+      const cell = full.current ? step : undefined
+      const gridSize = cell ? span * 2.5 : Math.ceil((span * 2.5) / 10) * 10
+      const divisions = cell ? Math.min(200, Math.ceil(gridSize / (2 * cell)) * 2) : 20
+      grid = gridSize > 0 ? new THREE.GridHelper(cell ? cell * divisions : gridSize, divisions, colors.axis, colors.line) : undefined
       if (grid) scene.add(grid)
       render()
     }
@@ -159,20 +162,22 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       if (!response.ok) throw new Error(await response.text())
       const data = await response.arrayBuffer()
       if (disposed) return
+      // The phone reads a 3MF itself: it gives sizes to print by, so it must know what is printed and how large.
       const print = phone && ext === '3mf' ? readPrintModel(data, clay()) : undefined
       const object = print ? zUp(print.object) : await parseModel(url, ext, data)
       if (disposed) return disposeModel(object)
       if (phone) {
         let measurements: ReturnType<typeof measureModel>
         try {
-          measurements = measureModel(object, print)
+          measurements = measureModel(object, ext, print)
         } catch (err) {
           disposeModel(object)
           throw err
         }
         scene.add(object)
-        present.current = inspect(object, measurements, camera, controls, full.current, (size) => {
+        present.current = inspect(object, measurements, camera, controls, full.current, (size, cell) => {
           span = size
+          step = cell
           paint(useTheme.getState().theme)
         }, setView)
         resize()

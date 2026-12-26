@@ -41,9 +41,14 @@
   font-weight: 600;
 }
 
+.viewer-title p,
 .viewer-tools p {
   margin: 0;
   color: color-mix(in srgb, var(--s-text) 75%, var(--s-bg));
+}
+
+.viewer-title p {
+  font-size: 1rem;
 }
 
 .viewer-tools {

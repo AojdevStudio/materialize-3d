@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
+import fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Box3, BoxGeometry, Mesh, PerspectiveCamera, Vector3, type Camera, type Color, type Scene } from 'three'
+import { Box3, BoxGeometry, GridHelper, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, type Camera, type Color, type Scene } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js'
 import ViewerTools from '../mobile/ViewerTools'
 import { partsFile } from '../mobile/modelFixture'
-import { box, flawed, item, object, printFile, type Flaw } from '../mobile/printFixtures'
+import { box, fixture, flawed, item, object, printFile, type Flaw } from '../mobile/printFixtures'
 
 const { drawn, cameras, disposed } = vi.hoisted(() => ({ drawn: [] as Scene[], cameras: [] as Camera[], disposed: vi.fn() }))
 // jsdom has no WebGL. This renderer keeps each scene it is asked to draw.
@@ -27,6 +28,7 @@ vi.mock('three', async (importOriginal) => {
 
 import ModelView from './ModelView'
 import { inspect, type Inspection } from './modelInspection'
+import { readPrintModel } from './printModel'
 import { useTheme } from './theme'
 
 // The model never arrives, so only the empty scene is drawn.
@@ -64,8 +66,29 @@ describe('ModelView', () => {
     await waitFor(() => expect(screen.getByRole('img', { name: '3D model parts.stl' })).toBe(screen.getByTestId('model-view')))
   })
 
+  it('matches the phone panel and draws inch models with the stated spacing only in full screen', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(partsFile('inch')))))
+    const viewer = (full: boolean) => <ModelView url="parts.3mf" ext="3mf" mobile={{ full, tools: () => null }} />
+    const { rerender } = render(viewer(false))
+    await screen.findByRole('img')
+    expect(background()).toBe(0xf0eee9)
+    const scene = drawn[drawn.length - 1]
+    const spacing = () => {
+      const lines = scene.children.find((item) => item instanceof GridHelper)!.geometry.getAttribute('position')
+      return lines.getZ(4) - lines.getZ(0)
+    }
+    const preview = spacing()
+    rerender(viewer(true))
+    expect(spacing() * 25.4).toBeCloseTo(20)
+    act(() => useTheme.getState().toggle())
+    expect(background()).toBe(0)
+    expect(spacing() * 25.4).toBeCloseTo(20)
+    rerender(viewer(false))
+    expect(spacing()).toBeCloseTo(preview)
+  })
+
   it('draws only the chosen part, fits it on each axis and frees even hidden parts', async () => {
-    vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(partsFile()))))
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(partsFile('inch')))))
     const mobile = { full: true, tools: (view: Inspection) => <ViewerTools view={view} title="Wings" ask={() => {}} /> }
     const { unmount } = render(<ModelView url="wings.3mf" ext="3mf" mobile={mobile} />)
     await screen.findByRole('img')
@@ -221,9 +244,14 @@ async function open(data: Uint8Array | string, ext = '3mf') {
   return view
 }
 
-function partNames() {
+/** What the screen says: the size line, the grid's square and the part buttons. */
+function said() {
   const parts = screen.queryByRole('group', { name: 'Parts' })
-  return parts ? [...parts.querySelectorAll('button')].slice(1).map((button) => button.textContent) : []
+  return {
+    size: document.querySelector('.viewer-title p')?.textContent ?? null,
+    square: /Each square is (\d+) mm/.exec(document.body.textContent ?? '')?.[1] ?? null,
+    parts: parts ? [...parts.querySelectorAll('button')].slice(1).map((button) => button.textContent) : [],
+  }
 }
 const choose = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const meshes = () => {
@@ -236,10 +264,10 @@ const failure = () => screen.queryByText(/Could not show this model/)?.textConte
 /** Two parts of different sizes. */
 const pair = [object(1, box(20, 10, 5), 'name="Wing"'), object(2, box(30, 12, 8), 'name="Post"')]
 
-describe('the parts of a printed file on the phone', () => {
+describe('the sizes and parts of a printed file on the phone', () => {
   it.each(['support', 'other', 'solidsupport'])('leaves out an object of type %s', async (type) => {
     await open(printFile({ objects: [pair[0], object(2, box(90, 90, 90), `type="${type}"`)], items: [item(1), item(2)] }))
-    expect(partNames()).toEqual([])
+    expect(said()).toEqual({ size: '20 wide × 10 deep × 5.0 high, in mm', square: '5', parts: [] })
     expect(meshes()).toBe(1)
   })
 
@@ -247,16 +275,16 @@ describe('the parts of a printed file on the phone', () => {
     const assembled = object(3, '<components><component objectid="1"/><component objectid="4"/></components>', 'name="Wing"')
     const modifier = object(4, box(90, 90, 90), 'type="other"')
     await open(printFile({ objects: [...pair, modifier, assembled], items: [item(3), item(2, '', 'printable="0"')] }))
-    expect(partNames()).toEqual([])
+    expect(said()).toEqual({ size: '20 wide × 10 deep × 5.0 high, in mm', square: '5', parts: [] })
     expect(meshes()).toBe(1)
   })
 
   it('skips an empty build item, and still chooses the right part after it', async () => {
     const empty = object(3, '<mesh><vertices/><triangles/></mesh>')
     await open(printFile({ objects: [empty, ...pair], items: [item(3), item(1), item(2, '1 0 0 0 1 0 0 0 1 40 0 0')] }))
-    expect(partNames()).toEqual(['Wing', 'Post'])
+    expect(said().parts).toEqual(['Wing', 'Post'])
     choose('Post')
-    expect(screen.getByRole('button', { name: 'Post' }).getAttribute('aria-pressed')).toBe('true')
+    expect(said().size).toBe('Post: 30 wide × 12 deep × 8.0 high, in mm')
     expect(meshes()).toBe(1)
   })
 
@@ -266,12 +294,147 @@ describe('the parts of a printed file on the phone', () => {
   })
 
   it.each<Flaw>(['data descriptors', 'a rooted rels name', 'an upper-case model name', 'zip signatures before the model'])(
-    'reads the parts of a file with %s',
+    'reads the unit of a file with %s',
     async (flaw) => {
-      await open(flawed(flaw, { objects: pair, items: [item(1), item(2)] }))
-      expect(partNames()).toEqual(['Wing', 'Post'])
+      await open(flawed(flaw, { unit: 'inch', objects: [object(1, box(2, 1, 0.5))], items: [item(1)] }))
+      expect(failure()).toBeNull()
+      expect(said()).toEqual({ size: '51 wide × 25 deep × 13 high, in mm', square: '10', parts: [] })
     },
   )
+
+  it.each([
+    ['a unit it does not know', { unit: 'furlong' }],
+    ['a required extension it does not read', { root: 'xmlns:b="http://schemas.microsoft.com/3dmanufacturing/beamlattice/2017/02" requiredextensions="b"' }],
+    ['Bambu settings it cannot read', { extra: { 'Metadata/model_settings.config': '<config><object' } }],
+    ['a PrusaSlicer modifier inside the mesh', { extra: { 'Metadata/Slic3r_PE_model.config': '<config><metadata type="volume" key="volume_type" value="ParameterModifier"/></config>' } }],
+  ])('draws a file with %s, and gives no size', async (_name, file) => {
+    await open(printFile({ objects: [pair[0]], items: [item(1)], ...file }))
+    expect(failure()).toBeNull()
+    expect(meshes()).toBe(1)
+    expect(said()).toEqual({ size: null, square: null, parts: [] })
+  })
+
+  it('gives no size for a sheared part, whose turn cannot be told from its shape', async () => {
+    await open(printFile({ objects: [pair[0]], items: [item(1, '1 0 0 0.5 0.8 0 0 0 1 0 0 0')] }))
+    expect(meshes()).toBe(1)
+    expect(said()).toEqual({ size: null, square: '5', parts: [] })
+  })
+
+  const turn = (...by: ['x' | 'y' | 'z', number][]) =>
+    by.reduce((matrix, [axis, degrees]) => {
+      const angle = (degrees * Math.PI) / 180
+      return matrix.multiply(axis === 'x' ? new Matrix4().makeRotationX(angle) : axis === 'y' ? new Matrix4().makeRotationY(angle) : new Matrix4().makeRotationZ(angle))
+    }, new Matrix4())
+  /** A matrix as a 3MF writes it. */
+  const written = (matrix: Matrix4) => [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map((i) => matrix.elements[i]).join(' ')
+  const bar = object(1, box(300, 10, 10))
+
+  it.each([
+    ['standing on its edge and turned on the plate', turn(['z', 45], ['x', 90]), '60 wide × 8.0 deep × 20 high, in mm'],
+    ['standing on its end and turned on the plate', turn(['z', 30], ['y', 90]), '60 high'],
+    ['leaning back', turn(['x', 45]), null],
+    ['leaning back and turned on the plate', turn(['z', 20], ['x', 45]), null],
+  ])('reads the size of a part %s as it prints, or gives none', async (_name, matrix, size) => {
+    await open(printFile({ objects: [object(1, box(60, 20, 8))], items: [item(1, written(matrix))] }))
+    if (size === null) expect(said().size).toBeNull()
+    else if (size.includes('deep')) expect(said().size).toBe(size)
+    else expect(said().size).toMatch(/^(20 wide × 8\.0|8\.0 wide × 20) deep × 60 high, in mm$/)
+  })
+
+  it('counts the turn of a component with the turn of its item', async () => {
+    const straight = object(2, `<components><component objectid="1" transform="${written(turn(['z', -45]))}"/></components>`)
+    await open(printFile({ objects: [bar, straight], items: [item(2, written(turn(['z', 45])))] }))
+    expect(said().size).toBe('300 wide × 10 deep × 10 high, in mm')
+  })
+
+  const pieces = (inner: Matrix4, at: number) =>
+    object(2, `<components><component objectid="1" transform="${written(inner)}"/><component objectid="1" transform="${written(new Matrix4().makeTranslation(at, 0, 0).multiply(inner))}"/></components>`)
+
+  it('gives no size to an assembly whose pieces are turned inside it', async () => {
+    await open(printFile({ objects: [object(1, box(10, 10, 10)), pieces(turn(['z', 45]), 100)], items: [item(2)] }))
+    expect(said().size).toBeNull()
+    expect(meshes()).toBe(2)
+  })
+
+  it('gives an assembly turned on the plate the size it has in its own frame', async () => {
+    await open(printFile({ objects: [object(1, box(10, 10, 10)), pieces(new Matrix4(), 100)], items: [item(2, written(turn(['z', 45])))] }))
+    expect(said().size).toBe('110 wide × 10 deep × 10 high, in mm')
+  })
+
+  it('gives a part modelled askew, and straightened by its turn on the plate, the size it lies with', async () => {
+    const [c, s] = [Math.cos(Math.PI / 4), Math.sin(Math.PI / 4)]
+    const corners = [[0, 0, 0], [300 * c, 300 * s, 0], [-10 * s, 10 * c, 0], [0, 0, 10], [300 * c - 10 * s, 300 * s + 10 * c, 0]]
+    const faces = [[0, 2, 1], [1, 2, 4], [0, 1, 3], [0, 3, 2], [1, 4, 3], [4, 2, 3]]
+    const askew = `<mesh><vertices>${corners.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}</vertices><triangles>${faces.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('')}</triangles></mesh>`
+    await open(printFile({ objects: [object(1, askew)], items: [item(1, written(turn(['z', -45])))] }))
+    expect(said().size).toBe('300 wide × 10 deep × 10 high, in mm')
+  })
+
+  it('keeps a wedge in its own frame when its long side happens to lie square to the plate', async () => {
+    // The box along the long side covers the same area, so only the frame tells them apart.
+    const wedge = turn(['z', -(Math.atan2(20, -60) * 180) / Math.PI])
+    await open(printFile({ objects: [object(1, box(60, 20, 8))], items: [item(1, written(wedge))] }))
+    expect(said().size).toBe('60 wide × 20 deep × 8.0 high, in mm')
+  })
+
+  it('gives no size to a part its transform flattens, and calls a transform past any place damaged', async () => {
+    const view = await open(printFile({ objects: [pair[0]], items: [item(1, '1 0 0 1 0 0 0 0 1 0 0 0')] }))
+    expect(said().size).toBeNull()
+    view.unmount()
+    await open(printFile({ objects: [pair[0]], items: [item(1, '1e308 0 0 0 1 0 0 0 1 0 0 0')] }))
+    expect(failure()).toContain('damaged')
+  })
+
+  it.each([
+    ['nearly parallel axes', box(20, 10, 5), '1 0 0 1 1e-7 0 0 0 1 0 0 0', 20],
+    ['skew in a long column', box(10, 1e-5, 10), '1 0 0 2e6 1 0 0 0 1 0 0 0', 20],
+  ] as const)('gives no size for %s and fits the actual corners', (_name, mesh, transform, right) => {
+    const file = printFile({ objects: [object(1, mesh)], items: [item(1, transform)] })
+    const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+    expect.soft(part.size).toBeUndefined()
+    expect(part.box.max.x / right).toBeCloseTo(1, 6)
+  })
+
+  it.each([
+    ['a scaled part turned by 7 degrees, to 6 decimals', box(100, 100, 10), '0.496273 0.060935 0 -0.121869 0.992546 0 0 0 1 0 0 0', [50, 100, 10]],
+    ['a scaled part turned by 13 degrees, to 6 digits', box(100, 100, 10), '0.487185 0.112476 0 -0.224951 0.97437 0 0 0 1 0 0 0', [50, 100, 10]],
+    ['a long part stood on end with 32-bit numbers', box(1, 1, 1), '-0.0000010927847 0 -25 0 1 0 1 0 -4.3711388e-8 0 0 0', [1, 1, 25]],
+    ['a part made thin along its first side and turned by 1 degree', box(256, 256, 10), '0.009998 0.000175 0 -0.017452 0.999848 0 0 0 1 0 0 0', [2.56, 256, 10]],
+    ['the same on its side', box(256, 10, 256), '0.009998 0.000175 0 0 0 1.000000 0.017452 -0.999848 0 0 0 0', [2.56, 256, 10]],
+    ['the same on its end', box(10, 256, 256), '0 0 -1.000000 -0.000175 0.009998 0 0.999848 0.017452 0 0 0 0', [2.56, 256, 10]],
+  ] as const)('gives %s its size', (_name, mesh, transform, sides) => {
+    const file = printFile({ objects: [object(1, mesh)], items: [item(1, transform)] })
+    const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+    expect(part.size?.toArray().map((side) => Math.round(side * 100) / 100)).toEqual(sides)
+  })
+
+  it.each([
+    ['leans', box(1, 1, 1), '200 0 0', written(turn(['y', 0.5]))],
+    ['is skewed, with flat pieces', box(10, 10, 0), '0 0 200', '1 0 0 0 1 0 0.95 0 1 0 0 0'],
+  ])('gives no size to an assembly of small pieces far apart that %s', (_name, mesh, apart, transform) => {
+    const pieces = `<component objectid="1"/><component objectid="1" transform="1 0 0 0 1 0 0 0 1 ${apart}"/>`
+    const file = printFile({ objects: [object(1, mesh), object(2, `<components>${pieces}</components>`)], items: [item(2, transform)] })
+    const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+    expect(part.size).toBeUndefined()
+  })
+
+  it('gives no size to a part that leans by more than anyone rounds', async () => {
+    const file = printFile({ objects: [object(1, box(100, 100, 10))], items: [item(1, written(turn(['x', 0.1])))] })
+    const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+    expect(part.size).toBeUndefined()
+  })
+
+  it('gives a part its true height and sides however it is turned, or no size', () => {
+    const angle = fc.oneof(fc.constantFrom(0, 90, 180, 270), fc.integer({ min: 0, max: 359 }))
+    fc.assert(fc.property(angle, angle, angle, angle, (yaw, x, y, inner) => {
+      const whole = object(2, `<components><component objectid="1" transform="${written(turn(['z', inner]))}"/></components>`)
+      const file = printFile({ objects: [object(1, box(60, 20, 8)), whole], items: [item(2, written(turn(['z', yaw], ['x', x], ['y', y])))] })
+      const [part] = readPrintModel(new Uint8Array(file).buffer, new MeshStandardMaterial()).parts
+      if (!part.size) return
+      expect(part.size.z).toBeCloseTo(part.box.max.z - part.box.min.z, 2)
+      part.size.toArray().sort((a, b) => a - b).forEach((side, i) => expect(side).toBeCloseTo([8, 20, 60][i], 2))
+    }), { numRuns: 200 })
+  })
 
   it.each([
     ['a corner at no real place', '<vertex x="Infinity" y="0" z="0"/>', '<triangle v1="0" v2="1" v3="2"/>'],
@@ -291,21 +454,49 @@ describe('the parts of a printed file on the phone', () => {
       items: [item(1), item(2, '1 0 0 0 1 0 0 0 1 40 0 0')],
       parts: { '3D/Objects/a.model': [object(1, box(20, 10, 5))], '3D/Objects/b.model': [object(1, box(30, 12, 8))] },
     }))
-    const width = () => {
-      const box = new Box3()
-      drawn[drawn.length - 1].traverseVisible((node) => { if (node instanceof Mesh) box.expandByObject(node, true) })
-      return box.getSize(new Vector3()).x
-    }
     choose('Wing')
-    expect(width()).toBeCloseTo(20)
+    expect(said().size).toBe('Wing: 20 wide × 10 deep × 5.0 high, in mm')
     choose('Post')
-    expect(width()).toBeCloseTo(30)
+    expect(said().size).toBe('Post: 30 wide × 12 deep × 8.0 high, in mm')
+  })
+
+  // wing.stl is 60 × 20 × 8, post.stl 12 × 14 × 35, and huge.stl, the modifier, 90 × 90 × 50.
+  it('reads an assembly, its modifier, two copies and a second plate from a real Bambu Studio file', async () => {
+    await open(fixture('bambu-assembly.3mf'))
+    expect(said()).toMatchObject({ size: null, parts: ['assemble_1', 'post_1', 'post_2', 'wing_1'] })
+    expect(meshes()).toBe(5)
+    const sizes = said().parts.map((name) => {
+      choose(name!)
+      return said().size
+    })
+    expect(sizes).toEqual([
+      'assemble_1: 60 wide × 20 deep × 35 high, in mm',
+      'post_1: 14 wide × 12 deep × 35 high, in mm',
+      'post_2: 14 wide × 12 deep × 35 high, in mm',
+      'wing_1: 60 wide × 20 deep × 8.0 high, in mm',
+    ])
+  })
+
+  it('gives the size of a part Bambu Studio turned by 45° to fit it on the plate', async () => {
+    await open(fixture('bambu-bar.3mf'))
+    expect(said()).toMatchObject({ size: '300 wide × 10 deep × 10 high, in mm', parts: [] })
+  })
+
+  it('gives no size where Bambu Studio cuts a hole with a negative part, and draws only the part', async () => {
+    await open(fixture('bambu-subtypes.3mf'))
+    expect(said()).toEqual({ size: null, square: '10', parts: [] })
+    expect(meshes()).toBe(1)
   })
 
   it('numbers parts that share a name', async () => {
     const wing = object(1, box(20, 10, 5), 'name="Wing"')
     await open(printFile({ objects: [wing], items: [item(1), item(1, '1 0 0 0 1 0 0 0 1 40 0 0')] }))
-    expect(partNames()).toEqual(['Wing 1', 'Wing 2'])
+    expect(said().parts).toEqual(['Wing 1', 'Wing 2'])
+  })
+
+  it('writes a size that rounds up to ten without a tenth', async () => {
+    await open(printFile({ objects: [object(1, box(9.96, 9.94, 10.4))], items: [item(1)] }))
+    expect(said().size).toBe('10 wide × 9.9 deep × 10 high, in mm')
   })
 
   it('leaves nothing in the scene when a model cannot be measured', async () => {
