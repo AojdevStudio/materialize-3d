@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 
 export type Run = {
+  id: number
+  run_attempt: number
   event: string
   head_branch: string
   run_number: number
@@ -53,6 +55,7 @@ export function watchedWorkflows(): Workflow[] {
 
 const title = 'Main branch alert'
 const bot = 'github-actions[bot]'
+const drill = 'Drill for'
 type Comment = { user: { login: string } | null, body: string | null }
 type Issue = Comment & { number: number, title: string, pull_request?: unknown }
 
@@ -86,13 +89,21 @@ async function main() {
     }
   }
 
+  // GitHub lists a run once, as its newest attempt. While a retry is going, the attempt before it still decides.
+  async function lastFinished(run: Run): Promise<Run> {
+    if (run.status === 'completed' || run.run_attempt === 1) return run
+    return lastFinished(await api(`actions/runs/${run.id}/attempts/${run.run_attempt - 1}`))
+  }
+
   async function history(workflow: Workflow) {
     const runs: Run[] = []
     // GitHub lists newest first. Filtering here avoids the 1,000-result cap on filtered searches.
     for (let page = 1; ; page++) {
       const { workflow_runs: batch }: { workflow_runs: Run[] } =
         await api(`actions/workflows/${encodeURIComponent(workflow.file)}/runs?per_page=100&page=${page}`)
-      runs.push(...batch.filter(run => Date.parse(run.created_at) <= cutoff))
+      const mainPushes = batch.filter(run =>
+        run.event === 'push' && run.head_branch === 'main' && Date.parse(run.created_at) <= cutoff)
+      runs.push(...await Promise.all(mainPushes.map(lastFinished)))
       if (batch.length < 100 || decidingRun(runs)) return { ...workflow, runs }
     }
   }
@@ -102,7 +113,7 @@ async function main() {
     !issue.pull_request && issue.title === title && issue.user?.login === bot)
   const rows = red.map(({ name, run }) =>
     `- [${name} #${run.run_number}](${run.html_url}) ${run.conclusion} at ${run.head_sha.slice(0, 8)}`)
-  const body = [asOf && `Drill for ${asOf}.\n`, ...rows].filter(Boolean).join('\n')
+  const body = [asOf && `${drill} ${asOf}.\n`, ...rows].filter(Boolean).join('\n')
   console.log(body || 'No red workflows on main.')
 
   // Comment first. If the edit fails, the last bot comment records what the owner already saw.
@@ -110,6 +121,9 @@ async function main() {
     const comments = await list<Comment>(path)
     if (comments.findLast(c => c.user?.login === bot)?.body !== text) await api(path, 'POST', { body: text })
   }
+
+  // A drill shows an old result, so it must not edit or close an alert for a real one.
+  if (asOf && issues.some(issue => !issue.body?.startsWith(drill))) throw new Error('An alert for a real failure is open. Run the drill after it closes.')
 
   const [current, ...duplicates] = issues
   if (!red.length) {

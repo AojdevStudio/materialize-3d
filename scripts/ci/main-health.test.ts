@@ -14,7 +14,7 @@ test('Linux checks the model source hashes even when formal verification skips t
 const load = { file: 'load.yml', name: 'Tests under CPU load' }
 const ci = { file: 'ci.yml', name: 'CI' }
 const run = (number: number, conclusion: string | null): Run => ({
-  run_number: number, status: conclusion === null ? 'in_progress' : 'completed', conclusion,
+  id: number, run_attempt: 1, run_number: number, status: conclusion === null ? 'in_progress' : 'completed', conclusion,
   event: 'push', head_branch: 'main', head_sha: '859d464a0123456789',
   created_at: '2026-12-26T06:28:10Z', updated_at: '2026-12-26T06:58:10Z', html_url: `https://github.com/example/project/actions/runs/${number}`,
 })
@@ -64,6 +64,7 @@ function github() {
   const issues: Issue[] = []
   const comments: { body: string, user: typeof bot }[] = []
   const runs: Record<string, Run[]> = { [load.file]: [run(1, 'failure')] }
+  const attempts: Record<string, Run> = {}
   const writes: string[] = []
   const fail = { path: '' }
   const server = Bun.serve({
@@ -77,6 +78,8 @@ function github() {
       const action = `${req.method} ${path}`
       if (req.method !== 'GET') writes.push(action)
       if (fail.path === action) return new Response('Unavailable', { status: 503 })
+      const attempt = path.match(/^actions\/runs\/(\d+\/attempts\/\d+)$/)?.[1]
+      if (attempt && attempts[attempt]) return Response.json(attempts[attempt])
       const file = path.match(/^actions\/workflows\/([^/]+)\/runs$/)?.[1]
       if (file) return Response.json({ workflow_runs: slice(runs[file] ?? []) })
       if (action === 'GET issues') return Response.json(slice(issues.filter(i => i.state === 'open')))
@@ -104,7 +107,7 @@ function github() {
     const [code, stdout, stderr] = await Promise.all([proc.exited, proc.stdout.text(), proc.stderr.text()])
     return { code, stdout, stderr }
   }
-  return { check, issues, comments, runs, fail, writes }
+  return { check, issues, comments, runs, attempts, fail, writes }
 }
 
 const servers: Bun.Server<unknown>[] = []
@@ -200,6 +203,43 @@ test('the drill includes runs created at the cutoff and ignores a later success'
   expect(issues[0].body).toContain(load.name)
   expect((await check()).code).toBe(0)
   expect(issues[0].state).toBe('closed')
+})
+
+test('a retry of a failed run keeps the alert open until the retry passes', async () => {
+  const { check, issues, comments, runs, attempts, writes } = github()
+  const failure = run(2, 'failure')
+  runs[load.file] = [failure, run(1, 'success')]
+  expect((await check()).code).toBe(0)
+  writes.length = 0
+  // GitHub lists a run once, as its newest attempt.
+  attempts['2/attempts/1'] = failure
+  const retry = { ...failure, run_attempt: 2, updated_at: '2026-12-26T09:00:00Z' }
+  runs[load.file] = [{ ...retry, status: 'in_progress', conclusion: null }, run(1, 'success')]
+  expect((await check()).code).toBe(0)
+  expect(writes).toEqual([])
+  runs[load.file] = [retry, run(1, 'success')]
+  expect((await check()).code).toBe(0)
+  expect(writes).toEqual([])
+  expect(issues.filter(i => i.state === 'open')).toHaveLength(1)
+  expect(comments).toHaveLength(0)
+  runs[load.file] = [{ ...retry, run_attempt: 3, conclusion: 'success' }, run(1, 'success')]
+  expect((await check()).code).toBe(0)
+  expect(issues[0].state).toBe('closed')
+})
+
+test('a drill never touches an open alert for a real failure', async () => {
+  const { check, issues, comments, runs, writes } = github()
+  runs[load.file] = [{ ...run(2, 'failure'), created_at: '2026-12-26T08:00:00Z' }, run(1, 'success')]
+  expect((await check()).code).toBe(0)
+  writes.length = 0
+  for (const time of ['2026-12-26T07:00:00Z', '2026-12-26T09:00:00Z']) {
+    const drill = await check('--as-of', time)
+    expect(drill.code).not.toBe(0)
+    expect(drill.stderr).toContain('real failure')
+  }
+  expect(writes).toEqual([])
+  expect(issues[0].state).toBe('open')
+  expect(comments).toHaveLength(0)
 })
 
 test('a malformed drill time fails without writes', async () => {
