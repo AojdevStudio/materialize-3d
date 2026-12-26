@@ -174,7 +174,13 @@ export default function Messages({ title, standing, items, turns, running, onlin
             </Fragment>
           )
         })}
-        {running && online && !waiting && !banner && <p className="chat-working">You can write while your Mac works, or close the app. The work goes on.</p>}
+        {running && online && !waiting && (
+          <p className="chat-working">
+            {banner
+              ? 'This sample stays at work, so it takes no reply. The other three do.'
+              : 'You can write while your Mac works, or close the app. The work goes on.'}
+          </p>
+        )}
         {children}
         <div ref={end} />
       </div>

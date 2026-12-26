@@ -67,9 +67,11 @@ export default function MobileApp() {
         />
       )}
       {screen.kind === 'paired' && (
-        <Paired key={screen.resets} reset={screen.resets > 0} onReset={() => showPaired(DEMO_COMPUTER, true, screen.resets + 1)}
+        <Paired key={screen.resets} reset={screen.resets > 0}
           sidebar={sidebar} computer={screen.computer} demo={screen.demo} appearance={appearance}
-          onForgot={(startPairing) => setScreen({ kind: 'unpaired', startPairing })} />
+          onForgot={(next) => next === 'reset'
+            ? showPaired(DEMO_COMPUTER, true, screen.resets + 1)
+            : setScreen({ kind: 'unpaired', startPairing: next === 'pair' })} />
       )}
     </main>
   )
@@ -77,25 +79,27 @@ export default function MobileApp() {
 
 const tabScreens: Record<Navigation['tab'], UsageScreen | null> = { designs: 'chats', library: null, settings: 'settings' }
 
+/** What shows once the computer is forgotten: the welcome screen, pairing, or the demo again with fresh samples. */
+type AfterForget = 'welcome' | 'pair' | 'reset'
+
 /**
  * `PairedComputer` owns what the tabs and open design show and every write. Only a real pairing tracks usage data.
  * The demo never does, and it never asks.
  */
-function Paired({ computer, demo, sidebar, appearance, onForgot, reset, onReset }: {
+function Paired({ computer, demo, sidebar, appearance, onForgot, reset }: {
   reset: boolean
-  onReset: () => void
   computer: Computer
   demo: boolean
   sidebar: boolean
   appearance: Appearance
-  onForgot: (startPairing: boolean) => void
+  onForgot: (next: AfterForget) => void
 }) {
   const [notice, setNotice] = useState(reset)
   const [browse, setBrowse] = useState(0)
-  const pairAfterDemo = useRef(false)
+  const afterForget = useRef<AfterForget>('welcome')
   // Each message the computer took is one event, counted where the computer takes it, not from a render.
   const [paired] = useState(
-    () => new PairedComputer(computer, () => onForgot(pairAfterDemo.current), flushSync, () => {
+    () => new PairedComputer(computer, () => onForgot(afterForget.current), flushSync, () => {
       if (!demo) analytics.track({ name: 'feature_used', feature: 'message_sent' })
     }),
   )
@@ -123,11 +127,16 @@ function Paired({ computer, demo, sidebar, appearance, onForgot, reset, onReset 
     [paired, link, sends, reconnects],
   )
 
-  // Leaving the demo forgets its sample computer, so it closes the way Forget does and leaves nothing behind.
+  // Leaving or resetting the demo forgets its sample computer, so it closes the way Forget does and leaves nothing
+  // behind: a photo still being read or a reply on its way reaches neither the fresh samples nor a real computer.
+  const endDemo = (next: AfterForget) => {
+    afterForget.current = next
+    void paired.forget()
+  }
   const banner = demo && (
     <p className="mobile-demo" role="status">
       Demo · Resets on exit{' '}
-      <button type="button" className="mobile-link" onClick={paired.forget}>
+      <button type="button" className="mobile-link" onClick={() => endDemo('welcome')}>
         Leave demo
       </button>
     </p>
@@ -186,11 +195,8 @@ function Paired({ computer, demo, sidebar, appearance, onForgot, reset, onReset 
                 setBrowse((n) => n + 1)
                 setNav({ tab: 'designs', open: null })
               },
-              reset: onReset,
-              pair: () => {
-                pairAfterDemo.current = true
-                void paired.forget()
-              },
+              reset: () => endDemo('reset'),
+              pair: () => endDemo('pair'),
             } : { kind: 'paired', name: computer.name, view, check: paired.retry, forget: paired.forget, forgetting: paired.forgetting() }}
           />
         )}

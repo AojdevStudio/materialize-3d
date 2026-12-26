@@ -105,7 +105,7 @@
 
 /* Keep the exit beside Close, including while the file loads or drawing is unavailable. */
 .mobile-model-pane[role='dialog'] > .mobile-demo {
-  margin: calc(var(--top) + 8px) calc(var(--right) + 10px) 0 calc(var(--left) + 62px);
+  margin: calc(var(--top) + 8px) calc(var(--file-right) + 10px) 0 calc(var(--left) + 62px);
 }
 
 .mobile-demo + .mobile-viewer {

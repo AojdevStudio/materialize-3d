@@ -248,6 +248,40 @@ describe('the demo', () => {
     expect(invoke.mock.calls.map(([command]) => command)).toEqual(['paired_computer'])
   })
 
+  it('drops a photo still being read when the samples reset', async () => {
+    const read = FileReader.prototype.readAsDataURL
+    let finish = () => {}
+    const slow = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, file) {
+      finish = () => read.call(this, file)
+    })
+    try {
+      await start()
+      tap('Ripple bowl')
+      fireEvent.change(await screen.findByLabelText('Choose photo'), { target: { files: [new File(['png'], 'keys.png', { type: 'image/png' })] } })
+      await waitFor(() => expect(slow).toHaveBeenCalled())
+      tap('Designs')
+      tap('Settings')
+      tap('Reset sample designs')
+      await screen.findByText('Sample designs reset.')
+      finish()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      tap('Ripple bowl')
+      await screen.findByText(/flat foot/)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.queryByText('1 photo attached')).toBeNull()
+    } finally {
+      slow.mockRestore()
+    }
+  })
+
+  it('says why the sample that stays at work takes no reply', async () => {
+    await start()
+    tap('Bud vase')
+    expect(await screen.findByText('This sample stays at work, so it takes no reply. The other three do.')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText(/your Mac works/)).toBeNull()
+  })
+
   it('answers a print request without making a file or replacing the model', async () => {
     await start()
     tap('Pencil cup')

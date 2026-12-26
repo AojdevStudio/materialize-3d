@@ -1295,6 +1295,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     const words = (await page.locator('.mobile-model-pane .mobile-demo').boundingBox())!
     const close = (await closeModel(page).boundingBox())!
     expect(close.x + close.width, 'Close stands beside the banner, not on its words').toBeLessThanOrEqual(words.x)
+    if (size === duo.openOnSide) expect(words.x + words.width, 'the banner ends before the hinge').toBeLessThanOrEqual(size.width / 2)
     await shot('4-demo-model')
     const tools = page.getByRole('region', { name: 'Model tools' })
     await swipeToTouch(page, tools, button('Saucer'))
