@@ -65,6 +65,8 @@ jobs:
       # that list could skip the check of that list.
       - name: The TLA+ workflow paths are the files the models cover
         run: bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts
+      - name: The TLA+ model source hashes match the code
+        run: bun .agents/skills/formal-verify-materialize-3d/scripts/check-hashes.ts
       - name: Frontend build
         run: bun run build
       - name: The frontend build carries no verification harness
