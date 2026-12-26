@@ -36,7 +36,7 @@ export interface Session {
   link: Link
   /** The chat's one outbox for this pairing, the same each time the chat opens. */
   sender: (project: string) => Sender
-  /** Hears each chat change the computer streams, until the returned function is called. */
+  /** Hears each chat change the computer streams, until the link comes up again or the returned function is called. */
   listen: (heard: ChatListener) => () => void
   /** Counts the messages the computer took from this device, so an open chat reads itself again after each. */
   sends: number

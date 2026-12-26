@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChatEntry } from '../../sidecar/src/protocol'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const { qrText, scanner, viewer } = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ vi.mock('../studio/ModelView', async () => {
 })
 vi.mock('@tauri-apps/plugin-barcode-scanner', () => ({ Format: { QRCode: 'QR_CODE' }, ...scanner }))
 // jsdom draws no pictures, so the picture's QR text is set by each test.
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => Promise.reject(new Error('No app opens this link.')) }))
 vi.mock('./qr', () => ({
   readQrPicture: async () => {
     if (qrText.value instanceof Error) throw qrText.value
@@ -64,7 +66,7 @@ const deskClip = {
   seq: 1,
 }
 /** The computer's answers by path. A path it does not list answers 404. */
-const computerAnswers = (answer: () => Response, routes: Record<string, () => Response> = {}) =>
+const computerAnswers = (answer: () => Response, routes: Record<string, () => Response | Promise<Response>> = {}) =>
   vi.stubGlobal('fetch', async (url: string) => {
     const path = url.replace('m3dremote://localhost', '')
     if (path === '/api/v1/chats') return answer()
@@ -2058,12 +2060,12 @@ describe('a draft and the link to the computer', () => {
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     const answer = { id: 2, kind: 'assistant', text: 'Here is the clip.', calls: [], model: { provider: 'faux', modelId: 'faux-a' } }
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 6 } })
-    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
-    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
-    await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
     // The held read answers with the chat as it was before the turn ended.
     release()
     expect(await screen.findByText('Draw it')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
   })
@@ -2099,5 +2101,141 @@ describe('a draft and the link to the computer', () => {
     const loads = viewer.loads.length
     await ended(3, 7)
     expect(viewer.loads).toHaveLength(loads)
+  })
+})
+
+describe('live news and the read of a chat', () => {
+  const said = (id: number, kind: 'user' | 'assistant', text: string): ChatEntry =>
+    kind === 'user' ? { id, kind, text, images: [], files: [] } : { id, kind, text, calls: [], model: SOL }
+  let answer = (_: Response) => {}
+  const start = async () => {
+    answerWithDrafts({ paired_computer: computer })
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => new Promise<Response>((resolve) => (answer = resolve)),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByTestId('messages')
+  }
+  const read = (seq: number, entries: ChatEntry[]) => act(async () => answer(Response.json({ ...deskClip, seq, entries })))
+  const news = (seq: number, entries: ChatEntry[]) => linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq, entries } })
+  const shown = () => ['First ask', 'First answer', 'Missed ask', 'Missed answer', 'Newest answer'].filter((text) => screen.queryByText(text))
+
+  it('shows the chat whole before what is said after it, at first and after the link was down', async () => {
+    await start()
+    const first = [said(1, 'user', 'First ask'), said(2, 'assistant', 'First answer')]
+    await news(5, [said(2, 'assistant', 'First answer')])
+    expect(shown()).toEqual([])
+    await read(4, first.slice(0, 1))
+    expect(shown()).toEqual(['First ask', 'First answer'])
+
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    const missed = [said(3, 'user', 'Missed ask'), said(4, 'assistant', 'Missed answer')]
+    await news(9, [said(5, 'assistant', 'Newest answer')])
+    expect(shown()).toEqual(['First ask', 'First answer'])
+    await read(8, [...first, ...missed])
+    expect(shown()).toEqual(['First ask', 'First answer', 'Missed ask', 'Missed answer', 'Newest answer'])
+    await news(10, [said(6, 'assistant', 'And one more')])
+    expect(screen.getByText('And one more')).toBeTruthy()
+  })
+
+  it('waits for the whole chat when the drop, the return and the first news come together', async () => {
+    await start()
+    const first = [said(1, 'user', 'First ask'), said(2, 'assistant', 'First answer')]
+    await read(4, first)
+    // One batch outside act, as the native channel delivers it, so the screen redraws only after the news.
+    stream.heard?.({ kind: 'offline', detail: 'Disconnected' })
+    stream.heard?.({ kind: 'connected' })
+    stream.heard?.({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 9, entries: [said(4, 'assistant', 'Missed answer')] } })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(shown()).toEqual(['First ask', 'First answer'])
+    await read(10, [...first, said(3, 'user', 'Missed ask'), said(4, 'assistant', 'Missed answer')])
+    expect(shown()).toEqual(['First ask', 'First answer', 'Missed ask', 'Missed answer'])
+  })
+
+  it('keeps the model names of the newest read when an older one answers last', async () => {
+    await start()
+    const named = (name: string) => Response.json({ ...deskClip, seq: 4, entries: [said(2, 'assistant', 'First answer')], modelNames: [{ ...SOL, name }] })
+    const older = answer
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    await act(async () => answer(named('New name')))
+    expect(await screen.findByText('New name')).toBeTruthy()
+    await act(async () => older(named('Old name')))
+    expect(screen.queryByText('Old name')).toBeNull()
+    expect(screen.getByText('New name')).toBeTruthy()
+  })
+
+  it('keeps what it shows when the read fails, and shows all of it after Try again', async () => {
+    await start()
+    await read(1, [said(1, 'user', 'First ask')])
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    await news(5, [said(5, 'assistant', 'Newest answer')])
+    await act(async () => answer(Response.json({ error: 'The store could not be read.' }, { status: 500 })))
+    expect(await screen.findByText('The store could not be read.')).toBeTruthy()
+    expect(shown()).toEqual(['First ask'])
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await read(6, [said(1, 'user', 'First ask'), said(3, 'user', 'Missed ask'), said(5, 'assistant', 'Newest answer')])
+    expect(shown()).toEqual(['First ask', 'Missed ask', 'Newest answer'])
+    expect(screen.queryByText('The store could not be read.')).toBeNull()
+  })
+
+  it('goes on with live news when the read after a send fails and the link never dropped', async () => {
+    let reads = 0
+    answerWithDrafts({ paired_computer: computer })
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string }) => {
+      const path = url.replace('m3dremote://localhost/api/v1', '')
+      if (path === '/chats') return chats()
+      if (path === '/chats/desk-clip' && ++reads > 1) return Response.json({ error: 'The store could not be read.' }, { status: 500 })
+      if (path === '/chats/desk-clip') return Response.json({ ...deskClip, seq: 1, entries: [said(1, 'user', 'First ask'), said(2, 'assistant', 'First answer')] })
+      if (path === '/chats/desk-clip/draft') return Response.json({ rev: 7 })
+      if (path === '/chats/desk-clip/send') return Response.json({ project: { id: 'desk-clip' } })
+      return init?.method === undefined ? Response.json([]) : new Response('Not found', { status: 404 })
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByText('First answer')
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Newest ask' } })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(reads).toBe(2))
+    await news(5, [said(3, 'user', 'Missed ask'), said(4, 'assistant', 'Newest answer')])
+    expect(shown()).toEqual(['First ask', 'First answer', 'Missed ask', 'Newest answer'])
+    expect(screen.queryByText('The store could not be read.')).toBeNull()
+  })
+
+  it('never calls a step stopped because its turn ended while the chat is read again', async () => {
+    const step: ChatEntry = { id: 2, kind: 'assistant', text: '', calls: [{ id: 'a', name: 'run', args: { args: ['clip.py'] } }], model: SOL }
+    const done: ChatEntry = { id: 3, kind: 'tool', name: 'run', callId: 'a', text: 'Built.', failed: false }
+    await start()
+    const working = { ...deskClip, running: true, entries: [said(1, 'user', 'First ask'), step] }
+    await act(async () => answer(Response.json({ ...working, seq: 1 })))
+    await screen.findByText('First ask')
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    await news(5, [done, said(4, 'assistant', 'Newest answer')])
+    expect(screen.queryByText(/stopped/i)).toBeNull()
+    // The line under the title says the same as the chat below it.
+    const design = within(screen.getByTestId('messages').closest('section')!)
+    expect(design.getAllByText('Working').length).toBeGreaterThan(0)
+    expect(design.queryByText('No model yet')).toBeNull()
+    await read(4, [...working.entries, done])
+    expect(shown()).toEqual(['First ask', 'Newest answer'])
+    expect(screen.queryByText(/stopped/i)).toBeNull()
+  })
+
+  it('takes an error about a link away with Try again', async () => {
+    await start()
+    await read(1, [said(1, 'assistant', '[The guide](https://example.com)')])
+    fireEvent.click(screen.getByRole('link', { name: 'The guide' }))
+    expect(await screen.findByText(/No app opens this link/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.queryByText(/No app opens this link/)).toBeNull()
   })
 })

@@ -14,13 +14,18 @@ Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/FlowWakes.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowLateSubscribe.cfg
 
-# The open chat: a project switch, an engine restart, or a window close can overtake a chat read (src/studio/openChat.ts).
+# The open chat, on the Mac and on a phone: a project switch, an engine restart or a link that comes back, or a close can overtake a chat read (src/studio/openChat.ts).
 Model: src/studio/flow/OpenChat.tla
 Passes: src/studio/flow/OpenChatHolds.cfg
 Fails: src/studio/flow/OpenChatStaleAnswer.cfg
 Fails: src/studio/flow/OpenChatCloseKeepsLoad.cfg
 Fails: src/studio/flow/OpenChatEarlyDropped.cfg
 Fails: src/studio/flow/OpenChatReloadMergesStale.cfg
+
+# The open chat on a phone whose link drops and returns before the screen redraws (src/mobile/paired.ts, ChatScreen.tsx).
+Model: src/mobile/flow/ChatLink.tla
+Passes: src/mobile/flow/ChatLinkHolds.cfg
+Fails: src/mobile/flow/ChatLinkKeepsListening.cfg
 
 # The open project's file list: overlapping lists, failures, and project switches can land in any order (src/studio/projectFiles.ts).
 Model: src/studio/flow/ProjectFiles.tla

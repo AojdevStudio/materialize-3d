@@ -5,7 +5,7 @@ import { ChatView } from '../studio/Chat'
 import { ComputerModelNames } from '../studio/ModelName'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
-import { merge } from '../studio/chatView'
+import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
 import { standingLine, standingOf } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
@@ -143,8 +143,6 @@ export default function ChatScreen({
     }
   }, [sender])
 
-  useEffect(() => listen((change) => change.project === chat.id && setView((shown) => merge(shown, change))), [listen, chat.id])
-
   // The sender holds whether the turn runs, from the chat's events and whole reads, so Send and the send agree.
   const running = useSyncExternalStore(sender.subscribe, sender.running)
   // A turn that ends may have made a model, so the files are read again for each idle view whose last entry is new.
@@ -154,22 +152,55 @@ export default function ChatScreen({
   if (idleAt !== null && idleAt !== ended) setEnded(idleAt)
   const [tries, setTries] = useState(0)
 
-  // The chat is read whole each time the link comes up, since its changes while the link was down were not heard, and
-  // after each message the computer took from this device. The transcript and the models both roles offer load apart
-  // from the model files, so one failing leaves the others on screen.
+  // The chat is read whole each time the link comes up, since its changes while the link was down were not heard. News
+  // heard meanwhile waits for that read, as on the desktop (`openChat`), so a turn never shows without the ones before
+  // it. The last read stays on screen until then.
+  const live = useRef<OpenChat | null>(null)
+  useEffect(() => {
+    if (link !== 'connected') return
+    let landed = false
+    let read: MobileChatView | undefined
+    const opened = openChat({
+      read: async (project) => {
+        read = await remoteJson<MobileChatView>(chatPath(project)).catch((err: unknown) => {
+          // `openChat` turns a failure into a string, and the words alone read better than an Error's own.
+          throw errorText(err)
+        })
+        return read
+      },
+      show: (next) => {
+        if (!landed) setError(null)
+        landed = true
+        setNames(read?.modelNames)
+        setView(next)
+        sender.setRunning(next.running, next.seq)
+      },
+      fail: setError,
+    })
+    const unheard = listen(opened.heard)
+    opened.open(chat.id)
+    live.current = opened
+    return () => {
+      live.current = null
+      unheard()
+      opened.close()
+    }
+  }, [chat.id, link, reconnects, listen, sender])
+
+  // The link stays up through a send, so no news is missed and none waits. One more read brings the message sooner, and
+  // in the demo, which has no news, it is the only word of it. If it fails, the news still tells.
+  const readFor = useRef(sends)
+  useEffect(() => {
+    if (readFor.current === sends) return
+    readFor.current = sends
+    const opened = live.current
+    if (opened !== null) remoteJson<MobileChatView>(chatPath(chat.id)).then(opened.heard, () => {})
+  }, [chat.id, sends])
+
+  // The models both roles offer load apart from the chat and its files, so one failing leaves the others on screen.
   useEffect(() => {
     if (link !== 'connected') return
     let current = true
-    remoteJson<MobileChatView>(chatPath(chat.id)).then(
-      (opened) => {
-        if (!current) return
-        setNames(opened.modelNames)
-        setView((shown) => merge(shown, opened))
-        sender.setRunning(opened.running, opened.seq)
-        setError(null)
-      },
-      (err) => current && setError(errorText(err)),
-    )
     remoteJson<ModelOption[]>('/api/v1/models').then(
       (offered) => {
         if (!current) return
@@ -199,8 +230,11 @@ export default function ChatScreen({
     }
   }, [chat.id, link, sends, reconnects, tries, ended])
 
-  const items = useMemo(() => buildChat(view?.entries ?? [], view === null || running, view?.handoffs ?? []), [view, running])
-  const standing = standingLine(chat.status, link === 'connected')
+  // The screen says a turn runs or ended only as the chat it shows does. `running` can know of news that still waits.
+  const working = view === null || view.running
+  const items = useMemo(() => buildChat(view?.entries ?? [], working, view?.handoffs ?? []), [view, working])
+  const status = view ? { ...chat.status, running: view.running } : chat.status
+  const standing = standingLine(status, link === 'connected')
   const file = shownModel(files ?? [], chosenFile)
   const url = file && fits(file)
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
@@ -225,7 +259,7 @@ export default function ChatScreen({
       <div className="mobile-standing" inert={full}>
         <div className="design-standing" data-tone={standing.tone}>
           {standingIcons[standing.icon]}
-          {standingOf(chat.status) === 'made' ? standing.text : standing.label}
+          {standingOf(status) === 'made' ? standing.text : standing.label}
         </div>
         {link !== 'connected' && <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>}
       </div>
@@ -289,12 +323,16 @@ export default function ChatScreen({
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
-          <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>
+          <button type="button" className="mobile-link" onClick={() => {
+            setError(null)
+            live.current?.reopen()
+            setTries((n) => n + 1)
+          }}>
             Try again
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={full} keepPlace onError={setError} />
+        <ChatView items={items} running={view !== null && working} startedMs={view?.turn?.startedMs} hidden={full} keepPlace onError={setError} />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
             {outbox.detail}{' '}
