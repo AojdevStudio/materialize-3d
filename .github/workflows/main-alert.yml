@@ -1,0 +1,54 @@
+# Keep one issue open while a push to main is red. A scheduled check covers a missed event.
+# Fork and Dependabot pull requests cannot start this job. The write token runs only with
+# code from the default branch. No step reads the triggering run's code or artifacts.
+name: Main branch alert
+
+on:
+  workflow_run:
+    workflows: [CI, Flow models, Formal verification, Kani proofs, Tests under CPU load]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      as_of:
+        description: 'Drill with runs created through this ISO time (leave empty for current results)'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: main-branch-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    name: Main branch alert
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Check main and update the issue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AS_OF: ${{ inputs.as_of }}
+        run: |
+          if [[ -n "$AS_OF" ]]; then
+            bun scripts/ci/main-health.ts --as-of "$AS_OF"
+          else
+            bun scripts/ci/main-health.ts
+          fi

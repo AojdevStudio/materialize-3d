@@ -1,0 +1,132 @@
+// bun scripts/ci/main-health.ts [--dry-run] [--as-of <ISO time>]
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+
+export type Run = {
+  event: string
+  head_branch: string
+  run_number: number
+  created_at: string
+  updated_at: string
+  status: string
+  conclusion: string | null
+  head_sha: string
+  html_url: string
+}
+type Workflow = { file: string, name: string }
+
+function decidingRun(runs: Run[]) {
+  const pushes = runs.filter(run => run.event === 'push' && run.head_branch === 'main')
+    .sort((a, b) => b.run_number - a.run_number)
+  // GitHub reports a timeout as cancelled too. A newer push cancelled this run only if that push's run existed before
+  // this one ended. Then the newer run covers these commits. Otherwise this run decides, like any other failure.
+  const superseded = (run: Run, newer?: Run) =>
+    run.conclusion === 'cancelled' && newer !== undefined && Date.parse(newer.created_at) <= Date.parse(run.updated_at)
+  return pushes.find((run, index) => run.status === 'completed' && !superseded(run, pushes[index - 1]))
+}
+
+export function redWorkflows(histories: (Workflow & { runs: Run[] })[]) {
+  return histories.flatMap(({ file, name, runs }) => {
+    const run = decidingRun(runs)
+    return run && run.conclusion !== 'success' ? [{ file, name, run }] : []
+  })
+}
+
+type Push = { branches?: string[], tags?: string[] } | null
+
+/** Whether a workflow's `on` runs it for a push to main. GitHub takes one event name, a list, or a map. */
+export function testsMain(on: unknown) {
+  if (typeof on === 'string' || Array.isArray(on)) return [on].flat().includes('push')
+  const events = on as { push?: Push }
+  if (!('push' in events)) return false
+  return events.push?.branches?.includes('main') ?? events.push?.tags === undefined
+}
+
+export function watchedWorkflows(): Workflow[] {
+  const dir = join(import.meta.dir, '../../.github/workflows')
+  return readdirSync(dir).filter(file => /\.ya?ml$/.test(file)).sort().flatMap(file => {
+    const workflow = Bun.YAML.parse(readFileSync(join(dir, file), 'utf8')) as { name: string, on: unknown }
+    return testsMain(workflow.on) ? [{ file, name: workflow.name }] : []
+  })
+}
+
+const title = 'Main branch alert'
+const bot = 'github-actions[bot]'
+type Comment = { user: { login: string } | null, body: string | null }
+type Issue = Comment & { number: number, title: string, pull_request?: unknown }
+
+async function main() {
+  const { values } = parseArgs({ options: { 'as-of': { type: 'string' }, 'dry-run': { type: 'boolean' } } })
+  const asOf = values['as-of']
+  const cutoff = asOf === undefined ? Infinity : Temporal.Instant.from(asOf).epochMilliseconds
+  const { GITHUB_REPOSITORY: repo, GITHUB_API_URL = 'https://api.github.com' } = process.env
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN
+  if (!repo || !token) throw new Error('Set GITHUB_REPOSITORY and GITHUB_TOKEN or GH_TOKEN.')
+
+  async function api(path: string, method = 'GET', data?: object) {
+    if (method !== 'GET') {
+      console.log(method, path, data)
+      if (values['dry-run']) return
+    }
+    const res = await fetch(`${GITHUB_API_URL}/repos/${repo}/${path}`, {
+      method, body: JSON.stringify(data),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    })
+    if (!res.ok) throw new Error(`${method} ${path} returned HTTP ${res.status}`)
+    return res.json()
+  }
+
+  async function list<T>(path: string): Promise<T[]> {
+    const rows: T[] = []
+    for (let page = 1; ; page++) {
+      const batch: T[] = await api(`${path}?per_page=100&page=${page}`)
+      rows.push(...batch)
+      if (batch.length < 100) return rows
+    }
+  }
+
+  async function history(workflow: Workflow) {
+    const runs: Run[] = []
+    // GitHub lists newest first. Filtering here avoids the 1,000-result cap on filtered searches.
+    for (let page = 1; ; page++) {
+      const { workflow_runs: batch }: { workflow_runs: Run[] } =
+        await api(`actions/workflows/${encodeURIComponent(workflow.file)}/runs?per_page=100&page=${page}`)
+      runs.push(...batch.filter(run => Date.parse(run.created_at) <= cutoff))
+      if (batch.length < 100 || decidingRun(runs)) return { ...workflow, runs }
+    }
+  }
+
+  const red = redWorkflows(await Promise.all(watchedWorkflows().map(history)))
+  const issues = (await list<Issue>('issues')).filter(issue =>
+    !issue.pull_request && issue.title === title && issue.user?.login === bot)
+  const rows = red.map(({ name, run }) =>
+    `- [${name} #${run.run_number}](${run.html_url}) ${run.conclusion} at ${run.head_sha.slice(0, 8)}`)
+  const body = [asOf && `Drill for ${asOf}.\n`, ...rows].filter(Boolean).join('\n')
+  console.log(body || 'No red workflows on main.')
+
+  // Comment first. If the edit fails, the last bot comment records what the owner already saw.
+  async function comment(path: string, text: string) {
+    const comments = await list<Comment>(path)
+    if (comments.findLast(c => c.user?.login === bot)?.body !== text) await api(path, 'POST', { body: text })
+  }
+
+  const [current, ...duplicates] = issues
+  if (!red.length) {
+    for (const issue of issues) {
+      await comment(`issues/${issue.number}/comments`, 'No red workflows remain on main.')
+      await api(`issues/${issue.number}`, 'PATCH', { state: 'closed' })
+    }
+  } else if (!current) {
+    await api('issues', 'POST', { title, body, labels: ['ci'], assignees: [repo.split('/')[0]] })
+  } else {
+    if (body !== current.body) {
+      const added = rows.filter((_, i) => !current.body?.includes(`](${red[i].run.html_url})`))
+      if (added.length) await comment(`issues/${current.number}/comments`, added.join('\n'))
+      await api(`issues/${current.number}`, 'PATCH', { body })
+    }
+    for (const issue of duplicates) await api(`issues/${issue.number}`, 'PATCH', { state: 'closed' })
+  }
+}
+
+if (import.meta.main) await main()
