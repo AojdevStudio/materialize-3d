@@ -41,7 +41,7 @@ vi.stubGlobal('fetch', async (url: string) => {
 afterEach(cleanup)
 
 describe('ChatScreen', () => {
-  it('uses the Mac’s names for unknown versions, including past replies and handoffs outside the picker', async () => {
+  it('uses the Mac’s names for unknown versions only in the pickers', async () => {
     const lead = { provider: 'anthropic', modelId: 'next-lead' }
     const helper = { provider: 'openai-codex', modelId: 'previous-helper' }
     const modelNames = [{ ...lead, name: 'Next lead' }, { ...helper, name: 'Previous helper' }]
@@ -57,26 +57,24 @@ describe('ChatScreen', () => {
           <ChatScreen chat={{ ...chat, lead, helper }} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
         </SessionContext.Provider>,
       )
-      expect((await screen.findByTestId('byline')).textContent).toBe('Next lead')
+      await screen.findByText('Materialize 3D')
       expect(screen.getByTestId('model-picker').textContent).toBe('Next lead')
       expect(screen.getByTestId('helper-picker').textContent).toBe('Previous helper')
-      for (const row of screen.getAllByTestId('handoff')) expect(row.textContent).toContain('LeadNext leadaskedhelperPrevious helper')
+      expect(screen.getByTestId('messages').textContent).not.toMatch(/Next lead|Previous helper/)
     } finally {
       remote.mockRestore()
     }
   })
 
-  it('names each saved handoff by the pair it ran with, and asks to save a lead picked for the next message', async () => {
+  it('keeps the two handoffs in separate turns and asks to save a lead picked for the next message', async () => {
     const picks: unknown[] = []
-    const { container } = render(
+    render(
       <SessionContext.Provider value={session()}>
         <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={(change) => picks.push(change)} onBack={() => {}} />
       </SessionContext.Provider>,
     )
-    await screen.findAllByTestId('handoff')
-    expect(screen.getAllByTestId('handoff')).toHaveLength(2)
-    const pairs = [...container.querySelectorAll('.mobile-chat-pane .handoff-who')].map((line) => line.textContent)
-    expect(pairs).toEqual(['LeadAstraaskedhelperGPT 6.1 Sol', 'LeadGPT 6.1 SolaskedhelperAstra'])
+    expect(await screen.findAllByRole('button', { name: 'See the steps' })).toHaveLength(2)
+    expect(screen.getAllByText('Materialize 3D')).toHaveLength(2)
 
     fireEvent.click(await screen.findByTestId('model-picker'))
     fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByRole('menuitemradio', { name: 'Astra' }))
@@ -88,11 +86,12 @@ describe('ChatScreen', () => {
     sender.setRunning(true, 5)
     render(
       <SessionContext.Provider value={{ link: 'offline', sends: 0, reconnects: 0, listen: () => () => {}, sender: () => sender }}>
-        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+        <ChatScreen chat={{ ...chat, status: { ...chat.status, running: true } }} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
       </SessionContext.Provider>,
     )
     await screen.findByRole('button', { name: 'Send' })
-    expect(screen.queryByTestId('working')).toBeNull()
+    expect(screen.getByText('Was working when last seen')).toBeTruthy()
+    expect(screen.queryByText(/^Working|The work goes on/)).toBeNull()
     // Send still waits for the turn the sender last heard of.
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
   })
@@ -106,7 +105,7 @@ describe('ChatScreen', () => {
         <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
       </SessionContext.Provider>,
     )
-    await screen.findAllByTestId('handoff')
+    await screen.findAllByRole('button', { name: 'See the steps' })
     fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false))
   })
@@ -124,7 +123,7 @@ describe('ChatScreen', () => {
         <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
       </SessionContext.Provider>,
     )
-    await screen.findAllByTestId('handoff')
+    await screen.findAllByRole('button', { name: 'See the steps' })
     const end = () => screen.getByTestId('messages').lastElementChild
 
     // Nothing new comes while the model fills the screen, only a reread of the same chat, as after a reconnect: the way back

@@ -179,6 +179,11 @@ function fakeDevice(setup: Setup) {
   }
   Object.assign(window, {
     m3dDrop: () => tell({ kind: 'offline', detail: 'The computer did not answer.' }),
+    m3dStep: (project: string, step: ChatEntry) => {
+      entries.push(step)
+      seq += 1
+      tell({ kind: 'event', event: { type: 'chat', ...view(project), entries: [step] } })
+    },
     m3dReply: (project: string, text: string) => {
       const reply: ChatEntry = { id: entries.length + 1, kind: 'assistant', text, calls: [], model: setup.entries.find((e) => e.kind === 'assistant')!.model }
       entries.push(reply)
@@ -245,7 +250,7 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
     return now.inside && now.touchable && now.top >= bounds.top && now.bottom <= bounds.bottom
   }
   try {
-    for (let i = 0; i < 30 && !(await reached()); i += 1) {
+    for (let i = 0; i < 50 && !(await reached()); i += 1) {
       const { x, y, delta, reach } = await target.evaluate((el, shownBox) => {
         const shown = shownBox!.getBoundingClientRect()
         const top = Math.max(shown.top, 0)
@@ -584,6 +589,7 @@ for (const spacing of [0, 1]) test(`a fold keeps a reader at the newest line, or
   // A few answers up: far enough to leave the newest line, near enough for a few swipes in any font.
   const read = messages.locator('.msg-agent').nth(25)
   await swipeToTouch(page, messages, read)
+  expect(await onScreen(read)).toMatchObject(onScreenNow)
   await tapInPlace(page, viewModel(page))
   await page.keyboard.press('Escape')
   await expect(viewModel(page)).toBeFocused()
@@ -1081,6 +1087,17 @@ for (const size of sizes) {
     expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)
     await expect(page.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
     await shot('3-demo-chat-and-model')
+    const messages = page.getByTestId('messages')
+    await expect(messages.getByText('Materialize 3D', { exact: true })).toHaveCount(1)
+    await expect(messages).not.toContainText('bracket.py')
+    const steps = messages.getByRole('button', { name: 'See the steps' })
+    await swipeToTouch(page, messages, steps)
+    await tapInPlace(page, steps)
+    const dialog = page.getByRole('dialog', { name: 'Steps' })
+    await expect(dialog.getByText('Worked on the model')).toBeVisible()
+    await expect(dialog.getByText('Built and checked')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(steps).toBeFocused()
     await tapInPlace(page, viewModel(page))
     await expect(closeModel(page)).toBeVisible()
     await shot('4-demo-model')
@@ -1487,5 +1504,72 @@ for (const [what, list] of [['a design with a model', made], ['a design with onl
     await expect(page.getByText('No model in this chat yet.')).toHaveCount(0)
     await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
     await expect(page.getByText('Model files show when your computer is back.')).toBeVisible()
+  })
+}
+
+for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
+  test(`${size.name}: live steps keep the reader's place and return focus to the chat`, async ({ page }) => {
+    const chat = { ...chats[0], status: { ...chats[0].status, running: true } }
+    const path = 'bracket'.repeat(15) + '.py'
+    const step = (id: number, name: string): ChatEntry => ({
+      id, kind: 'assistant', model: lead, text: '', calls: [{ id: String(id), name, args: { path } }],
+    })
+    const work = Array.from({ length: 20 }, (_, i) => step(i + 62, i % 2 ? 'write' : 'read'))
+    await open(page, size, { chats: [chat], files: [plate], draft: noPhoto, entries: [
+      ...entries, { id: 61, kind: 'user', text: 'Make it thicker.', images: [], files: [] }, ...work,
+    ] })
+    if (size === sizes[0]) {
+      await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
+      await page.getByRole('switch', { name: 'Dark mode' }).check()
+      await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
+      await page.addStyleTag({ content: 'html { font-size: 150% }' })
+    }
+    await openChat(page)
+    const messages = page.getByTestId('messages')
+    const openSteps = messages.getByRole('button', { name: 'See the steps so far' })
+    const check = async (control: Locator) => {
+      expect(await onScreen(control)).toMatchObject(onScreenNow)
+      const box = (await control.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+    }
+    await page.screenshot({ path: test.info().outputPath('conversation.png') })
+    await expect(openSteps).toHaveCount(1)
+    await swipeToTouch(page, messages, openSteps)
+    await check(openSteps)
+    const place = await onScreen(openSteps)
+    await tapInPlace(page, openSteps)
+    const dialog = page.getByRole('dialog', { name: 'Steps so far' })
+    const back = dialog.getByRole('button', { name: 'Back' })
+    const leave = dialog.getByRole('button', { name: 'Return to chat' })
+    if (size === duo.openOnSide) {
+      const box = (await leave.boundingBox())!
+      const heading = (await dialog.getByRole('heading', { name: 'Steps so far' }).boundingBox())!
+      for (const { x, width } of [box, heading]) expect(x + width, 'clear of the hinge').toBeLessThanOrEqual(size.width / 2)
+      expect(box.x, 'clear of the edge').toBeGreaterThan(0)
+    }
+    await expect(back).toBeFocused()
+    await check(back)
+    await check(leave)
+    if (size === sizes[0]) await expect(dialog).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+    await page.screenshot({ path: test.info().outputPath('steps.png'), animations: 'disabled' })
+    const details = dialog.getByText('Details', { exact: true }).nth(3)
+    await swipeToTouch(page, dialog.getByRole('region'), details)
+    await check(details)
+    await tapInPlace(page, details)
+    await expect(dialog.getByText(path, { exact: true }).nth(3)).toBeVisible()
+    const reading = await onScreen(details)
+    await page.evaluate(([project, step]) => (window as unknown as { m3dStep(p: string, s: ChatEntry): void }).m3dStep(project, step), [chat.id, step(82, 'slice')] as const)
+    await expect(dialog.getByText('Making the print file', { exact: true })).toHaveCount(1)
+    expect(await onScreen(details)).toEqual(reading)
+    for (const box of [dialog, dialog.getByRole('region'), messages]) expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(openSteps).toBeFocused()
+    expect(await onScreen(openSteps)).toEqual(place)
+    await tapInPlace(page, openSteps)
+    await expect(back).toBeFocused()
+    await tapInPlace(page, leave)
+    await expect(openSteps).toBeFocused()
+    expect(await downloads(page)).toHaveLength(1)
   })
 }

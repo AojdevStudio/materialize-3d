@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
-import { ChatView } from '../studio/Chat'
 import { ComputerModelNames } from '../studio/ModelName'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
 import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
+import Messages from './Messages'
+import { conversation, stepWords } from './conversation'
 import { standingLine, standingOf } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
 import { linkLine, useSession } from './live'
@@ -69,7 +70,7 @@ const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
 
 /**
  * A design keeps its viewer through a fold, a turn and a full screen visit. Only its layout changes.
- * The chat is the desktop's own chat view, kept live from the computer's stream. The composer is the chat's outbox for
+ * The chat and its steps follow the same stream from the computer. The composer is the chat's outbox for
  * this pairing, so a draft and a send outlive the screen, and it holds the desktop's Lead and Helper pickers. The
  * chat's roles are its newest requested pair, and `onPick` asks for a new one. `writing` holds Send while a write to
  * the computer is out or the roles it kept are not read yet. `confirmed` says the same at the moment of a tap, from
@@ -233,8 +234,20 @@ export default function ChatScreen({
   // The screen says a turn runs or ended only as the chat it shows does. `running` can know of news that still waits.
   const working = view === null || view.running
   const items = useMemo(() => buildChat(view?.entries ?? [], working, view?.handoffs ?? []), [view, working])
+  const turns = useMemo(() => conversation(items), [items])
+  const online = link === 'connected'
   const status = view ? { ...chat.status, running: view.running } : chat.status
-  const standing = standingLine(status, link === 'connected')
+  const standing = standingLine(status, online)
+  // A turn that waits for a sign-in still runs, but nothing goes on until the person acts on the Mac.
+  const paused = online && view !== null && view.running && view.waiting !== null
+  const current = online && view?.running && !paused ? turns[turns.length - 1]?.steps.slice().reverse().find((step) => step.state === 'running') : undefined
+  const label = standingOf(status) === 'made' ? standing.text : standing.label
+  const line = (
+    <div className="design-standing" data-tone={paused ? 'muted' : standing.tone}>
+      {standingIcons[paused ? 'unknown' : standing.icon]}
+      {paused ? 'Paused · your Mac needs you' : current ? `Working · ${stepWords[current.action].running.toLowerCase()}` : label}
+    </div>
+  )
   const file = shownModel(files ?? [], chosenFile)
   const url = file && fits(file)
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
@@ -257,10 +270,7 @@ export default function ChatScreen({
         <h1>{chat.title}</h1>
       </header>
       <div className="mobile-standing" inert={full}>
-        <div className="design-standing" data-tone={standing.tone}>
-          {standingIcons[standing.icon]}
-          {standingOf(status) === 'made' ? standing.text : standing.label}
-        </div>
+        {line}
         {link !== 'connected' && <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>}
       </div>
       <div className="mobile-model-pane" role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? chat.title : undefined}>
@@ -332,7 +342,17 @@ export default function ChatScreen({
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && working} startedMs={view?.turn?.startedMs} hidden={full} keepPlace onError={setError} />
+        <Messages
+          title={chat.title}
+          standing={line}
+          items={items}
+          turns={turns}
+          running={view !== null && working}
+          online={online}
+          waiting={view?.waiting ?? null}
+          hidden={full}
+          onError={setError}
+        />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
             {outbox.detail}{' '}
