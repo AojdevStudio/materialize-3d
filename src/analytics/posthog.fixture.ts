@@ -30,6 +30,8 @@ export const test = base.extend<{ posthog: { requests: number; bodies: Body[]; e
           const parsed: Body = JSON.parse((gzip ? gunzipSync(body) : body).toString())
           posthog.bodies.push(parsed)
           posthog.events.push(...parsed.batch)
+          // Two requests sent together can land in either order. An event's uuid (v7) counts up as posthog-js makes it.
+          posthog.events.sort((a, b) => (a.uuid < b.uuid ? -1 : 1))
         }
         await route.fulfill({ status: posthog.status, contentType: 'application/json', body: '{"status":1}' })
       })
