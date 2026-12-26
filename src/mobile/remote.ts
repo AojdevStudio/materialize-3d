@@ -94,11 +94,16 @@ export interface Picture {
   data: string
 }
 
-/** A draft as this device keeps it (`src-mobile/src/drafts.rs`). `sent` is a send that went out but was not confirmed. */
-export interface DeviceDraft {
+/**
+ * Only the sending pairing can settle a revision. A new pairing can only warn that the message may have arrived, until
+ * the person edits it or a new send of it arrives.
+ */
+export type Delivery = { sent: { rev: number } | null; mayHaveArrived?: true }
+
+/** A draft as this device keeps it (`src-mobile/src/drafts.rs`). */
+export type DeviceDraft = Delivery & {
   text: string
   pictures: Picture[]
-  sent: { rev: number } | null
 }
 
 export const deviceDrafts = {
