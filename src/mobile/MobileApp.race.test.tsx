@@ -33,7 +33,7 @@ type Action =
   | { kind: 'turn'; running: boolean }
   | { kind: 'drop' }
   | { kind: 'reconnect' }
-  | { kind: 'screen'; to: 'Chats' | 'Refresh' | 'Shelf bracket' }
+  | { kind: 'screen'; to: 'Designs' | 'Refresh' | 'Shelf bracket' }
 
 const lead = fc.constantFrom<ModelChoice>(ASTRA, SOL)
 const helper = fc.constantFrom<ModelChoice | null>(ASTRA, SOL, null)
@@ -45,7 +45,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   { arbitrary: fc.boolean().map((running) => ({ kind: 'turn', running }) as const), weight: 2 },
   { arbitrary: fc.constant({ kind: 'drop' } as const), weight: 1 },
   { arbitrary: fc.constant({ kind: 'reconnect' } as const), weight: 1 },
-  { arbitrary: fc.constantFrom('Chats', 'Refresh', 'Shelf bracket').map((to) => ({ kind: 'screen', to }) as const), weight: 3 },
+  { arbitrary: fc.constantFrom('Designs', 'Refresh', 'Shelf bracket').map((to) => ({ kind: 'screen', to }) as const), weight: 3 },
 )
 /** Each action, then how many held answers and events to let go before the next one. */
 const steps = fc.array(fc.tuple(action, fc.nat({ max: 3 })), { minLength: 1, maxLength: 10 })
@@ -70,7 +70,7 @@ const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(reso
  */
 it('shows the newest list read and keeps Send off while the link is down or a turn runs, whatever order the answers land in', async () => {
   /** Screen moves across every run, so a button that is never there cannot pass the checks by skipping them. */
-  const moves = { Chats: 0, Refresh: 0, 'Shelf bracket': 0 }
+  const moves = { Designs: 0, Refresh: 0, 'Shelf bracket': 0 }
   await fc.assert(
     fc.asyncProperty(fc.scheduler(), steps, async (s, plan) => {
       cleanup()
@@ -181,12 +181,14 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
             await act(async () => stream.heard?.({ kind: 'connected' }))
             return
           case 'screen': {
-            const button = screen.queryByRole('button', { name: step.to })
+            // Designs here is the chat's back button, never the selected tab.
+            const refresh = /^(Refresh|Check again)$/
+            const button = screen.queryByRole('button', { name: step.to === 'Refresh' ? refresh : step.to, current: false })
             if (button === null) return
             epochs.screen += 1
             moves[step.to] += 1
             fireEvent.click(button)
-            const shows = step.to === 'Shelf bracket' ? screen.queryByLabelText('Message') : screen.queryByRole('button', { name: 'Refresh' })
+            const shows = step.to === 'Shelf bracket' ? screen.queryByLabelText('Message') : screen.queryByRole('button', { name: refresh })
             if (shows === null) broken.push(`${step.to} did not show its screen`)
             return
           }

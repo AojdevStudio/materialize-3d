@@ -96,29 +96,6 @@ body,
   pointer-events: none;
 }
 
-/* The title and its actions stay in place while the list scrolls under them. */
-.mobile-bar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--s-bg);
-}
-
-.mobile-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.mobile-bar h1 {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .mobile-link {
   border: 0;
   background: none;
@@ -127,11 +104,153 @@ body,
   padding: 8px 0;
 }
 
-/* The page itself never scrolls (studio.css clips it), so the chat list scrolls inside the screen. */
-.mobile-chats {
+/* The list and Settings scroll separately. The destinations stay outside both scroll boxes. */
+.designs-shell {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-wrap: anywhere;
+}
+
+.designs-shell .mobile-icon {
+  display: block;
+  flex: none;
+}
+
+.designs-shell button {
+  white-space: normal;
+}
+
+.mobile-actions {
+  flex: none;
+  display: flex;
+  /* The line runs to the screen's edges, past the page's own margin. */
+  margin: 0 calc(-1 * max(16px, var(--right))) 0 calc(-1 * max(16px, var(--left)));
+  border-top: 1px solid var(--s-line);
+  padding: 4px max(16px, var(--right)) 4px max(16px, var(--left));
+}
+
+.mobile-actions .mobile-nav,
+.design-row {
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mobile-actions .mobile-nav {
+  flex: 1;
+  min-height: 48px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  color: var(--s-muted);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+.mobile .mobile-actions .mobile-nav[aria-current] {
+  font-weight: 600;
+  color: var(--s-accent);
+}
+
+[data-keyboard] .mobile-actions {
+  display: none;
+}
+
+.mobile-chats,
+.mobile-settings {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
+  padding: 18px 6px;
+}
+
+.designs-shell h1 {
+  margin: 0;
+  font-size: 2rem;
+  letter-spacing: -0.045em;
+  line-height: 1.2;
+}
+
+.mobile-chats h2 {
+  margin: 24px 0 10px;
+  font-size: 1.1875rem;
+  letter-spacing: -0.025em;
+}
+
+.design-sync,
+.design-link,
+.designs-shell .mobile-link,
+.design-standing,
+.design-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.design-sync {
+  min-height: 44px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.875rem;
+}
+
+.designs-shell .mobile-link {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.design-sync button,
+.design-link,
+.design-standing,
+.design-row > .mobile-icon,
+.design-tile,
+.design-title > span {
+  color: var(--s-muted);
+}
+
+.designs-shell [data-tone='connected'],
+.designs-shell [data-tone='ready'] {
+  color: var(--s-ready);
+}
+
+.designs-shell [data-tone='working'] {
+  color: var(--s-working);
+}
+
+.designs-shell [data-tone='offline'] {
+  color: var(--s-error);
+}
+
+.designs-shell :is(.design-link, .mobile-link, .design-standing, .design-row) .mobile-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.design-card {
+  margin: 14px 0 28px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  background: var(--s-soft);
+}
+
+.design-card h2 {
+  margin: 0 0 12px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.design-card p {
+  font-size: 0.9375rem;
+  margin: 0;
+}
+
+.design-card button {
+  margin: 8px 0 -8px;
 }
 
 .mobile-chats ul {
@@ -140,32 +259,193 @@ body,
   padding: 0;
 }
 
-.mobile-chats li button {
-  width: 100%;
+.design-row {
   text-align: left;
-  padding: 11px 0;
-  border: 0;
-  border-bottom: 1px solid var(--s-line);
-  border-radius: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  white-space: normal;
+  padding: 9px 0;
+  width: 100%;
+  border-radius: 10px;
 }
 
-.mobile-chat-name,
-.mobile-chat-about {
-  display: block;
+.design-row:active,
+.mobile-actions button:active {
+  background: var(--s-soft);
+}
+
+.design-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--s-soft);
+}
+
+.designs-shell .design-row .design-tile .mobile-icon {
+  width: 54%;
+  height: 54%;
+  stroke-width: 1.1;
+}
+
+.design-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.design-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.design-title strong {
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 22px;
   white-space: nowrap;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
-.mobile-chat-about {
+.design-title > span {
+  max-width: 48%;
+  flex: none;
+  font-size: 0.8125rem;
+}
+
+.design-standing {
+  margin-top: 4px;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.design-state {
+  margin: 10vh auto 0;
+  text-align: center;
+  max-width: 22rem;
+}
+
+.design-state > .mobile-icon {
+  margin: auto;
+  color: var(--s-accent);
+  width: 52px;
+  height: 52px;
+}
+
+.design-state h2 {
+  font-size: 1.5rem;
+}
+
+.design-state button {
+  margin: 32px auto 0;
+  width: 100%;
+}
+
+.design-loading {
+  display: grid;
+  gap: 22px;
+  margin-top: 38px;
+}
+
+.design-loading span {
+  height: 64px;
+  width: 64px;
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  background: var(--s-soft);
+  border-radius: 12px;
+}
+
+.design-loading span::before,
+.design-loading span::after {
+  content: '';
+  margin-left: 80px;
+  width: min(45vw, 280px);
+  height: 14px;
+  border-radius: 6px;
+  background: var(--s-soft);
+}
+
+.design-loading span::after {
+  width: min(30vw, 180px);
+}
+
+.with-sidebar {
+  flex-direction: row;
+  gap: 24px;
+}
+
+.with-sidebar .mobile-actions {
+  flex-direction: column;
+  overflow-y: auto;
+  width: clamp(212px, 28vw, 300px);
+  /* Its ground runs to the screen's edges, and its words keep the safe area. */
+  margin: calc(-1 * var(--top)) 0 calc(-1 * var(--bottom)) calc(-1 * max(16px, var(--left)));
+  padding: calc(var(--top) + 24px) 14px calc(var(--bottom) + 8px) max(14px, var(--left));
+  gap: 6px;
+  background: var(--s-soft);
+  border: 0;
+}
+
+/* The demo's line is above the sidebar, so there the sidebar starts under it. */
+.mobile-demo + .with-sidebar .mobile-actions {
+  margin-top: 8px;
+  padding-top: 24px;
+}
+
+.design-brand {
+  letter-spacing: -0.025em;
+  margin: 0 8px 24px;
+}
+
+.with-sidebar .mobile-nav {
+  flex: none;
+  flex-direction: row;
+  justify-content: start;
+  gap: 14px;
+  color: inherit;
+  font-size: 1rem;
+  border-radius: 10px;
+}
+
+.with-sidebar .mobile-nav[aria-current] {
+  background: var(--s-bg);
+}
+
+.design-recent {
+  border-top: 1px solid var(--s-line);
+  margin-top: 18px;
+}
+
+.design-recent h2 {
   color: var(--s-muted);
-  font-size: 13px;
-  line-height: 20px;
+}
+
+.design-recent h2,
+.mobile-actions .design-link {
+  font-size: 0.875rem;
+  font-weight: 400;
+  margin: 22px 6px 12px;
+}
+
+.design-recent .design-tile {
+  width: 36px;
+  height: 36px;
+  background: var(--s-bg);
+}
+
+.design-recent .design-title strong {
+  font-size: 0.9375rem;
+}
+
+.design-recent .design-standing {
+  font-size: 0.8125rem;
+}
+
+.mobile-actions .design-link {
+  margin-top: auto;
+  padding-top: 12px;
 }
 
 /*
@@ -216,7 +496,7 @@ body,
   color: inherit;
 }
 
-/* Only the strip has room for a picture with its word. Elsewhere Back shows its arrow, and the rest their words. */
+/* Outside the strip the chat shows only the arrow for Back, and words for its tabs. */
 .mobile-icon,
 .mobile-back span {
   display: none;
@@ -460,10 +740,10 @@ body,
   left: var(--rail);
 }
 
-/* A list's bar stays in place over its rows, which would hold these to the bar instead of the screen. */
-[data-strip] .mobile-bar .mobile-nav-top,
 [data-strip] .mobile-actions {
-  position: fixed;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
 }
 
 [data-strip] .mobile-chat-bar {
@@ -659,18 +939,22 @@ body,
   }
 }
 
-/* Two columns, one on each side of the hinge, also when the strip makes the right one narrower. */
+/* A Duo on its side keeps each row and each Settings section on one side of the hinge. */
 @media (min-width: 900px) and (min-height: 600px) {
-  .mobile-chats ul,
-  .mobile-settings {
+  [data-strip] .mobile-chats ul,
+  [data-strip] .mobile-settings {
     display: grid;
-    grid-template-columns: calc(50vw - max(16px, var(--left)) - 16px) minmax(0, 1fr);
+    grid-template-columns: calc(50vw - max(16px, var(--left)) - 22px) minmax(0, 1fr);
     column-gap: 32px;
     align-content: start;
   }
 
-  .mobile-settings > .mobile-demo,
-  .mobile-settings > .mobile-bar {
+  [data-strip] .design-state {
+    margin-inline: 0;
+    max-width: calc(50vw - var(--left) - 40px);
+  }
+
+  [data-strip] .mobile-settings h1 {
     grid-column: 1 / -1;
   }
 }
@@ -807,12 +1091,6 @@ html:has(.mobile-scanning) #root,
 }
 
 /* Settings: the usage data switch, then the paired computer with Forget. */
-.mobile-settings {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
 .mobile-settings h2 {
   font-size: 13px;
   font-weight: 600;

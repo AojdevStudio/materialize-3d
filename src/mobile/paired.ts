@@ -8,6 +8,9 @@ import type { MobileChat } from '../../sidecar/src/protocol'
 export interface PairedView {
   /** The chat list as last read, or as kept from the last launch. Null until one is read. */
   chats: MobileChat[] | null
+  /** Kept with the list. Older versions saved no time. */
+  readMs: number | null
+  reading: boolean
   link: Link
   /** Counts the messages the computer took from this device. */
   sends: number
@@ -29,13 +32,15 @@ const api = (path: string) => `/api/v1${path}`
  */
 const CHATS_KEY = 'm3d.chats'
 
-function savedChats(pairing: string): MobileChat[] | null {
+type KeptList = { pairing: string; chats: MobileChat[]; readMs?: number }
+
+function savedChats(pairing: string): KeptList | null {
   // No storage, as in a private window, reads as nothing kept: the list waits for the computer.
   const saved = storage().get(CHATS_KEY)
   if (saved === null) return null
   try {
-    const kept = JSON.parse(saved) as { pairing: string; chats: MobileChat[] }
-    return kept.pairing === pairing ? kept.chats : null
+    const kept = JSON.parse(saved) as KeptList
+    return kept.pairing === pairing && Array.isArray(kept.chats) ? kept : null
   } catch {
     // A list this device cannot read waits for the computer too.
     return null
@@ -86,10 +91,16 @@ export class PairedComputer {
   #closing = false
   /** Counts list reads. Each read takes the next number. */
   #lists = 0
+  /** The list reads still on their way. A read leaves as it settles, before anything else hears of it. */
+  readonly #out = new Set<number>()
   /** The newest read whose answer was taken. An older one that answers later is dropped. */
   #applied = 0
   /** The number of the last read begun before the latest hold. Its answer and those before it are dropped. */
   #heldAt = 0
+  /** Each chat's newest turn event: whether a turn runs, and how many list reads were asked for before it. */
+  readonly #turns = new Map<string, { running: boolean; reads: number }>()
+  /** How many list reads were asked for before the newest event that a turn began or ended. Those reads may lack what it made. */
+  #changedAt = 0
   /** Whether the link is up, as the newest link message said. */
   #connected = false
   /** Whether the error shown came from a list read, so the next read that works takes it away. */
@@ -109,7 +120,19 @@ export class PairedComputer {
     this.#forgot = forgot
     this.#commit = commit
     this.#sent = sent
-    this.#view = { chats: savedChats(computer.id), link: 'connecting', sends: 0, reconnects: 0, held: false, error: null, forgetError: null }
+    const kept = savedChats(computer.id)
+    this.#view = {
+      // A saved empty list cannot tell us there are still no designs.
+      chats: kept?.chats.length ? kept.chats : null,
+      readMs: kept?.readMs ?? null,
+      reading: false,
+      link: 'connecting',
+      sends: 0,
+      reconnects: 0,
+      held: false,
+      error: null,
+      forgetError: null,
+    }
   }
 
   subscribe = (heard: () => void) => {
@@ -165,6 +188,18 @@ export class PairedComputer {
         // A chat that is not open still learns whether its turn runs, so it shows the right Send when it opens again.
         this.#senders.get(change.project)?.setRunning(change.running, change.seq)
         for (const heard of this.#listeners) heard(change)
+        // The computer says a turn began or ended only here. The row says so at once, and one list read brings what the
+        // turn made. The turn's other events tell nothing new, so they read nothing. A chat not listed yet is held
+        // against its last event.
+        const { chats } = this.#view
+        const known = chats?.find((chat) => chat.id === change.project)?.status ?? this.#turns.get(change.project)
+        this.#turns.set(change.project, { running: change.running, reads: this.#lists })
+        if (known?.running !== change.running) {
+          this.#changedAt = this.#lists
+          if (chats !== null) this.#set({ chats: this.#withTurns(chats, this.#applied) })
+          // While this device's own writes are out, the read after them brings it.
+          if (this.#finished === this.#started) this.refresh()
+        }
       }
       // A chat changed on the computer, maybe its pair. The event may be older than a pair this device already
       // confirmed, so it changes nothing shown: Send waits while a new list read, which drops any older one, shows the
@@ -178,6 +213,18 @@ export class PairedComputer {
   }
 
   /**
+   * `chats` with what each turn event says, where the event came after list read `request` was asked for. The computer
+   * may have answered that read before the turn began or ended (`flow/DesignRow.tla`).
+   */
+  #withTurns(chats: MobileChat[], request: number): MobileChat[] {
+    return chats.map((chat) => {
+      const turn = this.#turns.get(chat.id)
+      if (turn === undefined || turn.reads < request || turn.running === chat.status.running) return chat
+      return { ...chat, status: { ...chat.status, running: turn.running } }
+    })
+  }
+
+  /**
    * Reads the chat list. While the computer is away, the list from the last read stands, and the link says why it is
    * not newer. A read that fails while the link is up, or while Send waits on it, shows why. A read that ends after the
    * device forgot the computer keeps nothing.
@@ -186,14 +233,19 @@ export class PairedComputer {
     const request = ++this.#lists
     const before = this.#started
     const quiet = this.#finished === before
+    this.#out.add(request)
+    this.#set({ reading: true })
     remoteJson<MobileChat[]>(api('/chats')).then(
-      (listed) => {
+      (answer) => {
+        this.#out.delete(request)
         // A newer read that failed does not drop this answer, but one that succeeded does, and so does a hold since.
         if (request <= this.#applied || request <= this.#heldAt || !quiet || this.#started !== before || this.#closing) return
         this.#applied = request
+        const listed = this.#withTurns(answer, request)
+        const readMs = Date.now()
         // The pairs and the release of Send land in one render, so Send never lets go while the old pairs show.
         this.#commit(() => {
-          this.#set({ chats: listed })
+          this.#set({ chats: listed, readMs })
           this.#hold(false)
         })
         if (this.#listFailed) {
@@ -201,14 +253,21 @@ export class PairedComputer {
           this.#set({ error: null })
         }
         // With no storage the save is lost, and the next launch reads the list from the computer.
-        storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed }))
+        storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed, readMs }))
+        // An answer asked for before a turn began or ended lacks what the turn made, so one more read brings it, unless
+        // a newer read is still on its way. One that failed is not.
+        const behind = this.#changedAt >= request || listed.some((chat, at) => chat !== answer[at])
+        if (behind && !this.#out.has(this.#lists)) this.refresh()
       },
       (err) => {
+        this.#out.delete(request)
         if (request !== this.#lists || !(this.#view.held || this.#connected || !(err instanceof Unreachable))) return
         this.#listFailed = true
         this.#set({ error: errorText(err) })
       },
-    )
+    ).finally(() => {
+      if (request === this.#lists) this.#set({ reading: false })
+    })
   }
 
   /** Clears the error shown and reads the list again, as Refresh and Try again do. */

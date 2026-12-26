@@ -32,7 +32,8 @@ const sizes: Size[] = [
   { name: 'small phone', width: 375, height: 667, tablet: false },
   phone,
   { name: 'phone on its side', width: 667, height: 340, tablet: false },
-  { name: 'tablet', width: 820, height: 1180, tablet: true },
+  // An iPad's status bar and home indicator.
+  { name: 'tablet', width: 820, height: 1180, tablet: true, safe: { top: 24, right: 0, bottom: 20, left: 0 } },
   ...Object.values(duo),
 ]
 
@@ -177,7 +178,7 @@ async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
   // The usage data ask is answered (Don't share), so the chat list is clear. The usage data tests below ask.
   await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
   await page.goto('./')
-  await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
   await expect(page.locator('.mobile-chats li')).toHaveCount(chats.length)
 }
 
@@ -212,9 +213,11 @@ async function tapInPlace(page: Page, target: Locator) {
 async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
   const chrome = await page.context().newCDPSession(page)
   const box = await scroller.elementHandle()
+  const bounds = await onScreen(scroller)
   const reached = async () => {
     const now = await onScreen(target)
-    return now.inside && now.touchable
+    // The center can be touchable while the bottom of the row is still behind the tab bar.
+    return now.inside && now.touchable && now.top >= bounds.top && now.bottom <= bounds.bottom
   }
   try {
     for (let i = 0; i < 30 && !(await reached()); i += 1) {
@@ -255,9 +258,17 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
   }
 }
 
+async function openRow(page: Page, name: string) {
+  const list = page.locator('.mobile-chats')
+  const row = list.getByRole('button', { name, exact: true })
+  await swipeToTouch(page, list, row)
+  expect(await onScreen(row)).toMatchObject(onScreenNow)
+  await tapInPlace(page, row)
+}
+
 /** Opens the first chat from the list and waits until its composer can pick roles. */
 async function openChat(page: Page) {
-  await tapInPlace(page, page.getByRole('button', { name: chats[0].title, exact: true }))
+  await openRow(page, chats[0].title)
   await expect(page.getByRole('heading', { name: chats[0].title })).toBeVisible()
   await expect(page.getByText('Connected')).toBeVisible()
   await expect(page.getByTestId('model-picker')).toBeEnabled()
@@ -265,13 +276,57 @@ async function openChat(page: Page) {
 
 for (const size of sizes) {
   test.describe(`${size.name} ${size.width}x${size.height}`, () => {
-    test('the last chat in a long list scrolls into view and opens', async ({ page }) => {
+    test('Designs keeps the last row in reach across Settings', async ({ page }) => {
       await open(page, size)
+      await page.screenshot({ path: test.info().outputPath('designs.png') })
+      const nav = page.getByRole('navigation')
+      const designs = nav.getByRole('button', { name: 'Designs', exact: true })
+      const settings = nav.getByRole('button', { name: 'Settings', exact: true })
+      await expect(nav).toBeVisible()
+      await expect(designs).toHaveAttribute('aria-current', 'page')
+      const refresh = page.getByRole('button', { name: /^Refresh/ })
+      const sidebar = size.tablet && !size.clock
+      const strip = size.safe && Math.max(size.safe.left, size.safe.right) >= 72
+      for (const button of [designs, settings, refresh]) {
+        expect(await onScreen(button)).toMatchObject(onScreenNow)
+        const box = (await button.boundingBox())!
+        expect(Math.min(box.height, box.width)).toBeGreaterThanOrEqual(44)
+        expect(box.y + box.height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+        if (button === refresh) continue
+        if (strip) {
+          expect(box.y).toBeGreaterThanOrEqual(size.clock![3])
+          expect(Math.abs(box.x + box.width / 2 - (size.clock![0] + size.clock![2]) / 2)).toBeLessThan(2)
+        } else if (sidebar) {
+          expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.mobile-chats').boundingBox())!.x)
+        } else {
+          expect(box.y).toBeGreaterThan(size.height - 120)
+        }
+      }
+      await expect(nav.getByRole('button')).toHaveCount(sidebar ? 6 : 2)
+      if (sidebar) {
+        await expect(nav.getByText('Materialize 3D')).toBeVisible()
+        await expect(nav.getByText('Mac connected')).toBeVisible()
+        await expect(nav.getByText('No model yet')).toHaveCount(4)
+      }
       const last = page.getByRole('button', { name: chats[chats.length - 1].title, exact: true })
       await swipeToTouch(page, page.locator('.mobile-chats'), last)
-      expect(await onScreen(last)).toMatchObject(onScreenNow)
+      const place = await onScreen(last)
+      expect(place).toMatchObject(onScreenNow)
+      if (!sidebar && !strip) expect(place.bottom).toBeLessThanOrEqual((await designs.boundingBox())!.y)
+      await tapInPlace(page, settings)
+      await expect(settings).toHaveAttribute('aria-current', 'page')
+      await expect(page.getByRole('heading', { name: 'Paired Mac' })).toBeVisible()
+      await expect(page.getByText(computer.name)).toBeVisible()
+      await page.screenshot({ path: test.info().outputPath('settings.png') })
+      expect(await onScreen(designs)).toMatchObject(onScreenNow)
+      await tapInPlace(page, designs)
+      await expect(designs).toHaveAttribute('aria-current', 'page')
+      expect(await onScreen(last)).toEqual(place)
       await tapInPlace(page, last)
       await expect(page.getByRole('heading', { name: chats[chats.length - 1].title })).toBeVisible()
+      await expect(nav).toBeHidden()
+      await tapInPlace(page, page.getByRole('button', { name: 'Designs' }))
+      await expect(nav).toBeVisible()
     })
 
     test('every option of each open role menu sits on screen', async ({ page }) => {
@@ -344,10 +399,10 @@ for (const size of Object.values(duo)) {
     expect(await outOfReach(page, size), 'the chat list').toEqual([])
     await shot('1-chats')
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     expect(await outOfReach(page, size), 'Settings').toEqual([])
     await shot('2-settings')
-    await tapInPlace(page, page.getByRole('button', { name: 'Back', exact: true }))
+    await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
     await openChat(page)
     expect(await outOfReach(page, size), 'a chat').toEqual([])
     await shot('3-chat')
@@ -477,7 +532,7 @@ test('turning a closed Duo from one side to the other moves the controls with th
     const camera = (size.clock[0] + size.clock[2]) / 2
     await expect
       .poll(async () => {
-        const back = (await page.getByRole('button', { name: 'Chats' }).boundingBox())!
+        const back = (await page.getByRole('button', { name: 'Designs' }).boundingBox())!
         return Math.abs(back.x + back.width / 2 - camera)
       }, { message: size.name })
       .toBeLessThan(2)
@@ -510,6 +565,10 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
     })
   })
   await open(page, duo.closed)
+  await page.evaluate(() => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(310, 0))
+  await expect(page.getByRole('navigation')).toBeHidden()
+  await page.evaluate((h) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, 0), duo.closed.height)
+  await expect(page.getByRole('navigation')).toBeVisible()
   await openChat(page)
   // What the simulator left free over its keyboard, and how far it slid the page, on each screen.
   for (const [size, height, offset] of [[duo.closed, 310, 0], [duo.closedOnSide, 168, 114], [duo.openOnSide, 350, 0], [duo.open, 417, 0], [cutoutOnSide, 110, 0]] as const) {
@@ -544,11 +603,24 @@ for (const size of sizes) {
     expect(await onScreen(demo)).toMatchObject(onScreenNow)
     await tapInPlace(page, demo)
     const banner = page.getByRole('status').filter({ hasText: 'Demo with sample chats.' })
-    await expect(page.getByRole('heading', { name: 'Sample computer' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
+    // Its first word too, which a sidebar that runs to the top of the screen could cover.
+    const firstWord = banner.evaluate((el) => {
+      const word = document.createRange()
+      word.setStart(el.firstChild!, 0)
+      word.setEnd(el.firstChild!, 'Demo'.length)
+      const { left, top, width, height } = word.getBoundingClientRect()
+      return document.elementFromPoint(left + width / 2, top + height / 2) === el
+    })
+    expect(await firstWord, 'the banner’s first word is in sight').toBe(true)
     await shot('2-demo-chats')
 
-    await tapInPlace(page, page.getByRole('button', { name: 'Shelf bracket', exact: true }))
+    await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
+    await expect(page.getByText('Sample computer')).toBeVisible()
+    expect(await onScreen(banner.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
+    await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
+    await openRow(page, 'Shelf bracket')
     await expect(page.getByRole('heading', { name: 'Shelf bracket' })).toBeVisible()
     await expect(page.getByText('Connected')).toBeVisible()
     await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
@@ -571,6 +643,47 @@ for (const size of sizes) {
   })
 }
 
+test('large type in dark mode keeps the design, standing and destinations within the phone', async ({ page }) => {
+  const clip = { ...chats[0], title: 'Desk cable clip '.repeat(8).trim(), status: { ...chats[0].status, printFiles: 2 } }
+  await open(page, sizes[0], { chats: [clip, ...chats.slice(1)] })
+  await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
+  await page.getByRole('switch', { name: 'Dark mode' }).check()
+  await page.addStyleTag({ content: 'html { font-size: 150% }' })
+  const designs = page.getByRole('button', { name: 'Designs', exact: true })
+  await expect(designs).toBeVisible()
+  await tapInPlace(page, designs)
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  const list = page.locator('.mobile-chats')
+  const row = list.getByRole('button', { name: clip.title })
+  await swipeToTouch(page, list, row)
+  await expect(row.getByRole('img', { name: clip.title })).toBeVisible()
+  expect(await onScreen(row.getByText('Ready to print · 2 print files'))).toMatchObject(onScreenNow)
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  for (const tab of await page.getByRole('navigation').getByRole('button').all()) {
+    expect(await onScreen(tab)).toMatchObject(onScreenNow)
+  }
+  await page.screenshot({ path: test.info().outputPath('large-dark.png') })
+})
+
+test('the iPad sidebar waits for the usage answer and opens recent designs from Settings', async ({ page }) => {
+  await page.setViewportSize({ width: 744, height: 600 })
+  await page.addInitScript(fakeDevice, { computer, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  const ask = page.getByRole('dialog')
+  await expect(ask).toBeVisible()
+  const nav = page.locator('nav')
+  await expect(nav).toBeVisible()
+  expect(await nav.evaluate((el) => el.closest('[inert]') !== null)).toBe(true)
+  await ask.getByRole('button', { name: "Don't share" }).tap()
+  await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeFocused()
+  await tapInPlace(page, nav.getByRole('button', { name: 'Settings' }))
+  const recent = nav.getByRole('button', { name: /Chat 4/ })
+  expect(await onScreen(recent)).toMatchObject(onScreenNow)
+  await tapInPlace(page, recent)
+  await expect(page.getByRole('heading', { name: 'Chat 4', exact: true })).toBeVisible()
+  await expect(nav).toBeHidden()
+})
+
 test.describe('usage data', () => {
   test.use({ userAgent: devices['iPhone 15'].userAgent })
   test.beforeEach(({ page }) => asTheApp(page))
@@ -590,10 +703,11 @@ test.describe('usage data', () => {
     await page.getByRole('button', { name: 'Leave demo' }).tap()
 
     await page.getByRole('button', { name: 'Scan the code' }).tap()
-    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
     await expect(ask).toBeVisible()
     for (const name of ["Don't share", 'Share', 'Privacy page']) expect(await onScreen(ask.getByRole('button', { name, exact: true })), name).toMatchObject(onScreenNow)
+    expect(await page.locator('nav').evaluate((el) => el.closest('[inert]') !== null)).toBe(true)
     // Focus starts in the sheet, and Tab never reaches a control behind it.
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('dialog')
     for (let press = 0; press < 5; press += 1) {
@@ -605,16 +719,16 @@ test.describe('usage data', () => {
     await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
     await expect(ask).toBeHidden()
     // Focus goes back to the chat list, not to the page behind it.
-    await expect(page.getByRole('heading', { name: computer.name })).toBeFocused()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeFocused()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
     await expect(page.getByRole('switch', { name: 'Share usage data' })).not.toBeChecked()
     expect(await onScreen(page.getByRole('button', { name: 'Forget', exact: true }))).toMatchObject(onScreenNow)
     await shot('2-settings-off')
-    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await openChat(page)
     // A launch after Don't share keeps the answer.
     await page.reload()
-    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     await expect(ask).toBeHidden()
     await settle(page)
     expect(posthog.requests).toBe(0)
@@ -631,14 +745,14 @@ test.describe('usage data', () => {
     const ask = page.getByRole('dialog', { name: 'Help improve Materialize 3D?' })
     await ask.getByRole('button', { name: 'Share', exact: true }).tap()
     await expect(ask).toBeHidden()
-    await expect(page.getByRole('heading', { name: computer.name })).toBeFocused()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeFocused()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
     const share = page.getByRole('switch', { name: 'Share usage data' })
     await expect(share).toBeChecked()
-    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await openChat(page)
     await page.reload()
-    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     await expect.poll(() => posthog.events.map(({ event, properties }) => [event, properties.screen])).toEqual([
       ['screen_viewed', 'settings'],
       ['screen_viewed', 'chats'],
@@ -655,17 +769,17 @@ test.describe('usage data', () => {
     await expect(share).not.toBeChecked()
     await settle(page)
     const atOff = posthog.requests
-    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await openChat(page)
     await page.reload()
-    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     await expect(ask).toBeHidden()
     await settle(page)
     expect(posthog.requests).toBe(atOff)
 
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
     await share.check()
-    await page.getByRole('button', { name: 'Back', exact: true }).tap()
+    await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await expect.poll(() => posthog.requests).toBe(atOff + 1)
     const after = posthog.events[posthog.events.length - 1]
     expect(after.properties.screen).toBe('chats')
@@ -737,7 +851,7 @@ test.describe('usage data', () => {
     await ask.getByRole('button', { name: "Don't share", exact: true }).tap()
     await expect(ask).toBeHidden()
     await page.reload()
-    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     await settle(page)
     expect(posthog.requests).toBe(0)
 

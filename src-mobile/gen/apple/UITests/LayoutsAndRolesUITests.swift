@@ -221,7 +221,7 @@ final class LayoutsAndRolesUITests: XCTestCase {
         tap("Send")
         sleep(8)
         // Opening the chat again reads it as the computer saved it.
-        tap("Chats")
+        tap("Designs")
         openChat()
         // Read the chat again each second until the new handoff shows, for up to 30 seconds.
         var waited = 0

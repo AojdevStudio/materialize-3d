@@ -36,3 +36,32 @@ export const SettingsIcon = () => (
     <circle cx="8" cy="14" r="2" />
   </Icon>
 )
+
+export const DesignsIcon = () => (
+  <Icon>
+    <rect x="2.5" y="2.5" width="15" height="15" rx="2" />
+    <path d="M3 7h14M8 7v10" />
+  </Icon>
+)
+
+export const MacIcon = () => (
+  <Icon>
+    <rect x="2" y="3" width="16" height="11" rx="2" />
+    <path d="M10 14v3M7 17h6" />
+  </Icon>
+)
+
+export const NextIcon = () => (
+  <Icon>
+    <path d="M7.5 4l6 6-6 6" />
+  </Icon>
+)
+
+export const standingIcons = {
+  progress: <Icon><path d="M17 10a7 7 0 1 1-7-7" /></Icon>,
+  printed: <Icon><path d="M1.5 11l4 4L15 5.5M9 14l1 1 8.5-8.5" /></Icon>,
+  ready: <Icon><circle cx="10" cy="10" r="8" /><path d="M6 10l3 3 5-6" /></Icon>,
+  model: <ModelIcon />,
+  empty: <Icon><circle cx="10" cy="10" r="7.5" strokeDasharray="3 3" /></Icon>,
+  unknown: <Icon><circle cx="10" cy="10" r="8" /><path d="M7.5 8a2.5 2.5 0 1 1 4 2l-1.5 1.5M10 14h.01" /></Icon>,
+}

@@ -37,7 +37,7 @@ it('sends one message_sent event for each message the computer took, even when t
   try {
     answerWithDrafts({ paired_computer: computer })
     render(<MobileApp />)
-    await screen.findByRole('heading', { name: computer.name })
+    await screen.findByRole('heading', { name: 'Designs' })
     await vi.waitFor(() => expect(watch).toHaveBeenCalled())
     const paired = watch.mock.contexts[watch.mock.contexts.length - 1] as PairedComputer
     paired.sender('desk-clip')

@@ -79,9 +79,14 @@ final class PairAndViewUITests: XCTestCase {
 
         pickNewestPicture()
         XCTAssertTrue(web.buttons[chat].waitForExistence(timeout: 30), "paired with \(computer): \(lastLine())")
-        XCTAssertTrue(text(computer).exists)
-        shot("03 paired, the computer's chats")
+        XCTAssertTrue(text("Designs").exists)
+        shot("03 paired, Designs")
 
+        web.buttons["Settings"].tap()
+        XCTAssertTrue(text("Paired Mac").waitForExistence(timeout: 10))
+        XCTAssertTrue(text(computer).exists)
+        web.buttons["Designs"].tap()
+        XCTAssertTrue(web.buttons[chat].waitForExistence(timeout: 10))
         web.buttons[chat].tap()
         XCTAssertTrue(text(line).waitForExistence(timeout: 30), "the chat shows its transcript")
         // The iPhone shows the model on its Model tab. The iPad shows it beside the chat.

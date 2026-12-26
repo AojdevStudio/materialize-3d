@@ -64,11 +64,19 @@ Model: bakeoff/flow/ObserverAppend.tla
 Passes: bakeoff/flow/ObserverAppendHolds.cfg
 Fails: bakeoff/flow/ObserverAppendPartialLine.cfg
 
-# Forget on the iPhone and iPad app: iOS can stop it at any step, and the next launch finishes what the Keychain says is forgotten (src/mobile/paired.ts, src/mobile/MobileApp.tsx).
+# Forget on the iPhone and iPad app drops the list and read time together: iOS can stop it at any step, and the next launch finishes what the Keychain says is forgotten (src/mobile/paired.ts, src/mobile/MobileApp.tsx).
 Model: src/mobile/flow/Forget.tla
 Passes: src/mobile/flow/ForgetHolds.cfg
 Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
 Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
+
+# A design's row on the phone: a turn's event can overtake a list read asked for before it, and reads can fail (src/mobile/paired.ts).
+Model: src/mobile/flow/DesignRow.tla
+Passes: src/mobile/flow/DesignRowHolds.cfg
+Fails: src/mobile/flow/DesignRowTrustAnswer.cfg
+Fails: src/mobile/flow/DesignRowEventOnly.cfg
+Fails: src/mobile/flow/DesignRowForgetFailure.cfg
+Fails: src/mobile/flow/DesignRowSkipUnlisted.cfg
 
 # The usage data answer across launches: a full storage quota makes posthog-js keep it in memory, and Don't share must hold through every later launch until Share (src/analytics/analytics.ts).
 Model: src/analytics/flow/ConsentRestart.tla

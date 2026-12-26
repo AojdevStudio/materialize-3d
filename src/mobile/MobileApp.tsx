@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { cancel, checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
-import { ago, groupOf } from '../studio/sidebarGroups'
 import { useTheme, useWindowTheme } from '../studio/theme'
 import ChatScreen from './ChatScreen'
-import { BackIcon, RefreshIcon, SettingsIcon } from './icons'
+import DesignsScreen, { type Navigation } from './DesignsScreen'
 import { errorText, pairing, runOn, type Computer } from './remote'
 import { DEMO_COMPUTER, demoDevice } from './demo'
 import { deviceName, SessionContext, type Session } from './live'
@@ -12,7 +11,6 @@ import { dropKeptChats, PairedComputer } from './paired'
 import { readQrPicture } from './qr'
 import { useScreen } from './screen'
 import { analytics } from './usage'
-import type { MobileChat } from '../../sidecar/src/protocol'
 import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, UsageSwitch, useConsent } from '../analytics/UsageViews'
 import '../studio/studio.css'
@@ -38,7 +36,7 @@ async function scanCode(cancelled: () => boolean): Promise<string | null> {
 
 export default function MobileApp() {
   useWindowTheme()
-  useScreen()
+  const sidebar = useScreen()
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
@@ -125,7 +123,7 @@ export default function MobileApp() {
         />
       )}
       {screen.kind === 'paired' && (
-        <Paired computer={screen.computer} demo={screen.demo} onForgot={() => setScreen({ kind: 'unpaired', step: 'idle' })} />
+        <Paired sidebar={sidebar} computer={screen.computer} demo={screen.demo} onForgot={() => setScreen({ kind: 'unpaired', step: 'idle' })} />
       )}
     </main>
   )
@@ -181,16 +179,18 @@ function Pair({ step, error, onScan, onPicture, onDemo }: { step: PairStep; erro
  * The paired computer's screens: its chat list, one chat, or Settings. `PairedComputer` owns what they show and every
  * write. Only a real pairing tracks usage data. The demo never does, and it never asks.
  */
-function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolean; onForgot: () => void }) {
+function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; demo: boolean; sidebar: boolean; onForgot: () => void }) {
   // Each message the computer took is one event, counted where the computer takes it, not from a render.
   const [paired] = useState(
     () => new PairedComputer(computer, onForgot, flushSync, () => {
       if (!demo) analytics.track({ name: 'feature_used', feature: 'message_sent' })
     }),
   )
-  const { chats, link, sends, reconnects, held, error, forgetError } = useSyncExternalStore(paired.subscribe, paired.view)
-  const [openId, setOpenId] = useState<string | null>(null)
-  const [settings, setSettings] = useState(false)
+  const view = useSyncExternalStore(paired.subscribe, paired.view)
+  const { chats, link, sends, reconnects, held, error, forgetError } = view
+  const [nav, setNav] = useState<Navigation>({ tab: 'designs', open: null })
+  const open = chats?.find((chat) => chat.id === nav.open)
+  const shown: UsageScreen = nav.tab === 'settings' ? 'settings' : open ? 'chat' : 'chats'
   const listTitle = useRef<HTMLHeadingElement>(null)
   const consent = useConsent(analytics)
   useEffect(() => paired.watch(), [paired])
@@ -200,7 +200,7 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
   // a reconnect's. Each time the link comes up, the reconnect reads the list itself, so a list that failed while the
   // computer was away comes back, with one read only.
   // The list shows whenever no chat does, including when a list read dropped the chat that was open.
-  const onList = chats?.some((chat) => chat.id === openId) !== true
+  const onList = open === undefined
   useEffect(() => {
     if (onList) paired.retry()
   }, [paired, onList])
@@ -220,13 +220,11 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
     </p>
   )
 
-  const open = chats?.find((chat) => chat.id === openId)
-  const shown: UsageScreen = open !== undefined ? 'chat' : settings ? 'settings' : 'chats'
   useEffect(() => {
     if (!demo) analytics.track({ name: 'screen_viewed', screen: shown })
   }, [demo, shown])
 
-  if (open !== undefined)
+  if (nav.tab === 'designs' && open !== undefined)
     return (
       <SessionContext.Provider value={session}>
         {banner}
@@ -235,7 +233,7 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
           writing={held}
           confirmed={paired.confirmed}
           onPick={(change) => paired.pick(open.id, change)}
-          onBack={() => setOpenId(null)}
+          onBack={() => setNav({ tab: 'designs', open: null })}
         />
         {error && (
           <p className="mobile-error" role="alert">
@@ -247,111 +245,55 @@ function Paired({ computer, demo, onForgot }: { computer: Computer; demo: boolea
         )}
       </SessionContext.Provider>
     )
-  if (settings)
-    return (
-      <section className="mobile-settings">
-        {banner}
-        <header className="mobile-bar">
-          <button type="button" className="mobile-link mobile-nav mobile-nav-top" onClick={() => setSettings(false)}>
-            <BackIcon />
-            Back
-          </button>
-          <h1>Settings</h1>
-        </header>
-        <section aria-labelledby="mobile-look-title">
-          <h2 id="mobile-look-title">Appearance</h2>
-          <DarkSwitch />
-        </section>
-        {/* The demo changes nothing on the device, so the real choice is made outside it. */}
-        {analytics.enabled && !demo && (
-          <section aria-labelledby="mobile-usage-title">
-            <h2 id="mobile-usage-title">Usage data</h2>
-            <UsageSwitch id="mobile-usage" analytics={analytics} linkClass="mobile-link" />
-          </section>
-        )}
-        <section aria-labelledby="mobile-computer-title">
-          <h2 id="mobile-computer-title">Computer</h2>
-          <div className="mobile-setting-row">
-            <span>{computer.name}</span>
-            <button type="button" className="mobile-link" onClick={paired.forget}>
-              Forget
-            </button>
-          </div>
-          {forgetError && (
-            <p className="mobile-error" role="alert">
-              {forgetError}
-            </p>
-          )}
-        </section>
-      </section>
-    )
-  // The ask takes the screen until it is answered: the controls behind it take no tap, focus, or key.
   const asking = !demo && analytics.enabled && consent === 'pending'
   return (
-    <section className="mobile-chats">
+    <>
       {banner}
-      <header className="mobile-bar" inert={asking}>
-        <h1 ref={listTitle} tabIndex={-1}>
-          {computer.name}
-        </h1>
-        <div className="mobile-actions">
-          <button type="button" className="mobile-link mobile-nav" onClick={paired.retry}>
-            <RefreshIcon />
-            Refresh
-          </button>
-          <button type="button" className="mobile-link mobile-nav" onClick={() => setSettings(true)}>
-            <SettingsIcon />
-            Settings
-          </button>
-        </div>
-      </header>
-      {/* A Forget that failed after the person left Settings still says so here. The device stays paired. */}
-      {forgetError && (
-        <p className="mobile-error" role="alert">
-          {forgetError}
-        </p>
-      )}
-      {error && (
-        <p className="mobile-error" inert={asking}>
-          {error}{' '}
-          <button type="button" className="mobile-link" onClick={paired.retry}>
-            Try again
-          </button>
-        </p>
-      )}
-      {chats === null && !error && <p className="preview-note">{link === 'offline' ? 'Computer not reachable' : 'Loading chats'}</p>}
-      {chats?.length === 0 && <p className="preview-note">No chats yet. Start one on your computer, and it shows here.</p>}
-      <ul inert={asking}>
-        {chats?.map((chat) => (
-          <li key={chat.id}>
-            <button
-              type="button"
-              aria-labelledby={`chat-title-${chat.id}`}
-              aria-describedby={`chat-about-${chat.id}`}
-              onClick={() => !paired.forgetting() && setOpenId(chat.id)}
-            >
-              <span id={`chat-title-${chat.id}`} className="mobile-chat-name">
-                {chat.title}
-              </span>
-              <span id={`chat-about-${chat.id}`} className="mobile-chat-about">
-                {aboutChat(chat, Date.now())}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {/* Asked over the chat list of a real pairing until it is answered. The demo never asks. */}
+      <DesignsScreen
+        view={view}
+        tab={nav.tab}
+        demo={demo}
+        sidebar={sidebar}
+        inert={asking}
+        title={listTitle}
+        onTab={(tab) => setNav({ tab, open: null })}
+        onOpen={(id) => !paired.forgetting() && setNav({ tab: 'designs', open: id })}
+        refresh={paired.retry}
+      >
+        {nav.tab === 'settings' && (
+          <section className="mobile-settings">
+            <h1>Settings</h1>
+            <section aria-labelledby="mobile-look-title">
+              <h2 id="mobile-look-title">Appearance</h2>
+              <DarkSwitch />
+            </section>
+            {/* The demo changes nothing on the device, so the real choice is made outside it. */}
+            {analytics.enabled && !demo && (
+              <section aria-labelledby="mobile-usage-title">
+                <h2 id="mobile-usage-title">Usage data</h2>
+                <UsageSwitch id="mobile-usage" analytics={analytics} linkClass="mobile-link" />
+              </section>
+            )}
+            <section aria-labelledby="mobile-computer-title">
+              <h2 id="mobile-computer-title">Paired Mac</h2>
+              <div className="mobile-setting-row">
+                <span>{computer.name}</span>
+                <button type="button" className="mobile-link" onClick={paired.forget}>
+                  Forget
+                </button>
+              </div>
+              {forgetError && (
+                <p className="mobile-error" role="alert">
+                  {forgetError}
+                </p>
+              )}
+            </section>
+          </section>
+        )}
+      </DesignsScreen>
       {asking && <UsageAsk onClosed={() => listTitle.current?.focus()} />}
-    </section>
+    </>
   )
-}
-
-/** A chat row's second line, in the desktop sidebar's words: where the chat stands, its parts, and its last activity. */
-function aboutChat({ status }: MobileChat, now: number): string {
-  const count = (n: number, thing: string) => (n === 0 ? null : `${n} ${thing}${n === 1 ? '' : 's'}`)
-  const group = groupOf(status)
-  const state = group === 'working' ? 'Working' : group === 'printed' ? 'Printed' : count(status.printFiles, 'print file')
-  return [state, count(status.parts, 'part'), ago(status.lastMs, now)].filter((part) => part !== null).join(' · ')
 }
 
 /** Light unless the person turns this on, as on the desktop. The choice stays on this device. */

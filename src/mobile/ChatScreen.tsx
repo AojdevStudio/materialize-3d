@@ -49,7 +49,7 @@ async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
 }
 
 /**
- * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Chats, or a file too large
+ * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Designs, or a file too large
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
  */
 function RemoteModelView(props: { url: string; ext: string; reset: number }) {
@@ -194,9 +194,9 @@ export default function ChatScreen({
   const screen = (
     <section className="mobile-chat" data-tab={tab}>
       <header className="mobile-chat-bar">
-        <button type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label="Chats" onClick={onBack}>
+        <button type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label="Designs" onClick={onBack}>
           <BackIcon />
-          <span>Chats</span>
+          <span>Designs</span>
         </button>
         <div className="mobile-chat-title">
           <h1>{chat.title}</h1>

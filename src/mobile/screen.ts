@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 /** A side inset at least this wide holds the clock and the camera, as on an iPhone Duo, not only a cutout. */
 const STRIP = 72
@@ -8,6 +8,7 @@ const KEYBOARD = 120
 const SHORT = 260
 
 /**
+ * Returns whether there is room for the iPad sidebar. A clock strip takes the destinations instead.
  * Tells `mobile.css` what no media query can see, on the root element, whenever the screen folds, turns, or resizes:
  *
  * - `data-strip`: `left` or `right` when the system keeps a strip on that side for the clock and the camera, so the app's
@@ -16,6 +17,7 @@ const SHORT = 260
  *   over the page and shrinks nothing, so without them it covers the message box. `data-short` says that part is low.
  */
 export function useScreen() {
+  const [sidebar, setSidebar] = useState(false)
   useLayoutEffect(() => {
     const root = document.documentElement
     // Its width is the left inset and its height the right one, so its box changes whenever either does. A phone turned
@@ -27,6 +29,7 @@ export function useScreen() {
       const { paddingLeft, paddingTop } = getComputedStyle(probe)
       const left = parseFloat(paddingLeft) >= STRIP
       const right = parseFloat(paddingTop) >= STRIP
+      setSidebar(!left && !right && root.clientWidth >= 744 && root.clientHeight >= 600)
       if (left === right) root.removeAttribute('data-strip')
       else root.setAttribute('data-strip', left ? 'left' : 'right')
     }
@@ -66,4 +69,5 @@ export function useScreen() {
       root.style.removeProperty('--app-height')
     }
   }, [])
+  return sidebar
 }
