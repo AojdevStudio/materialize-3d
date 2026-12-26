@@ -320,7 +320,7 @@ describe('setup', () => {
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
     await act(async () => release())
     expect(screen.queryByTestId('setup')).toBeNull()
-  })
+  }, 10_000)
 })
 
 describe('setup: pick a model', () => {

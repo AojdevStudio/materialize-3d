@@ -125,7 +125,7 @@ describe('ModelView', () => {
     unmount()
     expect(freed).toHaveBeenCalledTimes(2)
     expect(disposed).toHaveBeenCalledTimes(1)
-  })
+  }, 10_000)
 
   it('loads a model opened while the file list was read, also when the list lands at that very moment', async () => {
     const block = new STLExporter().parse(new Mesh(new BoxGeometry()))

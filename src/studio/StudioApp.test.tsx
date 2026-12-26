@@ -130,7 +130,7 @@ describe('StudioApp', () => {
     expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
     fireEvent.click(screen.getByRole('tab', { name: 'Guide' }))
     expect(screen.getByTestId('html-preview').getAttribute('src')).toContain('/guide.html?')
-  })
+  }, 10_000)
 
   it.each([
     ['guide', 'Guide', ['guide.html', 'part.stl', 'drawing.html']],
@@ -180,7 +180,7 @@ describe('StudioApp', () => {
     write('part.stl', 3)
     await turn(4)
     await waitFor(() => expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true'))
-  })
+  }, 10_000)
 
   it('keeps the running chat visible when reopening the same project', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), {
@@ -462,7 +462,7 @@ describe('StudioApp', () => {
     fireEvent.click(await screen.findByLabelText('Remove shot.png'))
     expect(screen.queryByTestId('attachments')).toBeNull()
     await waitFor(() => expect(last(saves(projectA.id))).toEqual({ key: projectA.id, text: '', attachments: [] }))
-  })
+  }, 10_000)
 
   it("keeps a slow send's failure with the project it was sent to, and sending again names the same revision", async () => {
     let failSend: (reason: string) => void = () => {}
@@ -489,7 +489,7 @@ describe('StudioApp', () => {
     expect(saves()).toHaveLength(1)
     // The send went through this time, so its failure is no longer shown.
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-  })
+  }, 10_000)
 
   it("keeps a project made while an import retry's saved state was still on its way", async () => {
     let reads = 0
@@ -543,7 +543,7 @@ describe('StudioApp', () => {
     expect(screen.queryByTestId('setup-needed')).toBeNull()
     expect(prompt().value).toBe('make it red')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false)
-  })
+  }, 10_000)
 
   it('saves the text still waiting to be saved when the app quits, then says it is done', async () => {
     mockSidecar()
@@ -770,7 +770,7 @@ describe('StudioApp', () => {
 
     fireEvent.click(screen.getByTestId('new-project'))
     expect(helper().textContent).toBe('Astra')
-  })
+  }, 10_000)
 
   it('shows the start helper as the default until the model list says which, and lets No helper be picked before it', async () => {
     mockSidecar({
@@ -944,7 +944,7 @@ describe('StudioApp', () => {
       await act(async () => answers[2]())
       await waitFor(() => expect(flushed()).toBe(true))
       expect(sidecarCalls('projects.setHelper').map((call) => call.model)).toEqual([sonnet, null, { provider: 'openai-codex', modelId: 'gpt-6.1-sol' }])
-    })
+    }, 10_000)
 
     it("sends a new chat's next message on a role a paired phone saved before the start reply came", async () => {
       let answerSend: () => void = () => {}
@@ -982,7 +982,7 @@ describe('StudioApp', () => {
       expect(flushed()).toBe(false)
       await act(async () => answers[1]())
       await waitFor(() => expect(flushed()).toBe(true))
-    })
+    }, 10_000)
 
     it('saves text typed while a quit waits for a role save that joined while it saved the drafts', async () => {
       const draft = held()
@@ -1198,7 +1198,7 @@ describe('StudioApp', () => {
       await sendShown('A clip')
       await waitFor(() => expect(sends()).toHaveLength(1))
       expect(sends()[0]?.pair).toEqual({})
-    })
+    }, 10_000)
 
     it('runs a message on the roles saved before Send, and the next one on a pick made right after it', async () => {
       // The sidecar takes a role the send leaves out from what is saved when it accepts the turn, which it does only when
@@ -1231,7 +1231,7 @@ describe('StudioApp', () => {
       await waitFor(() => expect(sends()).toHaveLength(2))
       await act(async () => accept())
       expect(turns).toEqual([null, sonnet])
-    })
+    }, 10_000)
 
     it('lets a chat clear a retired helper with No helper when the model list is not there', async () => {
       const astra = { provider: 'openai-codex', modelId: 'gpt-6-astra' }

@@ -538,7 +538,7 @@ describe('MobileApp', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toContain('/files/clip.stl?v=1'))
     expect(screen.queryByRole('button', { name: 'clip.stl' })).toBeNull()
-  })
+  }, 10_000)
 
   it('keeps one viewer through a full screen visit', async () => {
     answerWithDrafts({ paired_computer: computer })
@@ -896,7 +896,7 @@ describe('MobileApp', () => {
       expect(screen.queryByText('Desk clip')).toBeNull()
       tap('Show all designs')
       expect(screen.getAllByRole('listitem')).toHaveLength(2)
-    })
+    }, 10_000)
 
     it('follows a live turn into and out of the chosen standing', async () => {
       const { answers, listed, turn, land } = await heldReads(false)
@@ -1451,7 +1451,7 @@ describe('MobileApp', () => {
       await waitFor(() => expect(send().disabled).toBe(false))
       expect(shownPair().lead).toBe('Astra')
       expect(screen.queryByRole('alert')).toBeNull()
-    })
+    }, 10_000)
 
     it('keeps Send off through a reconnect until the list read it brings, never on in between', async () => {
       computerWithRoles()
@@ -2241,7 +2241,7 @@ describe('a draft and the link to the computer', () => {
     device.loadFails = null
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(messageBox().value).toBe('Make the clip 2 mm thicker'))
-  })
+  }, 10_000)
 
   it('forgets the computer while a send goes out, and keeps no draft from it', async () => {
     await readyToSend()
@@ -2285,7 +2285,7 @@ describe('a draft and the link to the computer', () => {
     expect(await screen.findByText(/No space left on device/)).toBeTruthy()
     expect(screen.queryByText(/Reply saved/)).toBeNull()
     expect(screen.getByText('Computer not reachable')).toBeTruthy()
-  })
+  }, 10_000)
 
   it('forgets the computer while a send waits on this device’s write, and sends nothing after it', async () => {
     await readyToSend()

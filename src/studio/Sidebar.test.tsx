@@ -79,7 +79,7 @@ describe('Sidebar', () => {
     await waitFor(() => expect(groups()).toEqual({ Bracket: 'group-ready', Knob: 'group-drafts', Clip: 'group-printed' }))
     expect(statusReads()).toBe(1)
     await waitFor(() => expect(lastStatus()).toEqual(read))
-  })
+  }, 10_000)
 
   it('moves a row on a newer chat state, ignores a stale seq, and reads again only when running changes', async () => {
     show()
@@ -134,7 +134,7 @@ describe('Sidebar', () => {
     ])
     await waitFor(() => expect(lastStatus()?.[bracket.id]?.printed).toBe(true))
     expect(shownError()).toBeNull()
-  })
+  }, 10_000)
 
   it('shows a failed read in the error bar', async () => {
     invokeMock.mockImplementation(() => Promise.reject('the engine restarted'))

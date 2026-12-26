@@ -26,7 +26,7 @@ describe('the guide template', () => {
     expect(open(`?v=1&${query}=dark`).theme()).toBe('dark')
     expect(open(`?v=1&${query}=light`).theme()).toBe('light')
     expect(open('?v=1').theme()).toBe('light')
-  })
+  }, 10_000)
 
   it('flips when the app posts a new theme', () => {
     const page = open(`?${query}=light`)

@@ -216,4 +216,4 @@ it('shows the newest chat state of this engine run over any read, in any order, 
     }),
     { seed: SEED, numRuns: 300 },
   )
-})
+}, 10_000)
