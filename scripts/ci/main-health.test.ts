@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { redWorkflows, type Run } from './main-health'
@@ -44,4 +44,168 @@ test('only completed main pushes decide each workflow independently', () => {
     { ...ci, runs: [run(5, null)] },
     { ...load, runs: [{ ...run(6, 'success'), event: 'pull_request' }, { ...run(5, 'success'), head_branch: 'topic' }, failure] },
   ])).toEqual([{ ...load, run: failure }])
+})
+
+const title = 'Main branch alert'
+const bot = { login: 'github-actions[bot]' }
+const issue = (number: number, body = '') => ({ number, body, title, user: bot, state: 'open' })
+type Issue = ReturnType<typeof issue> & { pull_request?: object }
+
+function github() {
+  const issues: Issue[] = []
+  const comments: { body: string, user: typeof bot }[] = []
+  const runs: Record<string, Run[]> = { [load.file]: [run(1, 'failure')] }
+  const writes: string[] = []
+  const fail = { path: '' }
+  const server = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    async fetch(req) {
+      const { pathname, searchParams } = new URL(req.url)
+      const path = pathname.replace(/^\/repos\/example\/project\//, '')
+      const page = Number(searchParams.get('page') ?? 1)
+      const size = Number(searchParams.get('per_page') ?? 30)
+      const slice = <T>(rows: T[]) => rows.slice((page - 1) * size, page * size)
+      const action = `${req.method} ${path}`
+      if (req.method !== 'GET') writes.push(action)
+      if (fail.path === action) return new Response('Unavailable', { status: 503 })
+      const file = path.match(/^actions\/workflows\/([^/]+)\/runs$/)?.[1]
+      if (file) return Response.json({ workflow_runs: slice(runs[file] ?? []) })
+      if (action === 'GET issues') return Response.json(slice(issues.filter(i => i.state === 'open')))
+      if (action === 'POST issues') {
+        const created = { ...issue(issues.length + 1), ...await req.json() }
+        issues.push(created)
+        return Response.json(created, { status: 201 })
+      }
+      const target = issues.find(i => path === `issues/${i.number}` || path === `issues/${i.number}/comments`)
+      if (target && path.endsWith('/comments')) {
+        if (req.method === 'GET') return Response.json(slice(comments))
+        comments.push({ user: bot, ...await req.json() })
+        return Response.json(comments.at(-1), { status: 201 })
+      }
+      if (target && req.method === 'PATCH') return Response.json(Object.assign(target, await req.json()))
+      return new Response('Unknown endpoint', { status: 404 })
+    },
+  })
+  servers.push(server)
+  async function check(...args: string[]) {
+    const proc = Bun.spawn([process.execPath, 'scripts/ci/main-health.ts', ...args], {
+      cwd: root, stdout: 'pipe', stderr: 'pipe',
+      env: { GITHUB_API_URL: server.url.origin, GITHUB_REPOSITORY: 'example/project', GITHUB_TOKEN: 'fixture' },
+    })
+    const [code, stdout, stderr] = await Promise.all([proc.exited, proc.stdout.text(), proc.stderr.text()])
+    return { code, stdout, stderr }
+  }
+  return { check, issues, comments, runs, fail, writes }
+}
+
+const servers: Bun.Server<unknown>[] = []
+afterEach(() => { for (const server of servers.splice(0)) server.stop(true) })
+
+test('one issue tracks new failures, stays quiet on repeats, drops recovered rows and closes on green', async () => {
+  const { check, issues, comments, runs, writes } = github()
+  expect((await check()).code).toBe(0)
+  expect(issues).toHaveLength(1)
+  expect(issues[0]).toMatchObject({ title, labels: ['ci'], assignees: ['example'], state: 'open' })
+  for (const detail of [load.name, 'failure', '859d464a', run(1, 'failure').html_url]) expect(issues[0].body).toContain(detail)
+  expect(comments).toHaveLength(0)
+  writes.length = 0
+  expect((await check()).code).toBe(0)
+  expect(writes).toEqual([])
+  runs[load.file] = [run(2, 'failure')]
+  runs[ci.file] = [run(3, 'timed_out')]
+  expect((await check()).code).toBe(0)
+  expect(issues).toHaveLength(1)
+  expect(comments).toHaveLength(1)
+  for (const detail of [ci.name, run(2, 'failure').html_url, 'timed_out']) {
+    expect(issues[0].body).toContain(detail)
+    expect(comments[0].body).toContain(detail)
+  }
+  runs[load.file] = [run(4, 'success')]
+  expect((await check()).code).toBe(0)
+  expect(issues[0].body).not.toContain(load.name)
+  expect(comments).toHaveLength(1)
+  runs[ci.file] = [run(5, 'success')]
+  expect((await check()).code).toBe(0)
+  expect(issues[0].state).toBe('closed')
+  expect(comments).toHaveLength(2)
+  writes.length = 0
+  expect((await check()).code).toBe(0)
+  expect(writes).toEqual([])
+})
+
+test('the alert finds the bot issue past lookalikes, pull requests and a full page of open issues', async () => {
+  const { check, issues, writes } = github()
+  issues.push({ ...issue(1), user: { login: 'stranger' } }, { ...issue(2), pull_request: {} })
+  for (let i = 3; i <= 100; i++) issues.push({ ...issue(i), title: title + ' other' })
+  issues.push(issue(101), issue(102))
+  expect((await check()).code).toBe(0)
+  expect(issues.filter(i => i.state === 'open')).toHaveLength(101)
+  expect(issues.slice(100).some(i => i.state === 'open' && i.body.includes(load.name))).toBe(true)
+  expect(writes.every(write => /^\w+ issues\/10[12]\b/.test(write))).toBe(true)
+  writes.length = 0
+  expect((await check()).code).toBe(0)
+  expect(writes).toEqual([])
+})
+
+test('a full page of pending runs and superseded cancellations cannot hide a failure', async () => {
+  const { check, issues, runs } = github()
+  runs[load.file] = [...Array.from({ length: 100 }, (_, i) => run(101 - i, i % 2 ? 'cancelled' : null)), run(1, 'failure')]
+  expect((await check()).code).toBe(0)
+  expect(issues[0]?.body).toContain(run(1, 'failure').html_url)
+})
+
+test('an API failure stops the job without clearing an open issue', async () => {
+  const { check, issues, fail, writes } = github()
+  issues.push(issue(1))
+  fail.path = 'GET actions/workflows/load.yml/runs'
+  const result = await check()
+  expect(result.code).not.toBe(0)
+  expect(result.stderr).toContain('503')
+  expect(writes).toEqual([])
+})
+
+test('after an interrupted edit or close, a retry finishes without a second comment', async () => {
+  const { check, issues, comments, runs, fail } = github()
+  issues.push(issue(1))
+  for (const conclusion of ['failure', 'success']) {
+    runs[load.file] = [run(2, conclusion)]
+    const before = comments.length
+    fail.path = 'PATCH issues/1'
+    expect((await check()).code).not.toBe(0)
+    expect(comments).toHaveLength(before + 1)
+    fail.path = ''
+    expect((await check()).code).toBe(0)
+    expect(comments).toHaveLength(before + 1)
+    if (conclusion === 'failure') expect(issues[0].body).toContain(load.name)
+    else expect(issues[0].state).toBe('closed')
+  }
+})
+
+test('the drill includes runs created at the cutoff and ignores a later success', async () => {
+  const { check, issues, runs } = github()
+  const cutoff = runs[load.file][0].created_at
+  runs[load.file].unshift({ ...run(2, 'success'), created_at: '2026-12-26T06:28:11Z' })
+  expect((await check('--as-of', cutoff)).code).toBe(0)
+  expect(issues[0]?.body).toMatch(/drill/i)
+  expect(issues[0].body).toContain(cutoff)
+  expect(issues[0].body).toContain(load.name)
+  expect((await check()).code).toBe(0)
+  expect(issues[0].state).toBe('closed')
+})
+
+test('a malformed drill time fails without writes', async () => {
+  const { check, writes } = github()
+  for (const time of ['yesterday', '2026-02-30T07:00:00Z', '12/26/2026']) {
+    expect((await check('--as-of', time)).code).not.toBe(0)
+  }
+  expect(writes).toEqual([])
+})
+
+test('dry run reports the proposed issue and never writes', async () => {
+  const { check, writes } = github()
+  const result = await check('--dry-run')
+  expect(result.code).toBe(0)
+  expect(result.stdout).toContain(load.name)
+  expect(result.stdout).toContain('failure')
+  expect(writes).toEqual([])
 })
