@@ -318,7 +318,8 @@ describe('StudioApp', () => {
     expect(projectList().getByTestId('projects-row').textContent?.trim()).toBe('Projects3')
   })
 
-  it('narrows the projects to titles that match the search, and shows them all again when it ends', async () => {
+  /** The sidebar of three projects, one of them ready to print, with its search just opened. */
+  const searching = async () => {
     const clip = { id: '2026-11-06-clip', conversation: 4, title: 'Cable clip', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
     mockSidecar({
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: false, printed: false, printFiles: 1, lastMs: Date.now() } }),
@@ -328,6 +329,11 @@ describe('StudioApp', () => {
     const titles = () => projectList().queryAllByRole('listitem').map((row) => row.querySelector('.row-title')?.textContent)
     fireEvent.click(projectList().getByRole('button', { name: 'Search projects' }))
     const field = projectList().getByRole('searchbox')
+    return { titles, field }
+  }
+
+  it('narrows the projects to titles that match the search', async () => {
+    const { titles, field } = await searching()
     fireEvent.change(field, { target: { value: 'CLIP' } })
     expect(titles()).toEqual(['Cable clip'])
     expect(screen.queryByTestId('group-ready')).toBeNull()
@@ -339,7 +345,12 @@ describe('StudioApp', () => {
     expect(projectList().getByTestId('projects-row').textContent?.trim()).toBe('Projects3')
     fireEvent.change(field, { target: { value: '' } })
     expect(titles()).toEqual(['Project A', 'Project B', 'Cable clip'])
+  })
+
+  it('shows all the projects again when the search ends', async () => {
+    const { titles, field } = await searching()
     fireEvent.change(field, { target: { value: 'clip' } })
+    expect(titles()).toEqual(['Cable clip'])
     fireEvent.keyDown(field, { key: 'Escape' })
     expect(projectList().queryByRole('searchbox')).toBeNull()
     expect(document.activeElement).toBe(projectList().getByRole('button', { name: 'Search projects' }))
