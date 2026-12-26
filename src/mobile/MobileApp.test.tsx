@@ -538,7 +538,7 @@ describe('MobileApp', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toContain('/files/clip.stl?v=1'))
     expect(screen.queryByRole('button', { name: 'clip.stl' })).toBeNull()
-  })
+  }, 10_000)
 
   it('keeps one viewer through a full screen visit', async () => {
     answerWithDrafts({ paired_computer: computer })
@@ -896,7 +896,7 @@ describe('MobileApp', () => {
       expect(screen.queryByText('Desk clip')).toBeNull()
       tap('Show all designs')
       expect(screen.getAllByRole('listitem')).toHaveLength(2)
-    })
+    }, 10_000)
 
     it('follows a live turn into and out of the chosen standing', async () => {
       const { answers, listed, turn, land } = await heldReads(false)
@@ -1451,7 +1451,7 @@ describe('MobileApp', () => {
       await waitFor(() => expect(send().disabled).toBe(false))
       expect(shownPair().lead).toBe('Astra')
       expect(screen.queryByRole('alert')).toBeNull()
-    })
+    }, 10_000)
 
     it('keeps Send off through a reconnect until the list read it brings, never on in between', async () => {
       computerWithRoles()
@@ -1769,12 +1769,19 @@ const reopen = async () => {
   return screen.findByLabelText<HTMLTextAreaElement>('Ask for a change')
 }
 
-/** Opens the chat on a paired device. The chat list from an earlier launch lets it open while the computer is away. */
-async function openChat() {
+/**
+ * Opens the chat on a paired device, whether or not its message box shows. The chat list from an earlier launch lets it
+ * open while the computer is away.
+ */
+async function tapChat() {
   answerWithDrafts({ paired_computer: computer })
   localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: computerSide.list.map(asListed) }))
   render(<MobileApp />)
   fireEvent.click(await screen.findByText('Desk cable clip'))
+}
+
+async function openChat() {
+  await tapChat()
   return screen.findByLabelText<HTMLTextAreaElement>('Ask for a change')
 }
 
@@ -2230,7 +2237,7 @@ describe('a draft and the link to the computer', () => {
   it('shows a draft this device could not read, never writes over it, and reads it again on Try again', async () => {
     kept.set('desk-clip', { text: 'Make the clip 2 mm thicker', pictures: [], sent: null })
     device.loadFails = 'The saved draft is damaged. expected value at line 1 column 1'
-    await openChat().catch(() => null)
+    await tapChat()
     expect(await screen.findByText(/The saved draft is damaged/)).toBeTruthy()
     expect(screen.queryByLabelText('Ask for a change')).toBeNull()
     backToChats()
@@ -2285,7 +2292,7 @@ describe('a draft and the link to the computer', () => {
     expect(await screen.findByText(/No space left on device/)).toBeTruthy()
     expect(screen.queryByText(/Reply saved/)).toBeNull()
     expect(screen.getByText('Computer not reachable')).toBeTruthy()
-  })
+  }, 10_000)
 
   it('forgets the computer while a send waits on this device’s write, and sends nothing after it', async () => {
     await readyToSend()

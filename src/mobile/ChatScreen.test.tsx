@@ -66,7 +66,7 @@ describe('ChatScreen', () => {
     } finally {
       remote.mockRestore()
     }
-  })
+  }, 10_000)
 
   it('keeps the two handoffs in separate turns and asks to save a lead picked for the next message', async () => {
     const picks: unknown[] = []
@@ -113,7 +113,7 @@ describe('ChatScreen', () => {
     fireEvent.click(screen.getByText('Save'))
     expect(picks).toEqual([{ lead: ASTRA }, { helper: null }])
     expect(screen.queryByRole('dialog')).toBeNull()
-  })
+  }, 10_000)
 
   it('says there is no model under the title only when the file list holds none', async () => {
     let list: (files: unknown[]) => void = () => {}

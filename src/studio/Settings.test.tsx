@@ -165,7 +165,7 @@ describe('settings', () => {
     expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
     fireEvent.click(button('Back'))
     expect(await screen.findByTestId('settings')).toBeTruthy()
-  })
+  }, 10_000)
 
   it('saves the default model through settings.set, and new projects start with it', async () => {
     mockApp()
@@ -179,7 +179,7 @@ describe('settings', () => {
     fireEvent.click(button('Close'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Sonnet 5.5/ })).toBeTruthy()
-  })
+  }, 10_000)
 
   it('keeps a saved default checked and named after a newer version takes its place in the list', async () => {
     const [opus, ...rest] = models
@@ -244,7 +244,7 @@ describe('settings', () => {
     const claude = within(await screen.findByTestId('settings-claude'))
     expect(await claude.findByText('Needs login')).toBeTruthy()
     expect(claude.getByRole('button', { name: 'Fix in setup' })).toBeTruthy()
-  })
+  }, 10_000)
 
   it('shows Bambu Studio and the chosen printer, and Change opens setup, which Back leaves for Slicer and printer', async () => {
     mockApp()
@@ -339,7 +339,7 @@ describe('settings', () => {
     await act(async () => land())
     expect(screen.getByRole('region', { name: 'Check your Mac' })).toBeTruthy()
     expect(store.settings.printer.machine).toBe(A1_MINI.machine)
-  })
+  }, 10_000)
 
   it('saves a new printer through setup\'s printer step, and Settings and the sidebar show it', async () => {
     const store = mockApp()

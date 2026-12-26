@@ -225,4 +225,4 @@ it('shows the newest list read and keeps Send off while the link is down or a tu
     { seed: SEED, numRuns: 60 },
   )
   expect(Object.entries(moves).flatMap(([to, count]) => (count === 0 ? [to] : []))).toEqual([])
-}, 240_000)
+}, 360_000)

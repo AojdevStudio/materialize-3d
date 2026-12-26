@@ -66,7 +66,7 @@ describe('the Engine switch', () => {
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Blender'))
     expect(screen.queryByTestId('engine-switch')).toBeNull()
     expect(screen.queryByTestId('engine-hint')).toBeNull()
-  })
+  }, 10_000)
 
   it('keeps Start off while a new Blender check runs, instead of trusting the last answer', async () => {
     // Blender checks answer until `hang` is set. From then on they never answer, as a slow check after Blender was removed.

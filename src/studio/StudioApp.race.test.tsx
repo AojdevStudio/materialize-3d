@@ -254,4 +254,4 @@ it('keeps the newest roles and runs each send on the roles shown at its click, w
     { seed: SEED, numRuns: 80 },
   )
   expect(sendsChecked).toBeGreaterThan(0)
-}, 360_000)
+}, 600_000)

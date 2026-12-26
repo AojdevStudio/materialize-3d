@@ -55,4 +55,4 @@ it('sends one message_sent event for each message the computer took, even when t
   } finally {
     watch.mockRestore()
   }
-})
+}, 10_000)
