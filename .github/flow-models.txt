@@ -144,3 +144,9 @@ Fails: src/mobile/flow/PairingSilentCancel.cfg
 Fails: src/mobile/flow/PairingOpenScan.cfg
 Fails: src/mobile/flow/PairingOpenRetry.cfg
 Fails: src/mobile/flow/PairingOpenNote.cfg
+
+# The main branch alert reads current results even if an older run finishes last.
+Model: scripts/ci/flow/MainAlert.tla
+Passes: scripts/ci/flow/MainAlertHolds.cfg
+Fails: scripts/ci/flow/MainAlertCancelled.cfg
+Fails: scripts/ci/flow/MainAlertEvent.cfg
