@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { redWorkflows, type Run } from './main-health'
+import { redWorkflows, type Run, watchedWorkflows } from './main-health'
 
 const root = join(import.meta.dir, '../..')
 const yaml = (file: string) => Bun.YAML.parse(readFileSync(join(root, '.github/workflows', file), 'utf8'))
@@ -208,4 +208,46 @@ test('dry run reports the proposed issue and never writes', async () => {
   expect(result.stdout).toContain(load.name)
   expect(result.stdout).toContain('failure')
   expect(writes).toEqual([])
+})
+
+const alert = yaml('main-alert.yml') as {
+  on: { workflow_run: { workflows: string[], types: string[], branches: string[] } }
+  permissions: Record<string, string>
+  jobs: Record<string, {
+    if: string
+    permissions?: unknown
+    steps: { uses?: string, run?: string, with?: Record<string, unknown> }[]
+  }>
+}
+
+test('every workflow that checks a main push triggers the alert on completion', () => {
+  const names = watchedWorkflows().map(workflow => workflow.name)
+  expect(names).toContain(load.name)
+  expect(alert.on.workflow_run.workflows.toSorted()).toEqual(names.sort())
+  expect(alert.on.workflow_run.types).toEqual(['completed'])
+  expect(alert.on.workflow_run.branches).toEqual(['main'])
+})
+
+test('only issues are writable and no job overrides the alert permissions', () => {
+  expect(alert.permissions).toEqual({ contents: 'read', actions: 'read', issues: 'write' })
+  for (const job of Object.values(alert.jobs)) expect(job.permissions).toBeUndefined()
+})
+
+test('the alert accepts only local pushes, scheduled checks and dispatches from main', () => {
+  const guard = alert.jobs.alert.if
+  expect(guard).toContain("github.event.workflow_run.event == 'push'")
+  expect(guard).toContain('github.event.workflow_run.head_repository.full_name == github.repository')
+  expect(guard).toContain("github.ref == 'refs/heads/main'")
+  expect(guard).toContain("github.event_name == 'schedule'")
+})
+
+test('only the default branch is checked out and no step interpolates the triggering head or shell input', () => {
+  const steps = Object.values(alert.jobs).flatMap(job => job.steps)
+  const checkouts = steps.filter(step => step.uses?.startsWith('actions/checkout@'))
+  expect(checkouts.length).toBeGreaterThan(0)
+  for (const checkout of checkouts) {
+    expect(checkout.with).toEqual({ ref: '${{ github.event.repository.default_branch }}', 'persist-credentials': false })
+  }
+  expect(JSON.stringify(steps)).not.toContain('workflow_run.head')
+  for (const step of steps) expect(step.run ?? '').not.toContain('${{')
 })
