@@ -3,7 +3,7 @@ import { groupOf } from '../studio/sidebarGroups'
 
 export type Standing = 'working' | 'printed' | 'ready' | 'made' | 'empty'
 
-const standings = {
+export const standings = {
   working: { label: 'Working', tone: 'working', icon: 'progress' },
   printed: { label: 'Printed', tone: 'muted', icon: 'printed' },
   ready: { label: 'Ready to print', tone: 'ready', icon: 'ready' },
@@ -11,9 +11,13 @@ const standings = {
   empty: { label: 'No model yet', tone: 'muted', icon: 'empty' },
 } as const satisfies Record<Standing, { label: string; tone: string; icon: string }>
 
-export function standingLine(status: ProjectStatus, online: boolean) {
+export function standingOf(status: ProjectStatus): Standing {
   const group = groupOf(status)
-  const standing = group === 'drafts' ? (status.parts > 0 ? 'made' : 'empty') : group
+  return group === 'drafts' ? (status.parts > 0 ? 'made' : 'empty') : group
+}
+
+export function standingLine(status: ProjectStatus, online: boolean) {
+  const standing = standingOf(status)
   if (standing === 'working' && !online) {
     const label = 'Was working when last seen'
     return { label, text: label, tone: 'muted', icon: 'unknown' } as const

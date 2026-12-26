@@ -28,6 +28,10 @@ vi.mock('./qr', () => ({
   },
 }))
 Element.prototype.scrollIntoView = () => {}
+// jsdom has no modal dialogs. `layout.spec.ts` checks Escape, the focus and what is behind the sheet in a real browser.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true
+}
 
 import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, kept, linkIs, SOL, stream } from './computerMock'
 import MobileApp from './MobileApp'
@@ -508,6 +512,121 @@ describe('MobileApp', () => {
     expect(screen.getByText('As your Mac left them')).toBeTruthy()
   })
 
+  describe('finding a design', () => {
+    const button = (name: string) => screen.getByRole('button', { name })
+    const tap = (name: string) => fireEvent.click(button(name))
+    const choose = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+    const filter = (name: string) => {
+      tap('Filter designs')
+      choose(name)
+      tap('Show results')
+    }
+
+    it('searches only names, newest first, announces the count and clears either way', async () => {
+      const clip = listedChat('clip', 'Café clip')
+      const stand = listedChat('stand', 'Cafe stand')
+      stand.status.lastMs = Date.now()
+      answer({ paired_computer: computer })
+      computerAnswers(() => Response.json([stand, clip, listedChat('cafe', 'Tray')]))
+      render(<MobileApp />)
+      await screen.findByText('Cafe stand')
+      tap('Search designs')
+      const field = screen.getByRole('searchbox', { name: 'Search designs' })
+      expect(screen.getByRole('heading', { name: 'Search designs' })).toBeTruthy()
+      expect(document.activeElement).toBe(field)
+      expect(field.getAttribute('enterkeyhint')).toBe('search')
+      expect(field.getAttribute('autocorrect')).toBe('off')
+      expect(screen.queryByRole('button', { name: /clear/i })).toBeNull()
+      expect(screen.getAllByRole('listitem')).toHaveLength(3)
+      const type = (value: string) => fireEvent.change(field, { target: { value } })
+      type('CAFE')
+      expect(screen.getByRole('status').textContent).toBe('2 designs')
+      expect(within(screen.getByRole('list')).getAllByRole('button')).toEqual([button('Cafe stand'), button('Café clip')])
+      fireEvent.click(screen.getByRole('button', { name: /clear/i }))
+      expect(screen.getAllByRole('listitem')).toHaveLength(3)
+      type('clip.stl')
+      expect(screen.getByRole('heading', { name: 'No matches' })).toBeTruthy()
+      expect(screen.getByText('Check the spelling or try part of a design name.')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe('0 designs')
+      tap('Clear search')
+      expect(document.activeElement).toBe(field)
+      expect(screen.getAllByRole('listitem')).toHaveLength(3)
+      tap('Back')
+      expect(button('Search designs')).toBeTruthy()
+    })
+
+    it('applies only the confirmed standing and can change or clear it directly', async () => {
+      const clip = listedChat('clip', 'Desk clip')
+      clip.status.printFiles = 1
+      answer({ paired_computer: computer })
+      computerAnswers(() => Response.json([clip, listedChat('stand', 'Phone stand')]))
+      render(<MobileApp />)
+      await screen.findByText('Desk clip')
+      tap('Filter designs')
+      expect(screen.getByRole('dialog', { name: 'Filter designs' })).toBeTruthy()
+      const options = within(screen.getByRole('radiogroup')).getAllByRole('radio')
+      expect(options).toEqual(['All designs', 'Working', 'Model made', 'Ready to print', 'Printed', 'No model yet'].map((name) => screen.getByRole('radio', { name })))
+      expect(screen.getByRole('radio', { checked: true })).toBe(options[0])
+      choose('Printed')
+      tap('Close')
+      expect(document.activeElement).toBe(button('Filter designs'))
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+      filter('Ready to print')
+      expect(document.activeElement).toBe(button('Filter designs'))
+      expect(screen.getByText('1 design')).toBeTruthy()
+      expect(button('Desk clip')).toBeTruthy()
+      expect(screen.queryByText('Phone stand')).toBeNull()
+      tap('Settings')
+      tap('Designs')
+      tap('Filter designs')
+      expect(screen.getByRole('radio', { checked: true, name: 'Ready to print' })).toBeTruthy()
+      choose('No model yet')
+      tap('Close')
+      expect(document.activeElement).toBe(button('Filter designs'))
+      tap('Remove the filter Ready to print')
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+      filter('Ready to print')
+      filter('No model yet')
+      expect(button('Phone stand')).toBeTruthy()
+      expect(screen.queryByText('Desk clip')).toBeNull()
+      tap('Show all designs')
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    })
+
+    it('follows a live turn into and out of the chosen standing', async () => {
+      const { answers, listed, turn, land } = await heldReads(false)
+      await land(answers.length - 1, listed({}))
+      filter('Working')
+      expect(screen.getByText('No designs are working right now.')).toBeTruthy()
+      await turn(true, 1)
+      expect(button('Wall hook')).toBeTruthy()
+      await turn(false, 2)
+      expect(screen.queryByText('Wall hook')).toBeNull()
+      tap('Show all designs')
+      expect(button('Wall hook')).toBeTruthy()
+    })
+
+    it('finds a kept design offline by its name or last standing', async () => {
+      const hook = listedChat('hook', 'Wall hook')
+      hook.status.running = true
+      localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [hook, listedChat('clip', 'Cable clip')] }))
+      answer({ paired_computer: computer })
+      computerAnswers(() => new Response('Unreachable', { status: 502 }))
+      render(<MobileApp />)
+      await linkIs({ kind: 'offline', detail: 'Disconnected' })
+      tap('Search designs')
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'hoo' } })
+      expect(screen.getAllByRole('listitem')).toHaveLength(1)
+      expect(button('Wall hook')).toBeTruthy()
+      tap('Back')
+      filter('Working')
+      expect(screen.getAllByRole('listitem')).toHaveLength(1)
+      expect(within(button('Wall hook')).getByText('Was working when last seen')).toBeTruthy()
+      filter('All designs')
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    })
+  })
+
   it('says a design stopped working, and what it made, when the Mac’s chat event ends its turn', async () => {
     const now = new Date(2026, 6, 8, 12).getTime()
     vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
@@ -633,6 +752,61 @@ describe('MobileApp', () => {
     expect(screen.getByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeTruthy()
   })
 
+  it('keeps Search and Filter in place while the list on screen is read again, and after that read fails', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Desk cable clip' })
+    let fail!: () => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (fail = () => resolve(new Response('List unavailable', { status: 500 })))))
+    const filter = await screen.findByRole('button', { name: 'Filter designs' })
+    filter.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByText('Refreshing')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter designs' }))
+    expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
+    await act(async () => fail())
+    await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: 'Filter designs' }).textContent).toContain('Filter designs')
+    expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
+  })
+
+  it('says in a search that the list was not read, and reads it again from there', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
+    computerAnswers(() => new Response('List unavailable', { status: 500 }))
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    expect((await screen.findByRole('alert')).textContent).toContain('List unavailable')
+    computerAnswers(chats)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+  })
+
+  it('starts from every design again once the Mac had none', async () => {
+    answer({ paired_computer: computer })
+    let listed = [listedChat('clip', 'Desk clip')]
+    computerAnswers(() => Response.json(listed))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'clip' } })
+    const reread = async () => {
+      await linkIs({ kind: 'offline', detail: 'Disconnected' })
+      await linkIs({ kind: 'connected' })
+    }
+    listed = []
+    await reread()
+    await screen.findByText('Your first design')
+    listed = [listedChat('hook', 'Wall hook')]
+    await reread()
+    expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
   it('says why the designs did not load when the Mac refuses this device and no list was kept', async () => {
     answer({ paired_computer: computer })
     computerAnswers(() => Response.json({ error: 'This device is not paired with this computer.' }, { status: 401 }))
@@ -673,9 +847,11 @@ describe('MobileApp', () => {
     expect((await screen.findByRole('status')).textContent).toBe('Loading designs from your Mac')
     expect(screen.getByText('Connecting')).toBeTruthy()
     expect(screen.getByRole('button', { name: /^Refresh/ }).textContent).toBe('Refreshing')
+    expect(screen.queryByRole('button', { name: /^(Search|Filter) designs$/ })).toBeNull()
     expect(screen.queryByText('Your first design')).toBeNull()
     finish(Response.json([]))
     await screen.findByText('Your first design')
+    expect(screen.queryByRole('button', { name: /^(Search|Filter) designs$/ })).toBeNull()
     expect(screen.getByText(/start.*on your Mac/i)).toBeTruthy()
     expect(screen.queryByText('Loading designs from your Mac')).toBeNull()
   })
@@ -698,6 +874,7 @@ describe('MobileApp', () => {
     computerAnswers(fail)
     render(<MobileApp />)
     await screen.findByText("Designs didn't load")
+    expect(screen.queryByRole('button', { name: /^(Search|Filter) designs$/ })).toBeNull()
     expect(screen.queryByText('Your first design')).toBeNull()
     computerAnswers(chats)
     fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
@@ -879,7 +1056,7 @@ describe('MobileApp', () => {
       failLists.next = 1
       answerNext()
 
-      expect(await screen.findByText('The chat list could not be read.')).toBeTruthy()
+      expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
       expect(send().disabled).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
       await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe('None'))
@@ -902,7 +1079,7 @@ describe('MobileApp', () => {
       failLists.next = 1
       const older = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: SOL, helper: ASTRA }
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
-      expect(await screen.findByText('The chat list could not be read.')).toBeTruthy()
+      expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
       expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
       expect(send().disabled).toBe(true)
 
@@ -910,7 +1087,7 @@ describe('MobileApp', () => {
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
       await waitFor(() => expect(send().disabled).toBe(false))
       expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
-      expect(screen.queryByText('The chat list could not be read.')).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
     })
 
     it('keeps Send off through a reconnect until the list read it brings, never on in between', async () => {

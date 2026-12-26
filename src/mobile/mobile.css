@@ -156,7 +156,7 @@ body,
   color: var(--s-accent);
 }
 
-[data-keyboard] .mobile-actions {
+[data-keyboard] .designs-shell:not(.with-sidebar) .mobile-actions {
   display: none;
 }
 
@@ -339,6 +339,244 @@ body,
 .design-state button {
   margin: 32px auto 0;
   width: 100%;
+}
+
+.design-heading,
+.design-field,
+.design-heading .design-chip,
+.design-filter label,
+.design-filter .mobile-primary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.design-heading {
+  flex-wrap: wrap;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+
+.design-heading h2 {
+  margin: 0;
+}
+
+.design-heading span,
+.design-field,
+.design-filter label > .mobile-icon:last-child {
+  color: var(--s-muted);
+}
+
+.design-heading button,
+.design-bar button,
+.design-field button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.design-heading button:last-child,
+.design-filter label > .mobile-icon:last-child {
+  margin-left: auto;
+}
+
+/* A filter, its count and the button stay on one line in any font. The count gives way first, then the filter's name. */
+.design-heading:has(.design-chip) {
+  flex-wrap: nowrap;
+}
+
+.design-heading > span,
+.design-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-heading > span {
+  flex: 0 1 auto;
+}
+
+.design-heading .design-chip {
+  flex: none;
+  max-width: calc(100% - 100px);
+}
+
+.design-heading .design-chip > span {
+  color: inherit;
+}
+
+.design-heading .design-filter-open {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--s-accent);
+}
+
+.design-heading .design-chip {
+  padding: 8px 14px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--s-accent) 10%, var(--s-bg));
+  color: var(--s-accent);
+  font-weight: 600;
+}
+
+.designs-shell .design-all {
+  justify-content: center;
+  width: 100%;
+  border-top: 1px solid var(--s-line);
+  border-radius: 0;
+  padding: 24px 0;
+  font-weight: 600;
+}
+
+.design-bar {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+}
+
+.design-bar :is(h1, h2) {
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: normal;
+  margin: 0;
+}
+
+.design-field {
+  margin-top: 28px;
+  padding: 4px 4px 4px 14px;
+  background: var(--s-soft);
+  border-radius: 12px;
+}
+
+.design-field input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--s-text);
+  appearance: none;
+  outline: none;
+}
+
+.design-field:focus-within {
+  outline: 2px solid var(--s-accent);
+  outline-offset: -2px;
+}
+
+.design-field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.design-count {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.design-miss > .mobile-icon {
+  color: var(--s-muted);
+}
+
+.design-miss button {
+  width: min(100%, 12rem);
+  font-weight: 600;
+}
+
+/* At the foot of the screen, clear of a side strip and the status bar. */
+.mobile-sheet.design-filter {
+  position: fixed;
+  inset: auto var(--right) 0 var(--left);
+  width: min(560px, 100% - var(--left) - var(--right));
+  max-height: calc(100% - var(--top));
+  margin: 0 auto;
+  padding: 8px 22px calc(16px + var(--bottom));
+  border-width: 1px 0 0;
+  color: inherit;
+}
+
+.design-filter::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.design-filter h3 {
+  margin: 18px 0;
+  font-size: 1.5rem;
+}
+
+.design-filter label {
+  position: relative;
+  min-height: 60px;
+  border-bottom: 1px solid var(--s-line);
+  font-weight: 600;
+}
+
+.design-filter input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.design-filter label:has(:checked),
+.design-filter label:has(:checked) > .mobile-icon:last-child {
+  color: var(--s-accent);
+}
+
+.design-filter label:has(:focus-visible) {
+  outline: 2px solid var(--s-accent);
+}
+
+.design-filter .mobile-primary {
+  justify-content: center;
+  width: 100%;
+  margin-top: 28px;
+  font-weight: 600;
+}
+
+/* A phone on its side can have just 110 px above the keys. Keep Back and the field on one line. */
+[data-short] .mobile-chats:has(.design-search) {
+  padding-block: 0;
+}
+
+[data-short] .design-search {
+  display: flex;
+  align-items: center;
+}
+
+[data-short] .design-search .design-bar {
+  display: block;
+}
+
+[data-short] .design-field {
+  flex: 1;
+  min-width: 0;
+  padding-block: 0;
+  margin: 0;
+}
+
+[data-short] .design-search h1,
+[data-short] .design-search ~ h2 {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+[data-short] .mobile-chats:has(.design-search) .design-row {
+  padding-block: 3px;
 }
 
 .design-loading {

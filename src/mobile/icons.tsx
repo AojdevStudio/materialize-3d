@@ -14,6 +14,22 @@ export const BackIcon = () => (
     <path d="M12.5 4L6.5 10l6 6" />
   </Icon>
 )
+export const SearchIcon = ({ empty = false }: { empty?: boolean }) => (
+  <Icon>
+    <circle cx="8.5" cy="8.5" r="6.5" />
+    <path d="M13.5 13.5L18 18" />
+    {empty && <path d="M6.5 6.5l4 4m0-4l-4 4" />}
+  </Icon>
+)
+export const CloseIcon = ({ circled = false }: { circled?: boolean }) => (
+  <Icon>
+    {circled ? <><circle cx="10" cy="10" r="8" /><path d="M7.5 7.5l5 5m0-5l-5 5" /></> : <path d="M5 5l10 10M15 5L5 15" />}
+  </Icon>
+)
+export const FilterIcon = () => <Icon><path d="M2 5h16M5 10h10M8 15h4" /></Icon>
+export const ListIcon = () => <Icon><path d="M2 5h.1M2 10h.1M2 15h.1M6 5h12M6 10h12M6 15h12" /></Icon>
+export const CheckIcon = () => <Icon><path d="M3.5 10l4 4 9-9" /></Icon>
+
 export const ChatIcon = () => (
   <Icon>
     <path d="M3 4.5h14v9.5H9l-4 3v-3H3z" />

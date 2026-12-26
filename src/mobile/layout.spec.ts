@@ -270,7 +270,7 @@ async function openRow(page: Page, name: string) {
 async function openChat(page: Page) {
   await openRow(page, chats[0].title)
   await expect(page.getByRole('heading', { name: chats[0].title })).toBeVisible()
-  await expect(page.getByText('Connected')).toBeVisible()
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible()
   await expect(page.getByTestId('model-picker')).toBeEnabled()
 }
 
@@ -552,7 +552,7 @@ test('a reply that came behind the Model tab is in view after an unfold, though 
   await expect.poll(() => onScreen(messages.getByText(reply))).toMatchObject(onScreenNow)
 })
 
-test('the message box and Send stay above the keyboard on every Duo screen and on a phone on its side', async ({ page }) => {
+async function installKeyboard(page: Page) {
   // iOS slides the keyboard over the page and tells only the visual viewport. Chrome has no keyboard, so this stands in.
   await page.addInitScript(() => {
     const view = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 })
@@ -564,16 +564,148 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
       },
     })
   })
+}
+
+const keyboard = (page: Page, height: number, offset: number) =>
+  page.evaluate(([h, o]) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, o), [height, offset] as const)
+
+const desktop: Size = { name: 'desktop', width: 1440, height: 900, tablet: true }
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name} ${size.width}x${size.height}: search and filter stay in reach`, async ({ page }) => {
+    await installKeyboard(page)
+    await open(page, size)
+    const list = page.locator('.mobile-chats')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const check = async (target: Locator) => {
+      expect(await onScreen(target)).toMatchObject(onScreenNow)
+      const box = (await target.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+      if (size.clock) {
+        const [left, , right, bottom] = size.clock
+        expect(box.y >= bottom || box.x >= right || box.x + box.width <= left).toBe(true)
+      }
+      return box
+    }
+    await page.screenshot({ path: test.info().outputPath('before-search.png') })
+    const search = button('Search designs')
+    await expect(search).toBeVisible()
+    await check(search)
+    await tapInPlace(page, search)
+    const field = page.getByRole('searchbox')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveCSS('font-size', '16px')
+    await page.keyboard.type('Chat 4')
+    const height = size.height <= 402 ? 110 : size.height <= 466 ? 168 : size.height <= 678 ? 310 : 417
+    const offset = size.height === 466 ? 114 : 0
+    await keyboard(page, height, offset)
+    // A phone's tabs give their place to the keyboard. A tablet's sidebar is beside the page, so it stays.
+    const sidebar = size === desktop || size.name === 'tablet'
+    await expect(page.getByRole('navigation')).toBeVisible({ visible: sidebar })
+    for (const target of [button('Back'), field, button('Clear text'), list.getByRole('button', { name: 'Chat 4', exact: true })]) {
+      const box = await check(target)
+      expect(box.y).toBeGreaterThanOrEqual(offset)
+      expect(box.y + box.height).toBeLessThanOrEqual(offset + height)
+    }
+    await page.screenshot({ path: test.info().outputPath('search.png') })
+    await keyboard(page, size.height, 0)
+    await page.keyboard.type('x')
+    await expect(page.getByText('No matches')).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('no-matches.png') })
+    await tapInPlace(page, button('Back'))
+    const filter = button('Filter designs')
+    await swipeToTouch(page, list, filter)
+    await check(filter)
+    await tapInPlace(page, filter)
+    const sheet = page.getByRole('dialog')
+    await expect(sheet).toBeVisible()
+    await check(button('Close'))
+    const option = sheet.getByRole('radio', { name: 'No model yet' })
+    await swipeToTouch(page, sheet, option)
+    await check(option)
+    await tapInPlace(page, option)
+    const apply = button('Show results')
+    await swipeToTouch(page, sheet, apply)
+    await check(apply)
+    await page.screenshot({ path: test.info().outputPath('filter.png') })
+    await tapInPlace(page, apply)
+    await expect(filter).toBeFocused()
+    await check(filter)
+    const chip = await check(button('Remove the filter No model yet'))
+    // The count and the filter button share the chip's line, in a font wider than this machine's too.
+    expect(Math.abs((await filter.boundingBox())!.y - chip.y)).toBeLessThan(12)
+    await page.addStyleTag({ content: '.design-heading { letter-spacing: 0.12em }' })
+    const wide = await check(button('Remove the filter No model yet'))
+    expect(Math.abs((await check(filter)).y - wide.y), 'in a wide font').toBeLessThan(12)
+    const name = page.locator('.design-chip span')
+    expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the count gives way before the filter’s name').toBe(true)
+    await expect(list.getByText('40 designs')).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('filtered.png') })
+    expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  })
+}
+
+test('Escape closes the filter wherever the focus is, and nothing behind it takes focus, in the demo too', async ({ page }) => {
+  await fold(page, phone)
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Try a demo' }).tap()
+  const filter = page.getByRole('button', { name: 'Filter designs' })
+  await tapInPlace(page, filter)
+  const sheet = page.getByRole('dialog', { name: 'Filter designs' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused()
+  const behind = () => page.evaluate(() => document.activeElement !== document.body && !document.activeElement!.closest('.design-filter'))
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press('Tab')
+    expect(await behind(), `Tab ${i + 1}`).toBe(false)
+  }
+  // A tap on the sheet's words, or on a choice on an iPhone, leaves the focus on nothing.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(filter).toBeFocused()
+})
+
+test('Back from a search returns the focus to the button that opened it', async ({ page }) => {
+  await open(page, phone)
+  const search = page.getByRole('button', { name: 'Search designs' })
+  await tapInPlace(page, search)
+  await expect(page.getByRole('searchbox')).toBeFocused()
+  await tapInPlace(page, page.getByRole('button', { name: 'Back', exact: true }))
+  await expect(search).toBeFocused()
+})
+
+test('a search keeps its words and scroll position across Settings and a design', async ({ page }) => {
+  await open(page, phone)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await tapInPlace(page, button('Search designs'))
+  await page.keyboard.type('Chat 2')
+  const last = button('Chat 29')
+  await swipeToTouch(page, page.locator('.mobile-chats'), last)
+  const place = await onScreen(last)
+  expect(place).toMatchObject(onScreenNow)
+  await tapInPlace(page, button('Settings'))
+  await tapInPlace(page, button('Designs'))
+  expect(await onScreen(last)).toEqual(place)
+  await tapInPlace(page, last)
+  await expect(page.getByRole('heading', { name: 'Chat 29' })).toBeVisible()
+  await tapInPlace(page, button('Designs'))
+  await expect(page.getByRole('searchbox')).toHaveValue('Chat 2')
+  expect(await onScreen(last)).toEqual(place)
+})
+
+test('the message box and Send stay above the keyboard on every Duo screen and on a phone on its side', async ({ page }) => {
+  await installKeyboard(page)
   await open(page, duo.closed)
-  await page.evaluate(() => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(310, 0))
+  await keyboard(page, 310, 0)
   await expect(page.getByRole('navigation')).toBeHidden()
-  await page.evaluate((h) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, 0), duo.closed.height)
+  await keyboard(page, duo.closed.height, 0)
   await expect(page.getByRole('navigation')).toBeVisible()
   await openChat(page)
   // What the simulator left free over its keyboard, and how far it slid the page, on each screen.
   for (const [size, height, offset] of [[duo.closed, 310, 0], [duo.closedOnSide, 168, 114], [duo.openOnSide, 350, 0], [duo.open, 417, 0], [cutoutOnSide, 110, 0]] as const) {
     await fold(page, size)
-    await page.evaluate(([h, o]) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, o), [height, offset] as const)
+    await keyboard(page, height, offset)
     for (const target of [page.getByRole('textbox', { name: 'Message' }), page.getByRole('button', { name: 'Send' })]) {
       const box = (await target.boundingBox())!
       expect(box.y, size.name).toBeGreaterThanOrEqual(offset)
@@ -581,7 +713,7 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
     }
   }
   // With the keyboard gone, the page is whole again: the pickers are back, and the box is at its foot.
-  await page.evaluate((h) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, 0), cutoutOnSide.height)
+  await keyboard(page, cutoutOnSide.height, 0)
   await expect(page.getByTestId('model-picker')).toBeVisible()
   const box = (await page.getByRole('button', { name: 'Send' }).boundingBox())!
   expect(box.y).toBeGreaterThan(cutoutOnSide.height / 2)
@@ -622,7 +754,7 @@ for (const size of sizes) {
     await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
     await openRow(page, 'Shelf bracket')
     await expect(page.getByRole('heading', { name: 'Shelf bracket' })).toBeVisible()
-    await expect(page.getByText('Connected')).toBeVisible()
+    await expect(page.getByText('Connected', { exact: true })).toBeVisible()
     await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
     expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)
@@ -746,6 +878,14 @@ test.describe('usage data', () => {
     await ask.getByRole('button', { name: 'Share', exact: true }).tap()
     await expect(ask).toBeHidden()
     await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeFocused()
+    await tapInPlace(page, page.getByRole('button', { name: 'Search designs' }))
+    await page.keyboard.type('private query')
+    await expect(page.getByText('No matches')).toBeVisible()
+    await tapInPlace(page, page.getByRole('button', { name: 'Back' }))
+    await tapInPlace(page, page.getByRole('button', { name: 'Filter designs' }))
+    await tapInPlace(page, page.getByRole('radio', { name: 'No model yet' }))
+    await tapInPlace(page, page.getByRole('button', { name: 'Show results' }))
+    await expect(page.getByText('40 designs')).toBeVisible()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
     const share = page.getByRole('switch', { name: 'Share usage data' })
     await expect(share).toBeChecked()
