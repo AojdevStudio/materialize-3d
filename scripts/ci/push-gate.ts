@@ -12,8 +12,15 @@ import { parseArgs } from 'node:util'
 import { $ } from 'bun'
 import { changedFiles } from './changed-files'
 
-/** `paths`: a change to one of them runs the command. `ci`: how ci.yml spells the command, when it differs. */
-export type Command = { run: string; paths: readonly string[] | 'every change'; ci?: string }
+export type Command = {
+  run: string
+  /** A change to one of these runs the command. */
+  paths: readonly string[] | 'every change'
+  /** Commands whose output this one uses. They run first, whatever changed, since a fresh worktree has nothing built. */
+  needs?: readonly Command[]
+  /** How ci.yml spells the command, when it differs. */
+  ci?: string
+}
 
 // The window's code, and the sidecar files it imports or its tests read.
 const window = [
@@ -22,23 +29,44 @@ const window = [
   'sidecar/src/{fileKinds,folder,legacy,offered,protocol}.ts',
   'sidecar/src/{templates/**,*.md}',
 ]
-// tauri-build refuses to build the app crate, tests included, until the frontend build and the bundled sidecar exist.
 // The crate's tests also read window and sidecar sources, to hold both ends of a call to one contract.
 const desktopCrate = ['src-tauri/**', 'LICENSE', 'THIRD_PARTY_NOTICES.md']
 const desktopApp = [
   ...desktopCrate,
+  // The window without src/mobile, which only the phone's app bundles.
   'src/*',
   'src/{analytics,assets,lib,studio,styles,tests,update}/**',
   'index.html',
   'sidecar/{src/**,test/fixtures/contract.json}',
 ]
-const slicer = [...desktopCrate, 'bakeoff/{src,scripts}/**']
+// The slicer smoke runs the bake-off's harness and scorer, and the harness reads the sidecar's Blender pins.
+const slicer = [...desktopCrate, 'bakeoff/**', 'sidecar/src/blender/pins.ts']
 const site = ['site/**', 'src/assets/**']
+
+const windowBuild: Command = { run: 'bun run build', paths: [...window, ...desktopApp] }
+const sidecarBuild: Command = { run: 'scripts/build-sidecar.sh', paths: desktopApp }
+const mobileBuild: Command = { run: 'bun run build:mobile', paths: [...window, 'src-mobile/**'] }
+// tauri-build refuses to build the app crate, tests included, until the frontend build and the bundled sidecar exist.
+const crateBuilds = [windowBuild, sidecarBuild]
+const bambuStudio: Command = {
+  run: 'test -x "${BAMBU_STUDIO_CLI:?Export BAMBU_STUDIO_CLI for the validated Bambu Studio build.}"',
+  paths: slicer,
+  ci: 'scripts/ci/install-bambu-linux.sh',
+}
+const siteInstall: Command = { run: 'cd site && bun install --frozen-lockfile', paths: site }
+const chrome: Command = {
+  run: `case "$(uname -s)" in Darwin) '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --version ;; Linux) /opt/google/chrome/chrome --version ;; *) echo 'Google Chrome check requires Linux or macOS' >&2 && exit 1 ;; esac`,
+  paths: site,
+  ci: '/opt/google/chrome/chrome --version',
+}
 
 /** Every gate command, in the order they run. */
 export const gate: readonly Command[] = [
   // These take a few seconds together and read files all over the repo, docs included.
   { run: 'bun install --frozen-lockfile', paths: 'every change' },
+  // The bake-off compiles sidecar sources, and the slicer smoke runs the bake-off's, so both installs always run.
+  { run: 'cd sidecar && bun install --frozen-lockfile', paths: 'every change' },
+  { run: 'cd bakeoff && bun install --frozen-lockfile', paths: 'every change' },
   { run: 'bun scripts/release/release-facts.ts && bun test scripts/release', paths: 'every change' },
   { run: 'bun test scripts/ci', paths: 'every change' },
   { run: 'bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts', paths: 'every change' },
@@ -54,26 +82,23 @@ export const gate: readonly Command[] = [
   },
   { run: 'cd bakeoff && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['bakeoff/**', 'sidecar/src/**'] },
   { run: 'cd bakeoff/py && uv run --frozen pytest -q tests', paths: ['bakeoff/{py/**,.gitignore}'] },
-  { run: 'bun run build', paths: [...window, ...desktopApp, ...slicer] },
-  { run: 'bun scripts/release/check-no-e2e-harness.ts', paths: [...window, ...desktopApp, ...slicer] },
+  windowBuild,
+  { run: 'bun scripts/release/check-no-e2e-harness.ts', paths: [...window, ...desktopApp], needs: [windowBuild] },
 
-  { run: 'scripts/build-sidecar.sh', paths: [...desktopApp, ...slicer] },
-  { run: 'cd src-tauri && cargo test --lib --locked', paths: desktopApp },
-  {
-    run: 'test -x "${BAMBU_STUDIO_CLI:?Export BAMBU_STUDIO_CLI for the validated Bambu Studio build.}"',
-    paths: slicer,
-    ci: 'scripts/ci/install-bambu-linux.sh',
-  },
-  { run: 'cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture', paths: desktopCrate },
+  sidecarBuild,
+  { run: 'cd src-tauri && cargo test --lib --locked', paths: desktopApp, needs: crateBuilds },
+  bambuStudio,
+  { run: 'cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture', paths: desktopCrate, needs: [...crateBuilds, bambuStudio] },
   {
     run: 'cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice && BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts',
     paths: slicer,
+    needs: [...crateBuilds, bambuStudio],
   },
 
   // The mobile crate embeds the mobile window build.
-  { run: 'bun run build:mobile', paths: [...window, 'src-mobile/**'] },
+  mobileBuild,
   { run: 'bun run test:mobile-layout', paths: [...window, 'src-mobile/tauri.conf.json'] },
-  { run: 'cd src-mobile && cargo test --lib --locked', paths: [...window, 'src-mobile/**', 'src-tauri/icons/**'] },
+  { run: 'cd src-mobile && cargo test --lib --locked', paths: [...window, 'src-mobile/**', 'src-tauri/icons/**'], needs: [mobileBuild] },
 
   // The macOS desktop build gate. On Linux, CI's Mac job covers these commands.
   {
@@ -88,13 +113,9 @@ export const gate: readonly Command[] = [
   },
 
   // The landing site shows the app's own assets. Playwright uses the installed Google Chrome on either platform.
-  { run: 'cd site && bun install --frozen-lockfile', paths: site },
-  {
-    run: `case "$(uname -s)" in Darwin) '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --version ;; Linux) /opt/google/chrome/chrome --version ;; *) echo 'Google Chrome check requires Linux or macOS' >&2 && exit 1 ;; esac`,
-    paths: site,
-    ci: '/opt/google/chrome/chrome --version',
-  },
-  { run: 'cd site && bunx playwright test', paths: site },
+  siteInstall,
+  chrome,
+  { run: 'cd site && bunx playwright test', paths: site, needs: [siteInstall, chrome] },
 ]
 
 /** Files that every command depends on, or that decide what runs. */
@@ -156,14 +177,21 @@ export function plan(changed: readonly string[] | undefined, commands: readonly 
   })()
   if (full !== undefined) return { full, runs: commands.map(({ run }) => ({ run, because: full })), left: [], skipped: [] }
 
-  const runs: Plan['runs'] = []
-  const left: string[] = []
-  for (const { run, paths } of commands) {
-    const chosenBy = paths === 'every change' ? [] : files.filter((file) => matches(paths, file))
-    if (paths === 'every change') runs.push({ run, because: 'every change' })
-    else if (chosenBy.length === 0) left.push(run)
-    else runs.push({ run, because: chosenBy[0] + (chosenBy.length > 1 ? ` and ${chosenBy.length - 1} more` : '') })
+  const chosen = new Map<Command, string>()
+  const choose = (command: Command, because: string) => {
+    if (chosen.has(command)) return
+    chosen.set(command, because)
+    for (const need of command.needs ?? []) choose(need, `${because}, which needs it for: ${command.run}`)
   }
+  for (const command of commands) {
+    if (command.paths === 'every change') choose(command, 'every change')
+    else {
+      const [first, ...more] = files.filter((file) => matches(command.paths as string[], file))
+      if (first !== undefined) choose(command, first + (more.length > 0 ? ` and ${more.length} more` : ''))
+    }
+  }
+  const runs = commands.filter((command) => chosen.has(command)).map((command) => ({ run: command.run, because: chosen.get(command)! }))
+  const left = commands.filter((command) => !chosen.has(command)).map(({ run }) => run)
   return { runs, left, skipped }
 }
 

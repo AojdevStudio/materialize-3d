@@ -106,6 +106,31 @@ describe('the table', () => {
     expect(all.filter((run) => !light.includes(run) && !tracked.some((file) => plan([file]).full === undefined && runs(file).includes(run)))).toEqual([])
   })
 
+  // A fresh worktree has nothing installed or built, so a scoped run must bring what its commands use, in order.
+  test('a command never runs without the installs and builds it uses', () => {
+    const uses: [string, string[]][] = [
+      ['cd sidecar && bun install --frozen-lockfile && bunx', ['bun install --frozen-lockfile']],
+      // The bake-off compiles sidecar sources, whose packages only the sidecar's install brings.
+      ['cd bakeoff && bun install --frozen-lockfile && bunx', ['cd sidecar && bun install --frozen-lockfile']],
+      ['bun scripts/release/check-no-e2e-harness.ts', ['bun run build']],
+      ['cd src-tauri && cargo test --lib --locked', ['bun run build', 'scripts/build-sidecar.sh']],
+      ['cargo build --locked', ['bun run build', 'scripts/build-sidecar.sh', 'cd bakeoff && bun install --frozen-lockfile', 'test -x']],
+      ['cd src-mobile && cargo test', ['bun run build:mobile']],
+      ['cd site && bunx playwright', ['cd site && bun install --frozen-lockfile']],
+    ]
+    const missing = new Set<string>()
+    for (const file of tracked) {
+      const chosen = runs(file)
+      for (const [part, needed] of uses) {
+        for (const [at, run] of chosen.entries()) {
+          if (!run.startsWith(part)) continue
+          for (const need of needed) if (!chosen.slice(0, at).some((earlier) => earlier.startsWith(need))) missing.add(`${run} runs without ${need}`)
+        }
+      }
+    }
+    expect([...missing]).toEqual([])
+  })
+
   test('.review-gate runs this gate and nothing else', () => {
     const lines = readFileSync(join(root, '.review-gate'), 'utf8').split('\n').filter((line) => line.trim() !== '' && !line.startsWith('#'))
     expect(lines).toEqual(['bun scripts/ci/push-gate.ts'])
@@ -126,8 +151,9 @@ describe('the table', () => {
     const { on, jobs } = read('.github/workflows/ci.yml') as { on: unknown; jobs: Record<string, Job> }
     expect(on).toEqual({ pull_request: null, push: { branches: ['main'] } })
     const inCi = new Set(Object.values(jobs).flatMap((job) => job.steps.flatMap((step) => spelled(step, job.defaults?.run?.['working-directory']))))
-    // A CI step can hold several gate commands joined by &&, such as the CI guards.
-    expect(gate.filter(({ run, ci = run }) => !inCi.has(ci)).map(({ run }) => run)).toEqual([])
+    // A CI step can go on after the gate's command, as an install that its step follows with the tests.
+    const covered = ({ run, ci = run }: Command) => [...inCi].some((step) => step === ci || step.startsWith(`${ci} && `))
+    expect(gate.filter((entry) => !covered(entry)).map(({ run }) => run)).toEqual([])
   })
 
   test('only a path on the short list with a reason skips the heavy commands', () => {
@@ -169,9 +195,11 @@ test('a suite runs for each file its code reaches, in any folder', () => {
   }
   const suites: [string, RegExp][] = [
     ['bun run test', /^src\//],
-    [command('cd sidecar'), /^sidecar\//],
+    [command('cd sidecar && bun install --frozen-lockfile && bunx'), /^sidecar\//],
     [command('m3d_test.py'), /^sidecar\/test\/m3d_test\.py$/],
-    [command('cd bakeoff && '), /^bakeoff\/(src|test|scripts)\//],
+    [command('bakeoff && bun install --frozen-lockfile && bunx'), /^bakeoff\/(src|test|scripts)\//],
+    // The slicer smoke starts the scorer in bakeoff/py by a path it joins from parts.
+    [command('slicer-smoke.ts'), /^bakeoff\/(scripts\/slicer-smoke\.ts$|py\/(bakeoff_score\/|pyproject))/],
     [command('bakeoff/py'), /^bakeoff\/py\//],
     ['cd src-tauri && cargo test --lib --locked', /^src-tauri\//],
     ['bun run build', /^(src\/(?!.*\.test\.)|index\.html)/],
@@ -189,8 +217,12 @@ test('a suite runs for each file its code reaches, in any folder', () => {
 })
 
 test('a change runs the commands of each part it touches, in the gate order', () => {
-  const chosen = runs('bakeoff/py/tests/test_probes.py', 'site/index.html', 'docs/releasing.md')
-  expect(chosen).toEqual(all.filter((run) => light.includes(run) || run.includes('bakeoff') && !run.includes('src-tauri') || run.startsWith('cd site') || run.includes('/opt/google/chrome')))
+  const chosen = runs('site/index.html', 'sidecar/test/m3d_test.py', 'docs/releasing.md')
+  expect(chosen).toEqual(all.filter((run) => light.includes(run) || run.startsWith('cd sidecar') || run.includes('m3d_test.py') || run.startsWith('cd site') || run.includes('/opt/google/chrome')))
+  // Only the phone's window skips the desktop app, so a new folder beside it does not.
+  for (const file of tracked.filter((name) => name.startsWith('src/') && !name.startsWith('src/mobile/'))) {
+    expect({ file, runs: runs(file) }).toMatchObject({ runs: expect.arrayContaining(['cd src-tauri && cargo test --lib --locked']) })
+  }
   // The sidecar is bundled into the desktop app, and the mobile crate embeds the mobile window build.
   expect(runs('sidecar/src/main.ts')).toContain('cd src-tauri && cargo test --lib --locked')
   expect(runs('src/mobile/paired.ts')).toContain('cd src-mobile && cargo test --lib --locked')
