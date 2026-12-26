@@ -1,20 +1,23 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ChatView } from '../studio/Chat'
 import { ComputerModelNames } from '../studio/ModelName'
 import ModelPicker from '../studio/ModelPicker'
 import ModelView from '../studio/ModelView'
-import { Handoff } from '../studio/Trace'
 import { merge } from '../studio/chatView'
-import { buildChat, type HandoffItem } from '../studio/transcript'
-import { BackIcon, ChatIcon, ModelIcon } from './icons'
+import { buildChat } from '../studio/transcript'
+import { standingLine, standingOf } from './designs'
+import { BackIcon, CloseIcon, ModelIcon, standingIcons } from './icons'
 import { linkLine, useSession } from './live'
 import { canSend, type Outbox } from './outbox'
 import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture } from './remote'
 
 /** The models a chat's next message runs with: its lead, and its helper or null for none. */
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
+
+const MB = 1024 * 1024
+const AUTO_LOAD_LIMIT = 10 * MB
 
 const chatPath = (project: string) => `/api/v1/chats/${encodeURIComponent(project)}`
 /** Whether this device can show the file: the bridge refuses an answer larger than this, so a larger one is not fetched. */
@@ -55,17 +58,8 @@ async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
 function RemoteModelView(props: { url: string; ext: string; reset: number }) {
   useEffect(() => modelReadsStopper(), [])
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
-  return <ModelView key={props.url} {...props} />
+  return <ModelView key={props.url} {...props} retry />
 }
-
-/** The screen size at which `mobile.css` shows the model beside or above the chat, with no tabs. */
-const TABLET = '(min-width: 600px) and (min-height: 600px)'
-const watchTablet = (changed: () => void) => {
-  const query = matchMedia(TABLET)
-  query.addEventListener('change', changed)
-  return () => query.removeEventListener('change', changed)
-}
-const isTablet = () => matchMedia(TABLET).matches
 
 const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
   sending: 'Sending',
@@ -74,8 +68,7 @@ const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
 }
 
 /**
- * One chat as the picked phone and tablet layout shows it. The iPhone switches between the chat and the model with two
- * tabs. The iPad shows both: the model above the chat in portrait, beside it in landscape. `mobile.css` sets which.
+ * A design keeps its viewer through a fold, a turn and a full screen visit. Only its layout changes.
  * The chat is the desktop's own chat view, kept live from the computer's stream. The composer is the chat's outbox for
  * this pairing, so a draft and a send outlive the screen, and it holds the desktop's Lead and Helper pickers. The
  * chat's roles are its newest requested pair, and `onPick` asks for a new one. `writing` holds Send while a write to
@@ -95,7 +88,7 @@ export default function ChatScreen({
   chat: MobileChat
   /** The tab the design was opened from, where Back returns. */
   from?: 'Designs' | 'Library'
-  /** What a phone shows first. */
+  /** What the person asked for: a tile of the Library opens the model full screen. */
   side?: 'chat' | 'model'
   writing: boolean
   confirmed: () => boolean
@@ -108,17 +101,33 @@ export default function ChatScreen({
   const kept = useSyncExternalStore(sender.subscribe, sender.saved)
   const [view, setView] = useState<SavedChat | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [files, setFiles] = useState<ModelFile[]>([])
+  /** Null until the computer says which files the chat has. */
+  const [files, setFiles] = useState<ModelFile[] | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
   const [names, setNames] = useState<NamedModel[]>()
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsError, setModelsError] = useState<string | null>(null)
-  const [tab, setTab] = useState(side)
-  // On a phone the viewer loads only once the person opens the Model tab, so reading or replying downloads no model.
-  // A tablet shows it at once. Once shown it stays, so its view outlives a switch back to Chat or a smaller screen.
-  const tablet = useSyncExternalStore(watchTablet, isTablet)
-  const [modelOpened, setModelOpened] = useState(side === 'model')
-  if (tablet && !modelOpened) setModelOpened(true)
+  const [presentation, setPresentation] = useState<'preview' | 'full'>(side === 'model' ? 'full' : 'preview')
+  const full = presentation === 'full'
+  const viewButton = useRef<HTMLButtonElement>(null)
+  const back = useRef<HTMLButtonElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!full) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPresentation('preview')
+    }
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('keydown', escape)
+      // A Library tile can open before the Mac answers with a file.
+      const target = viewButton.current ?? back.current
+      target?.focus()
+    }
+  }, [full])
+
+  // Permission to load a large file belongs to that version, even if the Mac replaces it under the same name.
+  const [requested, setRequested] = useState<string>()
   /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
   /** Bumped by Reset view, which turns the viewer back to its first angle without loading the model again. */
@@ -191,44 +200,42 @@ export default function ChatScreen({
   }, [chat.id, link, sends, reconnects, tries, ended])
 
   const items = useMemo(() => buildChat(view?.entries ?? [], view === null || running, view?.handoffs ?? []), [view, running])
-  const newest = [...items].reverse().find((item): item is HandoffItem => item.kind === 'handoff')
-  const file = shownModel(files, chosenFile)
+  const standing = standingLine(chat.status, link === 'connected')
+  const file = shownModel(files ?? [], chosenFile)
+  const url = file && fits(file)
+    ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
+    : undefined
+  const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || requested === url)
+  // The status can miss a model, such as one a person attached, so only the file list says there is none.
+  const awaited = link === 'offline' ? 'Model files show when your computer is back.' : 'Loading the model files'
+  const noModel = files === null ? awaited : 'No model in this chat yet.'
   const editable = outbox.kind === 'draft'
   const message = outbox.kind === 'loading' || outbox.kind === 'broken' ? null : outbox.message
   const shownLink = linkLine(link, kept)
 
   const screen = (
-    <section className="mobile-chat" data-tab={tab}>
-      <header className="mobile-chat-bar">
-        <button type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label={from} onClick={onBack}>
+    <section className="mobile-chat" data-view={presentation}>
+      <header className="mobile-chat-bar" inert={full}>
+        <button ref={back} type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label={from} onClick={onBack}>
           <BackIcon />
           <span>{from}</span>
         </button>
-        <div className="mobile-chat-title">
-          <h1>{chat.title}</h1>
-          <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>
-        </div>
-        <div className="mobile-tabs" role="tablist">
-          {(['chat', 'model'] as const).map((name) => (
-            <button
-              type="button"
-              role="tab"
-              className="mobile-nav"
-              key={name}
-              aria-selected={tab === name}
-              onClick={() => {
-                setTab(name)
-                if (name === 'model') setModelOpened(true)
-              }}
-            >
-              {name === 'chat' ? <ChatIcon /> : <ModelIcon />}
-              {name === 'chat' ? 'Chat' : 'Model'}
-            </button>
-          ))}
-        </div>
+        <h1>{chat.title}</h1>
       </header>
-      <div className="mobile-model-pane">
-        {/* A reread that fails leaves the model already shown in place, with the error and Try again above it. */}
+      <div className="mobile-standing" inert={full}>
+        <div className="design-standing" data-tone={standing.tone}>
+          {standingIcons[standing.icon]}
+          {standingOf(chat.status) === 'made' ? standing.text : standing.label}
+        </div>
+        {link !== 'connected' && <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>}
+      </div>
+      <div className="mobile-model-pane" role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? chat.title : undefined}>
+        {full && (
+          <button ref={close} type="button" className="mobile-close" aria-label="Close" autoFocus onClick={() => setPresentation('preview')}>
+            <CloseIcon />
+          </button>
+        )}
+        {/* A reread that fails leaves the model already shown in place. */}
         {filesError !== null && (
           <p className="mobile-error">
             {filesError}{' '}
@@ -238,38 +245,47 @@ export default function ChatScreen({
           </p>
         )}
         {file === undefined ? (
-          filesError === null && <p className="preview-note">No model in this chat yet.</p>
+          filesError === null && <p className="preview-note"><ModelIcon /> {noModel}</p>
         ) : (
           <div className="mobile-viewer">
-            {fits(file) ? (
-              modelOpened && <RemoteModelView
-                // The version loads a model again when the agent rebuilt it in place, as the desktop's fileUrl does.
-                url={remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)} ext={extensionOf(file.rel)} reset={viewing} />
+            {url === undefined ? (
+              <div className="mobile-model-note">
+                <p className="mobile-error">{file.rel} is too large to show on this device (over {PREVIEW_LIMIT / MB} MB).</p>
+                <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>Try again</button>
+              </div>
+            ) : load ? (
+              <RemoteModelView url={url} ext={extensionOf(file.rel)} reset={viewing} />
             ) : (
-              <p className="mobile-error mobile-too-large">
-                {file.rel} is too large to show on this device (over {PREVIEW_LIMIT / (1024 * 1024)} MB).
-              </p>
+              <div className="mobile-model-note">
+                <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>
+                <button type="button" className="mobile-link" onClick={() => {
+                  setRequested(url)
+                  // This button goes away, so the focus moves to one that stays.
+                  const target = close.current ?? viewButton.current
+                  target?.focus()
+                }}>Load the model</button>
+              </div>
             )}
-            <div className="mobile-file">
-              {files.map((f) => (
-                <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
-                  {f.rel}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="mobile-reset" onClick={() => setViewing(viewing + 1)}>
-              Reset view
-            </button>
-          </div>
-        )}
-        {newest !== undefined && (
-          <div className="mobile-newest">
-            <Handoff handoff={newest} />
+            {full ? (
+              <>
+                <div className="mobile-file">
+                  {files?.map((f) => (
+                    <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
+                      {f.rel}
+                    </button>
+                  ))}
+                </div>
+                {load && <button type="button" className="mobile-reset" onClick={() => setViewing(viewing + 1)}>Reset view</button>}
+              </>
+            ) : (
+              <button ref={viewButton} type="button" className="mobile-expand" onClick={() => setPresentation('full')}>
+                <ModelIcon /> View model
+              </button>
+            )}
           </div>
         )}
       </div>
-      {/* Whoever last touched or wrote in the chat of a wide screen is on it, so a fold to one pane shows the chat. */}
-      <div className="mobile-chat-pane" onPointerDown={() => setTab('chat')} onFocus={() => setTab('chat')}>
+      <div className="mobile-chat-pane" inert={full}>
         {error && <p className="mobile-error">{error}</p>}
         {modelsError && <p className="mobile-error">{modelsError}</p>}
         {(error || modelsError) && (
@@ -278,7 +294,7 @@ export default function ChatScreen({
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={!tablet && tab === 'model'} keepPlace onError={setError} />
+        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={full} keepPlace onError={setError} />
         {outbox.kind === 'broken' && (
           <p className="mobile-error">
             {outbox.detail}{' '}

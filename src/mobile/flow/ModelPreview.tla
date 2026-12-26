@@ -1,0 +1,91 @@
+----------------------------- MODULE ModelPreview -----------------------------
+(***************************************************************************)
+(* The model above a design's chat on the phone (src/mobile/ChatScreen.tsx *)
+(* and src/studio/ModelView.tsx). A download can end after the person      *)
+(* tried again or chose another file. A file over 10 MB waits for a tap,   *)
+(* and that tap counts for one version of one file. A file the Mac         *)
+(* replaces is another file here, since its address changes too.           *)
+(*                                                                         *)
+(*   Choose  the person picks a file, or the Mac makes a newer one.        *)
+(*   Allow   the person taps Load the model.                               *)
+(*   Retry   the person taps Try again on a model that failed.             *)
+(*   Land    a download ends, well or not, in any order.                   *)
+(***************************************************************************)
+EXTENDS Naturals
+
+CONSTANT Mutant   \* "none" is the code. "late" lets a download the viewer left still land. "any-file" lets one tap
+                  \* allow every large file.
+
+Mutants == {"none", "late", "any-file"}
+ASSUME Mutant \in Mutants
+
+Large == {"big", "huge"}
+Files == {"small"} \cup Large
+None == "none"
+MaxTries == 4
+
+VARIABLES
+  shown,    \* the file the person looks at
+  allowed,  \* the large file the last tap on Load the model was for
+  try,      \* counts the viewer's downloads. Each one replaces the one before
+  out,      \* the downloads on their way
+  view,     \* "ask", "loading", "drawn" or "failed"
+  picture   \* the file whose shape is on screen
+
+vars == <<shown, allowed, try, out, view, picture>>
+
+MayLoad(file, tapped) == file \notin Large \/ tapped = file \/ (Mutant = "any-file" /\ tapped # None)
+
+\* The viewer starts over for `file`. It loads it, or asks first.
+Open(file, tapped) ==
+  /\ picture' = None
+  /\ IF MayLoad(file, tapped)
+       THEN /\ try < MaxTries
+            /\ try' = try + 1
+            /\ out' = out \cup {[file |-> file, try |-> try + 1, tapped |-> tapped]}
+            /\ view' = "loading"
+       ELSE /\ view' = "ask" /\ UNCHANGED <<try, out>>
+
+Init ==
+  /\ shown = "small"
+  /\ allowed = None
+  /\ try = 1
+  /\ out = {[file |-> "small", try |-> 1, tapped |-> None]}
+  /\ view = "loading"
+  /\ picture = None
+
+Choose == \E file \in Files \ {shown} : shown' = file /\ UNCHANGED allowed /\ Open(file, allowed)
+
+Allow == view = "ask" /\ allowed' = shown /\ UNCHANGED shown /\ Open(shown, shown)
+
+Retry == view = "failed" /\ UNCHANGED <<shown, allowed>> /\ Open(shown, allowed)
+
+Land ==
+  \E load \in out, ok \in BOOLEAN :
+    /\ out' = out \ {load}
+    /\ IF (view = "loading" /\ load.try = try) \/ Mutant = "late"
+         THEN /\ view' = IF ok THEN "drawn" ELSE "failed"
+              /\ picture' = IF ok THEN load.file ELSE None
+         ELSE UNCHANGED <<view, picture>>
+    /\ UNCHANGED <<shown, allowed, try>>
+
+Next == Choose \/ Allow \/ Retry \/ Land
+
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+  /\ shown \in Files
+  /\ allowed \in Large \cup {None}
+  /\ try \in 1..MaxTries
+  /\ view \in {"ask", "loading", "drawn", "failed"}
+  /\ picture \in Files \cup {None}
+
+\* The shape on screen is the file the person looks at, and a file that waits for a tap shows none.
+RightPicture == picture = IF view = "drawn" THEN shown ELSE None
+
+\* No large file downloads before a tap on Load the model for that very file.
+NoneUnasked == \A load \in out : load.file \in Large => load.tapped = load.file
+
+\* A download on its way is never forgotten: while the viewer says it loads, its own download is still out.
+NeverStuck == view = "loading" => \E load \in out : load.try = try /\ load.file = shown
+===============================================================================

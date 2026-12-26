@@ -6,7 +6,7 @@ import type { Computer, DeviceDraft, LinkMessage } from './remote'
 /**
  * The phone and tablet layouts at real screen sizes, in the production mobile window build. jsdom has no layout, so
  * these are the checks for #358 (the chat list did not scroll) and #368 (a role menu left the screen on a phone on its
- * side, and a reply that came on the Model tab was out of sight on the way back to Chat).
+ * side, and a reply that came behind the model was out of sight on the way back to chat).
  */
 type Size = {
   name: string
@@ -81,6 +81,9 @@ type Setup = {
   draft: DeviceDraft
   files?: ModelFile[]
   filesFail?: boolean
+  /** The computer never answers which files the chat has. */
+  filesWait?: boolean
+  modelFailsOnce?: boolean
   holdList?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
@@ -149,6 +152,7 @@ function fakeDevice(setup: Setup) {
         setup.holdList = false
         resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
       },
+      m3dFailFiles: () => (setup.filesFail = true),
       m3dOffline: () => tell({ kind: 'offline', detail: 'Disconnected' }),
     })
   })
@@ -159,7 +163,16 @@ function fakeDevice(setup: Setup) {
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
     if (setup.holdList && path === '/api/v1/chats') return held
+    if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
+    if (path.includes('/files/')) {
+      if (setup.modelFailsOnce) {
+        setup.modelFailsOnce = false
+        return new Response('The file changed.', { status: 404 })
+      }
+      // A real STL triangle. The viewer still has to fetch, parse and draw it.
+      return new Response('solid plate\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 40 0 0\nvertex 0 25 0\nendloop\nendfacet\nendsolid plate')
+    }
     const answer = answers.find(([route]) => route.test(path))
     if (answer === undefined || (init?.method ?? 'GET') !== 'GET') return new Response('{"error":"not faked"}', { status: 404 })
     return new Response(JSON.stringify(answer[1](path)), { headers: { 'content-type': 'application/json' } })
@@ -265,6 +278,7 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
           }),
       )
     }
+    expect(await reached(), 'the swipes reached the target').toBe(true)
   } finally {
     await chrome.detach()
   }
@@ -282,9 +296,14 @@ async function openRow(page: Page, name: string) {
 async function openChat(page: Page) {
   await openRow(page, chats[0].title)
   await expect(page.getByRole('heading', { name: chats[0].title })).toBeVisible()
-  await expect(page.getByText('Connected', { exact: true })).toBeVisible()
   await expect(page.getByTestId('model-picker')).toBeEnabled()
 }
+
+const plate: ModelFile = { rel: 'plate.stl', size: 10 * 1024 * 1024, modifiedMs: 1 }
+const noPhoto = { ...draft, pictures: [] }
+const downloads = (page: Page) => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls.filter((url) => url.includes('/files/')))
+const viewModel = (page: Page) => page.getByRole('button', { name: 'View model' })
+const closeModel = (page: Page) => page.getByRole('button', { name: 'Close', exact: true })
 
 for (const size of sizes) {
   test.describe(`${size.name} ${size.width}x${size.height}`, () => {
@@ -363,24 +382,22 @@ for (const size of sizes) {
       }
     })
 
-    test('the newest line is in view after Chat, Model, Chat', async ({ page }) => {
-      await open(page, size)
+    test('the newest line is in view after closing the full screen model', async ({ page }) => {
+      await open(page, size, { files: [plate], draft: noPhoto })
       await openChat(page)
       const newest = () => page.getByTestId('messages').locator('.msg-agent').last()
       await expect(newest()).toHaveText(`Answer ${entries.length / 2}: the bracket is now 2 mm thicker at the wall.`)
       await expect.poll(() => onScreen(newest())).toMatchObject(onScreenNow)
       const reply = 'The thicker bracket is ready to slice.'
       const chatPane = page.locator('.mobile-chat-pane')
-      // A tablet shows the chat and the model together, with no tabs, so the reply arrives with the chat in sight. A
-      // phone has the tabs, and the reply arrives while the Model tab hides the chat.
-      if (size.tablet) {
-        await expect(page.getByRole('tablist')).toBeHidden()
-      } else {
-        await page.getByRole('tab', { name: 'Model' }).tap()
-        await expect(chatPane).toBeHidden()
-      }
+      await expect(page.getByRole('tablist')).toHaveCount(0)
+      await expect(viewModel(page)).toBeVisible()
+      await tapInPlace(page, viewModel(page))
+      await expect(closeModel(page)).toBeFocused()
+      await expect(page.getByRole('textbox')).toBeHidden()
       await page.evaluate(([project, text]) => (window as unknown as { m3dReply: (p: string, t: string) => void }).m3dReply(project, text), [chats[0].id, reply])
-      if (!size.tablet) await page.getByRole('tab', { name: 'Chat' }).tap()
+      await tapInPlace(page, closeModel(page))
+      await expect(viewModel(page)).toBeFocused()
       await expect(chatPane).toBeVisible()
       await expect(newest()).toHaveText(reply)
       await expect.poll(() => onScreen(newest())).toMatchObject(onScreenNow)
@@ -420,10 +437,17 @@ for (const size of Object.values(duo)) {
     await openChat(page)
     expect(await outOfReach(page, size), 'a chat').toEqual([])
     await shot('3-chat')
-    if (!size.tablet) await tapInPlace(page, page.getByRole('tab', { name: 'Model' }))
+    await expect(page.getByText('is too large to show on this device')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    expect(await downloads(page)).toEqual([])
+    await tapInPlace(page, viewModel(page))
     const tooLarge = page.getByText('is too large to show on this device')
     await expect(tooLarge).toBeVisible()
     expect(await outOfReach(page, size), 'the model').toEqual([])
+    if (size === duo.openOnSide) {
+      const retry = (await page.getByRole('button', { name: 'Try again' }).boundingBox())!
+      expect(retry.x + retry.width).toBeLessThan(size.width / 2)
+    }
     const row = (await page.locator('.mobile-file').boundingBox())!
     expect((await tooLarge.boundingBox())!.y, 'the line under the row of files').toBeGreaterThanOrEqual(row.y + row.height)
     await shot('4-model')
@@ -435,17 +459,20 @@ for (const size of Object.values(duo)) {
     const cases: [Partial<Setup>, string | null][] = [
       [{}, 'No model in this chat yet.'],
       [{ filesFail: true }, 'The model files did not load.'],
-      [{ files: [small, ...files] }, null],
+      [{ files: [small, ...files], modelFailsOnce: true }, null],
     ]
     for (const [more, words] of cases) {
       await page.goto('about:blank')
       await open(page, size, more)
       await openChat(page)
-      if (!size.tablet) await tapInPlace(page, page.getByRole('tab', { name: 'Model' }))
       const said = words === null ? page.locator('.model-view .preview-note') : page.getByText(words)
       await expect(said).toBeVisible()
       expect(await outOfReach(page, size), words ?? 'the viewer').toEqual([])
+      if (more.filesFail) expect(await onScreen(page.getByRole('button', { name: 'Try again' }))).toMatchObject(onScreenNow)
       if (words !== null) continue
+      await tapInPlace(page, viewModel(page))
+      await expect(closeModel(page)).toBeFocused()
+      expect(await outOfReach(page, size)).toEqual([])
       const row = (await page.locator('.mobile-file').boundingBox())!
       expect((await said.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height)
     }
@@ -484,15 +511,18 @@ test('a scan in progress lives through a fold, and Cancel still ends it', async 
   await expect(page.getByRole('button', { name: 'Scan the code' })).toBeEnabled()
 })
 
-/** Where the two panes of a chat meet, in pixels from the left or the top. */
-const seam = (page: Page, side: 'left' | 'top') => page.locator(side === 'left' ? '.mobile-model-pane' : '.mobile-chat-pane').evaluate((pane, at) => pane.getBoundingClientRect()[at], side)
-
 test('an open Duo splits a chat at the hinge, both ways up', async ({ page }) => {
-  await open(page, duo.openOnSide)
+  await open(page, duo.openOnSide, { files: [plate] })
   await openChat(page)
-  expect(Math.abs((await seam(page, 'left')) - duo.openOnSide.width / 2)).toBeLessThanOrEqual(1)
-  await fold(page, duo.open)
-  await expect.poll(async () => Math.abs((await seam(page, 'top')) - duo.open.height / 2)).toBeLessThanOrEqual(1)
+  for (const size of [duo.openOnSide, duo.open]) {
+    await fold(page, size)
+    const side = size.width > size.height
+    const chat = page.locator('.mobile-chat-pane')
+    const seam = () => chat.evaluate((pane, side) => pane.getBoundingClientRect()[side ? 'left' : 'top'], side)
+    await expect.poll(async () => Math.abs((await seam()) - (side ? size.width : size.height) / 2)).toBeLessThanOrEqual(1)
+    const button = (await viewModel(page).boundingBox())!
+    expect(side ? button.x + button.width : button.y + button.height).toBeLessThan(await seam())
+  }
 })
 
 test('folding, unfolding and turning keep the chat, the draft and the turned model', async ({ page }) => {
@@ -504,33 +534,61 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await tapInPlace(page, page.getByRole('button', { name: 'Shelf bracket', exact: true }))
   const model = page.getByRole('img', { name: '3D model bracket.stl' })
   await expect(model).toBeVisible()
-  // The same canvas after every fold is the same viewer, which holds the angle the person turned it to.
-  await model.locator('canvas').evaluate((canvas) => canvas.setAttribute('data-test-same', 'yes'))
+  const original = await model.locator('canvas').elementHandle()
+  await tapInPlace(page, closeModel(page))
+  await expect(viewModel(page)).toBeFocused()
+  // Drag the preview by touch. Compare the middle of the canvas, clear of the button and its focus ring.
+  const box = (await model.boundingBox())!
+  const x = Math.round(box.x + box.width / 2)
+  const y = Math.round(box.y + box.height / 2)
+  const angle = () => page.screenshot({ clip: { x: x - 50, y: y - 40, width: 100, height: 80 } })
+  const before = await angle()
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  for (let step = 1; step <= 5; step += 1) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 13 * step, y }] })
+  // The finger rests before it lifts. Chrome takes the next tap after a fling as the one that stops it.
+  await page.waitForTimeout(150)
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 65, y }] })
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.detach()
+  const turned = await angle()
+  expect(turned.equals(before)).toBe(false)
+  await tapInPlace(page, viewModel(page))
+  await expect(closeModel(page)).toBeFocused()
 
   await fold(page, duo.openOnSide)
+  await tapInPlace(page, closeModel(page))
+  await expect(viewModel(page)).toBeFocused()
   const message = page.getByRole('textbox', { name: 'Message' })
   await message.fill('Make the arm 5 mm thicker')
   for (const size of [duo.closedOnSide, duo.closedOnOtherSide, duo.closed, duo.open, duo.openOnSide, duo.closed]) {
     await fold(page, size)
     await expect(page.getByRole('heading', { name: 'Shelf bracket' }), size.name).toBeVisible()
-    // The person was writing, so a fold to one pane shows the message box, not the Model tab picked before.
     await expect(message, size.name).toHaveValue('Make the arm 5 mm thicker')
     await expect.poll(() => onScreen(message), { message: size.name }).toMatchObject(onScreenNow)
-    await expect(page.locator('canvas[data-test-same]'), size.name).toHaveCount(1)
+    expect(await model.locator('canvas').evaluate((node, first) => node === first, original), size.name).toBe(true)
   }
+  await expect.poll(async () => (await angle()).equals(turned)).toBe(true)
 })
 
-test('a fold keeps a reader at the newest line, or at the message they scrolled up to', async ({ page }) => {
-  await open(page, duo.closed)
+for (const spacing of [0, 1]) test(`a fold keeps a reader at the newest line, or at the message they scrolled up to, with ${spacing ? 'wide' : 'normal'} letters`, async ({ page }) => {
+  await open(page, duo.closed, { files: [plate], draft: noPhoto })
   await openChat(page)
+  await page.addStyleTag({ content: `* { letter-spacing: ${spacing}px !important }` })
   const messages = page.getByTestId('messages')
   const newest = messages.locator('.msg-agent').last()
   for (const size of [duo.openOnSide, duo.closedOnSide, duo.open, duo.closed]) {
     await fold(page, size)
     await expect.poll(() => onScreen(newest), { message: size.name }).toMatchObject(onScreenNow)
   }
-  const read = messages.locator('.msg-agent').nth(12)
+  // A few answers up: far enough to leave the newest line, near enough for a few swipes in any font.
+  const read = messages.locator('.msg-agent').nth(25)
   await swipeToTouch(page, messages, read)
+  await tapInPlace(page, viewModel(page))
+  await page.keyboard.press('Escape')
+  await expect(viewModel(page)).toBeFocused()
+  // The chat puts its place back in the frame after the focus.
+  await expect.poll(() => onScreen(read)).toMatchObject(onScreenNow)
   for (const size of [duo.openOnSide, duo.closed]) {
     await fold(page, size)
     await expect.poll(() => onScreen(read), { message: size.name }).toMatchObject(onScreenNow)
@@ -554,15 +612,16 @@ test('turning a closed Duo from one side to the other moves the controls with th
   }
 })
 
-test('a reply that came behind the Model tab is in view after an unfold, though the reader had scrolled up', async ({ page }) => {
-  await open(page, duo.closed)
+test('a reply that came behind the full screen model is in view after an unfold and Close, though the reader had scrolled up', async ({ page }) => {
+  await open(page, duo.closed, { files: [plate], draft: noPhoto })
   await openChat(page)
   const messages = page.getByTestId('messages')
-  await swipeToTouch(page, messages, messages.locator('.msg-agent').nth(12))
-  await page.getByRole('tab', { name: 'Model' }).tap()
+  await swipeToTouch(page, messages, messages.locator('.msg-agent').nth(25))
+  await tapInPlace(page, viewModel(page))
   const reply = 'The thicker bracket is ready to slice.'
   await page.evaluate(([project, text]) => (window as unknown as { m3dReply: (p: string, t: string) => void }).m3dReply(project, text), [chats[0].id, reply])
   await fold(page, duo.openOnSide)
+  await tapInPlace(page, closeModel(page))
   await expect.poll(() => onScreen(messages.getByText(reply))).toMatchObject(onScreenNow)
 })
 
@@ -697,10 +756,13 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await swipeToTouch(page, page.getByRole('region', { name: 'Library' }), first)
     expect(await onScreen(first)).toMatchObject(onScreenNow)
     await tapInPlace(page, first)
-    await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
+    await expect(closeModel(page)).toBeFocused()
     await expect(page.getByText('is too large to show on this device')).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible({ visible: size.tablet })
-    if (!size.tablet) await expect(page.getByRole('tab', { name: 'Model' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeHidden()
+    await tapInPlace(page, closeModel(page))
+    await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await expect(viewModel(page)).toBeFocused()
     const back = page.getByRole('button', { name: 'Library' })
     expect(await onScreen(back)).toMatchObject(onScreenNow)
     await tapInPlace(page, back)
@@ -770,6 +832,7 @@ test('Library filters and searches the same list without another request and kee
   expect(await onScreen(last)).toEqual(place)
   expect(await calls()).toEqual(before)
   await tapInPlace(page, last)
+  await tapInPlace(page, closeModel(page))
   await expect(page.getByRole('heading', { name: 'Chat 12' })).toBeVisible()
   await tapInPlace(page, button('Library'))
   await expect(radio('Print files')).toBeChecked()
@@ -939,16 +1002,21 @@ test('a search keeps its words and scroll position across Settings and a design'
 
 test('the message box and Send stay above the keyboard on every Duo screen and on a phone on its side', async ({ page }) => {
   await installKeyboard(page)
-  await open(page, duo.closed)
+  await open(page, duo.closed, { files: [plate] })
   await keyboard(page, 310, 0)
   await expect(page.getByRole('navigation')).toBeHidden()
   await keyboard(page, duo.closed.height, 0)
   await expect(page.getByRole('navigation')).toBeVisible()
   await openChat(page)
+  const model = page.getByRole('img', { name: '3D model plate.stl' })
+  await expect(model).toBeVisible()
+  const canvas = await model.locator('canvas').elementHandle()
   // What the simulator left free over its keyboard, and how far it slid the page, on each screen.
   for (const [size, height, offset] of [[duo.closed, 310, 0], [duo.closedOnSide, 168, 114], [duo.openOnSide, 350, 0], [duo.open, 417, 0], [cutoutOnSide, 110, 0]] as const) {
     await fold(page, size)
     await keyboard(page, height, offset)
+    if (!size.tablet || size === duo.open) await expect(model).toBeHidden()
+    else expect(await onScreen(model)).toMatchObject(onScreenNow)
     for (const target of [page.getByRole('textbox', { name: 'Message' }), page.getByRole('button', { name: 'Send' })]) {
       const box = (await target.boundingBox())!
       expect(box.y, size.name).toBeGreaterThanOrEqual(offset)
@@ -957,6 +1025,9 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
   }
   // With the keyboard gone, the page is whole again: the pickers are back, and the box is at its foot.
   await keyboard(page, cutoutOnSide.height, 0)
+  await expect(model).toBeVisible()
+  expect(await canvas!.evaluate((node) => node.isConnected)).toBe(true)
+  expect(await downloads(page)).toHaveLength(1)
   await expect(page.getByTestId('model-picker')).toBeVisible()
   const box = (await page.getByRole('button', { name: 'Send' }).boundingBox())!
   expect(box.y).toBeGreaterThan(cutoutOnSide.height / 2)
@@ -1004,17 +1075,16 @@ for (const size of sizes) {
     await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
     await openRow(page, 'Shelf bracket')
     await expect(page.getByRole('heading', { name: 'Shelf bracket' })).toBeVisible()
-    await expect(page.getByText('Connected', { exact: true })).toBeVisible()
+    await expect(page.getByText('Connected', { exact: true })).toHaveCount(0)
     await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
     expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)
-    if (!size.tablet) {
-      await shot('3-demo-chat')
-      await page.getByRole('tab', { name: 'Model' }).tap()
-    }
     await expect(page.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
-    await shot(size.tablet ? '3-demo-chat-and-model' : '4-demo-model')
-
+    await shot('3-demo-chat-and-model')
+    await tapInPlace(page, viewModel(page))
+    await expect(closeModel(page)).toBeVisible()
+    await shot('4-demo-model')
+    await tapInPlace(page, closeModel(page))
     await tapInPlace(page, banner.getByRole('button', { name: 'Leave demo' }))
     await expect(pairing).toBeVisible()
     await shot('5-back-to-pairing')
@@ -1027,7 +1097,7 @@ for (const size of sizes) {
 
 test('large type in dark mode keeps the design, standing and destinations within the phone', async ({ page }) => {
   const clip = { ...chats[0], title: 'Desk cable clip '.repeat(8).trim(), status: { ...chats[0].status, printFiles: 2 } }
-  await open(page, sizes[0], { chats: [clip, ...chats.slice(1)] })
+  await open(page, sizes[0], { chats: [clip, ...chats.slice(1)], files: [plate], draft: noPhoto })
   await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
   await page.getByRole('switch', { name: 'Dark mode' }).check()
   await page.addStyleTag({ content: 'html { font-size: 150% }' })
@@ -1045,6 +1115,13 @@ test('large type in dark mode keeps the design, standing and destinations within
     expect(await onScreen(tab)).toMatchObject(onScreenNow)
   }
   await page.screenshot({ path: test.info().outputPath('large-dark.png') })
+  await tapInPlace(page, row)
+  await expect(page.getByRole('heading', { name: clip.title })).toHaveCSS('text-overflow', 'ellipsis')
+  await expect(page.locator('.mobile-chat').getByText('Ready to print', { exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await onScreen(viewModel(page))).toMatchObject(onScreenNow)
+  await page.screenshot({ path: test.info().outputPath('large-dark-design.png') })
+  await tapInPlace(page, designs)
   await visitLibrary(page)
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   for (const name of ['All models', 'Print files', 'Printed']) {
@@ -1265,3 +1342,150 @@ test.describe('usage data', () => {
     expect(posthog.events.map(({ properties }) => properties.distinct_id)).not.toContain('old-device-id')
   })
 })
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name}: one download and one canvas from preview to full screen and back`, async ({ page }) => {
+    await open(page, size, { chats: made, files: [plate], draft: noPhoto })
+    await openChat(page)
+    const model = page.getByRole('img', { name: '3D model plate.stl' })
+    await expect(model).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('design.png') })
+    const canvas = model.locator('canvas')
+    const original = await canvas.elementHandle()
+    const preview = (await canvas.boundingBox())!
+    const chat = (await page.getByTestId('messages').boundingBox())!
+    if (size.width > size.height) expect(preview.x + preview.width).toBeLessThanOrEqual(chat.x)
+    else expect(preview.y + preview.height).toBeLessThanOrEqual(chat.y)
+    expect(await onScreen(model)).toMatchObject(onScreenNow)
+    await expect(page.getByText('Model made · no print file yet', { exact: true }).filter({ visible: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Reset view' })).toHaveCount(0)
+    const view = viewModel(page)
+    const check = async (button: Locator) => {
+      expect(await onScreen(button)).toMatchObject(onScreenNow)
+      const box = (await button.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+      if (size === duo.openOnSide) expect(box.x < size.width / 2 && box.x + box.width > size.width / 2).toBe(false)
+    }
+    await check(view)
+    await tapInPlace(page, view)
+    const dialog = page.getByRole('dialog')
+    const close = closeModel(page)
+    await expect(close).toBeFocused()
+    await check(close)
+    await check(dialog.getByRole('button', { name: 'plate.stl', pressed: true }))
+    const reset = dialog.getByRole('button', { name: 'Reset view' })
+    await check(reset)
+    await expect.poll(() => canvas.boundingBox()).toEqual({ x: 0, y: 0, width: size.width, height: size.height })
+    expect(await outOfReach(page, size)).toEqual([])
+    await tapInPlace(page, reset)
+    await page.keyboard.press('Escape')
+    await expect(view).toBeFocused()
+    await expect.poll(() => canvas.boundingBox()).toEqual(preview)
+    expect(await canvas.evaluate((node, first) => node === first, original)).toBe(true)
+    expect(await downloads(page)).toHaveLength(1)
+  })
+}
+
+for (const size of [phone, sizes[3]]) {
+  test(`${size.name}: a large model waits for consent even in full screen`, async ({ page }) => {
+    const large = { ...plate, size: plate.size + 1 }
+    const limit = { ...plate, rel: 'base.stl', size: 64 * 1024 * 1024 }
+    await open(page, size, { files: [large, limit, ...files], draft: noPhoto })
+    await openChat(page)
+    const load = page.getByRole('button', { name: 'Load the model' })
+    await expect(load).toBeVisible()
+    const panel = page.locator('.mobile-model-pane')
+    await expect(panel).toContainText('plate.stl')
+    await expect(panel).toContainText('10.1 MB')
+    expect(await downloads(page)).toEqual([])
+    await tapInPlace(page, viewModel(page))
+    await expect(closeModel(page)).toBeFocused()
+    expect(await downloads(page)).toEqual([])
+    await tapInPlace(page, load)
+    await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+    await expect(closeModel(page), 'the button is gone, so Close takes the focus').toBeFocused()
+    await tapInPlace(page, closeModel(page))
+    await expect(load).toHaveCount(0)
+    await tapInPlace(page, viewModel(page))
+    await tapInPlace(page, page.getByRole('button', { name: 'base.stl' }))
+    await expect(load).toBeVisible()
+    await expect(panel).toContainText('64 MB')
+    expect(await downloads(page)).toHaveLength(1)
+    await tapInPlace(page, load)
+    await expect(page.getByRole('img', { name: '3D model base.stl' })).toBeVisible()
+    expect(await downloads(page)).toHaveLength(2)
+  })
+}
+
+test('the design keeps its standing alongside the offline draft status, with a small empty panel', async ({ page }) => {
+  const chat = { ...made[4], title: 'Wall bracket '.repeat(12).trim() }
+  await open(page, phone, { chats: [chat] })
+  await openRow(page, chat.title)
+  const title = page.getByRole('heading', { name: chat.title })
+  await expect(title).toHaveCSS('text-overflow', 'ellipsis')
+  await expect(title).toHaveCSS('white-space', 'nowrap')
+  const design = page.locator('.mobile-chat')
+  await expect(design.getByText('Working', { exact: true })).toBeVisible()
+  await expect(design.getByText('Connected', { exact: true })).toHaveCount(0)
+  await expect(design.getByText('No model in this chat yet.')).toBeVisible()
+  expect((await design.locator('.mobile-model-pane').boundingBox())!.height).toBeLessThan(120)
+  await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
+  await expect(design.getByText('Computer not reachable. Draft saved on this iPhone')).toBeVisible()
+  expect(await onScreen(design.getByText('Was working when last seen'))).toMatchObject(onScreenNow)
+  expect(await onScreen(page.getByRole('button', { name: 'Send' }))).toMatchObject(onScreenNow)
+})
+
+test('the preview retries a failed model without leaving the transcript', async ({ page }) => {
+  await open(page, phone, { files: [plate], modelFailsOnce: true })
+  await openChat(page)
+  await expect(page.getByText('Could not show this model. The file changed.')).toBeVisible()
+  const retry = page.getByRole('button', { name: 'Try again' })
+  expect(await onScreen(retry)).toMatchObject(onScreenNow)
+  await tapInPlace(page, retry)
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+  expect(await onScreen(page.getByTestId('messages').locator('.msg-agent').last())).toMatchObject(onScreenNow)
+})
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: in full screen, a failed file read leaves room for what the model's place says`, async ({ page }) => {
+    const cases: [Partial<Setup>, string, string][] = [
+      [{ files: [plate], modelFailsOnce: true }, 'Could not show this model. The file changed.', 'Try again'],
+      [{ files: [{ ...plate, size: plate.size + 1 }] }, 'plate.stl · 10.1 MB', 'Load the model'],
+      [{ files: [{ ...plate, size: 100 * 1024 * 1024 }] }, 'plate.stl is too large to show on this device', 'Try again'],
+    ]
+    for (const [more, words, action] of cases) {
+      await page.goto('about:blank')
+      await open(page, size, { ...more, draft: noPhoto })
+      await openChat(page)
+      await tapInPlace(page, viewModel(page))
+      const viewer = page.locator('.mobile-viewer')
+      await expect(viewer.getByText(words)).toBeVisible()
+      // The computer's next answer makes the app read the files again, and that read fails.
+      await page.evaluate((project) => {
+        const fake = window as unknown as { m3dFailFiles(): void; m3dReply(project: string, text: string): void }
+        fake.m3dFailFiles()
+        fake.m3dReply(project, 'The bracket is thicker.')
+      }, chats[0].id)
+      const failed = page.getByText('The model files did not load.')
+      await expect(failed).toBeVisible()
+      for (const target of [failed.getByRole('button', { name: 'Try again' }), viewer.getByText(words), viewer.getByRole('button', { name: action })]) {
+        expect(await onScreen(target), words).toMatchObject(onScreenNow)
+      }
+      const cut = await viewer.locator('.mobile-model-note, .preview-note').evaluate((el) => el.scrollHeight - el.clientHeight)
+      expect(cut, `${words} fits with no scroll`).toBe(0)
+      expect(await outOfReach(page, size), words).toEqual([])
+    }
+  })
+}
+
+for (const [what, list] of [['a design with a model', made], ['a design with only a photo or a stale status', chats]] as const) {
+  test(`${what} never says it has no model while its files are not known`, async ({ page }) => {
+    await open(page, phone, { chats: list, filesWait: true })
+    await openChat(page)
+    await expect(page.getByText('Loading the model files', { exact: true })).toBeVisible()
+    await expect(page.getByText('No model in this chat yet.')).toHaveCount(0)
+    await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
+    await expect(page.getByText('Model files show when your computer is back.')).toBeVisible()
+  })
+}

@@ -30,11 +30,6 @@ export const FilterIcon = () => <Icon><path d="M2 5h16M5 10h10M8 15h4" /></Icon>
 export const ListIcon = () => <Icon><path d="M2 5h.1M2 10h.1M2 15h.1M6 5h12M6 10h12M6 15h12" /></Icon>
 export const CheckIcon = () => <Icon><path d="M3.5 10l4 4 9-9" /></Icon>
 
-export const ChatIcon = () => (
-  <Icon>
-    <path d="M3 4.5h14v9.5H9l-4 3v-3H3z" />
-  </Icon>
-)
 export const ModelIcon = () => (
   <Icon>
     <path d="M10 2.5l6.5 3.7v7.6L10 17.5l-6.5-3.7V6.2zM3.5 6.2L10 10l6.5-3.8M10 10v7.5" />

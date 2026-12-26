@@ -85,6 +85,11 @@ final class DraftAndReconnectUITests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 30), "the chat shows its composer")
     }
 
+    private func waitForConnection() {
+        let unavailable = web.staticTexts.matching(NSPredicate(format: "label == 'Connecting' OR label BEGINSWITH 'Computer not reachable'"))
+        waitUntil("the connection warning clears") { unavailable.count == 0 }
+    }
+
     private func pickNewestPhoto() {
         text("Add a photo").tap()
         app.buttons["Photo Library"].tap()
@@ -99,7 +104,7 @@ final class DraftAndReconnectUITests: XCTestCase {
     func test1ADraftWrittenWhileAwaySurvivesARelaunch() throws {
         link("up")
         openChat()
-        XCTAssertTrue(text("Connected").waitForExistence(timeout: 30), "the link comes up first")
+        waitForConnection()
         link("down")
         let away = text("Computer not reachable")
         XCTAssertTrue(away.waitForExistence(timeout: 30), "the line says the computer is out of reach")
@@ -132,7 +137,7 @@ final class DraftAndReconnectUITests: XCTestCase {
         XCTAssertEqual(message.value as? String, draft)
         link("clear-log")
         link("up")
-        XCTAssertTrue(text("Connected").waitForExistence(timeout: 30), "the line turns to Connected")
+        waitForConnection()
         waitUntil("Send turns on") { send.isEnabled }
         // Long enough for a send that should not happen to show in the log.
         sleep(4)
@@ -156,7 +161,7 @@ final class DraftAndReconnectUITests: XCTestCase {
     func test3ASendWhoseAnswerIsLostMakesOneJob() throws {
         link("up")
         openChat()
-        XCTAssertTrue(text("Connected").waitForExistence(timeout: 30))
+        waitForConnection()
         let second = "Now round the edges"
         message.tap()
         message.typeText(second)
@@ -171,7 +176,7 @@ final class DraftAndReconnectUITests: XCTestCase {
         shot("30 send went out, answer lost, not confirmed")
 
         link("up")
-        XCTAssertTrue(text("Connected").waitForExistence(timeout: 30))
+        waitForConnection()
         waitUntil("the computer's answer shows") { count("answered by faux-a") == answers + 1 }
         waitUntil("the composer empties") { (message.value as? String ?? "") == "" }
         // Past a second answer that should not come.

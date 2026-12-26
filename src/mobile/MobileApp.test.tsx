@@ -72,26 +72,10 @@ const computerAnswers = (answer: () => Response, routes: Record<string, () => Re
   })
 computerAnswers(chats)
 
-/** jsdom has no media queries. A screen is a tablet, which shows the model beside the chat, unless a test says phone. */
-const screenSize = {
-  tablet: true,
-  heard: new Set<() => void>(),
-  resize(tablet: boolean) {
-    this.tablet = tablet
-    for (const changed of this.heard) changed()
-  },
-}
-vi.stubGlobal('matchMedia', () => ({
-  matches: screenSize.tablet,
-  addEventListener: (_: string, changed: () => void) => screenSize.heard.add(changed),
-  removeEventListener: (_: string, changed: () => void) => screenSize.heard.delete(changed),
-}))
-
 afterEach(async () => {
   localStorage.clear()
   vi.useRealTimers()
   computerAnswers(chats)
-  screenSize.tablet = true
   Object.values(scanner).forEach((mock) => mock.mockReset())
   cleanup()
   // A chat screen writes its draft as it closes, a tick later, so that write lands before the next test.
@@ -231,11 +215,11 @@ describe('MobileApp', () => {
 
     broken = false
     fireEvent.click(within(note).getByRole('button', { name: 'Try again' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     expect(await screen.findByRole('button', { name: 'clip.stl' })).toBeTruthy()
   })
 
-  it('downloads no model on a phone until the Model tab opens, and keeps the viewer after a switch back to Chat', async () => {
-    screenSize.tablet = false
+  it('keeps one viewer through a full screen visit', async () => {
     answerWithDrafts({ paired_computer: computer })
     computerAnswers(chats, {
       '/api/v1/chats/desk-clip': () => Response.json(deskClip),
@@ -245,30 +229,11 @@ describe('MobileApp', () => {
     const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
     await linkIs({ kind: 'connected' })
     fireEvent.click(opens)
-    expect(await screen.findByText('Make a clip that holds a cable on the edge of my desk.')).toBeTruthy()
-    await screen.findByRole('button', { name: 'clip.stl' })
-    expect(screen.queryByTestId('model-view')).toBeNull()
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }))
-    expect(await screen.findByTestId('model-view')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
-    expect(screen.getByTestId('model-view')).toBeTruthy()
-  })
-
-  it('keeps the viewer a tablet showed when the screen shrinks to a phone’s, before Model was ever tapped', async () => {
-    answerWithDrafts({ paired_computer: computer })
-    computerAnswers(chats, {
-      '/api/v1/chats/desk-clip': () => Response.json(deskClip),
-      '/api/v1/chats/desk-clip/files': () => Response.json([{ rel: 'clip.stl', size: 1000, modifiedMs: 1 }]),
-    })
-    render(<MobileApp />)
-    const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
-    await linkIs({ kind: 'connected' })
-    fireEvent.click(opens)
-    expect(await screen.findByTestId('model-view')).toBeTruthy()
-
-    act(() => screenSize.resize(false))
-    expect(screen.getByTestId('model-view')).toBeTruthy()
+    const preview = await screen.findByTestId('model-view')
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
+    expect(screen.getByTestId('model-view')).toBe(preview)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByTestId('model-view')).toBe(preview)
   })
 
   it('keeps the model on screen when a reread of the files fails, with the error above it', async () => {
@@ -315,6 +280,7 @@ describe('MobileApp', () => {
     await linkIs({ kind: 'connected' })
     fireEvent.click(opens)
 
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     expect(await screen.findByRole('button', { name: 'clip.stl', pressed: true })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'huge.stl' }))
 
@@ -348,6 +314,7 @@ describe('MobileApp', () => {
     await linkIs({ kind: 'connected' })
     fireEvent.click(opens)
 
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     expect(await screen.findByRole('button', { name: 'clip.stl', pressed: true })).toBeTruthy()
     // The person’s own file stays in the list to pick.
     expect(screen.getByRole('button', { name: 'refs/draft-5/theirs.stl', pressed: false })).toBeTruthy()
@@ -423,6 +390,7 @@ describe('MobileApp', () => {
     fireEvent.click(opens)
     expect(await screen.findByTestId('model-view')).toBeTruthy()
     expect(stops()).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'huge.stl' }))
     await screen.findByText('huge.stl is too large to show on this device (over 64 MB).')
@@ -430,6 +398,7 @@ describe('MobileApp', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'clip.stl' }))
     expect(await screen.findByTestId('model-view')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     expect(await screen.findByRole('button', { name: 'Desk cable clip' })).toBeTruthy()
     expect(stops()).toBe(2)
@@ -451,6 +420,7 @@ describe('MobileApp', () => {
     fireEvent.click(opens)
     expect(await screen.findByTestId('model-view')).toBeTruthy()
 
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     fireEvent.click(screen.getByRole('button', { name: 'clip-v2.stl' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'clip-v2.stl' }).getAttribute('aria-pressed')).toBe('true'))
     expect(invoke.mock.calls.filter(([command]) => command === 'stop_model_reads')).toEqual([])
@@ -808,7 +778,6 @@ describe('MobileApp', () => {
   })
 
   it('opens a design found in the Library’s search on its chat, and a tile on its model, and Back returns to the Library', async () => {
-    screenSize.tablet = false
     answerWithDrafts({ paired_computer: computer })
     const cup = listedChat('cup', 'Pen cup')
     cup.status.parts = 1
@@ -820,11 +789,12 @@ describe('MobileApp', () => {
     const library = () => within(screen.getByRole('region', { name: 'Library' }))
     fireEvent.click(library().getByRole('button', { name: 'Search designs' }))
     fireEvent.click(library().getByRole('button', { name: 'Wall hook' }))
-    expect((await screen.findByRole('tab', { name: 'Chat' })).getAttribute('aria-selected')).toBe('true')
+    await screen.findByRole('heading', { name: 'Wall hook' })
+    expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Library' }))
     fireEvent.click(library().getByRole('button', { name: 'Back' }))
     fireEvent.click(library().getByRole('button', { name: 'Pen cup' }))
-    expect((await screen.findByRole('tab', { name: 'Model' })).getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByRole('dialog', { name: 'Pen cup' })).toBeTruthy()
   })
 
   it('says in the Library too that a Forget failed, once', async () => {
@@ -1534,7 +1504,7 @@ describe('a draft and the link to the computer', () => {
     expect(sendButton().disabled).toBe(true)
 
     await linkIs({ kind: 'connected' })
-    expect(await screen.findByText('Connected')).toBeTruthy()
+    expect(screen.queryByText(/Computer not reachable|Connecting|^Connected$/)).toBeNull()
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     expect(writes()).toEqual([])
 
@@ -1911,7 +1881,7 @@ describe('a draft and the link to the computer', () => {
     expect(await screen.findByText(/The Keychain refused the pairing/)).toBeTruthy()
     backFromSettings()
     await reopen()
-    expect(screen.getByText('Connected')).toBeTruthy()
+    expect(screen.queryByText(/Computer not reachable|Connecting|^Connected$/)).toBeNull()
     await waitFor(() => expect(sendButton().disabled).toBe(false))
   })
 
@@ -1986,6 +1956,7 @@ describe('a draft and the link to the computer', () => {
 
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 6 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -2087,6 +2058,7 @@ describe('a draft and the link to the computer', () => {
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     const answer = { id: 2, kind: 'assistant', text: 'Here is the clip.', calls: [], model: { provider: 'faux', modelId: 'faux-a' } }
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 6 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
     // The held read answers with the chat as it was before the turn ended.
@@ -2105,6 +2077,7 @@ describe('a draft and the link to the computer', () => {
     ]
     await openChat()
     await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     fireEvent.click(await screen.findByRole('button', { name: 'base.stl' }))
     await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=1`))
 

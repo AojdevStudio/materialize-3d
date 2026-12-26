@@ -33,29 +33,12 @@ const chat: MobileChat = { id: 'bracket', title: 'Shelf bracket', createdMs: 0, 
 vi.stubGlobal('fetch', async (url: string) => {
   const path = url.replace('m3dremote://localhost', '')
   if (path === '/api/v1/chats/bracket') return Response.json(saved)
-  if (path === '/api/v1/chats/bracket/files') return Response.json([])
+  if (path === '/api/v1/chats/bracket/files') return Response.json([{ rel: 'bracket.stl', size: 12000000, modifiedMs: 1 }])
   if (path === '/api/v1/models') return Response.json([{ ...ASTRA, name: 'Astra', description: '' }, { ...SOL, name: 'GPT 6.1 Sol', description: '' }])
   return new Response('Not found', { status: 404 })
 })
 
 afterEach(cleanup)
-// jsdom has no media queries. These tests run on a tablet, which shows the model beside the chat, unless one says phone.
-const screenSize = {
-  tablet: true,
-  heard: new Set<() => void>(),
-  resize(tablet: boolean) {
-    this.tablet = tablet
-    for (const changed of this.heard) changed()
-  },
-}
-vi.stubGlobal('matchMedia', () => ({
-  matches: screenSize.tablet,
-  addEventListener: (_: string, changed: () => void) => screenSize.heard.add(changed),
-  removeEventListener: (_: string, changed: () => void) => screenSize.heard.delete(changed),
-}))
-afterEach(() => {
-  screenSize.tablet = true
-})
 
 describe('ChatScreen', () => {
   it('uses the Mac’s names for unknown versions, including past replies and handoffs outside the picker', async () => {
@@ -91,6 +74,7 @@ describe('ChatScreen', () => {
       </SessionContext.Provider>,
     )
     await screen.findAllByTestId('handoff')
+    expect(screen.getAllByTestId('handoff')).toHaveLength(2)
     const pairs = [...container.querySelectorAll('.mobile-chat-pane .handoff-who')].map((line) => line.textContent)
     expect(pairs).toEqual(['LeadAstraaskedhelperGPT 6.1 Sol', 'LeadGPT 6.1 SolaskedhelperAstra'])
 
@@ -127,12 +111,11 @@ describe('ChatScreen', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false))
   })
 
-  it('brings a reply that came on the Model tab into view on the way back, and keeps the place when nothing came', async () => {
+  it('brings a reply that came behind the model into view on the way back, and keeps the place when nothing came', async () => {
     const scrolled: Element[] = []
     const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
       scrolled.push(this)
     })
-    screenSize.tablet = false
     const heard: ((change: ChatView) => void)[] = []
     const sender = new Sender('bracket', 'connected', () => {})
     const live: Session = { link: 'connected', sends: 0, reconnects: 0, listen: (hear) => (heard.push(hear), () => {}), sender: () => sender }
@@ -144,49 +127,46 @@ describe('ChatScreen', () => {
     await screen.findAllByTestId('handoff')
     const end = () => screen.getByTestId('messages').lastElementChild
 
-    // Nothing new comes while the Model tab shows, only a reread of the same chat, as after a reconnect: the way back
+    // Nothing new comes while the model fills the screen, only a reread of the same chat, as after a reconnect: the way back
     // leaves the transcript where the reader left it.
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
     act(() => heard.forEach((hear) => hear({ ...saved, seq: 5 })))
     scrolled.length = 0
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(scrolled).not.toContain(end())
 
-    // A handoff ends while the Model tab shows, which adds no line: the way back still brings its result into view.
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }))
+    // A handoff ends while the model fills the screen, which adds no line: the way back still brings its result into view.
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
     const ended = saved.entries.map((entry) => (entry.kind === 'tool' && entry.id === 12 ? { ...entry, text: 'It fits, with 0.2 mm to spare.' } : entry))
     act(() => heard.forEach((hear) => hear({ ...saved, entries: ended, seq: 5.5 })))
     scrolled.length = 0
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(scrolled).toContain(end())
 
-    // A reply comes while the Model tab shows: the way back brings it into view.
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }))
+    // A reply comes while the model fills the screen: the way back brings it into view.
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
     const reply = { id: 20, kind: 'assistant' as const, text: 'Here it is.', calls: [], model: SOL }
     act(() => heard.forEach((hear) => hear({ ...saved, entries: [...saved.entries, reply], seq: 6 })))
     scrolled.length = 0
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(scrolled).toContain(end())
 
     // A reply comes in the very render that hides the chat: the way back still brings it into view.
     const same = { id: 22, kind: 'assistant' as const, text: 'One more thing.', calls: [], model: SOL }
     act(() => {
-      fireEvent.click(screen.getByRole('tab', { name: 'Model' }))
+      fireEvent.click(screen.getByRole('button', { name: 'View model' }))
       heard.forEach((hear) => hear({ ...saved, entries: [...saved.entries, reply, same], seq: 6.5 }))
     })
     scrolled.length = 0
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(scrolled).toContain(end())
 
-    // On the Model tab the screen widens to a split view, so the chat shows, and a reply comes while it shows. The
-    // chat follows it itself. Narrowed and back on Chat, the reader missed nothing and keeps their place.
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }))
-    act(() => screenSize.resize(true))
+    // A reply already seen in the chat does not move the reader after another look at the model.
     const later = { id: 21, kind: 'assistant' as const, text: 'And the lid.', calls: [], model: SOL }
     act(() => heard.forEach((hear) => hear({ ...saved, entries: [...saved.entries, reply, same, later], seq: 7 })))
-    act(() => screenSize.resize(false))
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
     scrolled.length = 0
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(scrolled).not.toContain(end())
     spy.mockRestore()
   }, 20_000)
