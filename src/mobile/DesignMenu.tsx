@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import type { MobileChat, ModelChoice, ModelOption, Retired, Role } from '../../sidecar/src/protocol'
 import { sameModel } from '../studio/agents'
 import { useModelName } from '../studio/ModelName'
@@ -19,6 +19,7 @@ function maker({ provider, modelId }: ModelChoice) {
 }
 
 type Props = {
+  children?: ReactNode
   start: MenuPage
   chat: MobileChat
   retired?: Retired
@@ -31,7 +32,7 @@ type Props = {
   close: () => void
 }
 
-export default function DesignMenu({ start, chat, retired, models, error, loading, online, retry, onPick, close }: Props) {
+export default function DesignMenu({ children, start, chat, retired, models, error, loading, online, retry, onPick, close }: Props) {
   const name = useModelName()
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLElement>(null)
@@ -96,9 +97,12 @@ export default function DesignMenu({ start, chat, retired, models, error, loadin
         <h2 id="design-menu-heading">{title}</h2>
       </header>
       {page === 'menu' ? (
-        <button type="button" className="ai-row" aria-label="Who does the work" aria-describedby="menu-lead" onClick={() => setPage('roles')}>
-          <SettingsIcon /><span><strong>Who does the work</strong><small id="menu-lead">The AI for this design</small></span><NextIcon />
-        </button>
+        <section aria-label={title}>
+          {children}
+          <button type="button" className="ai-row" aria-label="Who does the work" aria-describedby="menu-lead" onClick={() => setPage('roles')}>
+            <SettingsIcon /><span><strong>Who does the work</strong><small id="menu-lead">The AI for this design</small></span><NextIcon />
+          </button>
+        </section>
       ) : (
         <>
           <section ref={body} aria-label={title}>

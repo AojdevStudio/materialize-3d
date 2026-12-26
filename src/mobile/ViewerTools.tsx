@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { angles, type Inspection } from '../studio/modelInspection'
 import { RefreshIcon } from './icons'
 import './ViewerTools.css'
@@ -12,11 +13,12 @@ function ZoomIcon({ plus = false }: { plus?: boolean }) {
   )
 }
 
-export default function ViewerTools({ view, title, ask }: { view: Inspection; title: string; ask: () => void }) {
+export default function ViewerTools({ view, title, ask, banner }: { view: Inspection; title: string; ask: () => void; banner?: ReactNode }) {
   return (
     <>
       <header className="viewer-title">
         <h2>{title}</h2>
+        {banner}
         {view.line && <p aria-live="polite">{view.line}</p>}
       </header>
       <section className="viewer-tools" aria-label="Model tools">

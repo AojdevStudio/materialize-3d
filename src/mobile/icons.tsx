@@ -76,3 +76,7 @@ export const standingIcons = {
   empty: <Icon><circle cx="10" cy="10" r="7.5" strokeDasharray="3 3" /></Icon>,
   unknown: <Icon><circle cx="10" cy="10" r="8" /><path d="M7.5 8a2.5 2.5 0 1 1 4 2l-1.5 1.5M10 14h.01" /></Icon>,
 }
+
+export const FilesIcon = () => <Icon><path d="M7 2h7l3 3v10H7zM3 6v12h10" /></Icon>
+export const ShareIcon = () => <Icon><path d="M6 9H3v9h14V9h-3M10 12V2m-4 4 4-4 4 4" /></Icon>
+export const PrintIcon = () => <Icon><path d="m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" /></Icon>

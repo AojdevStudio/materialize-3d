@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Box3, BoxGeometry, GridHelper, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, type Camera, type Color, type Scene } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -123,6 +125,27 @@ describe('ModelView', () => {
     unmount()
     expect(freed).toHaveBeenCalledTimes(2)
     expect(disposed).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads a model opened while the file list was read, also when the list lands at that very moment', async () => {
+    const block = new STLExporter().parse(new Mesh(new BoxGeometry()))
+    const asked = vi.fn(() => Promise.resolve(new Response(block)))
+    vi.stubGlobal('fetch', asked)
+    let show: (away: string | undefined | null) => void = () => {}
+    function Host() {
+      const [away, setAway] = useState<string | undefined | null>(null)
+      show = setAway
+      return away === null ? null : <ModelView url="block.stl" ext="stl" retry mobile={{ full: false, tools: () => null, away }} />
+    }
+    render(<Host />)
+    // Both land in one task, so nothing that waits for a later one has run in between.
+    await act(async () => {
+      flushSync(() => show('Loading the model files'))
+      flushSync(() => show(undefined))
+    })
+    expect(await screen.findByRole('img', { name: '3D model block.stl' })).toBeTruthy()
+    expect(screen.queryByText(/Could not show this model/)).toBeNull()
+    expect(asked).toHaveBeenCalledTimes(1)
   })
 
   it('keeps every corner of a solid block inside the small preview', async () => {

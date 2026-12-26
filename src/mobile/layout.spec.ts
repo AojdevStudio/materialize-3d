@@ -147,6 +147,8 @@ function fakeDevice(setup: Setup) {
   const entries = [...setup.entries]
   let seq = 1
   const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, handoffs: [], seq })
+  /** The link is cut: the window has heard so, and each read of the computer fails. */
+  let cut = false
   const answers: [RegExp, (path: string) => unknown][] = [
     [/^\/api\/v1\/chats$/, () => setup.chats],
     [/^\/api\/v1\/models$/, () => setup.models],
@@ -159,8 +161,15 @@ function fakeDevice(setup: Setup) {
         setup.holdList = false
         resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
       },
-      m3dReplaceFile: () => { setup.files![0].modifiedMs += 1 },
-      m3dFailFiles: () => (setup.filesFail = true),
+      m3dReplaceFile: (grow = 0) => {
+        setup.files![0].modifiedMs += 1
+        setup.files![0].size += grow
+      },
+      m3dFailFiles: (fail = true) => (setup.filesFail = fail),
+      m3dCut: (away: boolean) => {
+        cut = away
+        tell(away ? { kind: 'offline', detail: 'The computer did not answer.' } : { kind: 'connected' })
+      },
       m3dOffline: () => tell({ kind: 'offline', detail: 'Disconnected' }),
     })
   })
@@ -170,6 +179,7 @@ function fakeDevice(setup: Setup) {
     calls.push(url)
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
+    if (cut) throw new TypeError('The computer did not answer.')
     if (setup.holdList && path === '/api/v1/chats') return held
     if (setup.sending && path.endsWith('/draft')) return held
     if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
@@ -329,6 +339,8 @@ const noPhoto = { ...draft, pictures: [] }
 const downloads = (page: Page) => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls.filter((url) => url.includes('/files/')))
 const viewModel = (page: Page) => page.getByRole('button', { name: 'View model' })
 const closeModel = (page: Page) => page.getByRole('button', { name: 'Close', exact: true })
+/** The arrow of the sheet that says a model cannot be shown, which returns to the chat. */
+const problemBack = (page: Page) => page.getByRole('dialog', { name: 'Model preview' }).getByRole('button', { name: 'Back', exact: true })
 
 for (const size of sizes) {
   test.describe(`${size.name} ${size.width}x${size.height}`, () => {
@@ -499,15 +511,14 @@ for (const size of Object.values(duo)) {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     expect(await downloads(page)).toEqual([])
     await tapInPlace(page, viewModel(page))
-    const tooLarge = page.getByText('is too large to show on this device')
+    const tooLarge = page.getByRole('heading', { name: 'This model is over 64 MB' })
     await expect(tooLarge).toBeVisible()
     expect(await outOfReach(page, size), 'the model').toEqual([])
     if (size === duo.openOnSide) {
-      const retry = (await page.getByRole('button', { name: 'Try again' }).boundingBox())!
+      const retry = (await page.getByRole('button', { name: 'Choose another file' }).boundingBox())!
       expect(retry.x + retry.width).toBeLessThan(size.width / 2)
     }
-    const row = (await page.locator('.mobile-file').boundingBox())!
-    expect((await tooLarge.boundingBox())!.y, 'the line under the row of files').toBeGreaterThanOrEqual(row.y + row.height)
+    expect(await onScreen(tooLarge)).toMatchObject(onScreenNow)
     await shot('4-model')
   })
 
@@ -529,10 +540,9 @@ for (const size of Object.values(duo)) {
       if (more.filesFail) expect(await onScreen(page.getByRole('button', { name: 'Try again' }))).toMatchObject(onScreenNow)
       if (words !== null) continue
       await tapInPlace(page, viewModel(page))
-      await expect(closeModel(page)).toBeFocused()
+      await expect(page.getByRole('dialog', { name: 'Model preview' }).getByRole('heading', { name: 'Model preview' })).toBeFocused()
       expect(await outOfReach(page, size)).toEqual([])
-      const row = (await page.locator('.mobile-file').boundingBox())!
-      expect((await said.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.height)
+      expect(await onScreen(page.getByRole('heading', { name: 'Can’t open the model' }))).toMatchObject(onScreenNow)
     }
   })
 
@@ -815,10 +825,10 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await swipeToTouch(page, page.getByRole('region', { name: 'Library' }), first)
     expect(await onScreen(first)).toMatchObject(onScreenNow)
     await tapInPlace(page, first)
-    await expect(closeModel(page)).toBeFocused()
-    await expect(page.getByText('is too large to show on this device')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'This model is over 64 MB' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Model preview' }).getByRole('heading', { name: 'Model preview' })).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeHidden()
-    await tapInPlace(page, closeModel(page))
+    await tapInPlace(page, problemBack(page))
     await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeVisible()
     await expect(viewModel(page)).toBeFocused()
@@ -1018,7 +1028,8 @@ test('Escape closes the filter wherever the focus is, and nothing behind it take
   await tapInPlace(page, filter)
   const sheet = page.getByRole('dialog', { name: 'Filter designs' })
   await expect(sheet).toBeVisible()
-  await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused()
+  // Safari rings a focused button also after a tap, so the title has the focus.
+  await expect(sheet.getByRole('heading', { name: 'Filter designs' })).toBeFocused()
   const behind = () => page.evaluate(() => document.activeElement !== document.body && !document.activeElement!.closest('.design-filter'))
   for (let i = 0; i < 12; i += 1) {
     await page.keyboard.press('Tab')
@@ -1448,7 +1459,13 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await expect(dialog.getByText('40 wide × 25 deep × 0.0 high, in mm')).toBeVisible()
     await expect(dialog.getByText('Drag to turn. Pinch to zoom. Each square is 5 mm.')).toBeVisible()
     await expect(dialog.getByRole('group', { name: 'Parts' })).toHaveCount(0)
-    await expect(dialog.getByRole('button', { name: 'Share' })).toHaveCount(0)
+    await check(dialog.getByRole('button', { name: 'Share the model' }))
+    const sizeLine = dialog.getByText('40 wide × 25 deep × 0.0 high, in mm')
+    expect(await sizeLine.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return [...range.getClientRects()].every((box) => document.elementFromPoint(box.right - 1, box.top + box.height / 2) === el)
+    }), 'the end of each line is clear of the share button').toBe(true)
     const reset = dialog.getByRole('button', { name: 'Reset view' })
     await check(reset)
     const frame = (await model.boundingBox())!
@@ -1554,6 +1571,18 @@ for (const size of [...sizes, cutoutOnSide]) {
       }, chats[0].id)
       const failed = page.getByText('The model files did not load.')
       await expect(failed).toBeVisible()
+      if (action === 'Try again') {
+        const sheet = page.getByRole('dialog', { name: 'Model preview' })
+        const recover = sheet.getByRole('button', { name: more.modelFailsOnce ? 'Reload files' : 'Choose another file' })
+        await swipeToTouch(page, sheet.getByRole('region'), recover)
+        await tapInPlace(page, recover)
+        const list = page.getByRole('dialog', { name: 'Files' })
+        await expect(list.getByRole('alert')).toContainText('The model files did not load.')
+        const reload = list.getByRole('button', { name: 'Reload files' })
+        await swipeToTouch(page, list.getByRole('region'), reload)
+        expect(await onScreen(reload)).toMatchObject(onScreenNow)
+        continue
+      }
       for (const target of [failed.getByRole('button', { name: 'Try again' }), viewer.getByText(words), viewer.getByRole('button', { name: action })]) {
         expect(await onScreen(target), words).toMatchObject(onScreenNow)
       }
@@ -1616,7 +1645,7 @@ for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
       for (const { x, width } of [box, heading]) expect(x + width, 'clear of the hinge').toBeLessThanOrEqual(size.width / 2)
       expect(box.x, 'clear of the edge').toBeGreaterThan(0)
     }
-    await expect(back).toBeFocused()
+    await expect(dialog.getByRole('heading', { name: 'Steps so far' })).toBeFocused()
     await check(back)
     await check(leave)
     if (size === sizes[0]) await expect(dialog).toHaveCSS('background-color', 'rgb(0, 0, 0)')
@@ -1635,7 +1664,7 @@ for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
     await expect(openSteps).toBeFocused()
     expect(await onScreen(openSteps)).toEqual(place)
     await tapInPlace(page, openSteps)
-    await expect(back).toBeFocused()
+    await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused()
     await tapInPlace(page, leave)
     await expect(openSteps).toBeFocused()
     expect(await downloads(page)).toHaveLength(1)
@@ -1806,5 +1835,487 @@ for (const size of [...sizes, cutoutOnSide]) {
     await expect.poll(() => onScreen(messages.getByText('Round the edge'))).toMatchObject(onScreenNow)
     await expect(page.getByRole('textbox')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('delivery.png') })
+  })
+}
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: design files, share and both file errors stay in reach`, async ({ page }) => {
+    const big = { ...files[0], rel: 'old/plate.stl' }
+    const chat = { ...chats[0], status: { ...chats[0].status, printFiles: 1, parts: 2 } }
+    await open(page, size, { chats: [chat], files: [{ ...plate, rel: 'new/plate.stl' }, big, assembly], draft: noPhoto })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const tap = async (name: string, sheet?: string) => {
+      const target = sheet ? page.getByRole('dialog', { name: sheet }).getByRole('button', { name, exact: true }) : button(name)
+      await expect(target).toBeVisible()
+      if (sheet) await swipeToTouch(page, page.getByRole('dialog', { name: sheet }).getByRole('region'), target)
+      expect(await onScreen(target), name).toMatchObject(onScreenNow)
+      const box = (await target.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+      if (name === 'Design menu' && size.clock) {
+        expect(box.y).toBeGreaterThanOrEqual(size.clock[3])
+      } else {
+        expect(box.x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+        expect(box.x + box.width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+      }
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+      if (size === duo.openOnSide) expect(box.x < size.width / 2 && box.x + box.width > size.width / 2).toBe(false)
+      await tapInPlace(page, target)
+    }
+    await tap('View files')
+    const list = page.getByRole('dialog', { name: 'Files' })
+    await expect(list.getByRole('heading', { name: 'Print file' })).toBeVisible()
+    await expect(list.getByRole('heading', { name: 'Models' })).toBeVisible()
+    await expect(list.getByText('Open the print file on your Mac to print.')).toBeVisible()
+    await expect(list.getByText(/10\.0 MB · /)).toHaveCount(2)
+    await expect(list.getByText(/Mark as printed|Earlier version|\d parts/)).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('files.png') })
+    await page.keyboard.press('Escape')
+    await expect(button('View files')).toBeFocused()
+    await tap('Design menu')
+    await expect(page.getByText('2 models and 1 print file')).toBeVisible()
+    await tap('View files', 'Chat 1')
+    await tap('new/plate.stl', 'Files')
+    await expect(closeModel(page)).toBeFocused()
+    await tap('Share the model')
+    const share = page.getByRole('dialog', { name: 'Share model' })
+    await expect(share.getByText('new/plate.stl')).toBeVisible()
+    await expect(share.getByText(/40 wide × 25 deep × 0.0 high, in mm · /)).toBeVisible()
+    await expect(share.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+    await page.screenshot({ path: test.info().outputPath('share.png') })
+    await tap('Choose another file', 'Share model')
+    await tap('old/plate.stl', 'Files')
+    await expect(page.getByRole('heading', { name: 'This model is over 64 MB' })).toBeVisible()
+    expect(await downloads(page)).toHaveLength(1)
+    await tap('Choose another file', 'Model preview')
+    await tap('parts.3mf', 'Files')
+    await expect(page.getByRole('heading', { name: 'Can’t open the model' })).toBeVisible()
+    await tap('Reload files', 'Model preview')
+    await expect(list).toBeVisible()
+    await tap('old/plate.stl', 'Files')
+    await tap('Return to chat', 'Model preview')
+    await expect(viewModel(page)).toBeFocused()
+  })
+}
+
+test('the demo lists and opens its file with the banner and no way to share', async ({ page }) => {
+  await fold(page, phone)
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await tapInPlace(page, page.getByRole('button', { name: 'Try a demo' }))
+  await openRow(page, 'Shelf bracket')
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  const menu = page.getByRole('dialog')
+  await expect(menu.getByText('View files')).toBeVisible()
+  await expect(menu.getByText(/Share the model|Mark as printed/)).toHaveCount(0)
+  await tapInPlace(page, menu.getByRole('button', { name: 'View files' }))
+  // Leave demo stands out from the banner's sentence, as on the main screens.
+  const colors = () => menu.locator('.mobile-demo').evaluate((banner) => [getComputedStyle(banner).color, getComputedStyle(banner.querySelector('button')!).color])
+  const [words, leave] = await colors()
+  expect(words).not.toBe(leave)
+  await tapInPlace(page, menu.getByRole('button', { name: 'bracket.stl' }))
+  await expect(menu.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
+  await expect(menu.getByRole('button', { name: /Share/ })).toHaveCount(0)
+  await expect(menu.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+  const [viewerWords, viewerLeave] = await colors()
+  expect(viewerWords).not.toBe(viewerLeave)
+})
+
+test('sharing hands the whole selected file to the system in the tap, including after cancel and failure', async ({ page }) => {
+  const bytes = [...partsFile('inch')]
+  await open(page, phone, { files: [{ ...assembly, rel: 'out/My parts.3mf', size: bytes.length }], parts: bytes })
+  const copies: { name: string; type: string; active: boolean; bytes: number[] }[] = []
+  await page.exposeFunction('received', (copy: typeof copies[number]) => copies.push(copy))
+  await page.evaluate(() => {
+    let attempts = 0
+    Object.assign(navigator, {
+      canShare: () => true,
+      share: async ({ files: [file] }: { files: File[] }) => {
+        const active = navigator.userActivation.isActive
+        const bytes = [...new Uint8Array(await file.arrayBuffer())]
+        await (window as unknown as { received(copy: unknown): Promise<void> }).received({ name: file.name, type: file.type, active, bytes })
+        if (++attempts === 1) throw new DOMException('Cancelled', 'AbortError')
+        if (attempts === 2) throw new Error('No space left.')
+      },
+    })
+  })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await tapInPlace(page, page.getByRole('button', { name: 'Wing' }))
+  const canvas = await page.locator('canvas').elementHandle()
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const share = page.getByRole('dialog', { name: 'Share model' })
+  await expect(share.getByText(/127 wide × 51 deep × 6.4 high/)).toBeVisible()
+  await expect(share.getByText('My parts.3mf')).toBeVisible()
+  const send = share.getByRole('button', { name: 'Share a copy' })
+  for (let i = 0; i < 3; i++) {
+    await expect(send).toBeEnabled()
+    await tapInPlace(page, send)
+    await expect.poll(() => copies.length).toBe(i + 1)
+    expect(copies[i]).toEqual({ name: 'My parts.3mf', type: 'model/3mf', active: true, bytes })
+    if (i === 1) await expect(share.getByRole('alert')).toContainText('No space left.')
+    else await expect(share.getByRole('alert')).toHaveCount(0)
+  }
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Share the model' })).toBeFocused()
+  expect(await canvas!.evaluate((node) => node.isConnected)).toBe(true)
+  expect(await downloads(page)).toHaveLength(1)
+})
+
+test('sharing waits for the viewer and refuses a replacement under the same name', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await page.evaluate(() => {
+    const read = window.fetch
+    const wait = new Promise<void>((resolve) => Object.assign(window, { finishModel: resolve }))
+    window.fetch = async (input, init) => {
+      if (String(input).includes('/files/')) await wait
+      return read(input, init)
+    }
+  })
+  await openChat(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const share = async () => {
+    await tapInPlace(page, button('Design menu'))
+    await expect(button('Share the model')).toBeVisible()
+    await tapInPlace(page, button('Share the model'))
+  }
+  await share()
+  await expect(page.getByText('Preparing your copy…')).toBeVisible()
+  await expect(button('Share a copy')).toHaveCount(0)
+  await page.evaluate(() => (window as unknown as { finishModel(): void }).finishModel())
+  await expect(button('Share a copy')).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => (window as unknown as { m3dReplaceFile(): void }).m3dReplaceFile())
+  await share()
+  await expect(button('Reload files')).toBeVisible()
+  await expect(button('Share a copy')).toHaveCount(0)
+  expect(await downloads(page)).toHaveLength(1)
+  await tapInPlace(page, button('Reload files'))
+  await tapInPlace(page, button('plate.stl'))
+  await tapInPlace(page, button('Share the model'))
+  await expect(button('Share a copy')).toBeEnabled()
+  await page.evaluate((project) => {
+    const fake = window as unknown as { m3dReplaceFile(): void; m3dReply(project: string, text: string): void }
+    fake.m3dReplaceFile()
+    fake.m3dReply(project, 'The model changed.')
+  }, chats[0].id)
+  await expect(button('Reload files')).toBeVisible()
+  await expect(button('Share a copy')).toHaveCount(0)
+})
+
+test('share waits for consent on a large print file and omits an unknown size', async ({ page }) => {
+  await open(page, phone, { files: [{ ...assembly, rel: 'out/parts.3mf', size: plate.size + 1 }], parts: [...partsFile('unknown')] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const sheet = page.getByRole('dialog', { name: 'Share model' })
+  await expect(sheet.getByRole('heading')).toHaveText(['Share model', 'parts.3mf'])
+  expect(await downloads(page)).toHaveLength(0)
+  await tapInPlace(page, sheet.getByRole('button', { name: 'Load the model' }))
+  await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+  await expect(sheet.getByText(/wide|high, in mm/)).toHaveCount(0)
+  expect(await downloads(page)).toHaveLength(1)
+})
+
+test('Reload files checks for a replacement before retrying a failed download', async ({ page }) => {
+  await open(page, phone, { files: [plate], modelFailsOnce: true })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  const reload = page.getByRole('button', { name: 'Reload files' })
+  await expect(reload).toBeVisible()
+  await page.evaluate(() => (window as unknown as { m3dReplaceFile(): void }).m3dReplaceFile())
+  await tapInPlace(page, reload)
+  const list = page.getByRole('dialog', { name: 'Files' })
+  await tapInPlace(page, list.getByRole('button', { name: 'plate.stl' }))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'plate.stl?v=2'])
+})
+
+const cut = (page: Page, away: boolean) => page.evaluate((away) => (window as unknown as { m3dCut(away: boolean): void }).m3dCut(away), away)
+
+test('a share with the link down says the Mac is offline, and goes on when it is back', async ({ page }) => {
+  await open(page, phone, { files: [plate, assembly] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await cut(page, true)
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  // The full screen model is a dialog too, so the sheet is named.
+  const sheet = page.getByRole('dialog', { name: 'Model preview' })
+  await expect(sheet.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
+  await expect(sheet.getByText('The files come back when your Mac does.')).toBeVisible()
+  // Nothing to press but the way back: no share that cannot check the file, and no reload that cannot read it.
+  await expect(sheet.getByRole('button')).toHaveText(['', 'Return to chat'])
+  await expect(sheet.getByRole('button').first()).toHaveAccessibleName('Back')
+  await expect(page.getByText(/Preparing your copy|Can’t open|may have changed/)).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('offline-share.png') })
+  await cut(page, false)
+  await expect(page.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+  // The model that had loaded stayed loaded through the drop.
+  expect(await downloads(page)).toHaveLength(1)
+  // The list kept from before says why its files do not open.
+  await tapInPlace(page, page.getByRole('button', { name: 'Choose another file' }))
+  await cut(page, true)
+  const list = page.getByRole('dialog', { name: 'Files' })
+  await expect(list.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Reload files' })).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('offline-files.png') })
+  await tapInPlace(page, list.getByRole('button', { name: 'parts.3mf' }))
+  await expect(page.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Reload files|Try again/ })).toHaveCount(0)
+})
+
+test('a model the link cut off says so, and loads by itself when the Mac is back', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await page.evaluate(() => {
+    const read = window.fetch
+    const wait = new Promise<void>((resolve) => Object.assign(window, { finishModel: resolve }))
+    window.fetch = async (input, init) => {
+      if (String(input).includes('/files/')) await wait
+      return read(input, init)
+    }
+  })
+  await openChat(page)
+  await expect(page.getByRole('group', { name: 'Loading the 3D model' })).toBeVisible()
+  await cut(page, true)
+  await page.evaluate(() => (window as unknown as { finishModel(): void }).finishModel())
+  await expect(page.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Try again|Reload files/ })).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('offline-preview.png') })
+  await cut(page, false)
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+})
+
+/** Holds each model download until `finishModel`, and each file list asked for after `holdFiles` until `landFiles`. */
+const holdReads = (page: Page) => page.evaluate(() => {
+  const read = window.fetch
+  let list: Promise<void> | undefined
+  const model = new Promise<void>((resolve) => Object.assign(window, { finishModel: resolve }))
+  Object.assign(window, {
+    holdFiles: () => {
+      list = new Promise<void>((resolve) => Object.assign(window, { landFiles: resolve }))
+    },
+  })
+  window.fetch = async (input, init) => {
+    if (String(input).includes('/files/')) await model
+    else if (String(input).endsWith('/files')) await list
+    return read(input, init)
+  }
+})
+type Holds = { finishModel(): void; holdFiles(): void; landFiles(): void; m3dFailFiles(on: boolean): void; m3dReplaceFile(grow?: number): void; m3dReply(project: string, text: string): void }
+const fake = <K extends keyof Holds>(page: Page, name: K, ...args: Parameters<Holds[K]>) =>
+  page.evaluate(([name, args]) => (window as unknown as Record<string, (...a: unknown[]) => void>)[name](...args), [name, args as unknown[]] as const)
+
+/** A design whose first model download the dropped link cut off. */
+async function cutOff(page: Page, more: Partial<Setup> = {}, { full = false } = {}) {
+  await open(page, phone, { files: [plate], ...more })
+  await holdReads(page)
+  await openChat(page)
+  if (full) await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('group', { name: 'Loading the 3D model' })).toBeVisible()
+  await cut(page, true)
+  await fake(page, 'finishModel')
+  await expect(page.getByText(full ? 'The files come back when your Mac does.' : 'Mac offline. Its files come back when your Mac does.')).toBeVisible()
+}
+
+const oldAsks = /Try again|Reload files|Load the model/
+
+test('a model replaced by a larger one while the link was down is not loaded on return', async ({ page }) => {
+  await cutOff(page)
+  await fake(page, 'm3dReplaceFile', 1)
+  await cut(page, false)
+  await expect(page.getByText('plate.stl · 10.1 MB')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Load the model' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(1)
+})
+
+test('on return a failed model waits for the new file list, and says the files are loading', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await holdReads(page)
+  await openChat(page)
+  // A list that failed just before the drop says nothing of the next connection.
+  await fake(page, 'm3dFailFiles', true)
+  await fake(page, 'm3dReply', chats[0].id, 'Done.')
+  await expect(page.getByText('The model files did not load.')).toBeVisible()
+  await cut(page, true)
+  await fake(page, 'm3dFailFiles', false)
+  await fake(page, 'finishModel')
+  await expect(page.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  await expect(page.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByText(/Mac offline|Could not show|did not load/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('listing-preview.png') })
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'landFiles')
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
+test('the offline sheet leaves full screen by itself, with the focus on Close', async ({ page }) => {
+  await cutOff(page, {}, { full: true })
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  await expect(page.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Mac offline|Can’t open/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveCount(0)
+  // Gone again before the new list came.
+  await cut(page, true)
+  await expect(page.getByRole('heading', { name: 'Mac offline' })).toBeVisible()
+  await cut(page, false)
+  await expect(page.getByRole('heading', { name: 'Mac offline' })).toHaveCount(0)
+  await fake(page, 'landFiles')
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+})
+
+test('a drop and a return leave the focus alone while a loaded model fills the screen', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await cut(page, true)
+  await cut(page, false)
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+})
+
+test('a file list that fails on return offers its own Try again, and the model loads once a list lands', async ({ page }) => {
+  await cutOff(page, {}, { full: true })
+  await fake(page, 'm3dFailFiles', true)
+  await cut(page, false)
+  await expect(page.getByText('The model files did not load.')).toBeVisible()
+  await expect(page.getByText('This model is waiting for its file list.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Mac offline|Can’t open/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveText(['Try again'])
+  await page.screenshot({ path: test.info().outputPath('list-failed.png') })
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'm3dFailFiles', false)
+  await tapInPlace(page, page.getByRole('button', { name: 'Try again' }))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
+test('a file picked from the kept list is not asked for before the new list', async ({ page }) => {
+  await cutOff(page, { files: [plate, assembly] })
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  await tapInPlace(page, page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'parts.3mf' }))
+  await expect(page.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Can’t open/ })).toHaveCount(0)
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'landFiles')
+  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'parts.3mf?v=1'])
+})
+
+test('a share open when the Mac comes back prepares its copy from the new list', async ({ page }) => {
+  await cutOff(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  const sheet = page.getByRole('dialog', { name: 'Share model' })
+  await expect(sheet.getByText('Preparing your copy…')).toBeVisible()
+  await expect(page.getByRole('button', { name: oldAsks })).toHaveCount(0)
+  expect(await downloads(page)).toHaveLength(1)
+  await fake(page, 'landFiles')
+  await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
+test('a large model offers no download while the Mac is offline', async ({ page }) => {
+  await open(page, phone, { files: [{ ...assembly, size: plate.size + 1 }] })
+  await holdReads(page)
+  await openChat(page)
+  const load = page.getByRole('button', { name: 'Load the model' })
+  await expect(load).toBeVisible()
+  await cut(page, true)
+  await expect(page.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(load).toHaveCount(0)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const sheet = page.getByRole('dialog', { name: 'Share model' })
+  await expect(sheet.getByText('Mac offline. Its files come back when your Mac does.')).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Load the model' })).toHaveCount(0)
+  // Back, but the list may be out of date: neither the sheet nor the screen behind it asks for the old version.
+  await fake(page, 'holdFiles')
+  await cut(page, false)
+  await expect(sheet.getByText('Loading the model files')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Load the model' })).toHaveCount(0)
+  await fake(page, 'landFiles')
+  await expect(sheet.getByRole('button', { name: 'Load the model' })).toBeVisible()
+})
+
+test('a share whose check the Mac does not answer offers the check again', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  const fail = (on: boolean) => page.evaluate((on) => (window as unknown as { m3dFailFiles(on: boolean): void }).m3dFailFiles(on), on)
+  await fail(true)
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const sheet = page.getByRole('dialog', { name: 'Share model' })
+  await expect(sheet.getByRole('alert')).toHaveText('Couldn’t check this file with your Mac.')
+  await expect(sheet.getByRole('button', { name: 'Share a copy' })).toHaveCount(0)
+  await fail(false)
+  await tapInPlace(page, sheet.getByRole('button', { name: 'Try again' }))
+  await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
+})
+
+test('two quick taps on Share a copy open one share sheet', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await page.evaluate(() => {
+    let open = false
+    const calls = { count: 0 }
+    Object.assign(window, { shares: calls })
+    Object.assign(navigator, {
+      canShare: () => true,
+      // As iOS does, a second call while the sheet is open is refused.
+      share: () => {
+        calls.count++
+        if (open) return Promise.reject(new DOMException('An earlier share has not yet completed.', 'InvalidStateError'))
+        open = true
+        return new Promise<void>((resolve) => Object.assign(window, { closeSheet: () => { open = false; resolve() } }))
+      },
+    })
+  })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  // Both taps land before the screen draws again.
+  await send.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+  await expect(send).toBeDisabled()
+  expect(await page.evaluate(() => (window as unknown as { shares: { count: number } }).shares.count)).toBe(1)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.evaluate(() => (window as unknown as { closeSheet(): void }).closeSheet())
+  await expect(send).toBeEnabled()
+})
+
+for (const size of [{ name: 'iPad in Split View', width: 694, height: 650, tablet: true }, { name: 'wide iPad window', width: 981, height: 744, tablet: true }]) {
+  test(`${size.name}: the Share button covers neither the title nor the size line`, async ({ page }) => {
+    const chat = { ...chats[0], title: 'A wall bracket for the workshop shelf with two hooks and a lip' }
+    await open(page, size, { chats: [chat], files: [plate] })
+    await openRow(page, chat.title)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    await tapInPlace(page, viewModel(page))
+    const title = page.locator('.viewer-title')
+    await expect(title.getByText(/wide × .* in mm/)).toBeVisible()
+    const share = (await page.getByRole('button', { name: 'Share the model' }).boundingBox())!
+    const lines = await title.evaluate((el) => [...el.querySelectorAll('h2, p')].flatMap((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return [...range.getClientRects()].map(({ left, top, right, bottom }) => ({ left, top, right, bottom }))
+    }))
+    for (const line of lines) {
+      const covered = line.left < share.x + share.width && line.right > share.x && line.top < share.y + share.height && line.bottom > share.y
+      expect(covered, JSON.stringify({ line, share })).toBe(false)
+    }
   })
 }

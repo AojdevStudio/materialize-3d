@@ -57,12 +57,18 @@ function disposeModel(object: THREE.Object3D) {
   })
 }
 
+export type ModelCopy = 'loading' | 'failed' | { file: File; line?: string }
+
 type Props = {
   url: string
   ext: string
   reset?: number
   retry?: boolean
-  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode }
+  /**
+   * `away` is why the model's file cannot be asked for now: the phone's computer is out of reach, or its file list is not
+   * read again yet. No file is asked for then, no retry is offered, and these words stand in for a failure's.
+   */
+  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string }
 }
 
 /** The file a model URL names, for the view's label. */
@@ -82,10 +88,24 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
   const host = useRef<HTMLDivElement>(null)
   /** The viewer's controls, so a reset turns the same view back without loading the model again. */
   const controlling = useRef<OrbitControls | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const away = mobile?.away
+  /** Why no model shows. A viewer opened while its file cannot be asked for starts with that, so it loads once it can. */
+  const [error, setError] = useState<string | null>(away ?? null)
   /** Bumped when a reset finds the model never loaded, which loads it again. */
   const [attempt, setAttempt] = useState(0)
+  // A model that failed while it could not be asked for loads again by itself once it can. That is decided while
+  // drawing, so no frame says it could not be shown.
+  const [wasAway, setWasAway] = useState(away)
+  if (wasAway !== away) {
+    setWasAway(away)
+    if (!away && error !== null) {
+      setError(null)
+      setAttempt((n) => n + 1)
+    }
+  }
   const [loaded, setLoaded] = useState(false)
+  const [copy, setCopy] = useState<ModelCopy>('loading')
+  const keepCopy = !!mobile?.panel
   const [view, setView] = useState<Inspection>()
   const phone = mobile !== undefined
   const full = useRef(false)
@@ -98,9 +118,12 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
   useEffect(() => {
     const element = host.current
     if (!element) return
-    setError(null)
+    setError(away ?? null)
     setLoaded(false)
+    setCopy('loading')
     setView(undefined)
+    // The computer sends the file as it is now, which need not be what an old list says.
+    if (away) return
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -181,6 +204,11 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
           paint(useTheme.getState().theme)
         }, setView)
         resize()
+        if (keepCopy) {
+          // Only the File survives parsing. The share sheet uses it directly, even after a cancelled share.
+          const type = ext === 'glb' ? 'model/gltf-binary' : ext === 'gltf' ? 'model/gltf+json' : `model/${ext}`
+          setCopy({ file: new File([data], fileName(url), { type }), line: measurements.whole.line })
+        }
         setLoaded(true)
         return
       }
@@ -217,7 +245,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt, phone])
+  }, [url, ext, attempt, phone, keepCopy])
 
   // Each new `reset` turns the view back to its first angle, and the model stays loaded. A model that failed to load
   // is loaded again.
@@ -232,12 +260,13 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       <div className="model-view" ref={host} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
         {error && (
           <p className="preview-note">
-            Could not show this model. {error}
-            {retry && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+            {away ?? `Could not show this model. ${error}`}
+            {retry && !away && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
           </p>
         )}
       </div>
       {loaded && view && mobile?.full && mobile.tools(view)}
+      {mobile?.panel?.(error ? 'failed' : copy)}
     </>
   )
 }

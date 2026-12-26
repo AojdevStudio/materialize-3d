@@ -8,6 +8,7 @@ import {
 } from './icons'
 import { deviceName } from './live'
 import type { PairedView } from './paired'
+import { openSheet } from './sheet'
 
 const tabs = [
   { id: 'designs', label: 'Designs', Icon: DesignsIcon },
@@ -157,7 +158,7 @@ function FilterSheet({ standing, close, apply }: { standing: Standing | null; cl
   const [choice, setChoice] = useState(standing)
   const sheet = useRef<HTMLDialogElement>(null)
   // The browser's own modal: it closes on Escape wherever the focus is, and nothing behind it can be reached.
-  useEffect(() => sheet.current?.showModal(), [])
+  useEffect(() => openSheet(sheet.current), [])
   return (
     <dialog ref={sheet} className="mobile-sheet design-filter" aria-labelledby="filter-title" onClose={close}>
       <div className="design-bar">

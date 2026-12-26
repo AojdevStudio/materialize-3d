@@ -155,8 +155,17 @@ final class LayoutsAndRolesUITests: XCTestCase {
 
         modelDrawn()
         shot("01 portrait, model above the chat")
-        tap("View model")
-        XCTAssertTrue(control("Reset view").waitForExistence(timeout: 10), "the model fills the screen")
+        tap("View files")
+        XCTAssertTrue(control("cube-p2s-petg.3mf").waitForExistence(timeout: 10))
+        XCTAssertFalse(control("Mark as printed").exists)
+        shot("01 files")
+        tap("cube-p2s-petg.3mf")
+        modelDrawn()
+        tap("Share the model")
+        XCTAssertTrue(control("Share a copy").waitForExistence(timeout: 30))
+        XCTAssertTrue(control("Choose another file").exists)
+        shot("02 share a copy")
+        tap("Close")
         modelDrawn()
         XCTAssertFalse(control("See the steps").exists)
         shot("02 full screen")
@@ -174,6 +183,8 @@ final class LayoutsAndRolesUITests: XCTestCase {
 
         // The lead first, then the helper, for the next message.
         tap("Design menu")
+        XCTAssertTrue(control("View files").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("Share the model").exists)
         tap("Who does the work")
         tap("Lead: Astra")
         tap("GPT 6.3 Sol")
