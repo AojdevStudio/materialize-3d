@@ -352,27 +352,29 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_hung_version_probe_times_out_and_reaps_its_process() {
-        use std::time::{Duration, Instant};
-
         let root = tempfile::tempdir().expect("tempdir");
         let exe = root.path().join("BambuStudio");
-        let pid_file = root.path().join("pid");
+        let ready = exe.with_extension("ready");
+        let pid_file = exe.with_extension("pid");
         crate::write_test_script(
             &exe,
-            &format!(
-                "#!/bin/sh\necho $$ > '{}'\nexec sleep 86400\n",
-                pid_file.display()
-            ),
+            "#!/bin/sh\nset -e\necho $$ > \"$0.pid\"\n: > \"$0.ready\"\nexec sleep 86400\n",
         );
+        let (started, start) = std::sync::mpsc::channel();
         let (send, receive) = std::sync::mpsc::channel();
         let expected_exe = exe.clone();
-        let start = Instant::now();
+        // Start both limits once the script runs, so a slow start of the script counts against neither.
         let probe = std::thread::spawn(move || {
-            let result = detect_version_with_timeout(&exe, Duration::from_secs(1));
+            let result = detect_version_with_clock(&exe, Duration::from_secs(1), |start| {
+                let ready_at = crate::wait_for_test_marker(&ready);
+                started.send(ready_at).expect("probe start");
+                ready_at.unwrap_or(start)
+            });
             send.send(result).expect("probe result");
         });
+        let ready_at = start.recv().expect("probe thread").expect("the probe never started");
         let result = receive.recv_timeout(Duration::from_secs(5));
-        let elapsed = start.elapsed();
+        let elapsed = ready_at.elapsed();
         let pid = std::fs::read_to_string(&pid_file).expect("probe pid");
         if result.is_err() {
             Command::new("kill")
