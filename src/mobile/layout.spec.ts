@@ -81,6 +81,7 @@ type Setup = {
   draft: DeviceDraft
   files?: ModelFile[]
   filesFail?: boolean
+  holdList?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
 const files: ModelFile[] = Array.from({ length: 6 }, (_, i) => ({ rel: `parts/bracket-with-a-long-name-v${6 - i}.stl`, size: 100 * 1024 * 1024, modifiedMs: 6 - i }))
@@ -142,12 +143,22 @@ function fakeDevice(setup: Setup) {
     [/^\/api\/v1\/chats\/[^/]+\/files$/, () => setup.files ?? []],
     [/^\/api\/v1\/chats\/[^/]+$/, (path) => view(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)))],
   ]
+  const held = new Promise<Response>((resolve) => {
+    Object.assign(window, {
+      m3dFailList: () => {
+        setup.holdList = false
+        resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
+      },
+      m3dOffline: () => tell({ kind: 'offline', detail: 'Disconnected' }),
+    })
+  })
   const pageFetch = window.fetch
   window.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
     calls.push(url)
     if (!url.startsWith('m3dremote://localhost')) return pageFetch(input, init)
     const path = url.slice('m3dremote://localhost'.length)
+    if (setup.holdList && path === '/api/v1/chats') return held
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
     const answer = answers.find(([route]) => route.test(path))
     if (answer === undefined || (init?.method ?? 'GET') !== 'GET') return new Response('{"error":"not faked"}', { status: 404 })
@@ -179,7 +190,7 @@ async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
   await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
   await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
-  await expect(page.locator('.mobile-chats li')).toHaveCount(chats.length)
+  if (!more.holdList) await expect(page.locator('.mobile-chats li')).toHaveCount((more.chats ?? chats).length)
 }
 
 /**
@@ -259,7 +270,7 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
 }
 
 async function openRow(page: Page, name: string) {
-  const list = page.locator('.mobile-chats')
+  const list = page.locator('.mobile-chats:visible')
   const row = list.getByRole('button', { name, exact: true })
   await swipeToTouch(page, list, row)
   expect(await onScreen(row)).toMatchObject(onScreenNow)
@@ -287,7 +298,9 @@ for (const size of sizes) {
       const refresh = page.getByRole('button', { name: /^Refresh/ })
       const sidebar = size.tablet && !size.clock
       const strip = size.safe && Math.max(size.safe.left, size.safe.right) >= 72
-      for (const button of [designs, settings, refresh]) {
+      const library = nav.getByRole('button', { name: 'Library' })
+      await expect(library).toHaveCount(1)
+      for (const button of [designs, library, settings, refresh]) {
         expect(await onScreen(button)).toMatchObject(onScreenNow)
         const box = (await button.boundingBox())!
         expect(Math.min(box.height, box.width)).toBeGreaterThanOrEqual(44)
@@ -297,19 +310,19 @@ for (const size of sizes) {
           expect(box.y).toBeGreaterThanOrEqual(size.clock![3])
           expect(Math.abs(box.x + box.width / 2 - (size.clock![0] + size.clock![2]) / 2)).toBeLessThan(2)
         } else if (sidebar) {
-          expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.mobile-chats').boundingBox())!.x)
+          expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.mobile-chats:visible').boundingBox())!.x)
         } else {
           expect(box.y).toBeGreaterThan(size.height - 120)
         }
       }
-      await expect(nav.getByRole('button')).toHaveCount(sidebar ? 6 : 2)
+      await expect(nav.getByRole('button')).toHaveCount(sidebar ? 7 : 3)
       if (sidebar) {
         await expect(nav.getByText('Materialize 3D')).toBeVisible()
         await expect(nav.getByText('Mac connected')).toBeVisible()
         await expect(nav.getByText('No model yet')).toHaveCount(4)
       }
       const last = page.getByRole('button', { name: chats[chats.length - 1].title, exact: true })
-      await swipeToTouch(page, page.locator('.mobile-chats'), last)
+      await swipeToTouch(page, page.locator('.mobile-chats:visible'), last)
       const place = await onScreen(last)
       expect(place).toMatchObject(onScreenNow)
       if (!sidebar && !strip) expect(place.bottom).toBeLessThanOrEqual((await designs.boundingBox())!.y)
@@ -486,8 +499,8 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
   await page.goto('./')
   await page.getByRole('button', { name: 'Try a demo' }).tap()
-  await page.getByRole('button', { name: 'Shelf bracket', exact: true }).tap()
-  await page.getByRole('tab', { name: 'Model' }).tap()
+  await visitLibrary(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Shelf bracket', exact: true }))
   const model = page.getByRole('img', { name: '3D model bracket.stl' })
   await expect(model).toBeVisible()
   // The same canvas after every fold is the same viewer, which holds the angle the person turned it to.
@@ -570,11 +583,183 @@ const keyboard = (page: Page, height: number, offset: number) =>
   page.evaluate(([h, o]) => (window as unknown as { m3dKeyboard: (h: number, o: number) => void }).m3dKeyboard(h, o), [height, offset] as const)
 
 const desktop: Size = { name: 'desktop', width: 1440, height: 900, tablet: true }
+async function visitLibrary(page: Page) {
+  const tab = page.getByRole('navigation').getByRole('button', { name: 'Library' })
+  await expect(tab).toHaveCount(1)
+  await tapInPlace(page, tab)
+  await expect(tab).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+}
+
+const made = chats.map((chat, i) => ({
+  ...chat,
+  status: { ...chat.status, parts: i === 0 ? 1 : 0, printFiles: i > 1 ? 2 : 0, printed: i === 3 || i === 4, running: i === 4 },
+}))
+
+test('an open Duo turned the other way keeps the Library’s views off the hinge', async ({ page }) => {
+  const turned: Size = { ...duo.openOnSide, name: 'open Duo on its other side', safe: { top: 0, right: 0, bottom: 34, left: 84 }, clock: [0, 0, 84, 100] }
+  await open(page, turned, { chats: made })
+  await visitLibrary(page)
+  const box = (await page.getByRole('radiogroup').boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(turned.width / 2)
+})
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name} ${size.width}x${size.height}: Library tiles fit and open the model`, async ({ page }) => {
+    await open(page, size, { chats: made, files })
+    await visitLibrary(page)
+    await expect(page.getByText('Models from all your designs')).toBeVisible()
+    const views = page.getByRole('radiogroup')
+    await expect(views.getByRole('radio')).toHaveCount(3)
+    for (const radio of await views.getByRole('radio').all()) {
+      expect(await onScreen(radio)).toMatchObject(onScreenNow)
+      const box = (await radio.boundingBox())!
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    }
+    const tiles = page.getByRole('list').getByRole('button')
+    await expect(tiles).toHaveCount(39)
+    const boxes = await tiles.evaluateAll((buttons) => buttons.map((el) => {
+      const { left, top, right, bottom } = el.getBoundingClientRect()
+      return { left, top, right, bottom }
+    }))
+    const columns = boxes.filter((box) => box.top === boxes[0].top).length
+    if (size.width <= 466) expect(columns).toBe(2)
+    if (size === desktop) expect(columns).toBeGreaterThan(2)
+    for (const box of boxes) {
+      expect(box.left).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+      expect(box.right).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+      if (size === duo.openOnSide) expect(box.right <= size.width / 2 || box.left >= size.width / 2).toBe(true)
+      if (size === duo.open) expect(box.bottom <= size.height / 2 || box.top >= size.height / 2).toBe(true)
+    }
+    const first = tiles.first()
+    const icon = (await first.getByRole('img', { name: 'Chat 1' }).boundingBox())!
+    expect(icon.width).toBeGreaterThan(120)
+    expect(icon.height).toBeCloseTo(icon.width, 0)
+    await page.screenshot({ path: test.info().outputPath('library.png') })
+    await swipeToTouch(page, page.getByRole('region', { name: 'Library' }), first)
+    expect(await onScreen(first)).toMatchObject(onScreenNow)
+    await tapInPlace(page, first)
+    await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
+    await expect(page.getByText('is too large to show on this device')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible({ visible: size.tablet })
+    if (!size.tablet) await expect(page.getByRole('tab', { name: 'Model' })).toHaveAttribute('aria-selected', 'true')
+    const back = page.getByRole('button', { name: 'Library' })
+    expect(await onScreen(back)).toMatchObject(onScreenNow)
+    await tapInPlace(page, back)
+    await expect(first).toBeVisible()
+  })
+}
+
+test('the upright Duo keeps Library controls above the fold as the grid scrolls or empties', async ({ page }) => {
+  await open(page, duo.open, { chats: made.slice(5, 14) })
+  await visitLibrary(page)
+  const printed = page.getByRole('radio', { name: 'Printed' })
+  const place = await onScreen(printed)
+  const last = page.getByRole('listitem').last().getByRole('button')
+  await swipeToTouch(page, page.getByRole('list'), last)
+  expect(await onScreen(last)).toMatchObject(onScreenNow)
+  expect((await onScreen(last)).top).toBeGreaterThan(duo.open.height / 2)
+  await tapInPlace(page, printed)
+  await expect(page.getByRole('heading', { name: 'Nothing marked printed' })).toBeVisible()
+  expect(await onScreen(printed)).toEqual(place)
+  const designs = page.getByRole('button', { name: 'Open designs' })
+  expect(await onScreen(designs)).toMatchObject(onScreenNow)
+  await tapInPlace(page, designs)
+  await expect(page.getByRole('region', { name: 'Library' })).toBeHidden()
+})
+
+test('Library filters and searches the same list without another request and keeps the chosen place', async ({ page }) => {
+  await open(page, phone, { chats: made.slice(0, 12) })
+  await expect(page.getByText('Mac connected')).toBeVisible()
+  const calls = () => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  const before = await calls()
+  expect(before).toContain('m3dremote://localhost/api/v1/chats')
+  await visitLibrary(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const radio = (name: string) => page.getByRole('radio', { name })
+  const tiles = page.getByRole('list').getByRole('button')
+  await expect(radio('All models')).toBeChecked()
+  await expect(tiles).toHaveCount(11)
+  await expect(tiles.first()).toHaveAccessibleDescription('Model made')
+  await expect(tiles.nth(1)).toHaveAccessibleDescription('Ready to print')
+  await expect(tiles.nth(2)).toHaveAccessibleDescription('Printed')
+  await expect(tiles.nth(3)).toHaveAccessibleDescription('Working')
+  await radio('All models').press('ArrowRight')
+  await expect(radio('Print files')).toBeChecked()
+  await expect(tiles).toHaveCount(10)
+  await expect(tiles.first()).toHaveAccessibleName('Chat 3')
+  await page.keyboard.press('ArrowRight')
+  await expect(radio('Printed')).toBeChecked()
+  await expect(tiles).toHaveCount(2)
+  await expect(tiles.first()).toHaveAccessibleName('Chat 4')
+  await expect(tiles.last()).toHaveAccessibleName('Chat 5')
+  await tapInPlace(page, button('Search designs'))
+  await expect(page.getByRole('searchbox')).toBeFocused()
+  await page.keyboard.type('2 chat')
+  await expect(button('Chat 2')).toBeVisible()
+  await tapInPlace(page, button('Back'))
+  await expect(radio('Printed')).toBeChecked()
+  await tapInPlace(page, radio('Print files'))
+  await tapInPlace(page, button('Settings'))
+  await visitLibrary(page)
+  await expect(radio('Print files')).toBeChecked()
+  const last = button('Chat 12')
+  await swipeToTouch(page, page.getByRole('region', { name: 'Library' }), last)
+  const place = await onScreen(last)
+  expect(place).toMatchObject(onScreenNow)
+  await tapInPlace(page, button('Settings'))
+  await visitLibrary(page)
+  expect(await onScreen(last)).toEqual(place)
+  expect(await calls()).toEqual(before)
+  await tapInPlace(page, last)
+  await expect(page.getByRole('heading', { name: 'Chat 12' })).toBeVisible()
+  await tapInPlace(page, button('Library'))
+  await expect(radio('Print files')).toBeChecked()
+  expect(await onScreen(last)).toEqual(place)
+  await page.reload()
+  await visitLibrary(page)
+  await expect(radio('All models')).toBeChecked()
+})
+
+test('Library distinguishes a pending read, a failed read and saved models offline', async ({ page }) => {
+  await open(page, phone, { chats: made, holdList: true })
+  await expect(page.getByText('Mac connected')).toBeVisible()
+  await visitLibrary(page)
+  const library = page.getByRole('region', { name: 'Library' })
+  await expect(library.getByRole('status')).toHaveText('Loading designs from your Mac')
+  await expect(library.getByText('No models yet')).toHaveCount(0)
+  await page.evaluate(() => (window as unknown as { m3dFailList: () => void }).m3dFailList())
+  await expect(library.getByRole('alert')).toContainText("Designs didn't load")
+  await tapInPlace(page, library.getByRole('button', { name: 'Load again' }))
+  await expect(library.getByRole('listitem')).toHaveCount(39)
+  await page.evaluate(() => (window as unknown as { m3dOffline: () => void }).m3dOffline())
+  await expect(library.getByText(/Mac offline/)).toBeVisible()
+  await expect(library.getByRole('button', { name: 'Check again' })).toBeVisible()
+  await expect(library.getByRole('button', { name: 'Chat 5' })).toHaveAccessibleDescription('Was working when last seen')
+})
+
+test('Library explains each empty view and opens Designs', async ({ page }) => {
+  await open(page, phone, { chats: [] })
+  await expect(page.getByText('Your first design')).toBeVisible()
+  await visitLibrary(page)
+  for (const [name, heading] of [['All models', 'No models yet'], ['Print files', 'No print files yet'], ['Printed', 'Nothing marked printed']]) {
+    await tapInPlace(page, page.getByRole('radio', { name }))
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+    if (name === 'Print files') {
+      await expect(page.getByText('Open a design and ask for a print file. It shows here when it is ready.')).toBeVisible()
+      await page.screenshot({ path: test.info().outputPath('empty-library.png') })
+    }
+    expect(await onScreen(page.getByRole('button', { name: 'Open designs' }))).toMatchObject(onScreenNow)
+  }
+  await tapInPlace(page, page.getByRole('button', { name: 'Open designs' }))
+  await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
+})
+
 for (const size of [...sizes, cutoutOnSide, desktop]) {
   test(`${size.name} ${size.width}x${size.height}: search and filter stay in reach`, async ({ page }) => {
     await installKeyboard(page)
     await open(page, size)
-    const list = page.locator('.mobile-chats')
+    const list = page.locator('.mobile-chats:visible')
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const check = async (target: Locator) => {
       expect(await onScreen(target)).toMatchObject(onScreenNow)
@@ -681,7 +866,7 @@ test('a search keeps its words and scroll position across Settings and a design'
   await tapInPlace(page, button('Search designs'))
   await page.keyboard.type('Chat 2')
   const last = button('Chat 29')
-  await swipeToTouch(page, page.locator('.mobile-chats'), last)
+  await swipeToTouch(page, page.locator('.mobile-chats:visible'), last)
   const place = await onScreen(last)
   expect(place).toMatchObject(onScreenNow)
   await tapInPlace(page, button('Settings'))
@@ -747,6 +932,11 @@ for (const size of sizes) {
     })
     expect(await firstWord, 'the banner’s first word is in sight').toBe(true)
     await shot('2-demo-chats')
+    await visitLibrary(page)
+    await expect(page.getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('list').getByRole('button', { name: 'Shelf bracket' })).toBeVisible()
+    expect(await onScreen(banner)).toMatchObject(onScreenNow)
+    await shot('demo-library')
 
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
     await expect(page.getByText('Sample computer')).toBeVisible()
@@ -785,7 +975,7 @@ test('large type in dark mode keeps the design, standing and destinations within
   await expect(designs).toBeVisible()
   await tapInPlace(page, designs)
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
-  const list = page.locator('.mobile-chats')
+  const list = page.locator('.mobile-chats:visible')
   const row = list.getByRole('button', { name: clip.title })
   await swipeToTouch(page, list, row)
   await expect(row.getByRole('img', { name: clip.title })).toBeVisible()
@@ -795,6 +985,15 @@ test('large type in dark mode keeps the design, standing and destinations within
     expect(await onScreen(tab)).toMatchObject(onScreenNow)
   }
   await page.screenshot({ path: test.info().outputPath('large-dark.png') })
+  await visitLibrary(page)
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  for (const name of ['All models', 'Print files', 'Printed']) {
+    const label = page.getByText(name, { exact: true })
+    expect(await onScreen(label)).toMatchObject(onScreenNow)
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
+  }
+  expect(await page.getByRole('region', { name: 'Library' }).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.screenshot({ path: test.info().outputPath('large-dark-library.png') })
 })
 
 test('the iPad sidebar waits for the usage answer and opens recent designs from Settings', async ({ page }) => {
@@ -889,6 +1088,10 @@ test.describe('usage data', () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
     const share = page.getByRole('switch', { name: 'Share usage data' })
     await expect(share).toBeChecked()
+    await visitLibrary(page)
+    await tapInPlace(page, page.getByRole('radio', { name: 'Printed' }))
+    await settle(page)
+    expect(posthog.events.map(({ properties }) => properties.screen)).toEqual(['settings'])
     await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await openChat(page)
     await page.reload()

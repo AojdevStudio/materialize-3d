@@ -16,3 +16,26 @@ export function matches(title: string, query: string): boolean {
 export function shown(chats: MobileChat[], standing: Standing | null): MobileChat[] {
   return standing === null ? chats : chats.filter((chat) => standingOf(chat.status) === standing)
 }
+
+export const libraryViews = [
+  {
+    label: 'All models',
+    includes: ({ status }: MobileChat) => status.parts > 0 || status.printFiles > 0,
+    empty: 'No models yet',
+    hint: 'Open a design and ask for a model. It shows here when it is ready.',
+  },
+  {
+    label: 'Print files',
+    includes: ({ status }: MobileChat) => status.printFiles > 0,
+    empty: 'No print files yet',
+    hint: 'Open a design and ask for a print file. It shows here when it is ready.',
+  },
+  {
+    label: 'Printed',
+    includes: ({ status }: MobileChat) => status.printed,
+    empty: 'Nothing marked printed',
+    hint: 'Mark a design printed on your Mac to see it here.',
+  },
+] as const
+
+export type LibraryView = (typeof libraryViews)[number]
