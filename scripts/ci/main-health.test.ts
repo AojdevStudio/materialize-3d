@@ -268,6 +268,12 @@ test('every way a workflow can run on a push to main counts as testing main', ()
   }
 })
 
+test('a branch filter that the alert cannot read stops it, so no workflow goes unwatched in silence', () => {
+  for (const push of [{ branches: ['**'] }, { branches: ['main', '!main'] }, { 'branches-ignore': ['main'] }]) {
+    expect(() => testsMain({ push })).toThrow('Name main in `branches`')
+  }
+})
+
 const alert = yaml('main-alert.yml') as {
   on: { workflow_run: { workflows: string[], types: string[], branches: string[] } }
   permissions: Record<string, string>

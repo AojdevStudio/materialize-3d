@@ -42,7 +42,11 @@ export function testsMain(on: unknown) {
   if (typeof on === 'string' || Array.isArray(on)) return [on].flat().includes('push')
   const events = on as { push?: Push }
   if (!('push' in events)) return false
-  return events.push?.branches?.includes('main') ?? events.push?.tags === undefined
+  const branches = events.push?.branches
+  if ('branches-ignore' in (events.push ?? {}) || branches?.some(branch => /[*?+[\]!]/.test(branch))) {
+    throw new Error('Name main in `branches`. The main branch alert does not read patterns or `branches-ignore`.')
+  }
+  return branches?.includes('main') ?? events.push?.tags === undefined
 }
 
 export function watchedWorkflows(): Workflow[] {
