@@ -79,7 +79,7 @@ const CAMERA_PATTERNS = {
 /** The camera uses the page names, and the entry points in src/mobile that each one covers. */
 const CAMERA_USES = {
   'uses the camera to scan the pairing code your computer shows': ['src/mobile/MobileApp.tsx scan(', 'src/mobile/MobileApp.tsx file input'],
-  'and to take a photo you add to a message': ['src/mobile/ChatScreen.tsx file input'],
+  'and to take a photo you add to a message': ['src/mobile/ReplyBox.tsx file input'],
 }
 
 // Bun's transpiler drops comments and prints code one way (`scan (` as `scan(`, JSX props as `type: "file"`), so the

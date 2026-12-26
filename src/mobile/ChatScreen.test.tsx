@@ -7,6 +7,8 @@ import type { ChatEntry, ChatView, MobileChat, ModelChoice } from '../../sidecar
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 Element.prototype.scrollIntoView = () => {}
 
+import { openRoles, shownPair } from './roleTest'
+HTMLDialogElement.prototype.showModal = function () { this.open = true }
 import ChatScreen from './ChatScreen'
 import { SessionContext, type Session } from './live'
 import { Sender } from './outbox'
@@ -58,8 +60,8 @@ describe('ChatScreen', () => {
         </SessionContext.Provider>,
       )
       await screen.findByText('Materialize 3D')
-      expect(screen.getByTestId('model-picker').textContent).toBe('Next lead')
-      expect(screen.getByTestId('helper-picker').textContent).toBe('Previous helper')
+      expect(screen.queryByText('Next lead')).toBeNull()
+      expect(shownPair()).toEqual({ lead: 'Next lead', helper: 'Previous helper' })
       expect(screen.getByTestId('messages').textContent).not.toMatch(/Next lead|Previous helper/)
     } finally {
       remote.mockRestore()
@@ -76,9 +78,39 @@ describe('ChatScreen', () => {
     expect(await screen.findAllByRole('button', { name: 'See the steps' })).toHaveLength(2)
     expect(screen.getAllByText('Materialize 3D')).toHaveLength(2)
 
-    fireEvent.click(await screen.findByTestId('model-picker'))
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByRole('menuitemradio', { name: 'Astra' }))
-    expect(picks).toEqual([{ lead: ASTRA }])
+    expect(screen.queryByText('Astra')).toBeNull()
+    const menu = screen.getByRole('button', { name: 'Design menu' })
+    fireEvent.click(menu)
+    const sheet = within(screen.getByRole('dialog', { name: chat.title }))
+    expect(sheet.queryByText(/View files|Share the model|Mark as printed/)).toBeNull()
+    expect(sheet.queryByText('GPT 6.1 Sol')).toBeNull()
+    fireEvent.click(sheet.getByText('Who does the work'))
+    expect(screen.getByText('Makes the model and answers you')).toBeTruthy()
+    expect(screen.getByText('Helps with smaller jobs')).toBeTruthy()
+    expect(screen.queryByText(/normal choice/i)).toBeNull()
+    const choose = () => {
+      fireEvent.click(screen.getByLabelText('Lead: GPT 6.1 Sol'))
+      const choices = within(screen.getByRole('dialog', { name: 'Choose an AI' }))
+      expect(choices.getByRole('radio', { name: 'GPT 6.1 Sol', checked: true })).toBeTruthy()
+      expect(choices.getAllByText('By OpenAI')).toHaveLength(2)
+      expect(choices.getByText('Each can make a model and answer you.')).toBeTruthy()
+      fireEvent.click(choices.getByRole('radio', { name: 'Astra' }))
+      fireEvent.click(choices.getByText('Done'))
+    }
+    choose()
+    fireEvent.click(screen.getByLabelText(/^Helper: /, { selector: 'button' }))
+    expect(screen.getByText('Each can help with smaller jobs.')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Back'))
+    fireEvent.click(screen.getByLabelText('Close'))
+    expect(document.activeElement).toBe(menu)
+    expect(picks).toEqual([])
+    openRoles()
+    choose()
+    fireEvent.click(screen.getByRole('switch', { checked: true }))
+    expect(picks).toEqual([])
+    fireEvent.click(screen.getByText('Save'))
+    expect(picks).toEqual([{ lead: ASTRA }, { helper: null }])
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('shows no Working line on a chat opened while the computer is away, even when its last news was a running turn', async () => {
@@ -89,11 +121,11 @@ describe('ChatScreen', () => {
         <ChatScreen chat={{ ...chat, status: { ...chat.status, running: true } }} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
       </SessionContext.Provider>,
     )
-    await screen.findByRole('button', { name: 'Send' })
+    await screen.findByRole('button', { name: 'Send reply' })
     expect(screen.getByText('Was working when last seen')).toBeTruthy()
     expect(screen.queryByText(/^Working|The work goes on/)).toBeNull()
     // Send still waits for the turn the sender last heard of.
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('lets Send go once a read of the chat says the turn ended, even when it has the seq of the running news', async () => {
@@ -106,8 +138,8 @@ describe('ChatScreen', () => {
       </SessionContext.Provider>,
     )
     await screen.findAllByRole('button', { name: 'See the steps' })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ask for a change' }), { target: { value: 'Make it thicker' } })
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement).disabled).toBe(false))
   })
 
   it('brings a reply that came behind the model into view on the way back, and keeps the place when nothing came', async () => {
@@ -170,18 +202,29 @@ describe('ChatScreen', () => {
     spy.mockRestore()
   }, 20_000)
 
-  it('gives the role menus the room measured above the composer, so a short screen scrolls the menu instead of losing it', async () => {
-    const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return this.tagName === 'FORM' ? DOMRect.fromRect({ x: 0, y: 150, width: 300, height: 120 }) : DOMRect.fromRect()
+  it('still lets the helper be turned off if the list of choices fails', async () => {
+    const picks: unknown[] = []
+    const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/models')) return new Response('Unavailable', { status: 500 })
+      if (String(url).endsWith('/files')) return Response.json([])
+      return Response.json(saved)
     })
-    render(
-      <SessionContext.Provider value={session()}>
-        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
-      </SessionContext.Provider>,
-    )
-    fireEvent.click(await screen.findByTestId('helper-picker'))
-    expect(screen.getByRole('menu').style.getPropertyValue('--menu-room')).toBe('146px')
-    measured.mockRestore()
+    try {
+      render(
+        <SessionContext.Provider value={session()}>
+          <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={(change) => picks.push(change)} onBack={() => {}} />
+        </SessionContext.Provider>,
+      )
+      await screen.findAllByText('Materialize 3D')
+      openRoles()
+      await screen.findByText(/Unavailable/)
+      expect(screen.getByLabelText(/^Lead:/).hasAttribute('disabled')).toBe(true)
+      fireEvent.click(screen.getByRole('switch', { checked: true }))
+      fireEvent.click(screen.getByText('Save'))
+      expect(picks).toEqual([{ helper: null }])
+    } finally {
+      remote.mockRestore()
+    }
   })
 
   it('holds Send while a write to the computer is out, and lets it go after', async () => {
@@ -192,10 +235,10 @@ describe('ChatScreen', () => {
       </SessionContext.Provider>
     )
     const { rerender } = render(screenWith(true))
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
-    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Ask for a change' }), { target: { value: 'Make it thicker' } })
+    expect(screen.getByRole('button', { name: 'Send reply' }).hasAttribute('disabled')).toBe(true)
 
     rerender(screenWith(false))
-    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Send reply' }).hasAttribute('disabled')).toBe(false)
   })
 })

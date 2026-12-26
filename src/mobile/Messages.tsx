@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Waiting } from '../../sidecar/src/protocol'
+import type { Role, Waiting } from '../../sidecar/src/protocol'
 import mark from '../assets/brand/mark-small-32.svg'
 import { fileName } from '../studio/files'
+import { useModelName } from '../studio/ModelName'
 import Markdown from '../studio/Markdown'
 import type { ChatItem } from '../studio/transcript'
 import { useChatScroll } from '../studio/useChatScroll'
@@ -10,12 +11,21 @@ import { BackIcon, CloseIcon, ListIcon, standingIcons } from './icons'
 
 type OnError = (message: string) => void
 
-function Interruption({ waiting }: { waiting: Waiting }) {
+type Choose = (role: Role, button: HTMLButtonElement) => void
+
+function Interruption({ waiting, onChoose }: { waiting: Waiting; onChoose: Choose }) {
+  const name = useModelName()
   if (waiting.kind === 'login') return <p>On your Mac, open Materialize 3D. {waiting.fix}</p>
+  const { retired } = waiting
   return (
     <div className="chat-error">
-      {waiting.retired ? (
-        <p>This {waiting.retired.role} model is no longer available. Choose another {waiting.retired.role} model on your Mac.</p>
+      {retired ? (
+        <>
+          <strong>This AI was retired</strong>
+          <p>{name(retired.model)} is no longer available. Your next message will use the AI you choose.</p>
+          <button type="button" className="mobile-secondary" aria-haspopup="dialog"
+            onClick={(event) => onChoose(retired.role, event.currentTarget)}>Choose another AI</button>
+        </>
       ) : waiting.fix === 'Go on' ? (
         <p>Materialize 3D was updated. Choose Go on in this chat on your Mac.</p>
       ) : (
@@ -107,14 +117,17 @@ interface MessageProps {
   online: boolean
   waiting: Waiting | null
   hidden: boolean
+  children: ReactNode
+  notice: string
+  onChoose: Choose
   onError: OnError
 }
 
-export default function Messages({ title, standing, items, turns, running, online, waiting, hidden, onError }: MessageProps) {
+export default function Messages({ title, standing, items, turns, running, online, waiting, hidden, onChoose, onError, children, notice }: MessageProps) {
   /** The place of the turn whose Steps are open. Turns only come after it, since the chat is read whole first. */
   const [open, setOpen] = useState<number | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
-  const { list, end } = useChatScroll(items, running, { hidden, keepPlace: true, readingSteps: open !== null, notice: waiting?.kind })
+  const { list, end } = useChatScroll(items, running, { hidden, keepPlace: true, readingSteps: open !== null, notice: `${waiting?.kind}:${notice}` })
   useEffect(() => {
     if (open !== null) return () => opener.current?.focus({ preventScroll: true })
   }, [open])
@@ -139,7 +152,7 @@ export default function Messages({ title, standing, items, turns, running, onlin
                 <div className="msg-byline"><img src={mark} alt="" width="24" height="24" />Materialize 3D</div>
               )}
               {answers.map((text, j) => <div key={j} className="msg-agent"><Markdown text={text} onError={onError} /></div>)}
-              {interrupted && <Interruption waiting={interrupted} />}
+              {interrupted && <Interruption waiting={interrupted} onChoose={onChoose} />}
               {steps.length > 0 && (
                 <button
                   type="button"
@@ -157,6 +170,7 @@ export default function Messages({ title, standing, items, turns, running, onlin
           )
         })}
         {running && online && !waiting && <p className="chat-working">You can write while your Mac works, or close the app. The work goes on.</p>}
+        {children}
         <div ref={end} />
       </div>
       {open !== null && (

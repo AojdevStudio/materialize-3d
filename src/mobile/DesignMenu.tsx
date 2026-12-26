@@ -1,0 +1,154 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { MobileChat, ModelChoice, ModelOption, Retired, Role } from '../../sidecar/src/protocol'
+import { sameModel } from '../studio/agents'
+import { useModelName } from '../studio/ModelName'
+import type { Roles } from './ChatScreen'
+import { BackIcon, CheckIcon, CloseIcon, NextIcon, SettingsIcon } from './icons'
+import './DesignMenu.css'
+
+export type MenuPage = 'menu' | 'roles' | Role
+
+function maker({ provider, modelId }: ModelChoice) {
+  if (provider === 'anthropic') return 'Anthropic'
+  if (provider === 'openai-codex') return 'OpenAI'
+  if (provider === 'opencode-go') {
+    if (modelId.startsWith('glm-')) return 'Z.ai'
+    if (modelId.startsWith('kimi-')) return 'MoonshotAI'
+  }
+  return provider
+}
+
+type Props = {
+  start: MenuPage
+  chat: MobileChat
+  retired?: Retired
+  models: ModelOption[]
+  error: string | null
+  loading: boolean
+  online: boolean
+  retry: () => void
+  onPick: (change: Partial<Roles>) => void
+  close: () => void
+}
+
+export default function DesignMenu({ start, chat, retired, models, error, loading, online, retry, onPick, close }: Props) {
+  const name = useModelName()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLElement>(null)
+  const back = useRef<HTMLButtonElement>(null)
+  const returnTo = useRef<HTMLButtonElement>(null)
+  const [from, setFrom] = useState<Role | 'switch'>()
+  const [page, setPage] = useState(start)
+  // Keep only explicit edits. A change from the Mac to the other role still applies while this sheet is open.
+  const [edits, setEdits] = useState<Partial<Roles>>({})
+  const { lead, helper } = { ...chat, ...edits }
+  const [choice, setChoice] = useState<ModelChoice | null>(null)
+  const choosing = page === 'lead' || page === 'helper'
+  const title = page === 'menu' ? chat.title : choosing ? 'Choose an AI' : 'Who does the work'
+  const offered = (model: ModelChoice) => models.some((item) => sameModel(model, item))
+  const changed = (role: Role, model: ModelChoice) =>
+    !chat[role] || !sameModel(chat[role], model) || (retired?.role === role && sameModel(retired.model, model))
+  const saveLead = edits.lead && changed('lead', lead)
+  const saveHelper = edits.helper !== undefined && (helper === null ? chat.helper !== null : changed('helper', helper))
+  const canSave = online && (!saveLead || offered(lead)) && (!saveHelper || !helper || offered(helper))
+
+  useLayoutEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = 0
+    const target = returnTo.current ?? back.current
+    target?.focus()
+  }, [page])
+
+  const choose = (role: Role, opener: Role | 'switch' = role) => {
+    setFrom(opener)
+    setChoice(null)
+    setPage(role)
+  }
+  const save = () => {
+    if (saveLead) onPick({ lead })
+    if (saveHelper) onPick({ helper })
+    close()
+  }
+  const selection = choosing ? choice ?? (page === 'lead' ? lead : helper) : null
+  const row = (role: Role, model: ModelChoice | null) => {
+    const label = model ? name(model) : 'None'
+    return (
+      <button type="button" className="ai-row" disabled={!models.length} aria-label={`${role === 'lead' ? 'Lead' : 'Helper'}: ${label}`}
+        ref={from === role ? returnTo : undefined} onClick={() => choose(role)}>
+        <span>
+          <strong>{label}</strong>
+          <small>{model && `By ${maker(model)}`}{role === 'helper' && (model ? ' · On' : 'Off')}</small>
+        </span>
+        <NextIcon />
+      </button>
+    )
+  }
+
+  return (
+    <dialog ref={dialog} className="design-menu" data-page={page} aria-labelledby="design-menu-heading" onClose={close}>
+      <header>
+        <button type="button" ref={back} className="mobile-back" aria-label={choosing ? 'Back' : 'Close'}
+          onClick={() => choosing ? setPage('roles') : close()}>
+          {choosing ? <BackIcon /> : <CloseIcon />}
+        </button>
+        <h2 id="design-menu-heading">{title}</h2>
+      </header>
+      {page === 'menu' ? (
+        <button type="button" className="ai-row" aria-label="Who does the work" aria-describedby="menu-lead" onClick={() => setPage('roles')}>
+          <SettingsIcon /><span><strong>Who does the work</strong><small id="menu-lead">The AI for this design</small></span><NextIcon />
+        </button>
+      ) : (
+        <>
+          <section ref={body} aria-label={title}>
+            {error && <div role="alert">{error} <button type="button" className="mobile-link" onClick={retry} disabled={!online}>Try again</button></div>}
+            {!online && <p>Mac offline</p>}
+            {!error && online && !models.length && <p>{loading ? 'Loading AIs' : 'No AIs available on your Mac.'}</p>}
+            {choosing ? (
+              <>
+                {models.length > 0 && <p>{page === 'lead' ? 'Each can make a model and answer you.' : 'Each can help with smaller jobs.'}</p>}
+                {models.map(({ provider, modelId, name }) => {
+                  const model = { provider, modelId }
+                  const checked = selection !== null && sameModel(selection, model)
+                  return (
+                    <label key={`${provider}/${modelId}`} className="ai-row">
+                      <input type="radio" name="ai" aria-label={name} aria-describedby={`maker-${modelId}`}
+                        checked={checked} onChange={() => setChoice(model)} />
+                      <span><strong>{name}</strong><small id={`maker-${modelId}`}>By {maker(model)}</small></span>
+                      {checked && <CheckIcon />}
+                    </label>
+                  )
+                })}
+                {models.length > 0 && <p>Your Mac is signed in to these. Each one uses your own account with its maker.</p>}
+              </>
+            ) : (
+              <>
+                <p>Your Mac uses an AI to answer you and make the model.</p>
+                <h3>Makes the model and answers you</h3>
+                {row('lead', lead)}
+                <h3>Helps with smaller jobs</h3>
+                <div className="helper-row">
+                  {row('helper', helper)}
+                  <button type="button" role="switch" aria-label="Helper" aria-checked={helper !== null}
+                    disabled={!helper && !models.length}
+                    ref={from === 'switch' ? returnTo : undefined}
+                    onClick={() => helper ? setEdits({ ...edits, helper: null }) : choose('helper', 'switch')} />
+                </div>
+                <p>This changes your next message here. Your other designs stay the same.</p>
+              </>
+            )}
+          </section>
+          {choosing ? (
+            <button type="button" className="mobile-primary" disabled={!selection || !offered(selection)} onClick={() => {
+              if (selection) setEdits({ ...edits, [page]: selection })
+              setPage('roles')
+            }}>Done</button>
+          ) : (
+            <button type="button" className="mobile-primary" disabled={!canSave} onClick={save}><CheckIcon /> Save</button>
+          )}
+        </>
+      )}
+    </dialog>
+  )
+}

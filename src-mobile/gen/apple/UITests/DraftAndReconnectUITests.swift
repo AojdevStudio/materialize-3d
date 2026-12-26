@@ -63,7 +63,7 @@ final class DraftAndReconnectUITests: XCTestCase {
     }
 
     private func text(_ label: String) -> XCUIElement { web.staticTexts[label] }
-    private var send: XCUIElement { web.buttons["Send"] }
+    private var send: XCUIElement { web.buttons["Send reply"] }
     private var message: XCUIElement { web.textViews.firstMatch }
     private var removePhoto: XCUIElement { web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove'")).firstMatch }
 
@@ -91,7 +91,7 @@ final class DraftAndReconnectUITests: XCTestCase {
     }
 
     private func pickNewestPhoto() {
-        text("Add a photo").tap()
+        web.buttons["Add photo"].tap()
         app.buttons["Photo Library"].tap()
         let photos = app.images.matching(identifier: "PXGGridLayout-Info")
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), "the photo picker shows the pictures")
@@ -114,7 +114,7 @@ final class DraftAndReconnectUITests: XCTestCase {
         message.typeText(draft)
         pickNewestPhoto()
         XCTAssertTrue(removePhoto.waitForExistence(timeout: 20), "the draft holds the photo")
-        let saved = text("Computer not reachable. Draft saved on this \(device)")
+        let saved = text("Reply saved on this \(device)")
         XCTAssertTrue(saved.waitForExistence(timeout: 10), "the line says the draft is saved on this \(device)")
         XCTAssertFalse(send.isEnabled)
         // Past the text save's wait, as a person who puts the phone away.
@@ -133,7 +133,7 @@ final class DraftAndReconnectUITests: XCTestCase {
 
     func test2ReconnectingTurnsSendOnAndNothingSendsBeforeTheTap() throws {
         openChat()
-        XCTAssertTrue(text("Computer not reachable. Draft saved on this \(device)").waitForExistence(timeout: 30))
+        XCTAssertTrue(text("Reply saved on this \(device)").waitForExistence(timeout: 30))
         XCTAssertEqual(message.value as? String, draft)
         link("clear-log")
         link("up")
@@ -170,15 +170,17 @@ final class DraftAndReconnectUITests: XCTestCase {
         link("clear-log")
         link("drop-next-send")
         send.tap()
-        XCTAssertTrue(text("Sent, not confirmed yet. The app asks the computer when it is back.").waitForExistence(timeout: 30), "the send waits to be confirmed")
-        XCTAssertTrue(text("Computer not reachable").waitForExistence(timeout: 30) || text("Computer not reachable. Draft saved on this \(device)").exists)
-        XCTAssertFalse(send.isEnabled, "no retry is offered before the computer is asked")
+        XCTAssertTrue(text("Did your reply arrive?").waitForExistence(timeout: 30), "the send waits to be confirmed")
+        XCTAssertTrue(text("Computer not reachable").waitForExistence(timeout: 30))
+        XCTAssertFalse(send.exists)
+        XCTAssertFalse(web.buttons["Check delivery"].exists)
+        XCTAssertEqual(count(second), 1, "the reply stays readable while unconfirmed")
         shot("30 send went out, answer lost, not confirmed")
 
         link("up")
         waitForConnection()
         waitUntil("the computer's answer shows") { count("answered by faux-a") == answers + 1 }
-        waitUntil("the composer empties") { (message.value as? String ?? "") == "" }
+        waitUntil("the composer empties") { message.exists && (message.value as? String ?? "") == "" }
         // Past a second answer that should not come.
         sleep(4)
         XCTAssertEqual(count("answered by faux-a"), answers + 1, "one answer")

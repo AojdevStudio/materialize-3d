@@ -512,70 +512,13 @@
   white-space: normal;
 }
 
-.mobile-chat .composer {
-  margin: 0 10px 10px;
-  font-size: 14px;
-}
-
-/* The pickers keep to one row, with a long model name cut short, so the messages keep the height. */
-.mobile .model-roles {
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.mobile .model-picker {
-  gap: 6px;
-  min-width: 0;
-}
-
-.mobile .model-button {
-  min-width: 0;
-  padding-inline: 7px;
-  gap: 5px;
-}
-
-.mobile .model-button > span:not(.model-mark) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* In the narrowest box, both names in full say more than the makers' marks. */
-@container (max-width: 360px) {
-  .mobile .model-button .model-mark {
-    display: none;
-  }
-}
-
-@container (min-width: 520px) {
-  .mobile .composer-bar {
-    flex-wrap: nowrap;
-  }
-
-  .mobile .model-roles {
-    order: 0;
-    flex: 0 1 auto;
-    padding: 0;
-  }
-}
-
 .mobile-chat .mobile-error {
   margin: 10px 12px;
-}
-
-.mobile-chat .composer .mobile-error {
-  margin: 6px 0 0;
 }
 
 .mobile-chat-pane > .mobile-link {
   align-self: flex-start;
   padding: 0 12px 8px;
-}
-
-/* Safari zooms the page into a text box whose type is smaller than 16 px. */
-.mobile-chat .composer textarea {
-  font-size: 16px;
 }
 
 [data-strip] .mobile-back span {
@@ -588,89 +531,17 @@
   z-index: 2;
 }
 
-/*
- * On a phone on its side the keyboard leaves 110 to 170 px, so the message box is one row: the pictures, the text, and
- * Send. The title, Add a photo, and the pickers come back when the keyboard goes.
- */
 [data-short] .mobile-demo,
-[data-short] .mobile-chat-bar,
-[data-short] .mobile .model-roles,
-[data-short] .mobile .attach,
-[data-short] .mobile-pictures .mobile-link {
+[data-short] .mobile-chat-bar {
   display: none;
-}
-
-[data-short] .mobile-chat .composer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 8px;
-  margin-bottom: 4px;
-  padding: 3px 6px;
-}
-
-[data-short] .mobile-chat .composer textarea {
-  flex: 1;
-  width: 0;
-}
-
-[data-short] .mobile-chat .composer > p {
-  flex-basis: 100%;
-}
-
-[data-short] .mobile-pictures img {
-  width: 28px;
-  height: 28px;
 }
 
 .mobile:has(.mobile-chat) .mobile-demo {
   padding: 0 16px;
 }
 
-/* Under the chat title: whether the computer can be reached, and what that means for the draft. */
 .mobile-linkline {
   margin: 0;
-  font-size: 12px;
-}
-
-.mobile-linkline-off {
-  color: var(--s-error);
-}
-
-.mobile-linkline-wait {
+  font-size: 0.875rem;
   color: var(--s-muted);
-}
-
-.mobile-outbox {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0;
-  font-size: 13px;
-}
-
-.mobile-outbox .preview-note {
-  padding: 0;
-}
-
-.mobile-pictures {
-  display: flex;
-  gap: 8px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-x: auto;
-}
-
-.mobile-pictures li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.mobile-pictures img {
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
-  border-radius: 8px;
 }
