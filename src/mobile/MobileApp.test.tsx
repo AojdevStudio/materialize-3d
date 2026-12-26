@@ -1769,12 +1769,19 @@ const reopen = async () => {
   return screen.findByLabelText<HTMLTextAreaElement>('Ask for a change')
 }
 
-/** Opens the chat on a paired device. The chat list from an earlier launch lets it open while the computer is away. */
-async function openChat() {
+/**
+ * Opens the chat on a paired device, whether or not its message box shows. The chat list from an earlier launch lets it
+ * open while the computer is away.
+ */
+async function tapChat() {
   answerWithDrafts({ paired_computer: computer })
   localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: computerSide.list.map(asListed) }))
   render(<MobileApp />)
   fireEvent.click(await screen.findByText('Desk cable clip'))
+}
+
+async function openChat() {
+  await tapChat()
   return screen.findByLabelText<HTMLTextAreaElement>('Ask for a change')
 }
 
@@ -2230,7 +2237,7 @@ describe('a draft and the link to the computer', () => {
   it('shows a draft this device could not read, never writes over it, and reads it again on Try again', async () => {
     kept.set('desk-clip', { text: 'Make the clip 2 mm thicker', pictures: [], sent: null })
     device.loadFails = 'The saved draft is damaged. expected value at line 1 column 1'
-    await openChat().catch(() => null)
+    await tapChat()
     expect(await screen.findByText(/The saved draft is damaged/)).toBeTruthy()
     expect(screen.queryByLabelText('Ask for a change')).toBeNull()
     backToChats()
@@ -2241,7 +2248,7 @@ describe('a draft and the link to the computer', () => {
     device.loadFails = null
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(messageBox().value).toBe('Make the clip 2 mm thicker'))
-  }, 10_000)
+  })
 
   it('forgets the computer while a send goes out, and keeps no draft from it', async () => {
     await readyToSend()
