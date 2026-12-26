@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { redWorkflows, type Run, watchedWorkflows } from './main-health'
+import { redWorkflows, type Run, testsMain, watchedWorkflows } from './main-health'
 
 const root = join(import.meta.dir, '../..')
 const yaml = (file: string) => Bun.YAML.parse(readFileSync(join(root, '.github/workflows', file), 'utf8'))
@@ -16,7 +16,7 @@ const ci = { file: 'ci.yml', name: 'CI' }
 const run = (number: number, conclusion: string | null): Run => ({
   run_number: number, status: conclusion === null ? 'in_progress' : 'completed', conclusion,
   event: 'push', head_branch: 'main', head_sha: '859d464a0123456789',
-  created_at: '2026-12-26T06:28:10Z', html_url: `https://github.com/example/project/actions/runs/${number}`,
+  created_at: '2026-12-26T06:28:10Z', updated_at: '2026-12-26T06:58:10Z', html_url: `https://github.com/example/project/actions/runs/${number}`,
 })
 const verdict = (...runs: Run[]) => redWorkflows([{ ...load, runs }])
 
@@ -31,6 +31,15 @@ test('a newer pending run supersedes a cancellation but leaves the previous fail
   const failure = run(1, 'failure')
   expect(verdict(run(3, null), run(2, 'cancelled'), failure)).toEqual([{ ...load, run: failure }])
   expect(verdict(run(3, null), run(2, 'cancelled'))).toEqual([])
+})
+
+test('a run that timed out before the next push stays red until a newer run finishes', () => {
+  const timeout = run(2, 'cancelled')
+  const next = (conclusion: string | null) => ({ ...run(3, conclusion), created_at: '2026-12-26T07:10:00Z', updated_at: '2026-12-26T07:40:00Z' })
+  expect(verdict(next(null), timeout, run(1, 'success'))).toEqual([{ ...load, run: timeout }])
+  // A push that cancels run 3 in turn says nothing about run 2 either.
+  expect(verdict({ ...run(4, null), created_at: '2026-12-26T07:20:00Z' }, next('cancelled'), timeout, run(1, 'success'))).toEqual([{ ...load, run: timeout }])
+  expect(verdict(next('success'), timeout)).toEqual([])
 })
 
 test('a rerun of an older run cannot overrule a newer success', () => {
@@ -210,6 +219,15 @@ test('dry run reports the proposed issue and never writes', async () => {
   expect(writes).toEqual([])
 })
 
+test('every way a workflow can run on a push to main counts as testing main', () => {
+  for (const on of ['push', ['push', 'pull_request'], { push: null }, { push: { paths: ['src/**'] } }, { push: { branches: ['main'] } }]) {
+    expect({ on, watched: testsMain(on) }).toEqual({ on, watched: true })
+  }
+  for (const on of ['pull_request', { workflow_dispatch: null }, { push: { branches: ['release'] } }, { push: { tags: ['v*'] } }]) {
+    expect({ on, watched: testsMain(on) }).toEqual({ on, watched: false })
+  }
+})
+
 const alert = yaml('main-alert.yml') as {
   on: { workflow_run: { workflows: string[], types: string[], branches: string[] } }
   permissions: Record<string, string>
@@ -246,7 +264,7 @@ test('only the default branch is checked out and no step interpolates the trigge
   const checkouts = steps.filter(step => step.uses?.startsWith('actions/checkout@'))
   expect(checkouts.length).toBeGreaterThan(0)
   for (const checkout of checkouts) {
-    expect(checkout.with).toEqual({ ref: '${{ github.event.repository.default_branch }}', 'persist-credentials': false })
+    expect(checkout.with).toEqual({ ref: 'main', 'persist-credentials': false })
   }
   expect(JSON.stringify(steps)).not.toContain('workflow_run.head')
   for (const step of steps) expect(step.run ?? '').not.toContain('${{')

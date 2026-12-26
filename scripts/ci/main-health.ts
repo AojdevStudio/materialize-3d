@@ -8,6 +8,7 @@ export type Run = {
   head_branch: string
   run_number: number
   created_at: string
+  updated_at: string
   status: string
   conclusion: string | null
   head_sha: string
@@ -18,8 +19,11 @@ type Workflow = { file: string, name: string }
 function decidingRun(runs: Run[]) {
   const pushes = runs.filter(run => run.event === 'push' && run.head_branch === 'main')
     .sort((a, b) => b.run_number - a.run_number)
-  // A timeout can appear as cancelled. Ignore it only if another run covers those commits.
-  return pushes.find((run, index) => run.status === 'completed' && (run.conclusion !== 'cancelled' || index === 0))
+  // GitHub reports a timeout as cancelled too. A newer push cancelled this run only if that push's run existed before
+  // this one ended. Then the newer run covers these commits. Otherwise this run decides, like any other failure.
+  const superseded = (run: Run, newer?: Run) =>
+    run.conclusion === 'cancelled' && newer !== undefined && Date.parse(newer.created_at) <= Date.parse(run.updated_at)
+  return pushes.find((run, index) => run.status === 'completed' && !superseded(run, pushes[index - 1]))
 }
 
 export function redWorkflows(histories: (Workflow & { runs: Run[] })[]) {
@@ -29,13 +33,21 @@ export function redWorkflows(histories: (Workflow & { runs: Run[] })[]) {
   })
 }
 
+type Push = { branches?: string[], tags?: string[] } | null
+
+/** Whether a workflow's `on` runs it for a push to main. GitHub takes one event name, a list, or a map. */
+export function testsMain(on: unknown) {
+  if (typeof on === 'string' || Array.isArray(on)) return [on].flat().includes('push')
+  const events = on as { push?: Push }
+  if (!('push' in events)) return false
+  return events.push?.branches?.includes('main') ?? events.push?.tags === undefined
+}
+
 export function watchedWorkflows(): Workflow[] {
   const dir = join(import.meta.dir, '../../.github/workflows')
   return readdirSync(dir).filter(file => /\.ya?ml$/.test(file)).sort().flatMap(file => {
-    const workflow = Bun.YAML.parse(readFileSync(join(dir, file), 'utf8')) as {
-      name: string, on: { push?: { branches?: string[] } }
-    }
-    return workflow.on.push?.branches?.includes('main') ? [{ file, name: workflow.name }] : []
+    const workflow = Bun.YAML.parse(readFileSync(join(dir, file), 'utf8')) as { name: string, on: unknown }
+    return testsMain(workflow.on) ? [{ file, name: workflow.name }] : []
   })
 }
 

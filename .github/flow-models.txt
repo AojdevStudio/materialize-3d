@@ -145,8 +145,9 @@ Fails: src/mobile/flow/PairingOpenScan.cfg
 Fails: src/mobile/flow/PairingOpenRetry.cfg
 Fails: src/mobile/flow/PairingOpenNote.cfg
 
-# The main branch alert reads current results even if an older run finishes last.
+# The main branch alert reads current results even if an older run finishes last, and keeps a timeout reported while the next run is going (scripts/ci/main-health.ts).
 Model: scripts/ci/flow/MainAlert.tla
 Passes: scripts/ci/flow/MainAlertHolds.cfg
 Fails: scripts/ci/flow/MainAlertCancelled.cfg
 Fails: scripts/ci/flow/MainAlertEvent.cfg
+Fails: scripts/ci/flow/MainAlertTimeout.cfg
