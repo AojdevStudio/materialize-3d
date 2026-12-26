@@ -219,7 +219,8 @@ describe('MobileApp', () => {
     broken = false
     fireEvent.click(within(note).getByRole('button', { name: 'Try again' }))
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
-    expect(await screen.findByRole('button', { name: 'clip.stl' })).toBeTruthy()
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toContain('/files/clip.stl?v=1'))
+    expect(screen.queryByRole('button', { name: 'clip.stl' })).toBeNull()
   })
 
   it('keeps one viewer through a full screen visit', async () => {
@@ -1960,7 +1961,7 @@ describe('a draft and the link to the computer', () => {
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 6 } })
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
-    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2`))
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
@@ -2065,7 +2066,7 @@ describe('a draft and the link to the computer', () => {
     release()
     expect(await screen.findByText('Draw it')).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
-    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2`))
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
