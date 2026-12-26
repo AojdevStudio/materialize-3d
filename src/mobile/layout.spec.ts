@@ -244,6 +244,12 @@ async function fold(page: Page, { width, height, safe = { top: 0, right: 0, bott
   // Too new for Playwright's types.
   await chrome.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top, topMax: top, right, rightMax: right, bottom, bottomMax: bottom, left, leftMax: left } } as never)
   await page.setViewportSize({ width, height })
+  // Playwright makes headless Chrome's window as large as the viewport, but that window keeps part of its height for a
+  // toolbar. Chrome then scrolls nothing for a finger below what is left, though the page lays out, paints and takes
+  // taps right down to its own edge. Whether a navigation undoes it is a race. A phone has no such window, so give this
+  // one more height than any toolbar takes.
+  const { windowId } = await chrome.send('Browser.getWindowForTarget')
+  await chrome.send('Browser.setWindowBounds', { windowId, bounds: { width, height: height + 200 } })
 }
 
 async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
