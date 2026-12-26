@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { expect, it } from 'vitest'
 import type { ChatItem, HandoffItem, NoteItem, ToolItem, TraceItem } from '../studio/transcript'
-import { conversation } from './conversation'
+import { conversation, type Step } from './conversation'
 
 const model = { provider: 'test', modelId: 'sample' }
 const state = fc.constantFrom('running', 'done', 'stopped', 'failed')
@@ -32,15 +32,12 @@ it('keeps every message, call, handoff and note in order and groups only adjacen
       expect(answers).toEqual(sent[i].answers)
       const original = sent[i].work.flatMap((item): (ToolItem | HandoffItem | NoteItem)[] => item.kind === 'trace' ? item.lines : [item])
       expect(steps.flatMap((step) => [...step.calls, ...step.notes])).toEqual(original)
-      for (const [j, step] of steps.entries()) {
-        expect(step.calls.length).toBeGreaterThan(0)
-        for (const call of step.calls) {
-          expect(call.kind === 'handoff' ? 'helper' : call.action).toBe(step.action)
-          expect(call.state).toBe(step.state)
-        }
-        const prior = steps[j - 1]
-        if (prior && prior.notes.length === 0) expect([prior.action, prior.state]).not.toEqual([step.action, step.state])
-      }
+      expect(steps.filter((step) => step.calls.length === 0)).toEqual([])
+      const same = (a: Pick<Step, 'action' | 'state'>, b: Pick<Step, 'action' | 'state'>) => a.action === b.action && a.state === b.state
+      const strays = steps.flatMap((step) => step.calls.filter((call) => !same({ action: call.kind === 'handoff' ? 'helper' : call.action, state: call.state }, step)))
+      expect(strays, 'calls unlike their step').toEqual([])
+      const apart = steps.filter((step, j) => j > 0 && steps[j - 1].notes.length === 0 && same(steps[j - 1], step))
+      expect(apart, 'like steps left apart').toEqual([])
     }
   }), { numRuns: 200 })
 }, 20_000)
