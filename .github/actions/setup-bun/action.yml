@@ -6,8 +6,9 @@ runs:
     # Every runner on a host runs as one user, and setup-bun installs into $HOME/.bun/bin. Another
     # job rewriting that bun mid-run makes macOS kill this job's next bun with SIGKILL, and on Linux
     # it replaces the bun that other jobs and agents on the host run. So each job gets its own bun.
-    - uses: oven-sh/setup-bun@v2
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       env:
         HOME: ${{ runner.temp }}/bun-home
       with:
+        no-cache: true
         bun-version: "1.4.4"
