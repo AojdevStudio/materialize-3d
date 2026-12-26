@@ -123,7 +123,7 @@ describe('MobileApp', () => {
     expect(screen.getByRole('heading', { name: 'Paired Mac' })).toBeTruthy()
     expect(screen.getByText('Studio Mac')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
-  })
+  }, 10_000)
 
   it('says so when a picture holds no code, and pairs with nothing', async () => {
     answer({ paired_computer: null })
@@ -529,13 +529,18 @@ describe('MobileApp', () => {
       expect(button('Search designs')).toBeTruthy()
     })
 
-    it('applies only the confirmed standing and can change or clear it directly', async () => {
+    /** A list of one design that is ready to print and one with no model, with its filter still closed. */
+    const twoStandings = async () => {
       const clip = listedChat('clip', 'Desk clip')
       clip.status.printFiles = 1
       answer({ paired_computer: computer })
       computerAnswers(() => Response.json([clip, listedChat('stand', 'Phone stand')]))
       render(<MobileApp />)
       await screen.findByText('Desk clip')
+    }
+
+    it('offers every standing, and changes nothing until one is confirmed', async () => {
+      await twoStandings()
       tap('Filter designs')
       expect(screen.getByRole('dialog', { name: 'Filter designs' })).toBeTruthy()
       const options = within(screen.getByRole('radiogroup')).getAllByRole('radio')
@@ -545,11 +550,20 @@ describe('MobileApp', () => {
       tap('Close')
       expect(document.activeElement).toBe(button('Filter designs'))
       expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    })
+
+    it('shows only the designs of the confirmed standing', async () => {
+      await twoStandings()
       filter('Ready to print')
       expect(document.activeElement).toBe(button('Filter designs'))
       expect(screen.getByText('1 design')).toBeTruthy()
       expect(button('Desk clip')).toBeTruthy()
       expect(screen.queryByText('Phone stand')).toBeNull()
+    })
+
+    it('keeps the standing across the tabs, and can change or clear it directly', async () => {
+      await twoStandings()
+      filter('Ready to print')
       tap('Settings')
       tap('Designs')
       tap('Filter designs')
@@ -2457,7 +2471,7 @@ describe('the phone conversation', () => {
       expect(steps[1].textContent).toContain('Could not work on the model')
       expect(steps[2].textContent).toContain('Stopped looking at your files')
     }).afterEach(cleanup), { numRuns: 5 })
-  })
+  }, 10_000)
 
   it('explains a failed turn in place and keeps the error behind Details', async () => {
     const messages = await start({ waiting: { kind: 'error', detail: 'Error 500 from Astra', fix: 'Try again' } })

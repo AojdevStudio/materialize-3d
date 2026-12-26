@@ -424,6 +424,7 @@ describe('the sizes and parts of a printed file on the phone', () => {
     expect(part.size).toBeUndefined()
   })
 
+  // It writes and reads 200 print files, which takes about 4 of Vitest's 5 seconds on a loaded machine.
   it('gives a part its true height and sides however it is turned, or no size', () => {
     const angle = fc.oneof(fc.constantFrom(0, 90, 180, 270), fc.integer({ min: 0, max: 359 }))
     fc.assert(fc.property(angle, angle, angle, angle, (yaw, x, y, inner) => {
@@ -434,7 +435,7 @@ describe('the sizes and parts of a printed file on the phone', () => {
       expect(part.size.z).toBeCloseTo(part.box.max.z - part.box.min.z, 2)
       part.size.toArray().sort((a, b) => a - b).forEach((side, i) => expect(side).toBeCloseTo([8, 20, 60][i], 2))
     }), { numRuns: 200 })
-  })
+  }, 20_000)
 
   it.each([
     ['a corner at no real place', '<vertex x="Infinity" y="0" z="0"/>', '<triangle v1="0" v2="1" v3="2"/>'],

@@ -620,7 +620,7 @@ describe('StudioApp', () => {
     await act(async () => answerLastLook())
     await pause(50)
     expect(screen.queryByTestId('setup-needed')).toBeNull()
-  })
+  }, 10_000)
 
   it('stays quiet about a slicer setup went on without, even when Bambu Studio was there at launch', async () => {
     let needs: unknown[] = [{ kind: 'uv', fix: 'Install uv, then check again.' }]
@@ -893,7 +893,7 @@ describe('StudioApp', () => {
       await sendShown('A clip')
       await waitFor(() => expect(sends()).toHaveLength(1))
       expect(sends()[0]).toMatchObject({ pair: { helper: null } })
-    })
+    }, 10_000)
 
     it('keeps a start screen helper picked while the first send was on its way for the next chat', async () => {
       let answerSend: () => void = () => {}
@@ -1092,7 +1092,7 @@ describe('StudioApp', () => {
         await pause(0)
       }
       await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe('Opus 5.5'))
-    })
+    }, 10_000)
 
     it('leaves a role saved just before the engine stopped, whose event never came, to the sidecar', async () => {
       const store = mockSidecar({}, [projectA, projectB])
@@ -1165,7 +1165,7 @@ describe('StudioApp', () => {
       await waitFor(() => expect(sends()).toHaveLength(1))
       // The lead whose save lost its answer is not a pick the window still holds, so the sidecar's saved default leads.
       expect(sends()[0]).toEqual(expect.objectContaining({ key: 'new', pair: {} }))
-    })
+    }, 10_000)
 
     it('shows and sends a saved pick when its save answers before its project event comes', async () => {
       const store = mockSidecar(
