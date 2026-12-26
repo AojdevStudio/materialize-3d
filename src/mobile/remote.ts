@@ -56,16 +56,21 @@ export function runOn(next: Device | null) {
   device = next ?? phone
 }
 
+/** What Cancel found: the computer if the save had already won, and whether the code had left this device. */
+type Cancelled = { computer: Computer | null; codeSent: boolean }
+
 export const pairing = {
   current: () => invoke<Computer | null>('paired_computer'),
-  pair: (link: string, name: string) => invoke<Computer>('pair', { link, device: name }),
+  attempt: () => invoke<number>('pairing_attempt'),
+  pair: (link: string, device: string, attempt: number) => invoke<Computer>('pair', { link, device, attempt }),
+  cancel: (attempt: number) => invoke<Cancelled>('cancel_pair', { attempt }),
   forget: () => device.forget(),
 }
 
 /** Where the chat list waits between launches, on the device the screens run on. */
 export const storage = () => device.storage
 
-/** A rejection's words. Rust commands reject with a string, and a native plugin with an object that holds a message. */
+/** A rejection's words. Pairing and native plugins give a message, other commands a string. */
 export function errorText(err: unknown): string {
   if (typeof err === 'string') return err
   if (err instanceof Error) return err.message

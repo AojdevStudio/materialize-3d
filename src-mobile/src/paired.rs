@@ -1,7 +1,7 @@
 //! The one computer this device is paired with. The Keychain holds it, so a relaunch needs no new pairing.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -65,10 +65,15 @@ pub enum Error {
     NotAPairingCode,
     #[error("The computer did not answer. Check that Tailscale is on. {0}")]
     Unreachable(#[from] reqwest::Error),
+    #[error("Materialize 3D is not open on the computer.")]
+    AppClosed,
     #[error("This code is wrong, expired, or already used. Show a new code on the computer and scan again.")]
     CodeRefused,
     #[error("The computer refused to pair ({0}).")]
     Refused(u16),
+    // A 200 means the computer took the code, so it has this device on its list.
+    #[error("Your Mac answered, but the answer could not be read. Your Mac may list this device: in Settings, under Phone and tablet, choose Forget beside it, then New code.")]
+    Unreadable(#[source] reqwest::Error),
     #[error("The Keychain refused the pairing. {0}")]
     Keychain(#[from] keyring::Error),
     #[error("The saved pairing is damaged. Pair again. {0}")]
@@ -79,14 +84,38 @@ pub enum Error {
 
 impl Serialize for Error {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+        let kind = match self {
+            Error::NotAPairingCode => "invalid",
+            Error::CodeRefused => "codeRefused",
+            Error::Unreachable(_) | Error::AppClosed => "unreachable",
+            Error::Keychain(_) => "keychain",
+            _ => "other",
+        };
+        serde_json::json!({ "kind": kind, "message": self.to_string() }).serialize(serializer)
     }
 }
 
-/// The pairing in memory, and its generation: how many pairings landed and Forgets succeeded. `paired_computer`, which
-/// the window calls first, reads the pairing from the Keychain.
+/// What Cancel found: the computer if the save had already won, and whether the attempt's code had left this device.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cancelled {
+    computer: Option<Computer>,
+    code_sent: bool,
+}
+
+/// One try at pairing. The window holds its number, which `pair` and `cancel_pair` take.
+#[derive(Clone, Copy)]
+struct Attempt {
+    /// The pairing generation it started at.
+    generation: u64,
+    /// Whether its code has left this device.
+    code_sent: bool,
+}
+
+/// The pairing in memory, its generation (a save, Cancel or Forget advances it), and every attempt, by its number.
+/// `paired_computer`, which the window calls first, reads the pairing from the Keychain.
 #[derive(Default)]
-pub struct Paired(RwLock<Option<Pairing>>, AtomicU64);
+pub struct Paired(RwLock<Option<Pairing>>, AtomicU64, Mutex<Vec<Attempt>>);
 
 impl Paired {
     pub fn current(&self) -> Option<Pairing> {
@@ -98,8 +127,38 @@ impl Paired {
         self.1.load(Ordering::SeqCst)
     }
 
+    /// Cancel and save take the same lock. If the save already won, show the computer we actually kept.
+    fn cancel(&self, attempt: usize) -> Cancelled {
+        let current = self.0.write().expect("pairing lock");
+        let Attempt { generation, code_sent } = self.2.lock().expect("attempts lock")[attempt];
+        if self.generation() != generation {
+            return Cancelled { computer: current.as_ref().map(Computer::from), code_sent };
+        }
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Cancelled { computer: None, code_sent }
+    }
+
+    /// Starts an attempt, which has sent nothing yet.
+    fn begin(&self) -> usize {
+        let mut attempts = self.2.lock().expect("attempts lock");
+        attempts.push(Attempt { generation: self.generation(), code_sent: false });
+        attempts.len() - 1
+    }
+
+    /// The last step before a code leaves this device. Cancel takes the same lock, so it knows whether this one did.
+    /// Answers the generation the pairing must still have when it lands.
+    fn sending(&self, attempt: usize) -> Result<u64, Error> {
+        let _current = self.0.write().expect("pairing lock");
+        let attempt = &mut self.2.lock().expect("attempts lock")[attempt];
+        if self.generation() != attempt.generation {
+            return Err(Error::Superseded);
+        }
+        attempt.code_sent = true;
+        Ok(attempt.generation)
+    }
+
     /// Lands a pairing that started at `generation`. Under the pairing lock, `save` keeps it, and it becomes the current
-    /// pairing. A pairing that landed, or a Forget that succeeded, since the attempt started supersedes it, and then
+    /// pairing. A save, Cancel or Forget since the attempt started supersedes it, and then
     /// nothing changes, so a pairing that finishes late never sweeps away the drafts of the one that took its place. An
     /// attempt that was refused supersedes nothing, so a second scan of a spent code leaves the first to land.
     fn land(&self, generation: u64, pairing: Pairing, save: impl FnOnce(&Pairing) -> Result<(), Error>) -> Result<(), Error> {
@@ -161,6 +220,22 @@ fn parse_link(link: &str) -> Result<(Url, String), Error> {
     Ok((origin, code))
 }
 
+/// Reads the body of the computer's yes.
+async fn read_grant(reply: reqwest::Response) -> Result<Grant, Error> {
+    reply.json().await.map_err(Error::Unreadable)
+}
+
+/// Give the window its attempt before it submits the code. Cancel can reach Rust before the async pair task starts.
+#[tauri::command]
+pub fn pairing_attempt(paired: tauri::State<'_, Paired>) -> usize {
+    paired.begin()
+}
+
+#[tauri::command]
+pub fn cancel_pair(attempt: usize, paired: tauri::State<'_, Paired>) -> Cancelled {
+    paired.cancel(attempt)
+}
+
 /// Reads the saved pairing, and sweeps away the drafts of every other. A Keychain that refuses, or a damaged item,
 /// reaches the window, which offers to pair again.
 #[tauri::command]
@@ -176,21 +251,29 @@ pub fn paired_computer(paired: tauri::State<'_, Paired>, drafts: tauri::State<'_
     Ok(computer)
 }
 
+fn refusal(status: StatusCode) -> Error {
+    match status {
+        StatusCode::FORBIDDEN => Error::CodeRefused,
+        // Tailscale answers for the Mac when nothing listens behind it.
+        StatusCode::BAD_GATEWAY => Error::AppClosed,
+        status => Error::Refused(status.as_u16()),
+    }
+}
+
 /// Redeems the code in a scanned link with the computer it names, saves the grant, and sweeps away the drafts of every
 /// other pairing.
 #[tauri::command]
-pub async fn pair(link: String, device: String, paired: tauri::State<'_, Paired>, drafts: tauri::State<'_, Drafts>) -> Result<Computer, Error> {
-    let generation = paired.generation();
+pub async fn pair(link: String, device: String, attempt: usize, paired: tauri::State<'_, Paired>, drafts: tauri::State<'_, Drafts>) -> Result<Computer, Error> {
     let (origin, code) = parse_link(&link)?;
+    let generation = paired.sending(attempt)?;
     let reply = crate::remote::client()
         .post(crate::remote::url(&origin, "/api/v1/pair", None))
         .json(&serde_json::json!({ "code": code, "name": device }))
         .send()
         .await?;
-    let grant: Grant = match reply.status() {
-        status if status.is_success() => reply.json().await?,
-        StatusCode::FORBIDDEN => return Err(Error::CodeRefused),
-        status => return Err(Error::Refused(status.as_u16())),
+    let grant = match reply.status() {
+        status if status.is_success() => read_grant(reply).await?,
+        status => return Err(refusal(status)),
     };
     let pairing = Pairing { origin, name: grant.computer.name, token: grant.token };
     let computer = Computer::from(&pairing);
@@ -286,6 +369,80 @@ mod tests {
         assert_eq!(shown, serde_json::json!({ "id": "a70bf50e531ce1a8", "name": "Studio Mac", "origin": "https://studio.tail1234.ts.net:47380/" }));
         assert_eq!(pairing.id(), Pairing { token: "token-a".into(), ..pairing.clone() }.id());
         assert_ne!(pairing.id(), Pairing { token: "token-b".into(), ..pairing }.id());
+    }
+
+    #[test]
+    fn cancel_stops_a_late_grant_before_the_keychain_and_drafts_change() {
+        let paired = Paired::default();
+        let first = paired.begin();
+        let started = paired.generation();
+        assert!(paired.cancel(first).computer.is_none());
+        let late = paired.land(started, pairing("late"), |_| panic!("saved a cancelled pairing"));
+        assert!(matches!(late, Err(Error::Superseded)));
+        assert_eq!(token(&paired), None);
+
+        let retry = paired.begin();
+        paired.land(paired.generation(), pairing("retry"), |_| Ok(())).expect("the next code works");
+        // If the save won the race, the window must show that pairing.
+        assert_eq!(paired.cancel(retry).computer.unwrap().id, PairingId::of("retry"));
+        assert_eq!(token(&paired).as_deref(), Some("retry"));
+    }
+
+    #[test]
+    fn cancel_says_whether_the_code_left_this_device() {
+        let paired = Paired::default();
+        let early = paired.begin();
+        assert!(!paired.cancel(early).code_sent);
+        assert!(matches!(paired.sending(early), Err(Error::Superseded)), "a cancelled code still went out");
+
+        let out = paired.begin();
+        paired.sending(out).expect("the code goes out");
+        assert!(paired.cancel(out).code_sent);
+
+        // A try that failed leaves the generation where it was, and the next try has sent nothing yet.
+        let failed = paired.begin();
+        paired.sending(failed).expect("the code goes out");
+        assert!(!paired.cancel(paired.begin()).code_sent);
+    }
+
+    #[test]
+    fn a_new_attempt_leaves_an_earlier_ones_code_sent_mark() {
+        let paired = Paired::default();
+        let first = paired.begin();
+        paired.sending(first).expect("the code goes out");
+        let _second = paired.begin();
+        assert!(paired.cancel(first).code_sent, "a later attempt cleared the mark, so nobody hears the Mac may list this device");
+    }
+
+    #[test]
+    fn a_200_answer_that_cannot_be_read_does_not_blame_tailscale() {
+        let reply = reqwest::Response::from(tauri::http::Response::new("<html>"));
+        let error = tauri::async_runtime::block_on(read_grant(reply)).err().expect("an unreadable answer");
+        let shown = serde_json::to_value(&error).expect("an error");
+        assert_eq!(shown["kind"], "other");
+        let message = shown["message"].as_str().expect("words");
+        assert!(!message.contains("Tailscale"), "{message}");
+        assert!(message.contains("may list this device"), "{message}");
+    }
+
+    #[test]
+    fn pairing_failures_give_the_window_a_kind_and_the_original_words() {
+        for (error, kind) in [
+            (Error::NotAPairingCode, "invalid"),
+            (Error::CodeRefused, "codeRefused"),
+            (Error::Keychain(keyring::Error::NoEntry), "keychain"),
+            (Error::Refused(500), "other"),
+        ] {
+            assert_eq!(serde_json::to_value(&error).unwrap(), serde_json::json!({ "kind": kind, "message": error.to_string() }));
+        }
+    }
+
+    #[test]
+    fn a_mac_whose_app_is_closed_counts_as_out_of_reach() {
+        let kind = |status| serde_json::to_value(refusal(status)).expect("an error")["kind"].clone();
+        assert_eq!(kind(StatusCode::BAD_GATEWAY), "unreachable");
+        assert_eq!(kind(StatusCode::FORBIDDEN), "codeRefused");
+        assert_eq!(kind(StatusCode::INTERNAL_SERVER_ERROR), "other");
     }
 
     #[test]

@@ -133,3 +133,14 @@ Fails: src/mobile/flow/ShareModelUnchecked.cfg
 Fails: src/mobile/flow/ShareModelSwitched.cfg
 Fails: src/mobile/flow/ShareModelStale.cfg
 Fails: src/mobile/flow/ShareModelDouble.cfg
+
+# A second scan or photo, and Cancel from its tap to its landing, before and while the Mac answers (src/mobile/Pairing.tsx, src-mobile/src/paired.rs).
+Model: src/mobile/flow/Pairing.tla
+Passes: src/mobile/flow/PairingHolds.cfg
+Fails: src/mobile/flow/PairingLateRead.cfg
+Fails: src/mobile/flow/PairingLateSave.cfg
+Fails: src/mobile/flow/PairingLateScreen.cfg
+Fails: src/mobile/flow/PairingSilentCancel.cfg
+Fails: src/mobile/flow/PairingOpenScan.cfg
+Fails: src/mobile/flow/PairingOpenRetry.cfg
+Fails: src/mobile/flow/PairingOpenNote.cfg

@@ -91,7 +91,7 @@ describe('the demo', () => {
     await screen.findByText('The bracket is ready. Open the model to turn it around.')
     expect(screen.queryByText(DEMO_REPLY)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Leave demo' }))
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     // Only the launch's read of the pairing reached Rust, and nothing reached the network or storage.
@@ -101,6 +101,7 @@ describe('the demo', () => {
 
     // A real pairing after it runs on the phone again.
     network((url) => (url === 'm3dremote://localhost/api/v1/chats' ? Response.json(realChats) : new Response('Not found', { status: 404 })))
+    fireEvent.click(screen.getByText('Pair your Mac'))
     qrText.value = 'https://studio.tail1234.ts.net:47380/pair?code=abc'
     fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
     await screen.findByRole('heading', { name: 'Designs' })
