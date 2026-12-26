@@ -69,11 +69,19 @@ Model: bakeoff/flow/ObserverAppend.tla
 Passes: bakeoff/flow/ObserverAppendHolds.cfg
 Fails: bakeoff/flow/ObserverAppendPartialLine.cfg
 
-# Forget on the iPhone and iPad app drops the list and read time together: iOS can stop it at any step, and the next launch finishes what the Keychain says is forgotten (src/mobile/paired.ts, src/mobile/MobileApp.tsx).
+# Pairing, draft moves and Forget on iOS, including a stop between any two disk steps (src-mobile/src/paired.rs, drafts.rs, src/mobile/paired.ts).
 Model: src/mobile/flow/Forget.tla
 Passes: src/mobile/flow/ForgetHolds.cfg
 Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
 Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
+Fails: src/mobile/flow/ForgetMoveFirst.cfg
+Fails: src/mobile/flow/ForgetSweepFirst.cfg
+Fails: src/mobile/flow/ForgetReplaceFirst.cfg
+Fails: src/mobile/flow/ForgetMixMacs.cfg
+Fails: src/mobile/flow/ForgetReuseForgotten.cfg
+Fails: src/mobile/flow/ForgetLatePair.cfg
+Fails: src/mobile/flow/ForgetSettleOld.cfg
+Fails: src/mobile/flow/ForgetLoseSender.cfg
 
 # A design's row on the phone: a turn's event can overtake a list read asked for before it, and reads can fail (src/mobile/paired.ts).
 Model: src/mobile/flow/DesignRow.tla

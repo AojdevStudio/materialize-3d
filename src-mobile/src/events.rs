@@ -10,7 +10,8 @@ use tauri::async_runtime::{self, JoinHandle};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use crate::paired::{Paired, Pairing};
+use crate::drafts::Drafts;
+use crate::paired::{self, Identity, Paired, Pairing};
 
 /// The wait before the next try after the link drops.
 const RETRY: Duration = Duration::from_secs(2);
@@ -52,9 +53,11 @@ impl Watcher {
 pub fn link_watch(channel: Channel<Link>, app: AppHandle, watcher: tauri::State<'_, Watcher>) {
     let task = async_runtime::spawn(async move {
         loop {
-            let detail = match app.state::<Paired>().current() {
+            let paired = app.state::<Paired>();
+            let generation = paired.generation();
+            let detail = match paired.current() {
                 None => "This device is not paired with a computer.".to_string(),
-                Some(pairing) => watch(&pairing, &channel).await,
+                Some(pairing) => watch(&app, generation, pairing, &channel).await,
             };
             if channel.send(Link::Offline { detail }).is_err() {
                 return;
@@ -67,8 +70,17 @@ pub fn link_watch(channel: Channel<Link>, app: AppHandle, watcher: tauri::State<
     }
 }
 
+pub(super) async fn computer_id(pairing: &Pairing) -> Option<String> {
+    let url = crate::remote::url(&pairing.origin, "/api/v1/computer", None);
+    let reply = crate::remote::client().get(url).bearer_auth(&pairing.token).send().await.ok()?;
+    if !reply.status().is_success() {
+        return None;
+    }
+    Some(reply.json::<Identity>().await.ok()?.id)
+}
+
 /// Follows the stream until it fails or ends, and answers why.
-async fn watch(pairing: &Pairing, channel: &Channel<Link>) -> String {
+async fn watch(app: &AppHandle, generation: u64, pairing: Pairing, channel: &Channel<Link>) -> String {
     let url = crate::remote::url(&pairing.origin, "/api/v1/events", None);
     let mut reply = match CLIENT.get(url).bearer_auth(&pairing.token).send().await {
         Ok(reply) => reply,
@@ -85,6 +97,15 @@ async fn watch(pairing: &Pairing, channel: &Channel<Link>) -> String {
     }
     if channel.send(Link::Connected).is_err() {
         return "The window closed.".into();
+    }
+    // Older pairings learn the id beside the stream. A failure waits for the next connection.
+    if pairing.computer.is_none() {
+        let app = app.clone();
+        async_runtime::spawn(async move {
+            let Some(id) = computer_id(&pairing).await else { return };
+            let Ok(keychain) = paired::entry() else { return };
+            let _ = app.state::<Paired>().learn(generation, id, &keychain, &app.state::<Drafts>());
+        });
     }
     let mut buffered = Vec::new();
     loop {

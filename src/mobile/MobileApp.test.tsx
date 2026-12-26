@@ -40,7 +40,7 @@ import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, k
 import { pickRole, shownPair } from './roleTest'
 import MobileApp from './MobileApp'
 import Pairing from './Pairing'
-import { PREVIEW_LIMIT } from './remote'
+import { PREVIEW_LIMIT, type DeviceDraft } from './remote'
 import remoteRs from '../../src-mobile/src/remote.rs?raw'
 
 const link = 'https://studio.tail1234.ts.net:47380/pair?code=K7Q2'
@@ -2018,6 +2018,64 @@ describe('a draft and the link to the computer', () => {
     expect(screen.getByAltText('clip.jpg')).toBeTruthy()
     expect(sendButton().disabled).toBe(true)
     expect(writes()).toEqual([])
+  })
+
+  it('warns about a send before pairing again across a relaunch and never settles or sends it on reconnect', async () => {
+    const warning = 'This may have reached your Mac before you paired again. Check the chat before you send it.'
+    const saved: DeviceDraft = { text: 'Make the clip thicker', pictures: [{ name: 'clip.jpg', data: 'anBn' }], sent: null, mayHaveArrived: true }
+    kept.set('desk-clip', saved)
+    const box = await openChat()
+    expect(await screen.findByText(warning)).toBeTruthy()
+    expect(box.value).toBe(saved.text)
+    expect(screen.getByAltText('clip.jpg')).toBeTruthy()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    backToChats()
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('draft_save', { project: 'desk-clip', draft: saved }))
+    cleanup()
+
+    const restored = await openChat()
+    await linkIs({ kind: 'connected' })
+    await linkIs({ kind: 'offline', detail: 'Offline' })
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    expect(screen.getByText(warning)).toBeTruthy()
+    expect(writes()).toEqual([])
+    fireEvent.change(restored, { target: { value: 'A different clip' } })
+    expect(screen.queryByText(warning)).toBeNull()
+    backToChats()
+    await waitFor(() => expect(kept.get('desk-clip')).toEqual({ text: 'A different clip', pictures: saved.pictures, sent: null }))
+    expect(writes()).toEqual([])
+  })
+
+  it('sends a reply from before pairing again once when the person taps Send', async () => {
+    kept.set('desk-clip', { text: 'Thicker', pictures: [], sent: null, mayHaveArrived: true })
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    expect(screen.getByText(/This may have reached your Mac/)).toBeTruthy()
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    expect(screen.queryByText(/This may have reached your Mac/)).toBeNull()
+    expect(writes()).toEqual(['PUT /chats/desk-clip/draft', 'POST /chats/desk-clip/send'])
+  })
+
+  it.each([
+    ['the computer refuses it', () => Response.json({ error: 'The agent is still working.' }, { status: 409 })],
+    ['its answer is lost and the computer never took it', lost],
+  ])('keeps the warning about an earlier send when a new send fails: %s', async (_, answer) => {
+    kept.set('desk-clip', { text: 'Thicker', pictures: [], sent: null, mayHaveArrived: true })
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    computerSide.nextSend = { commits: false, answer }
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(writes()).toContain('POST /chats/desk-clip/send'))
+    await linkIs({ kind: 'offline', detail: 'Offline' })
+    computerSide.reach = true
+    await linkIs({ kind: 'connected' })
+    expect(await screen.findByText(/This may have reached your Mac/)).toBeTruthy()
+    await waitFor(() => expect(kept.get('desk-clip')).toEqual({ text: 'Thicker', pictures: [], sent: null, mayHaveArrived: true }))
   })
 
   it('turns Send on when the computer is back, and sends nothing until the person taps it', async () => {
