@@ -223,11 +223,12 @@ export async function execute(chosen: Plan): Promise<number> {
   return 0
 }
 
-/** The files changed since the branch left main, working tree included, or undefined when Git cannot say. */
+/** The files changed since the branch left main, committed or not, or undefined when Git cannot say. */
 const changedSinceMain = async () => {
   try {
     const base = (await $`git merge-base origin/main HEAD`.quiet().text()).trim()
-    return await changedFiles(base)
+    // Two comparisons, since the push still has a commit that the working tree undoes.
+    return [...(await changedFiles(base, 'HEAD')), ...(await changedFiles('HEAD'))]
   } catch {
     return undefined
   }

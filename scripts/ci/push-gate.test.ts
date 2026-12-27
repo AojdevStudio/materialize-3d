@@ -80,6 +80,23 @@ describe('the comparison with main, in a real repository', () => {
     expect(await printed()).toContain(`${FULL}: Git could not compare`)
   })
 
+  test('a commit counts even when the working tree undoes it, and so does an edit not committed yet', async () => {
+    write('site/c.html', 'three\n')
+    write('bakeoff/rules.md', 'one\n')
+    await git('add', '.')
+    await git('commit', '-qm', 'base')
+    await git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    write('site/c.html', 'edited\n')
+    write('docs/page.md', 'text\n')
+    await git('add', '.')
+    await git('commit', '-qm', 'change')
+    write('site/c.html', 'three\n')
+    expect(await printed()).toContain(`runs: ${command('site && bunx playwright test')}\n    for site/c.html`)
+    write('bakeoff/rules.md', 'edited\n')
+    expect(await printed()).toContain('for bakeoff/rules.md')
+    await git('checkout', '-q', '.')
+  })
+
   test('a moved file counts under its old and new path, and a deleted one under its path', async () => {
     write('bakeoff/py/old.py', 'text\n'.repeat(20))
     await git('add', '.')
@@ -179,9 +196,12 @@ test('a suite runs for each file its code reaches, in any folder', () => {
     const text = readFileSync(join(root, file), 'utf8')
     // Rust also joins paths to the crate's own folder.
     const from = [dirname(file), ...(file.endsWith('.rs') ? [file.split('/')[0]!] : [])]
-    return [...text.matchAll(/["'`](\.\.?\/[^"'`\n?]*)/g)].flatMap(([, path]) =>
+    // A path in one string, or joined from parts: join(import.meta.dir, '..', '..', 'src', 'api.ts').
+    const whole = [...text.matchAll(/["'`](\.\.?\/[^"'`\n?]*)/g)].map(([, path]) => path!)
+    const joined = [...text.matchAll(/["']\.\.["'](?:,\s*["'][^"'\n]+["'])+/g)].map(([parts]) => parts.replace(/["'\s]/g, '').replaceAll(',', '/'))
+    return [...whole, ...joined].flatMap((path) =>
       from.flatMap((folder) => {
-        const target = normalize(join(folder, path!)).replace(/\/$/, '')
+        const target = normalize(join(folder, path)).replace(/\/$/, '')
         const found = ['', '.ts', '.tsx', '.d.ts', '/index.ts', '/index.tsx'].map((end) => target + end).find((name) => files.has(name))
         if (found !== undefined) return [found]
         // Another folder, such as the app's assets for the site. The file's own folder, or one above it, says nothing.
