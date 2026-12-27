@@ -9,6 +9,7 @@ import type { PairedView } from './paired'
 import PairingSteps from './PairingSteps'
 import { analytics } from './usage'
 import Policy from './Policy'
+import { NO_ANSWER } from './remote'
 
 type Mac = { kind: 'paired'; name: string; view: PairedView; check: () => void; forget: () => void; forgetting: boolean }
 type Access = Mac | { kind: 'demo'; pair: () => void } | { kind: 'welcome'; back: () => void }
@@ -100,7 +101,7 @@ function CheckConnection({ view, check }: Pick<Mac, 'view' | 'check'>) {
   /** The last read when a check began. The link comes back on its own, so a check only says what it found. */
   const [asked, setAsked] = useState<{ readMs: number | null }>()
   const found = !asked || view.reading ? null
-    : view.readMs === asked.readMs ? 'Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.'
+    : view.readMs === asked.readMs ? NO_ANSWER
       : 'Your Mac answered. This device is connecting again.'
   return (
     <>

@@ -666,10 +666,11 @@ describe('MobileApp', () => {
 
   it('shows a chat list read that fails with an empty answer while the link is up, with Load again', async () => {
     answer({ paired_computer: computer })
+    // Tailscale answers this way for a Mac with the app closed.
     computerAnswers(() => new Response('', { status: 502 }))
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
-    expect(await screen.findByText(/The computer did not answer/)).toBeTruthy()
+    expect(await screen.findByText('Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.')).toBeTruthy()
 
     computerAnswers(chats)
     fireEvent.click(screen.getByRole('button', { name: 'Load again' }))

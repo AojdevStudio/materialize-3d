@@ -132,6 +132,7 @@ describe('the demo', () => {
     const policy = privacy.split('</h1>')[1].split('</main>')[0]
     const paragraphs = Array.from(policy.matchAll(/<(?:h2|p)>([\s\S]*?)<\/(?:h2|p)>/g), (match) => words(match[1]))
     expect(Array.from(screen.getByRole('article').children, (el) => words(el.textContent!))).toEqual(paragraphs)
+    expect(screen.queryByRole('button', { name: 'Open the policy online' })).toBeNull()
     tap('Back')
     tap('Back')
     tap('Appearance')
