@@ -63,7 +63,7 @@ function RemoteModelView({ url, file, full, title, ask, panel, retry, away, chan
   file: ModelFile
   full: boolean
   title: string
-  ask: () => void
+  ask?: () => void
   panel: (copy: ModelCopy) => ReactNode
   retry: number
   away?: string
@@ -396,7 +396,7 @@ export default function ChatScreen({
                 {!away && <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>Try again</button>}
               </div>
             ) : load ? (
-              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={ask} panel={panel} retry={listing?.reload ?? 0} away={wait && WAIT[wait]} changed={() => setTries((n) => n + 1)} />
+              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={demoBanner && status.running ? undefined : ask} panel={panel} retry={listing?.reload ?? 0} away={wait && WAIT[wait]} changed={() => setTries((n) => n + 1)} />
             ) : (
               <div className="mobile-model-note">
                 <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>

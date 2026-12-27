@@ -1,19 +1,27 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import type Viewer from '../studio/ModelView'
 
 const { qrText, viewer } = vi.hoisted(() => ({
-  viewer: { loads: [] as string[] },
+  viewer: { loads: [] as string[], full: false, fails: false },
   qrText: { value: null as string | null },
 }))
 vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
-// jsdom has no WebGL, so the viewer only records the address it was given.
+// jsdom has no WebGL, so the viewer only records the address it was given. On request it shows its tools, or fails to draw.
 vi.mock('../studio/ModelView', async () => {
   const { useEffect } = await import('react')
   return {
-    default: function ModelView({ url }: { url: string }) {
+    default: function ModelView({ url, mobile }: ComponentProps<typeof Viewer>) {
       useEffect(() => void viewer.loads.push(url), [url])
-      return <div data-testid="model-view" />
+      const still = () => {}
+      return (
+        <div data-testid="model-view">
+          {viewer.full && mobile?.tools({ line: '', square: undefined, parts: [], part: null, select: still, angle: 'Turn', turn: still, zoomIn: still, zoomOut: still })}
+          {viewer.fails && mobile?.panel?.('failed')}
+        </div>
+      )
     },
   }
 })
@@ -53,6 +61,7 @@ afterEach(async () => {
   invoke.mockReset()
   requests.length = 0
   viewer.loads.length = 0
+  viewer.full = viewer.fails = false
   stream.heard = null
   localStorage.clear()
 })
@@ -290,6 +299,32 @@ describe('the demo', () => {
     expect(await screen.findByText('This sample stays at work, so it takes no reply. The other three do.')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByText(/your Mac works/)).toBeNull()
+  })
+
+  it('asks for no change in the full view of the sample that stays at work', async () => {
+    viewer.full = true
+    await start()
+    tap('Bud vase')
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    expect(screen.getByRole('button', { name: 'Reset view' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ask for a change' })).toBeNull()
+    tap('Close')
+    tap('Designs')
+    tap('Ripple bowl')
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    expect(screen.getByRole('button', { name: 'Ask for a change' })).toBeTruthy()
+  })
+
+  it('keeps the way out, and names no Mac, where a model cannot be drawn', async () => {
+    viewer.fails = true
+    await start()
+    tap('Twist planter')
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    const problem = within(await screen.findByRole('dialog', { name: 'Model preview' }))
+    expect(problem.getByText('Can’t open the model')).toBeTruthy()
+    expect(problem.queryByText(/your Mac/)).toBeNull()
+    fireEvent.click(problem.getByRole('button', { name: 'Leave demo' }))
+    expect(await screen.findByRole('button', { name: 'Pair your Mac' })).toBeTruthy()
   })
 
   it('answers a print request without making a file or replacing the model', async () => {

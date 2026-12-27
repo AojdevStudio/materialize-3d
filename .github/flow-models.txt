@@ -69,6 +69,13 @@ Model: bakeoff/flow/ObserverAppend.tla
 Passes: bakeoff/flow/ObserverAppendHolds.cfg
 Fails: bakeoff/flow/ObserverAppendPartialLine.cfg
 
+# Reset, Leave demo and Pair your Mac while a photo or a reply of the demo is still on its way (src/mobile/MobileApp.tsx, paired.ts, outbox.ts, remote.ts).
+Model: src/mobile/flow/DemoEnds.tla
+Passes: src/mobile/flow/DemoEndsHolds.cfg
+Fails: src/mobile/flow/DemoEndsSwapFirst.cfg
+Fails: src/mobile/flow/DemoEndsNoClose.cfg
+Fails: src/mobile/flow/DemoEndsFirstTap.cfg
+
 # Pairing, draft moves and Forget on iOS, including a stop between any two disk steps (src-mobile/src/paired.rs, drafts.rs, src/mobile/paired.ts).
 Model: src/mobile/flow/Forget.tla
 Passes: src/mobile/flow/ForgetHolds.cfg

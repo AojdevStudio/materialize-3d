@@ -2070,11 +2070,19 @@ test('each sample in Library opens its own model and chat and returns to Library
         expect.soft(await viewer.getByRole('button', { name }).count(), name).toBe(1)
     }
     const back = viewer.getByRole('button', { name: 'Ask for a change' })
-    await expect(back).toBeVisible()
-    await swipeToTouch(page, viewer.getByRole('region'), back)
-    await tapInPlace(page, back)
-    await expect(page.getByRole('heading', { name: title })).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeFocused()
+    if (title === 'Bud vase') {
+      // It stays at work and takes no reply, so its full view asks for none.
+      await expect(viewer.getByRole('button', { name: 'Reset view' })).toBeVisible()
+      await expect(back).toHaveCount(0)
+      await tapInPlace(page, closeModel(page))
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    } else {
+      await expect(back).toBeVisible()
+      await swipeToTouch(page, viewer.getByRole('region'), back)
+      await tapInPlace(page, back)
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeFocused()
+    }
     if (title === 'Bud vase') {
       await expect(page.getByText(/prepared example/)).toBeVisible()
       await tapInPlace(page, page.getByRole('button', { name: 'See the steps so far' }))
