@@ -666,10 +666,11 @@ describe('MobileApp', () => {
 
   it('shows a chat list read that fails with an empty answer while the link is up, with Load again', async () => {
     answer({ paired_computer: computer })
+    // Tailscale answers this way for a Mac with the app closed.
     computerAnswers(() => new Response('', { status: 502 }))
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
-    expect(await screen.findByText(/The computer did not answer/)).toBeTruthy()
+    expect(await screen.findByText('Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.')).toBeTruthy()
 
     computerAnswers(chats)
     fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
@@ -1434,7 +1435,10 @@ describe('MobileApp', () => {
     fireEvent.click(button('Privacy'))
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.getByText(/Tailscale/).textContent).toContain('Your Mac sends them to the AI you chose')
-    expect(button('Read privacy policy')).toBeTruthy()
+    fireEvent.click(button('Read privacy policy'))
+    expect(screen.getByRole('article').textContent).toContain('Like any internet service')
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Read privacy policy'))
     fireEvent.click(button('Back'))
     expect(document.activeElement).toBe(button('Privacy'))
     fireEvent.click(button('Back'))
@@ -1451,6 +1455,9 @@ describe('MobileApp', () => {
     fireEvent.click(button('Privacy'))
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.getByText(/Tailscale/)).toBeTruthy()
+    fireEvent.click(button('Read privacy policy'))
+    expect(screen.getByRole('article').textContent).toContain('Like any internet service')
+    fireEvent.click(button('Back'))
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(button('Back'))
     expect(document.activeElement).toBe(button('Help and privacy'))

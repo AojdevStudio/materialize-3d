@@ -9,6 +9,7 @@ import type { PairedView } from './paired'
 import PairingSteps from './PairingSteps'
 import { analytics } from './usage'
 import Policy from './Policy'
+import { NO_ANSWER } from './remote'
 
 type Mac = { kind: 'paired'; name: string; view: PairedView; check: () => void; forget: () => void; forgetting: boolean }
 type Access = Mac | { kind: 'demo'; pair: () => void } | { kind: 'welcome'; back: () => void }
@@ -90,7 +91,7 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
       <p id="usage-detail">{analytics.enabled
         ? 'If you pick Share, PostHog receives the app version and which screens and features you use. The app never sends PostHog your messages, file names or personal data.'
         : 'This build sends no usage data.'}</p>
-      <PrivacyLink className="mobile-secondary setting-end" label="Read privacy policy" />
+      <button className="mobile-secondary setting-end" data-to="policy" onClick={policy}>Read privacy policy</button>
     </>
   )
 }
@@ -100,7 +101,7 @@ function CheckConnection({ view, check }: Pick<Mac, 'view' | 'check'>) {
   /** The last read when a check began. The link comes back on its own, so a check only says what it found. */
   const [asked, setAsked] = useState<{ readMs: number | null }>()
   const found = !asked || view.reading ? null
-    : view.readMs === asked.readMs ? 'Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.'
+    : view.readMs === asked.readMs ? NO_ANSWER
       : 'Your Mac answered. This device is connecting again.'
   return (
     <>
@@ -222,7 +223,12 @@ export default function Settings({ access, appearance }: { access: Access; appea
       case 'privacy':
         return <Privacy access={access} sharing={sharing} policy={() => open('policy')} />
       case 'policy':
-        return <Policy />
+        return (
+          <>
+            <Policy />
+            {access.kind !== 'demo' && <PrivacyLink className="mobile-secondary setting-end" label="Open the policy online" />}
+          </>
+        )
       case 'pairing':
         return <PairingSteps />
       case 'help':
