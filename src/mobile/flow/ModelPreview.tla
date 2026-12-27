@@ -34,9 +34,10 @@ CONSTANT Mutant   \* "none" is the code. "late" lets a download the viewer left 
                   \* allow every large file. "no-return" leaves a failed model failed when the link comes back.
                   \* "early" asks for a file before the list of this connection is read, and retries on Return.
                   \* "late-failure" leaves a download the link cut failed when it gives up after the list is read.
-                  \* "any-size" reads whatever file the Mac sends.
+                  \* "any-size" reads whatever file the Mac sends. "silent-cut" says nothing of a download the link
+                  \* cut that fails, so the viewer goes on saying it loads.
 
-Mutants == {"none", "late", "any-file", "no-return", "early", "late-failure", "any-size"}
+Mutants == {"none", "late", "any-file", "no-return", "early", "late-failure", "any-size", "silent-cut"}
 ASSUME Mutant \in Mutants
 
 Large == {"big", "huge"}
@@ -148,7 +149,7 @@ Land ==
               /\ view' = "loading" /\ picture' = None /\ waiting' = FALSE /\ cut' = FALSE
          ELSE /\ out' = out \ {load}
               /\ UNCHANGED <<try, cut>>
-              /\ IF (view = "loading" /\ load.try = try) \/ Mutant = "late"
+              /\ IF ((view = "loading" /\ load.try = try) \/ Mutant = "late") /\ ~(Mutant = "silent-cut" /\ ~ok /\ cut)
                    THEN /\ view' = IF ok THEN "drawn" ELSE "failed"
                         /\ picture' = IF ok THEN load.file ELSE None
                         /\ waiting' = (~ok /\ (~Current \/ cut))
