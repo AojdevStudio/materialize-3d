@@ -296,7 +296,8 @@ export default function ChatScreen({
   const file = gone === undefined ? shownModel(files ?? [], chosenFile) : undefined
   // The list opens by itself for that, but not over the design menu, where the person is choosing something else.
   const listOpen = menu === 'files' || (gone !== undefined && typeof menu !== 'string')
-  // Rust refuses an answer of another size than `size`, so a file replaced since the list is not downloaded.
+  // Rust refuses an answer of another size than `size`, so a file replaced by one of another size since the list
+  // is never shown. Rust stops reading it once more than the listed size has arrived.
   const url = file && fits(file)
     ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}&size=${file.size}`)
     : undefined

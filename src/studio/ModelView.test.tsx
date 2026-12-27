@@ -80,7 +80,9 @@ describe('ModelView', () => {
     expect(document.activeElement).toBe(screen.getByTestId('model-view'))
     // The next failure offers the button again, inside what holds the focus.
     answers[1](new Response('The file could not be read.', { status: 500 }))
-    expect(document.activeElement).toContain(await screen.findByRole('button', { name: 'Try again' }))
+    const offered = await screen.findByRole('button', { name: 'Try again' })
+    expect(document.activeElement).toBe(screen.getByTestId('model-view'))
+    expect(document.activeElement).toContain(offered)
   })
 
   // Tailscale answers with an empty 502 for a Mac with the app closed.

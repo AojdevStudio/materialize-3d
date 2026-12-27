@@ -20,12 +20,9 @@ VARIABLES shown, copy, selected, checked, offered,
           online, conn, checkedOn,  \* the link, its connection number, and the connection that answered
           asked,                    \* calls to the system sheet that have not returned
           blind,                    \* a share started on a check from before it should count
-          since,                    \* dismissed sheets and list reads so far, a bounded count
-          checkedSince              \* that count when the check was asked for
+          fresh                     \* no share sheet closed and no list was read since the last check
 link == <<online, conn, checkedOn>>
-age == <<since, checkedSince>>
-vars == <<shown, copy, selected, checked, offered, link, asked, blind, age>>
-Later == IF since < 2 THEN since + 1 ELSE since
+vars == <<shown, copy, selected, checked, offered, link, asked, blind, fresh>>
 
 Init ==
   /\ shown = 1
@@ -35,41 +32,41 @@ Init ==
   /\ offered = None
   /\ online = TRUE /\ conn = 1 /\ checkedOn = None
   /\ asked = 0 /\ blind = FALSE
-  /\ since = 0 /\ checkedSince = 0
+  /\ fresh = FALSE
 
 Open ==
   /\ selected = None
   /\ selected' = shown
-  /\ UNCHANGED <<shown, copy, checked, offered, link, asked, blind, age>>
+  /\ UNCHANGED <<shown, copy, checked, offered, link, asked, blind, fresh>>
 
 Check ==
   /\ online /\ selected # None /\ asked = 0
-  /\ (checked = None \/ checkedOn # conn \/ checkedSince # since)
+  /\ (checked = None \/ checkedOn # conn \/ ~fresh)
   /\ checked' \in Versions
   /\ checkedOn' = conn
-  /\ checkedSince' = since
-  /\ UNCHANGED <<shown, copy, selected, offered, online, conn, asked, blind, since>>
+  /\ fresh' = TRUE
+  /\ UNCHANGED <<shown, copy, selected, offered, online, conn, asked, blind>>
 
 Drop ==
   /\ online
   /\ online' = FALSE
-  /\ UNCHANGED <<shown, copy, selected, checked, offered, conn, checkedOn, asked, blind, age>>
+  /\ UNCHANGED <<shown, copy, selected, checked, offered, conn, checkedOn, asked, blind, fresh>>
 
 Return ==
   /\ ~online /\ conn + 1 \in Connections
   /\ online' = TRUE /\ conn' = conn + 1
-  /\ UNCHANGED <<shown, copy, selected, checked, offered, checkedOn, asked, blind, age>>
+  /\ UNCHANGED <<shown, copy, selected, checked, offered, checkedOn, asked, blind, fresh>>
 
 Loaded ==
   /\ copy = None
   /\ copy' = shown
-  /\ UNCHANGED <<shown, selected, checked, offered, link, asked, blind, age>>
+  /\ UNCHANGED <<shown, selected, checked, offered, link, asked, blind, fresh>>
 
 Replace ==
   /\ offered = None
   /\ shown' \in Versions \ {shown}
   /\ copy' = None
-  /\ UNCHANGED <<selected, checked, offered, link, asked, blind, age>>
+  /\ UNCHANGED <<selected, checked, offered, link, asked, blind, fresh>>
 
 Share ==
   /\ (Mutant = "double" /\ asked = 1) \/ (asked = 0 /\ offered = None)
@@ -77,27 +74,27 @@ Share ==
   /\ (Mutant = "unchecked" \/ checked = selected)
   /\ (Mutant = "switched" \/ shown = selected)
   /\ (Mutant = "stale" \/ (online /\ checkedOn = conn))
-  /\ (Mutant = "kept" \/ checkedSince = since)
+  /\ (Mutant = "kept" \/ fresh)
   /\ offered' = copy
   /\ asked' = asked + 1
-  /\ blind' = (blind \/ ~online \/ checkedOn # conn \/ checkedSince # since)
-  /\ UNCHANGED <<shown, copy, selected, checked, link, age>>
+  /\ blind' = (blind \/ ~online \/ checkedOn # conn \/ ~fresh)
+  /\ UNCHANGED <<shown, copy, selected, checked, link, fresh>>
 
 Dismiss ==
   /\ offered # None
   /\ offered' = None /\ asked' = 0
-  /\ since' = Later
-  /\ UNCHANGED <<shown, copy, selected, checked, link, blind, checkedSince>>
+  /\ fresh' = FALSE
+  /\ UNCHANGED <<shown, copy, selected, checked, link, blind>>
 
 \* The phone reads its file list again.
 Listed ==
-  /\ since' = Later
-  /\ UNCHANGED <<shown, copy, selected, checked, offered, link, asked, blind, checkedSince>>
+  /\ fresh' = FALSE
+  /\ UNCHANGED <<shown, copy, selected, checked, offered, link, asked, blind>>
 
 Close ==
   /\ selected # None /\ offered = None
-  /\ selected' = None /\ checked' = None /\ checkedOn' = None
-  /\ UNCHANGED <<shown, copy, offered, online, conn, asked, blind, age>>
+  /\ selected' = None /\ checked' = None /\ checkedOn' = None /\ fresh' = FALSE
+  /\ UNCHANGED <<shown, copy, offered, online, conn, asked, blind>>
 
 Spec == Init /\ [][Open \/ Check \/ Drop \/ Return \/ Loaded \/ Replace \/ Share \/ Dismiss \/ Listed \/ Close]_vars
 
