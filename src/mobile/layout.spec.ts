@@ -158,7 +158,7 @@ function fakeDevice(setup: Setup) {
 
   const entries = [...setup.entries]
   let seq = 1
-  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, handoffs: [], seq })
+  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, work: null, handoffs: [], seq })
   /** The link is cut: the window has heard so, and each read of the computer fails. */
   let cut = false
   const answers: [RegExp, (path: string) => unknown][] = [

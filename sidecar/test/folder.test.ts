@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, wr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isPart, isPrintFile } from '../src/fileKinds'
-import { chatFolder, folderSummary, modelFiles, openModelFile } from '../src/folder'
+import { chatFolder, folderSummary, modelFiles, openModelFile, openPhoto } from '../src/folder'
 import EXTENSIONS from '../../src/studio/extensions.json'
 
 let dir: string
@@ -117,4 +117,19 @@ describe('model files', () => {
     symlinkSync(join(root, 'moved'), folder)
     expect(chatFolder(projects, id)).toBe('link')
   })
+})
+
+test('a photo of any raster kind a chat can list is served, and a drawing that can hold a script is not', () => {
+  const root = join(dir, 'photos')
+  mkdirSync(join(root, '2026-12-25-photos'), { recursive: true })
+  const folder = chatFolder(root, '2026-12-25-photos')
+  if (typeof folder === 'string') throw new Error(folder)
+  const served = (name: string) => {
+    writeFileSync(join(folder.real, name), 'x')
+    const photo = openPhoto(folder, name)
+    void photo?.bytes.cancel()
+    return photo?.type
+  }
+  expect(['a.png', 'a.JPG', 'a.webp', 'a.heic', 'a.bmp', 'a.tif', 'a.tiff'].map(served)).toEqual(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/bmp', 'image/tiff', 'image/tiff'])
+  expect(served('a.svg')).toBeUndefined()
 })

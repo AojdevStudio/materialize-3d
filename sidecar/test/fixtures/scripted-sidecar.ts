@@ -12,12 +12,13 @@
  * `M3D_PAIRING_TTL_MS` set the phone service's port and how long a pairing code works. `M3D_READ_GATE` lets a test
  * hold a read, as `holdReads` says.
  */
-import { existsSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type AssistantMessage, type Context, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type Model } from '@earendil-works/pi-ai'
 import { type JsonObject, LiveDoc } from '@earendil-works/pi-durable'
 import { runSidecar } from '../../src/app'
 import { CATALOG, type Catalog } from '../../src/offered'
+import { Logins } from '../../src/inference'
 import { Store } from '../../src/store'
 import { workflowFor } from '../../src/engines'
 
@@ -198,6 +199,7 @@ const answer = (context: Context, model: Model<string>): AssistantMessage => {
   if (text === DRAW) return results.length === 0 ? run(`echo ${model.id} > helper.txt`) : fauxAssistantMessage(fauxText(`${model.id} drew it`))
   if (text === HAND_ON) return results.length === 0 ? call('helper', { task: DRAW }) : fauxAssistantMessage(fauxText(`child saw: ${resultText(results[0])}`))
   // Pi retries a provider's temporary failures, such as a 500, by itself. This one it does not.
+  if (process.env.M3D_READ_GATE) appendFileSync(join(process.env.M3D_READ_GATE, 'messages'), text + '\n')
   if (text === FAIL) return fails('400 invalid_request_error: the helper could not do this task')
   if (text === STEPS) {
     if (results.length === 0) return run('touch first; while [ ! -f next ]; do sleep 0.05; done')
@@ -228,6 +230,18 @@ function holdReads(gate: string) {
   const open = Store.open.bind(Store)
   Store.open = async (options) => {
     const store = await open(options)
+    // Pause at the real abort, after the caller has committed its decision to stop.
+    const prototype = Object.getPrototypeOf(store.root)
+    const abort = prototype.abort
+    prototype.abort = async function (...args: unknown[]) {
+      appendFileSync(join(gate, 'aborts'), 'abort\n')
+      while (existsSync(join(gate, 'hold-abort'))) await Bun.sleep(25)
+      if (existsSync(join(gate, 'fail-abort'))) {
+        rmSync(join(gate, 'fail-abort'))
+        throw new Error('the abort failed')
+      }
+      return Reflect.apply(abort, this, args)
+    }
     const { harness } = store
     const snapshot = harness.snapshot.bind(harness)
     // A chat read asks for its live, waiting, and turn state in one go, so the two reads right after a live state read
@@ -251,6 +265,19 @@ function holdReads(gate: string) {
   }
 }
 if (process.env.M3D_READ_GATE !== undefined) holdReads(process.env.M3D_READ_GATE)
+
+const audit = process.env.M3D_LOGIN_LOG
+if (audit) {
+  for (const name of ['login', 'answer', 'logout', 'setKey'] as const) {
+    const original = Logins.prototype[name]
+    Object.defineProperty(Logins.prototype, name, {
+      value(this: Logins, ...args: unknown[]) {
+        appendFileSync(audit, name + '\n')
+        return Reflect.apply(original, this, args)
+      },
+    })
+  }
+}
 
 const mobilePort = process.env.M3D_MOBILE_PORT
 const pairingTtl = process.env.M3D_PAIRING_TTL_MS
