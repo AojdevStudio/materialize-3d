@@ -244,6 +244,12 @@ async function fold(page: Page, { width, height, safe = { top: 0, right: 0, bott
   // Too new for Playwright's types.
   await chrome.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top, topMax: top, right, rightMax: right, bottom, bottomMax: bottom, left, leftMax: left } } as never)
   await page.setViewportSize({ width, height })
+  // Playwright makes headless Chrome's window as large as the viewport, but that window keeps part of its height for a
+  // toolbar. Chrome then scrolls nothing for a finger below what is left, though the page lays out, paints and takes
+  // taps right down to its own edge. Whether a navigation undoes it is a race. A phone has no such window, so give this
+  // one more height than any toolbar takes.
+  const { windowId } = await chrome.send('Browser.getWindowForTarget')
+  await chrome.send('Browser.setWindowBounds', { windowId, bounds: { width, height: height + 200 } })
 }
 
 async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
@@ -332,6 +338,16 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
     await chrome.detach()
   }
 }
+
+// No navigation after the fold, so nothing can hide a screen that takes a finger only part of the way down.
+test('the test screen scrolls under a finger right down to its bottom edge', async ({ page }) => {
+  await fold(page, sizes[2])
+  await page.setContent(`<meta name="viewport" content="width=device-width"><body style="margin: 0">
+    <div id="list" style="position: fixed; bottom: 0; width: 100%; height: 60px; overflow: auto">
+      <p style="margin: 0; height: 60px">first</p><p style="margin: 0; height: 60px">second</p>
+    </div>`)
+  await swipeToTouch(page, page.locator('#list'), page.getByText('second'))
+})
 
 async function openRow(page: Page, name: string) {
   const list = page.locator('.mobile-chats:visible')
@@ -606,8 +622,8 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await page.goto('./')
   await page.getByRole('button', { name: 'Try a demo' }).tap()
   await visitLibrary(page)
-  await tapInPlace(page, page.getByRole('button', { name: 'Shelf bracket', exact: true }))
-  const model = page.getByRole('img', { name: '3D model bracket.stl' })
+  await tapInPlace(page, page.getByRole('button', { name: 'Twist planter', exact: true }))
+  const model = page.getByRole('img', { name: '3D model planter.3mf' })
   await expect(model).toBeVisible()
   const original = await model.locator('canvas').elementHandle()
   await tapInPlace(page, closeModel(page))
@@ -638,7 +654,7 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await message.fill('Make the arm 5 mm thicker')
   for (const size of [duo.closedOnSide, duo.closedOnOtherSide, duo.closed, duo.open, duo.openOnSide, duo.closed]) {
     await fold(page, size)
-    await expect(page.getByRole('heading', { name: 'Shelf bracket' }), size.name).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Twist planter' }), size.name).toBeVisible()
     await expect(message, size.name).toHaveValue('Make the arm 5 mm thicker')
     await expect.poll(() => onScreen(message), { message: size.name }).toMatchObject(onScreenNow)
     expect(await model.locator('canvas').evaluate((node, first) => node === first, original), size.name).toBe(true)
@@ -1123,11 +1139,16 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
 })
 
 /** The pairing screen, then the demo's chat list, a chat, and its model, then back to pairing. Shots land in test-results. */
-for (const size of sizes) {
-  test(`${size.name} ${size.width}x${size.height}: the demo shows its banner on every screen, reaches nothing, and leaves to pairing`, async ({ page }) => {
+for (const size of [...sizes, cutoutOnSide, desktop]) for (const theme of ['light', 'dark']) {
+  test(`${size.name} ${size.width}x${size.height}: ${theme} demo shows its banner on every screen, reaches nothing, and leaves to pairing`, async ({ page }) => {
     const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
     await fold(page, size)
     await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+    const external: string[] = []
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => {
+      external.push(route.request().url())
+      return route.abort()
+    })
     await page.goto('./')
     const pairing = page.getByRole('heading', { name: /Design a 3D print/ })
     await expect(pairing).toBeVisible()
@@ -1137,7 +1158,25 @@ for (const size of sizes) {
     await swipeToTouch(page, page.locator('.mobile-pair'), demo)
     expect(await onScreen(demo)).toMatchObject(onScreenNow)
     await tapInPlace(page, demo)
-    const banner = page.getByRole('status').filter({ hasText: 'Demo with sample chats.' })
+    const banner = page.getByRole('status').filter({ hasText: 'Demo · Resets on exit' })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const setting = async (name: string) => {
+      const panel = page.locator('.mobile-settings')
+      await swipeToTouch(page, panel, button(name))
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await tapInPlace(page, button(name))
+    }
+    await expect(banner).toBeVisible()
+    if (theme === 'dark') {
+      await tapInPlace(page, button('Settings'))
+      await setting('Appearance')
+      const dark = page.getByRole('radio', { name: 'Dark' })
+      await swipeToTouch(page, page.locator('.mobile-settings'), dark)
+      await tapInPlace(page, dark)
+      await tapInPlace(page, button('Designs'))
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await page.addStyleTag({ content: 'html { font-size: 150% } * { letter-spacing: 0.5px !important }' })
     await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
     // Its first word too, which a sidebar that runs to the top of the screen could cover.
@@ -1149,11 +1188,24 @@ for (const size of sizes) {
       return document.elementFromPoint(left + width / 2, top + height / 2) === el
     })
     expect(await firstWord, 'the banner’s first word is in sight').toBe(true)
+    // The banner runs to the screen's sides, or to a cutout, in one color everywhere.
+    const look = (at: Locator) => at.evaluate((el) => {
+      const safe = document.body.appendChild(document.createElement('div'))
+      safe.style.cssText = 'position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right)'
+      const [room, mine] = [safe.getBoundingClientRect(), el.getBoundingClientRect()]
+      safe.remove()
+      return { left: Math.round(mine.left - room.left), right: Math.round(mine.right - room.right), color: getComputedStyle(el).backgroundColor }
+    })
+    const lists = await look(banner)
+    expect(lists).toMatchObject({ left: 0, right: 0 })
     await shot('2-demo-chats')
     await visitLibrary(page)
-    await expect(page.getByRole('listitem')).toHaveCount(1)
-    await expect(page.getByRole('list').getByRole('button', { name: 'Shelf bracket' })).toBeVisible()
+    await expect(page.getByRole('listitem')).toHaveCount(4)
+    await expect(page.getByRole('list').getByRole('button', { name: 'Twist planter' })).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
+    const pictures = page.getByRole('list').locator('img')
+    await expect(pictures).toHaveCount(4)
+    await expect.poll(() => pictures.evaluateAll((images) => new Set(images.filter((image) => (image as HTMLImageElement).naturalWidth).map((image) => image.getAttribute('src'))).size)).toBe(4)
     await shot('demo-library')
 
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
@@ -1161,38 +1213,101 @@ for (const size of sizes) {
     // No Mac is paired in the demo, so nothing there says one is.
     await expect(page.getByText(/Paired Mac|Sample computer|Forget/)).toHaveCount(0)
     expect(await onScreen(banner.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
-    await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
-    await openRow(page, 'Shelf bracket')
-    await expect(page.getByRole('heading', { name: 'Shelf bracket' })).toBeVisible()
+    await shot('demo-settings')
+    await setting('Privacy')
+    await expect(page.getByText('Nothing leaves the demo')).toBeVisible()
+    await expect(page.getByRole('switch')).toHaveCount(0)
+    await shot('demo-privacy')
+    await setting('Back')
+    await setting('Demo guide')
+    await expect(page.getByText('Try a sample design')).toBeVisible()
+    await shot('demo-guide')
+    await setting('Open sample designs')
+    await tapInPlace(page, button('Settings'))
+    await setting('Reset sample designs')
+    await expect(page.getByText('Sample designs reset.')).toBeVisible()
+    await openRow(page, 'Twist planter')
+    await expect(page.getByRole('heading', { name: 'Twist planter' })).toBeVisible()
     await expect(page.getByText('Connected', { exact: true })).toHaveCount(0)
-    await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
+    await expect(page.getByText(/drain hole/)).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
-    expect(await onScreen(page.getByRole('button', { name: 'Send reply' }))).toMatchObject(onScreenNow)
-    await expect(page.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
+    expect(await onScreen(button('Send reply'))).toMatchObject(onScreenNow)
+    await expect(page.getByRole('img', { name: '3D model planter.3mf' })).toBeVisible()
     await shot('3-demo-chat-and-model')
+    await tapInPlace(page, button('View files'))
+    const files = page.getByRole('dialog', { name: 'Files' })
+    await expect(files.getByRole('button', { name: 'planter.3mf' })).toBeVisible()
+    expect(await onScreen(files.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
+    expect((await look(files.locator('.mobile-demo'))).color).toBe(lists.color)
+    await shot('demo-files')
+    await tapInPlace(page, files.getByRole('button', { name: 'Back' }))
     const messages = page.getByTestId('messages')
     await expect(messages.getByText('Materialize 3D', { exact: true })).toHaveCount(1)
-    await expect(messages).not.toContainText('bracket.py')
+    await expect(messages).not.toContainText('planter.py')
     const steps = messages.getByRole('button', { name: 'See the steps' })
     await swipeToTouch(page, messages, steps)
     await tapInPlace(page, steps)
     const dialog = page.getByRole('dialog', { name: 'Steps' })
     await expect(dialog.getByText('Worked on the model')).toBeVisible()
     await expect(dialog.getByText('Built and checked')).toBeVisible()
+    await expect(dialog.getByText('Made the print file')).toBeVisible()
+    expect(await onScreen(dialog.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
     await page.keyboard.press('Escape')
     await expect(steps).toBeFocused()
-    await tapInPlace(page, viewModel(page))
-    await expect(closeModel(page)).toBeVisible()
-    await expect(page.getByText('60 wide × 20 deep × 60 high, in mm')).toBeVisible()
-    await shot('4-demo-model')
-    await tapInPlace(page, closeModel(page))
+    const message = page.getByRole('textbox', { name: 'Ask for a change' })
+    await message.fill('Make it thicker')
+    await tapInPlace(page, button('Send reply'))
+    await expect(messages.getByText(/no agent ran/)).toBeVisible()
+    await shot('demo-reply')
     await tapInPlace(page, banner.getByRole('button', { name: 'Leave demo' }))
     await expect(pairing).toBeVisible()
     await shot('5-back-to-pairing')
     // Only the launch's read of the pairing reached Rust, and the page fetched nothing but the model the demo holds.
     const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
     expect(calls[0]).toBe('paired_computer')
-    expect(calls.slice(1).filter((call) => !call.startsWith('data:model/stl;'))).toEqual([])
+    expect(calls.slice(1).map((call) => call.split(';')[0])).toEqual(['data:model/stl', 'data:model/3mf', 'data:model/stl'])
+    expect(external).toEqual([])
+  })
+}
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name} ${size.width}x${size.height}: the demo opens its print file part by part, with the way out beside Close`, async ({ page }) => {
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const files = page.getByRole('dialog', { name: 'Files' })
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await swipeToTouch(page, page.locator('.mobile-pair'), button('Try a demo'))
+    await tapInPlace(page, button('Try a demo'))
+    await openRow(page, 'Twist planter')
+    await expect(page.getByRole('img', { name: '3D model planter.3mf' })).toBeVisible()
+    await tapInPlace(page, button('View files'))
+    const printFile = files.getByRole('button', { name: 'planter.3mf' })
+    await swipeToTouch(page, files.getByRole('region'), printFile)
+    await tapInPlace(page, printFile)
+    await expect(closeModel(page)).toBeVisible()
+    await expect(page.getByText('120 wide × 120 deep × 92 high, in mm')).toBeVisible()
+    await expect(page.locator('canvas')).toHaveCount(1)
+    await expect(button('Ask for a change')).toBeVisible()
+    expect(await onScreen(button('planter.3mf'))).toMatchObject(onScreenNow)
+    expect(await onScreen(button('Leave demo'))).toMatchObject(onScreenNow)
+    const words = (await page.locator('.mobile-model-pane .mobile-demo').boundingBox())!
+    const close = (await closeModel(page).boundingBox())!
+    expect(close.x + close.width, 'Close stands beside the banner, not on its words').toBeLessThanOrEqual(words.x)
+    if (size === duo.openOnSide) expect(words.x + words.width, 'the banner ends before the hinge').toBeLessThanOrEqual(size.width / 2)
+    await shot('4-demo-model')
+    const tools = page.getByRole('region', { name: 'Model tools' })
+    await swipeToTouch(page, tools, button('Saucer'))
+    await tapInPlace(page, button('Saucer'))
+    await expect(page.getByText('Saucer: 120 wide × 120 deep × 14 high, in mm')).toBeVisible()
+    await swipeToTouch(page, tools, button('Planter'))
+    await tapInPlace(page, button('Planter'))
+    await expect(page.getByText('Planter: 120 wide × 120 deep × 88 high, in mm')).toBeVisible()
+    await swipeToTouch(page, tools, button('Ask for a change'))
+    await tapInPlace(page, button('Ask for a change'))
+    const message = page.getByRole('textbox', { name: 'Ask for a change' })
+    await expect(message).toBeFocused()
   })
 }
 
@@ -1268,8 +1383,8 @@ test.describe('usage data', () => {
     await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
     await page.goto('./')
     await page.getByRole('button', { name: 'Try a demo' }).tap()
-    await page.getByRole('button', { name: 'Shelf bracket', exact: true }).tap()
-    await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
+    await page.getByRole('button', { name: 'Twist planter', exact: true }).tap()
+    await expect(page.getByText(/drain hole/)).toBeVisible()
     await page.getByRole('button', { name: 'Leave demo' }).tap()
 
     await page.getByRole('button', { name: 'Pair your Mac' }).tap()
@@ -1931,25 +2046,75 @@ for (const size of [...sizes, cutoutOnSide]) {
   })
 }
 
+test('each sample in Library opens its own model and chat and returns to Library', async ({ page }) => {
+  await fold(page, phone)
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await tapInPlace(page, page.getByRole('button', { name: 'Try a demo' }))
+  await visitLibrary(page)
+  for (const [title, file, size] of [
+    ['Twist planter', 'planter.3mf', '120 wide × 120 deep × 92 high'],
+    ['Bud vase', 'vase.stl', '84 wide × 84 deep × 96 high'],
+    ['Pencil cup', 'cup.stl', '76 wide × 76 deep × 100 high'],
+    ['Ripple bowl', 'bowl.stl', '144 wide × 144 deep × 48 high'],
+  ]) {
+    await openRow(page, title)
+    const viewer = page.getByRole('dialog', { name: title })
+    await expect(viewer.getByRole('img', { name: '3D model ' + file })).toBeVisible()
+    await expect(viewer.getByText(size + ', in mm')).toBeVisible()
+    await expect(viewer.getByRole('button', { name: /Share/ })).toHaveCount(0)
+    await tapInPlace(page, viewer.getByRole('button', { name: 'Top', exact: true }))
+    await expect(viewer.getByRole('button', { name: 'Top', pressed: true })).toBeVisible()
+    if (title === 'Twist planter') {
+      for (const name of ['planter.3mf', 'planter.stl', 'saucer.stl'])
+        expect.soft(await viewer.getByRole('button', { name }).count(), name).toBe(1)
+    }
+    const back = viewer.getByRole('button', { name: 'Ask for a change' })
+    if (title === 'Bud vase') {
+      // It stays at work and takes no reply, so its full view asks for none.
+      await expect(viewer.getByRole('button', { name: 'Reset view' })).toBeVisible()
+      await expect(back).toHaveCount(0)
+      await tapInPlace(page, closeModel(page))
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    } else {
+      await expect(back).toBeVisible()
+      await swipeToTouch(page, viewer.getByRole('region'), back)
+      await tapInPlace(page, back)
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeFocused()
+    }
+    if (title === 'Bud vase') {
+      await expect(page.getByText(/prepared example/)).toBeVisible()
+      await tapInPlace(page, page.getByRole('button', { name: 'See the steps so far' }))
+      await expect(page.getByRole('dialog').getByText(/Checking the walls/)).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+    await tapInPlace(page, page.getByRole('button', { name: 'Library', exact: true }))
+  }
+})
+
 test('the demo lists and opens its file with the banner and no way to share', async ({ page }) => {
   await fold(page, phone)
   await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
   await page.goto('./')
   await tapInPlace(page, page.getByRole('button', { name: 'Try a demo' }))
-  await openRow(page, 'Shelf bracket')
+  await openRow(page, 'Twist planter')
   await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
   const menu = page.getByRole('dialog')
   await expect(menu.getByText('View files')).toBeVisible()
   await expect(menu.getByText(/Share the model|Mark as printed/)).toHaveCount(0)
   await tapInPlace(page, menu.getByRole('button', { name: 'View files' }))
+  for (const name of ['planter.3mf', 'planter.stl', 'saucer.stl']) await expect(menu.getByRole('button', { name })).toBeVisible()
   // Leave demo stands out from the banner's sentence, as on the main screens.
   const colors = () => menu.locator('.mobile-demo').evaluate((banner) => [getComputedStyle(banner).color, getComputedStyle(banner.querySelector('button')!).color])
   const [words, leave] = await colors()
   expect(words).not.toBe(leave)
-  await tapInPlace(page, menu.getByRole('button', { name: 'bracket.stl' }))
-  await expect(menu.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
+  await tapInPlace(page, menu.getByRole('button', { name: 'saucer.stl' }))
+  await expect(menu.getByRole('img', { name: '3D model saucer.stl' })).toBeVisible()
   await expect(menu.getByRole('button', { name: /Share/ })).toHaveCount(0)
   await expect(menu.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+  await tapInPlace(page, menu.getByRole('button', { name: 'planter.3mf' }))
+  await expect(menu.getByRole('img', { name: '3D model planter.3mf' })).toBeVisible()
   const [viewerWords, viewerLeave] = await colors()
   expect(viewerWords).not.toBe(viewerLeave)
 })

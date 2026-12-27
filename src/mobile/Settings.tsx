@@ -8,13 +8,14 @@ import { deviceName } from './live'
 import type { PairedView } from './paired'
 import PairingSteps from './PairingSteps'
 import { analytics } from './usage'
+import { DemoGuide } from './DemoGuide'
 import Policy from './Policy'
 import { NO_ANSWER } from './remote'
 
 type Mac = { kind: 'paired'; name: string; view: PairedView; check: () => void; forget: () => void; forgetting: boolean }
-type Access = Mac | { kind: 'demo'; pair: () => void } | { kind: 'welcome'; back: () => void }
+type Access = Mac | { kind: 'demo'; pair: () => void; designs: () => void; reset: () => void } | { kind: 'welcome'; back: () => void }
 const titles = {
-  settings: 'Settings', mac: 'Paired Mac', forget: 'Forget this Mac?', pairing: 'Pairing help',
+  settings: 'Settings', guide: 'Demo guide', mac: 'Paired Mac', forget: 'Forget this Mac?', pairing: 'Pairing help',
   appearance: 'Appearance', privacy: 'Privacy', policy: 'Privacy policy', help: 'Help', about: 'About',
 }
 type Page = keyof typeof titles
@@ -70,9 +71,9 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
   if (access.kind === 'demo') return (
     <>
       <h2>Nothing leaves the demo</h2>
-      <p>In the demo, nothing leaves this device. The sample designs and your replies reset when you leave.</p>
+      <p>The sample designs and any replies you write reset when the demo closes. Your Mac and your real chats stay separate.</p>
       <h2>Usage data is off</h2>
-      <p>The demo sends nothing. With a paired Mac, the app sends usage data only if you pick Share.</p>
+      <p>After you pair a Mac, we ask once if you want to share it. It stays off unless you say yes.</p>
       <button className="mobile-secondary setting-end" data-to="policy" onClick={policy}>Read privacy policy</button>
     </>
   )
@@ -179,7 +180,7 @@ export default function Settings({ access, appearance }: { access: Access; appea
   const row = (to: Page, icon: ReactNode, detail?: ReactNode, label = titles[to]) =>
     <Row {...{ to, icon, label, detail }} onClick={() => open(to)} />
   const pairing = row('pairing', question, 'Find the code on your Mac', 'Get pairing help')
-  const title = page === 'help' && access.kind === 'welcome' ? 'Help and privacy' : titles[page]
+  const title = page === 'help' && access.kind !== 'paired' ? 'Help and privacy' : titles[page]
   const failure = access.kind === 'paired' && access.view.forgetError
   const error = useRef<HTMLParagraphElement>(null)
   useLayoutEffect(() => {
@@ -193,12 +194,18 @@ export default function Settings({ access, appearance }: { access: Access; appea
           <>
             {access.kind === 'paired' && row('mac', <MacIcon />, <><span>{access.name}</span> · {link[access.view.link]}</>)}
             {access.kind === 'demo' && <Row label="Pair your Mac" detail="Leave the demo and connect" icon={<MacIcon />} onClick={access.pair} />}
+            {access.kind === 'demo' && row('guide', <Icon><circle cx="10" cy="10" r="8" /><path d="M8 6.5v7l5-3.5Z" /></Icon>, 'What you can try')}
             {appearance && row('appearance', moon, appearanceLabels()[appearance.choice])}
             {row('privacy', shield, access.kind === 'demo' ? 'The demo sends nothing' : `Usage data ${sharing ? 'on' : 'off'}`)}
-            {row('help', question, 'Pairing, printing and problems')}
+            {row('help', question, 'Pairing, printing and problems', access.kind === 'demo' ? 'Help and privacy' : titles.help)}
             {row('about', info, 'Version ' + version, 'About Materialize 3D')}
+            {access.kind === 'demo' && (
+              <button className="mobile-secondary setting-end" onClick={access.reset}><RefreshIcon />Reset sample designs</button>
+            )}
           </>
         )
+      case 'guide':
+        return access.kind === 'demo' && <DemoGuide designs={access.designs} />
       case 'mac':
         return access.kind === 'paired' && (
           <PairedMac mac={access}>

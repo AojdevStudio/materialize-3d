@@ -1,8 +1,9 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { MobileChat, ModelChoice, ModelOption, Role } from '../../sidecar/src/protocol'
 import { sameModel } from '../studio/agents'
 import { useModelName } from '../studio/ModelName'
 import type { Roles } from './ChatScreen'
+import { DemoBanner } from './DemoGuide'
 import { BackIcon, CheckIcon, CloseIcon, NextIcon, SettingsIcon } from './icons'
 import './DesignMenu.css'
 
@@ -32,6 +33,7 @@ type Props = {
 }
 
 export default function DesignMenu({ children, start, chat, models, error, loading, online, retry, onPick, close }: Props) {
+  const banner = useContext(DemoBanner)
   const name = useModelName()
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLElement>(null)
@@ -95,6 +97,7 @@ export default function DesignMenu({ children, start, chat, models, error, loadi
         </button>
         <h2 id="design-menu-heading">{title}</h2>
       </header>
+      {banner}
       {page === 'menu' ? (
         <section aria-label={title}>
           {children}
@@ -123,11 +126,11 @@ export default function DesignMenu({ children, start, chat, models, error, loadi
                     </label>
                   )
                 })}
-                {models.length > 0 && <p>Your Mac is signed in to these. Each one uses your own account with its maker.</p>}
+                {!banner && models.length > 0 && <p>Your Mac is signed in to these. Each one uses your own account with its maker.</p>}
               </>
             ) : (
               <>
-                <p>Your Mac uses an AI to answer you and make the model.</p>
+                {!banner && <p>Your Mac uses an AI to answer you and make the model.</p>}
                 <h3>Makes the model and answers you</h3>
                 {row('lead', lead)}
                 <h3>Helps with smaller jobs</h3>

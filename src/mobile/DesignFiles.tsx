@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { ModelFile } from '../../sidecar/src/protocol'
 import { fileName, formatSize, is3mf } from '../studio/files'
 import type { ModelCopy } from '../studio/ModelView'
+import { DemoBanner } from './DemoGuide'
 import { when } from './designs'
 import { BackIcon, CloseIcon, FilesIcon, ModelIcon, NextIcon, PrintIcon, ShareIcon } from './icons'
 import { useSession } from './live'
@@ -78,6 +79,8 @@ export function DesignFiles({ title, standing, banner, files, error, loading, go
   const group = (print: boolean) => {
     const rows = files.filter((file) => is3mf(file.rel) === print)
     if (!rows.length) return null
+    // The sample print bundles every STL here. A Mac's file list makes no such promise.
+    const parts = banner && print ? files.filter((file) => !is3mf(file.rel)).length : 0
     return (
       <>
         <h4>{print ? 'Print file' : 'Models'}</h4>
@@ -87,7 +90,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, go
           return (
             <button type="button" className="ai-row" key={file.rel} aria-label={name} aria-describedby={detail} onClick={() => open(file)}>
               {print ? <PrintIcon /> : <ModelIcon />}
-              <span><strong>{name}</strong><small id={detail}>{formatSize(file.size)} · {when(file.modifiedMs, now)}</small></span>
+              <span><strong>{name}</strong><small id={detail}>{parts > 1 && `${parts} parts · `}{formatSize(file.size)} · {when(file.modifiedMs, now)}</small></span>
               <NextIcon />
             </button>
           )
@@ -120,13 +123,16 @@ export function FileProblem({ large, choose, reload, chat, gone }: Recovery & { 
   useEffect(() => gone, [])
   // A file too large to show stays so with the link up. Any other failure with the link down is the link's.
   const away = useSession().link === 'offline' && !large
+  const banner = useContext(DemoBanner)
   return (
     <FileSheet title="Model preview" close={chat}>
+      {banner}
       <div className="file-warning"><ModelIcon /></div>
       <h3>{large ? 'This model is over 64 MB' : away ? 'Mac offline' : 'Can’t open the model'}</h3>
       <p>{large
         ? 'Open it in Materialize 3D on your Mac, or choose a smaller file. You can still read and reply in this chat.'
         : away ? 'The files come back when your Mac does.'
+        : banner ? 'This device could not draw it. You can still read the chat.'
         : 'The file may have changed on your Mac. Reload the list to see the latest files.'}</p>
       <div className="file-actions">
         {!away && <button type="button" className="mobile-primary" onClick={large ? choose : reload}>{large ? 'Choose another file' : 'Reload files'}</button>}
