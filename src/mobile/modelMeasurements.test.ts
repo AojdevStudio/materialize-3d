@@ -69,8 +69,9 @@ describe('model measurements', () => {
     const cube = '<mesh><vertices><vertex x="-10" y="-10" z="-10"/><vertex x="10" y="-10" z="-10"/><vertex x="-10" y="10" z="-10"/><vertex x="-10" y="-10" z="10"/></vertices>' +
       '<triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles></mesh>'
     const lifted = '<components><component objectid="1" transform="1 0 0 0 1 0 0 0 1 10 10 2"/></components>'
-    expect(sizes({ objects: [object(1, cube), object(2, lifted, 'name="Cube"')], items: [item(2, '1 0 0 0 1 0 0 0 1 90 90 8')] }).whole)
-      .toBe('20 wide × 20 deep × 20 high, in mm')
+    const at = (height: number) => sizes({ objects: [object(1, cube), object(2, lifted, 'name="Cube"')], items: [item(2, `1 0 0 0 1 0 0 0 1 90 90 ${height}`)], extra: laidOut[0] }).whole
+    expect(at(8)).toBe('20 wide × 20 deep × 20 high, in mm')
+    expect(at(7)).toBeUndefined()
   })
 
   /** As PrusaSlicer writes it: one element a bed, and no element around them. */

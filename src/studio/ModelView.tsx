@@ -192,6 +192,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     let disposed = false
     const load = async () => {
       const response = await fetch(url)
+      if (disposed) return
       if (!response.ok) {
         // The phone's answer for a file that is not the listed size (`src-mobile/src/remote.rs`).
         if (response.status === 412) mobile?.changed?.()

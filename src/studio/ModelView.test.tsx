@@ -83,6 +83,17 @@ describe('ModelView', () => {
     expect(document.activeElement).toContain(await screen.findByRole('button', { name: 'Try again' }))
   })
 
+  it('says nothing of a changed file once another one is shown', async () => {
+    let answer = (_: Response) => {}
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { answer = resolve }))
+    const changed = vi.fn()
+    const { unmount } = render(<ModelView url="m3dfile://2026-11-06-dock/parts.stl" ext="stl" retry mobile={{ full: false, tools: () => null, changed }} />)
+    unmount()
+    answer(new Response('This file changed on your computer.', { status: 412 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(changed).not.toHaveBeenCalled()
+  })
+
   it('matches the phone panel and draws inch models with the stated spacing only in full screen', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(partsFile('inch')))))
     const viewer = (full: boolean) => <ModelView url="parts.3mf" ext="3mf" mobile={{ full, tools: () => null }} />
