@@ -73,8 +73,8 @@ export const gate: readonly Command[] = [
   { run: 'bun .agents/skills/formal-verify-materialize-3d/scripts/check-hashes.ts', paths: 'every change' },
 
   { run: 'bunx tsc --noEmit', paths: window },
-  // A window test reads the mobile crate's source.
-  { run: 'bun run test', paths: [...window, 'src-mobile/**'] },
+  // A window test reads the mobile crate's source, and another holds the policy in the phone app to the privacy page.
+  { run: 'bun run test', paths: [...window, 'src-mobile/**', 'site/src/**'] },
   { run: 'cd sidecar && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['sidecar/**', 'src/studio/extensions.json', 'src/assets/fonts/**'] },
   {
     run: 'uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py',
