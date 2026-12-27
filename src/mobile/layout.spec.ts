@@ -178,6 +178,7 @@ function fakeDevice(setup: Setup) {
         setup.files![0].modifiedMs += 1
         setup.files![0].size += grow
       },
+      m3dRemoveFile: (rel: string) => (setup.files = setup.files!.filter((file) => file.rel !== rel)),
       m3dFailFiles: (fail = true) => (setup.filesFail = fail),
       m3dCut: (away: boolean) => {
         cut = away
@@ -2060,7 +2061,7 @@ test('Reload files checks for a replacement before retrying a failed download', 
   const list = page.getByRole('dialog', { name: 'Files' })
   await tapInPlace(page, list.getByRole('button', { name: 'plate.stl' }))
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
-  expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'plate.stl?v=2'])
+  expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1&size=10485760', 'plate.stl?v=2&size=10485760'])
 })
 
 const cut = (page: Page, away: boolean) => page.evaluate((away) => (window as unknown as { m3dCut(away: boolean): void }).m3dCut(away), away)
@@ -2134,7 +2135,7 @@ const holdReads = (page: Page) => page.evaluate(() => {
     return read(input, init)
   }
 })
-type Holds = { finishModel(): void; holdFiles(): void; landFiles(): void; m3dFailFiles(on: boolean): void; m3dReplaceFile(grow?: number): void; m3dReply(project: string, text: string): void }
+type Holds = { finishModel(): void; holdFiles(): void; landFiles(): void; m3dFailFiles(on: boolean): void; m3dReplaceFile(grow?: number): void; m3dRemoveFile(rel: string): void; m3dReply(project: string, text: string): void }
 const fake = <K extends keyof Holds>(page: Page, name: K, ...args: Parameters<Holds[K]>) =>
   page.evaluate(([name, args]) => (window as unknown as Record<string, (...a: unknown[]) => void>)[name](...args), [name, args as unknown[]] as const)
 
@@ -2241,7 +2242,7 @@ test('a file picked from the kept list is not asked for before the new list', as
   await expect(page.getByRole('heading', { name: /Can’t open/ })).toHaveCount(0)
   expect(await downloads(page)).toHaveLength(1)
   await fake(page, 'landFiles')
-  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'parts.3mf?v=1'])
+  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1&size=10485760', 'parts.3mf?v=1&size=10485760'])
 })
 
 test('a share open when the Mac comes back prepares its copy from the new list', async ({ page }) => {
@@ -2258,6 +2259,168 @@ test('a share open when the Mac comes back prepares its copy from the new list',
   await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
   expect(await downloads(page)).toHaveLength(2)
 })
+
+const downloaded = async (page: Page) => (await downloads(page)).map((url) => url.split('/files/')[1])
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: a picked file gone after a reconnect is said to be gone, and no other takes its place unsaid`, async ({ page }) => {
+    await open(page, size, { files: [{ ...plate, rel: 'other/plate.stl' }, { ...plate, rel: 'chosen/plate.stl' }], draft: noPhoto })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    const list = page.getByRole('dialog', { name: 'Files' })
+    await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+    await tapInPlace(page, list.getByRole('button', { name: 'chosen/plate.stl' }))
+    await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+    await expect.poll(() => downloaded(page)).toContain('chosen/plate.stl?v=1&size=10485760')
+    const before = await downloaded(page)
+    await cut(page, true)
+    await fake(page, 'm3dRemoveFile', 'chosen/plate.stl')
+    await cut(page, false)
+
+    const gone = list.getByText('chosen/plate.stl is no longer on your Mac.')
+    await expect(gone).toBeVisible()
+    expect(await onScreen(gone)).toMatchObject(onScreenNow)
+    // The one left has the same name, so it says which folder it is in.
+    await expect(list.getByRole('button', { name: 'other/plate.stl', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Can’t open|Mac offline/ })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('gone.png') })
+    expect(await downloaded(page)).toEqual(before)
+
+    // Having seen it, the person goes back, and the chat shows the model it would show by itself.
+    await tapInPlace(page, list.getByRole('button', { name: 'Back' }))
+    await expect(list).toHaveCount(0)
+    await expect.poll(() => downloaded(page)).toEqual([...before, 'other/plate.stl?v=1&size=10485760'])
+  })
+}
+
+test('a share of a picked file that is gone gives way to the list that says so', async ({ page }) => {
+  await open(page, phone, { files: [plate, { ...plate, rel: 'lid.stl' }] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  await tapInPlace(page, page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'lid.stl' }))
+  await expect(page.getByRole('img', { name: '3D model lid.stl' })).toBeVisible()
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  await expect(page.getByRole('dialog', { name: 'Share model' })).toBeVisible()
+  await fake(page, 'm3dRemoveFile', 'lid.stl')
+  await fake(page, 'm3dReply', chats[0].id, 'Removed the lid.')
+  await expect(page.getByRole('dialog', { name: 'Files' }).getByText('lid.stl is no longer on your Mac.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /Share model|Model preview/ })).toHaveCount(0)
+})
+
+test('a file looked at before and gone now does not open the list over the chat', async ({ page }) => {
+  await open(page, phone, { files: [plate, { ...plate, rel: 'lid.stl' }] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  await tapInPlace(page, page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'lid.stl' }))
+  await expect(page.getByRole('img', { name: '3D model lid.stl' })).toBeVisible()
+  await tapInPlace(page, page.getByRole('button', { name: 'Close', exact: true }))
+  await page.getByLabel('Ask for a change').fill('Make it')
+  await fake(page, 'm3dRemoveFile', 'lid.stl')
+  await fake(page, 'm3dReply', chats[0].id, 'Removed the lid.')
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByLabel('Ask for a change')).toBeFocused()
+  await tapInPlace(page, page.getByRole('button', { name: 'View model' }))
+  await expect(page.getByRole('dialog', { name: 'Files' })).toHaveCount(0)
+})
+
+/** Makes the next share sheets close as a person closing them does. */
+const dismissShares = (page: Page) => page.evaluate(() => {
+  Object.assign(window, { m3dShared: 0 })
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+  Object.defineProperty(navigator, 'share', { configurable: true, value: () => {
+    ;(window as unknown as { m3dShared: number }).m3dShared += 1
+    return Promise.reject(new DOMException('Share canceled', 'AbortError'))
+  } })
+})
+
+test('after a dismissed share, a file replaced on the Mac does not go out again', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await dismissShares(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  await tapInPlace(page, send)
+  // Nothing changed, so the check after the dismissal lets the copy go again.
+  await expect(send).toBeEnabled()
+  // The Mac replaces the file and no news of it reaches the phone.
+  await fake(page, 'm3dReplaceFile')
+  await tapInPlace(page, send)
+  await expect(page.getByRole('button', { name: 'Reload files' })).toBeVisible()
+  await expect(send).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { m3dShared: number }).m3dShared)).toBe(2)
+})
+
+test('a share checks its file again when the file list changes', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  // The screen's read of the list lands, and the one the sheet then asks for is held.
+  await page.evaluate(() => {
+    const read = window.fetch
+    let reads = 0
+    const held = new Promise<void>((resolve) => Object.assign(window, { landCheck: resolve }))
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith('/files') && ++reads === 2) await held
+      return read(input, init)
+    }
+  })
+  await page.evaluate((project) => (window as unknown as Holds).m3dReply(project, 'Done.'), chats[0].id)
+  await expect(send).toBeDisabled()
+  await page.evaluate(() => (window as unknown as { landCheck(): void }).landCheck())
+  await expect(send).toBeEnabled()
+})
+
+test('a download begun before the link dropped that fails after it is back is tried once more', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  // The first download waits for the test to fail it, and every later one is the real one.
+  await page.evaluate(() => {
+    const read = window.fetch
+    let first = true
+    window.fetch = async (input, init) => {
+      const response = await read(input, init)
+      if (!String(input).includes('/files/') || !first) return response
+      first = false
+      return new Promise<Response>((resolve) => Object.assign(window, { failModel: () => resolve(new Response('The link broke.', { status: 502 })) }))
+    }
+  })
+  await openChat(page)
+  await expect.poll(() => downloads(page)).toHaveLength(1)
+  await cut(page, true)
+  await cut(page, false)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  // The list is read again before the old download gives up.
+  await expect(page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'plate.stl' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => (window as unknown as { failModel(): void }).failModel())
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: a design with no file keeps View files, which opens the empty list`, async ({ page }) => {
+    await open(page, size, { files: [] })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+    const menu = page.getByRole('dialog', { name: chats[0].title })
+    const view = menu.getByRole('button', { name: 'View files' })
+    await expect(view).toContainText('None yet')
+    await expect(menu.getByRole('button', { name: 'Share the model' })).toHaveCount(0)
+    expect(await onScreen(view)).toMatchObject(onScreenNow)
+    expect((await view.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await tapInPlace(page, view)
+    const empty = page.getByRole('dialog', { name: 'Files' }).getByText('No model in this chat yet.')
+    await expect(empty).toBeVisible()
+    expect(await onScreen(empty)).toMatchObject(onScreenNow)
+    await page.screenshot({ path: test.info().outputPath('empty-files.png') })
+  })
+}
 
 test('a large model offers no download while the Mac is offline', async ({ page }) => {
   await open(page, phone, { files: [{ ...assembly, size: plate.size + 1 }] })

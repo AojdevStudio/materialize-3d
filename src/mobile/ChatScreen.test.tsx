@@ -6,6 +6,11 @@ import type { ChatEntry, ChatView, MobileChat, ModelChoice } from '../../sidecar
 // The device keeps no draft for this chat yet, and takes each draft write.
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 Element.prototype.scrollIntoView = () => {}
+// jsdom has no WebGL. This renderer lets the viewer get as far as asking for its file.
+vi.mock('three', async (importOriginal) => ({
+  ...await importOriginal<typeof import('three')>(),
+  WebGLRenderer: class { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} render() {} dispose() {} },
+}))
 
 import { openRoles, shownPair } from './roleTest'
 HTMLDialogElement.prototype.showModal = function () { this.open = true }
@@ -196,6 +201,8 @@ describe('ChatScreen', () => {
       </SessionContext.Provider>,
     )
     await screen.findAllByRole('button', { name: 'See the steps' })
+    // The print offer comes with the file list read after the last turn, and it is a new line of its own.
+    await screen.findByRole('button', { name: 'Make the print file' })
     const end = () => screen.getByTestId('messages').lastElementChild
 
     // Nothing new comes while the model fills the screen, only a reread of the same chat, as after a reconnect: the way back
@@ -280,5 +287,62 @@ describe('ChatScreen', () => {
 
     rerender(screenWith(false))
     expect(screen.getByRole('button', { name: 'Send reply' }).hasAttribute('disabled')).toBe(false)
+  })
+})
+
+describe('a file replaced on the computer after its list was read', () => {
+  const small = { rel: 'bracket.stl', size: 1000, modifiedMs: 1 }
+  /** The computer lists `small`, and refuses its download as the phone does when the answer is another size. */
+  const replaced = (listedAfter: typeof small) => {
+    const seen = { lists: 0, asked: [] as string[], refused: 0 }
+    const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const path = String(url).replace('m3dremote://localhost/api/v1/chats/bracket', '')
+      // The file is replaced between the list and the download, so only a list read after the refusal shows it.
+      if (path === '/files') {
+        seen.lists += 1
+        return Response.json([seen.refused === 0 ? small : listedAfter])
+      }
+      if (path.startsWith('/files/')) {
+        seen.asked.push(path)
+        // Answered once the reads that opening the screen starts are done.
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        seen.refused += 1
+        return new Response('This file changed on your computer.', { status: 412 })
+      }
+      return path === '' ? Response.json(saved) : Response.json([])
+    })
+    render(
+      <SessionContext.Provider value={session()}>
+        <ChatScreen chat={chat} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+      </SessionContext.Provider>,
+    )
+    return { seen, remote }
+  }
+
+  it('reads the list again, and a file that is large now waits for Load the model', async () => {
+    const { seen, remote } = replaced({ rel: 'bracket.stl', size: 20_000_000, modifiedMs: 2 })
+    try {
+      expect(await screen.findByRole('button', { name: 'Load the model' })).toBeTruthy()
+      expect(screen.getByText('bracket.stl · 19.1 MB')).toBeTruthy()
+      expect(seen.asked).toEqual(['/files/bracket.stl?v=1&size=1000'])
+    } finally {
+      remote.mockRestore()
+    }
+  })
+
+  it('does not ask over and over while the list stays the same, and Try again asks once more', async () => {
+    const { seen, remote } = replaced(small)
+    try {
+      await screen.findByText('Could not show this model. This file changed on your computer.')
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+      expect(seen.asked).toHaveLength(1)
+      const before = seen.lists
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+      expect(seen.asked).toHaveLength(2)
+      expect(seen.lists).toBe(before + 1)
+    } finally {
+      remote.mockRestore()
+    }
   })
 })

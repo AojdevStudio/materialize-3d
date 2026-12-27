@@ -146,11 +146,21 @@ async fn forward(pairing: &crate::paired::Pairing, request: Request<Vec<u8>>) ->
     if !carries_token(request.method(), target.path()) {
         return Ok(text(StatusCode::FORBIDDEN, format!("This app does not send {} {} to the computer.", request.method(), target.path())));
     }
+    // The size the window's file list gave for the file it asks for. `?v=` does not pick a version: the computer sends
+    // the file as it is now, which may be far larger than the one the person was shown.
+    let listed: Option<usize> = url::form_urlencoded::parse(target.query().unwrap_or_default().as_bytes()).find(|(name, _)| name == "size").and_then(|(_, size)| size.parse().ok());
     let mut outgoing = client().request(request.method().clone(), target).bearer_auth(&pairing.token);
     if let Some(kind) = request.headers().get(header::CONTENT_TYPE) {
         outgoing = outgoing.header(header::CONTENT_TYPE, kind);
     }
     let mut reply = outgoing.body(request.into_body()).send().await?;
+    // An answer that is not the file, such as an error, has its own length.
+    let listed = listed.filter(|_| reply.status().is_success());
+    let changed = || text(StatusCode::PRECONDITION_FAILED, "This file changed on your computer.".into());
+    // Before any of the body: another size is another file, and nobody chose to download that one.
+    if listed.zip(reply.content_length()).is_some_and(|(listed, length)| listed as u64 != length) {
+        return Ok(changed());
+    }
     let mut response = Response::builder().status(reply.status());
     if let Some(kind) = reply.headers().get(header::CONTENT_TYPE) {
         response = response.header(header::CONTENT_TYPE, kind);
@@ -159,6 +169,9 @@ async fn forward(pairing: &crate::paired::Pairing, request: Request<Vec<u8>>) ->
     let mut body: Vec<u8> = Vec::new();
     while let Some(chunk) = reply.chunk().await? {
         let needed = body.len() + chunk.len();
+        if listed.is_some_and(|listed| needed > listed) {
+            return Ok(changed());
+        }
         if needed > ANSWER_LIMIT {
             return Ok(text(StatusCode::PAYLOAD_TOO_LARGE, format!("This is too large to show on this device (over {} MB).", ANSWER_LIMIT / (1024 * 1024))));
         }
@@ -167,6 +180,9 @@ async fn forward(pairing: &crate::paired::Pairing, request: Request<Vec<u8>>) ->
             body.reserve_exact((body.capacity() * 2).clamp(needed, ANSWER_LIMIT) - body.len());
         }
         body.extend_from_slice(&chunk);
+    }
+    if listed.is_some_and(|listed| body.len() != listed) {
+        return Ok(changed());
     }
     Ok(response.body(body).expect("a status and a content type make a response"))
 }
@@ -192,6 +208,41 @@ mod tests {
         let words = String::from_utf8(reply.into_body()).unwrap();
         assert!(words.contains("Open Materialize 3D on it"), "{words}");
         assert!(!words.contains("127.0.0.1") && !words.contains("http"), "{words}");
+    }
+
+    #[test]
+    fn a_file_of_another_size_than_the_listed_one_is_refused_before_its_body() {
+        use std::io::{BufRead, BufReader, Write};
+        // `?v=` does not pick a version: the computer sends the file as it is now. Each answer is what it sends, the
+        // size the window's list gave, and the status and length the window gets. The server never closes an answer it
+        // left unfinished, so reading past what tells the two apart would hang.
+        let cases: [(&str, &str, u16, Option<usize>); 6] = [
+            ("200 OK\r\nContent-Length: 20000000\r\n\r\n", "&size=4", 412, None),
+            ("200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n123456789\r\n", "&size=4", 412, None),
+            ("200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n12\r\n0\r\n\r\n", "&size=4", 412, None),
+            ("200 OK\r\nContent-Length: 4\r\n\r\n1234", "&size=4", 200, Some(4)),
+            ("200 OK\r\nContent-Length: 9\r\n\r\n123456789", "", 200, Some(9)),
+            ("404 Not Found\r\nContent-Length: 7\r\n\r\nno file", "&size=4", 404, Some(7)),
+        ];
+        for (answer, size, status, length) in cases {
+            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let origin = url::Url::parse(&format!("http://{}/", server.local_addr().unwrap())).unwrap();
+            let held = std::thread::spawn(move || {
+                let (mut stream, _) = server.accept().unwrap();
+                BufReader::new(&stream).lines().map(Result::unwrap).take_while(|line| !line.is_empty()).count();
+                write!(stream, "HTTP/1.1 {answer}").unwrap();
+                stream
+            });
+            let pairing = crate::paired::Pairing { origin, name: "Studio".into(), token: "token".into(), computer: None, learned: false };
+            let request = tauri::http::Request::builder().uri(format!("m3dremote://localhost/api/v1/chats/cube/files/cube.stl?v=1{size}")).body(Vec::new()).unwrap();
+            let reply = tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), super::forward(&pairing, request)).await });
+            let reply = reply.unwrap_or_else(|_| panic!("the body was waited for: {answer:?}")).expect("an answer");
+            assert_eq!(reply.status().as_u16(), status, "{answer:?}");
+            if let Some(length) = length {
+                assert_eq!(reply.body().len(), length, "{answer:?}");
+            }
+            drop(held.join().unwrap());
+        }
     }
 
     #[test]

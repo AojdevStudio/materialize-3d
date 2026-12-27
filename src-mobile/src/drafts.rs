@@ -49,6 +49,10 @@ pub struct Sent {
     pub rev: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pairing: Option<PairingId>,
+    /// The last chat entry the window showed at the tap, or -1 for a chat with none. Absent when the chat was not read
+    /// yet, and in files written by an older app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -214,7 +218,7 @@ mod tests {
         Draft {
             text: "Make it 2 mm thicker".into(),
             pictures: vec![Picture { name: "clip.jpg".into(), data: "/9j/4AAQ".into() }],
-            sent: Some(Sent { rev: 41, pairing: None }),
+            sent: Some(Sent { rev: 41, pairing: None, after: None }),
             may_have_arrived: false,
         }
     }
@@ -237,6 +241,18 @@ mod tests {
         assert_eq!(fs::read_dir(drafts.dir.join(a().name())).expect("the folder").count(), 1);
     }
 
+    /// The window matches the computer's copy of an unconfirmed send by the last chat entry it showed at the tap.
+    #[test]
+    fn an_unconfirmed_send_keeps_the_last_entry_seen_at_its_tap() {
+        let drafts = drafts("after");
+        for sent in [serde_json::json!({ "rev": 7, "after": -1 }), serde_json::json!({ "rev": 7 })] {
+            let kept = serde_json::json!({ "text": "Once more", "pictures": [], "sent": sent });
+            drafts.save(&a(), "desk-clip", serde_json::from_value(kept.clone()).expect("a draft")).expect("a save");
+            let read = drafts.load(&a(), "desk-clip").expect("a load");
+            assert_eq!(serde_json::to_value(read).expect("json"), kept);
+        }
+    }
+
     #[test]
     fn an_empty_draft_with_no_send_removes_the_file() {
         let drafts = drafts("empty");
@@ -246,7 +262,7 @@ mod tests {
         assert_eq!(fs::read_dir(drafts.dir.join(a().name())).expect("the folder").count(), 0);
         assert_eq!(drafts.load(&a(), "desk-clip").expect("a load"), None);
         // An empty draft that still waits on a send's answer is kept.
-        let unconfirmed = Draft { sent: Some(Sent { rev: 7, pairing: None }), ..empty };
+        let unconfirmed = Draft { sent: Some(Sent { rev: 7, pairing: None, after: None }), ..empty };
         drafts.save(&a(), "desk-clip", unconfirmed.clone()).expect("a save");
         assert_eq!(drafts.load(&a(), "desk-clip").expect("a load"), Some(unconfirmed));
     }

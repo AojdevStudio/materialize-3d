@@ -67,8 +67,10 @@ type Props = {
   /**
    * `away` is why the model's file cannot be asked for now: the phone's computer is out of reach, or its file list is not
    * read again yet. No file is asked for then, no retry is offered, and these words stand in for a failure's.
+   *
+   * `changed` is told that the computer holds another file than the listed one, which was not downloaded.
    */
-  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string }
+  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string; changed?: () => void }
 }
 
 /** The file a model URL names, for the view's label. */
@@ -103,6 +105,13 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       setAttempt((n) => n + 1)
     }
   }
+  // Whether the file stopped being askable at some point since the newest download began, and whether it still is not.
+  const interrupted = useRef(false)
+  const unreachable = useRef(away)
+  useLayoutEffect(() => {
+    unreachable.current = away
+    if (away) interrupted.current = true
+  }, [away])
   const [loaded, setLoaded] = useState(false)
   const [copy, setCopy] = useState<ModelCopy>('loading')
   const keepCopy = !!mobile?.panel
@@ -124,6 +133,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     setView(undefined)
     // The computer sends the file as it is now, which need not be what an old list says.
     if (away) return
+    interrupted.current = false
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -182,7 +192,12 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     let disposed = false
     const load = async () => {
       const response = await fetch(url)
-      if (!response.ok) throw new Error(await response.text())
+      if (disposed) return
+      if (!response.ok) {
+        // The phone's answer for a file that is not the listed size (`src-mobile/src/remote.rs`).
+        if (response.status === 412) mobile?.changed?.()
+        throw new Error((await response.text()) || 'There was no answer.')
+      }
       const data = await response.arrayBuffer()
       if (disposed) return
       // The phone reads a 3MF itself: it gives sizes to print by, so it must know what is printed and how large.
@@ -231,7 +246,10 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       setLoaded(true)
     }
     load().catch((err: unknown) => {
-      if (!disposed) setError(err instanceof Error ? err.message : String(err))
+      if (disposed) return
+      // A download the link cut can give up only after the link is back, so nothing else would ask for it again.
+      if (interrupted.current && !unreachable.current) setAttempt((n) => n + 1)
+      else setError(err instanceof Error ? err.message : String(err))
     })
 
     return () => {
@@ -257,11 +275,15 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
 
   return (
     <>
-      <div className="model-view" ref={host} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
+      <div className="model-view" ref={host} tabIndex={retry ? -1 : undefined} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
         {error && (
           <p className="preview-note">
             {away ?? `Could not show this model. ${error}`}
-            {retry && !away && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+            {retry && !away && <button type="button" onClick={() => {
+              // This button goes away, so the focus moves to the view around it.
+              host.current?.focus()
+              setAttempt((n) => n + 1)
+            }}>Try again</button>}
           </p>
         )}
       </div>

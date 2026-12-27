@@ -16,7 +16,7 @@ export function sameFile(a: ModelFile, b: ModelFile | undefined) {
   return a.rel === b?.rel && a.modifiedMs === b.modifiedMs && a.size === b.size
 }
 
-function label(file: ModelFile, files: ModelFile[]) {
+function label(file: Pick<ModelFile, 'rel'>, files: Pick<ModelFile, 'rel'>[]) {
   const name = fileName(file.rel)
   return files.some((other) => other.rel !== file.rel && fileName(other.rel) === name) ? file.rel : name
 }
@@ -25,7 +25,7 @@ export function FileActions({ files, browse, share }: { files: ModelFile[]; brow
   const prints = files.filter((file) => is3mf(file.rel)).length
   const models = files.length - prints
   const count = (n: number, noun: string) => n ? `${n} ${noun}${n === 1 ? '' : 's'}` : ''
-  const detail = [count(models, 'model'), count(prints, 'print file')].filter(Boolean).join(' and ')
+  const detail = [count(models, 'model'), count(prints, 'print file')].filter(Boolean).join(' and ') || 'None yet'
   return (
     <>
       <button type="button" className="ai-row" aria-label="View files" aria-describedby="menu-files" onClick={browse}>
@@ -58,19 +58,23 @@ function FileSheet({ title, close, children }: { title: string; close: () => voi
   )
 }
 
-export function DesignFiles({ title, standing, banner, files, error, loading, reload, open, close }: {
+export function DesignFiles({ title, standing, banner, files, error, loading, gone, reload, open, close }: {
   title: string
   standing: ReactNode
   banner: ReactNode
   files: ModelFile[]
   error: string | null
   loading: boolean
+  /** The file the person picked that the computer no longer has. */
+  gone?: string
   reload: () => void
   open: (file: ModelFile) => void
   close: () => void
 }) {
   const away = useSession().link === 'offline'
   const now = Date.now()
+  // A file that is gone still counts for names, so one left with the same name does not pass for it.
+  const named = gone === undefined ? files : [...files, { rel: gone }]
   const group = (print: boolean) => {
     const rows = files.filter((file) => is3mf(file.rel) === print)
     if (!rows.length) return null
@@ -79,7 +83,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
         <h4>{print ? 'Print file' : 'Models'}</h4>
         {rows.map((file, i) => {
           const detail = `file-${print ? 'print' : 'model'}-${i}`
-          const name = label(file, files)
+          const name = label(file, named)
           return (
             <button type="button" className="ai-row" key={file.rel} aria-label={name} aria-describedby={detail} onClick={() => open(file)}>
               {print ? <PrintIcon /> : <ModelIcon />}
@@ -96,6 +100,7 @@ export function DesignFiles({ title, standing, banner, files, error, loading, re
       {banner}
       <h3>{title}</h3>
       {standing}
+      {gone !== undefined && <p role="status">{label({ rel: gone }, files)} is no longer on your Mac.</p>}
       {away ? <p role="status">{AWAY}</p> : error && <div role="alert">{error} <button type="button" className="mobile-link" onClick={reload}>Reload files</button></div>}
       {loading ? <p role="status">Loading the model files</p> : (
         <>
@@ -139,10 +144,13 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
   close: () => void
 }) {
   const { link, reconnects } = useSession()
-  // An answer counts only for the connection that gave it: the Mac may replace a file while the link is down.
-  const [check, setCheck] = useState<{ on: number; answer: 'same' | 'changed' | 'none' }>()
+  // An answer counts only for the connection that gave it: the Mac may replace a file while the link is down. It also
+  // counts for one file list, and until the next share sheet closes, since the Mac may replace a file without news of it.
+  const [check, setCheck] = useState<{ on: number; files: ModelFile[]; tries: number; answer: 'same' | 'changed' | 'none' }>()
   const [tries, setTries] = useState(0)
-  const answer = check?.on === reconnects ? check.answer : undefined
+  const answer = check?.on === reconnects && check.files === files && check.tries === tries ? check.answer : undefined
+  // While it is asked again, the button stays where it was, off.
+  const offered = check?.on === reconnects && check.answer === 'same'
   const [sending, setSending] = useState(false)
   // Set within the tap, so a second tap that lands before the screen draws again opens no second sheet.
   const inSheet = useRef(false)
@@ -151,12 +159,13 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
   useEffect(() => {
     if (link !== 'connected') return
     let active = true
+    const asked = { on: reconnects, files, tries }
     remoteJson<ModelFile[]>(path).then(
-      (list) => active && setCheck({ on: reconnects, answer: list.some((file) => sameFile(selected, file)) ? 'same' : 'changed' }),
-      () => active && setCheck({ on: reconnects, answer: 'none' }),
+      (list) => active && setCheck({ ...asked, answer: list.some((file) => sameFile(selected, file)) ? 'same' : 'changed' }),
+      () => active && setCheck({ ...asked, answer: 'none' }),
     )
     return () => { active = false }
-  }, [path, selected, link, reconnects, tries])
+  }, [path, selected, files, link, reconnects, tries])
 
   if (link === 'offline' || answer === 'changed' || copy === 'failed') return <FileProblem {...recovery} />
 
@@ -180,6 +189,8 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
     } finally {
       inSheet.current = false
       setSending(false)
+      // The sheet has closed, shared or not. The next tap needs a new answer, since none can be asked for inside it.
+      setTries((n) => n + 1)
     }
   }
   return (
@@ -201,8 +212,8 @@ export function ShareModel({ path, files, selected, copy, close, ...recovery }: 
               setTries((n) => n + 1)
             }}>Try again</button>
           </>
-        ) : answer === 'same' && copy !== 'loading' ? (
-          <button type="button" className="mobile-primary" disabled={sending} onClick={() => send(copy.file)}>
+        ) : offered && copy !== 'loading' ? (
+          <button type="button" className="mobile-primary" disabled={sending || answer !== 'same'} onClick={() => send(copy.file)}>
             <ShareIcon /> Share a copy
           </button>
         ) : <div role="status">Preparing your copy…</div>}
