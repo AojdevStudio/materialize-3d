@@ -83,6 +83,14 @@ describe('ModelView', () => {
     expect(document.activeElement).toContain(await screen.findByRole('button', { name: 'Try again' }))
   })
 
+  // Tailscale answers with an empty 502 for a Mac with the app closed.
+  it('says so and offers Try again when the answer for a model is empty', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 502 })))
+    render(<ModelView url="m3dfile://2026-11-06-dock/parts.stl" ext="stl" retry mobile={{ full: false, tools: () => null }} />)
+    expect(await screen.findByText(/Could not show this model\. There was no answer\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
   it('says nothing of a changed file once another one is shown', async () => {
     let answer = (_: Response) => {}
     vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { answer = resolve }))

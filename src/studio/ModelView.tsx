@@ -196,7 +196,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       if (!response.ok) {
         // The phone's answer for a file that is not the listed size (`src-mobile/src/remote.rs`).
         if (response.status === 412) mobile?.changed?.()
-        throw new Error(await response.text())
+        throw new Error((await response.text()) || 'There was no answer.')
       }
       const data = await response.arrayBuffer()
       if (disposed) return
