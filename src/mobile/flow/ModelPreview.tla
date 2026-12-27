@@ -173,7 +173,7 @@ TypeOK ==
 RightPicture == picture = IF view = "drawn" THEN shown ELSE None
 
 \* Nothing large is read before a tap on Load the model for that very file. A download that the phone refuses is still
-\* read until it passes the listed size, so a large listed file needs the tap too. One that it keeps is read whole.
+\* read until it ends or passes the listed size, so a large listed file needs the tap too. One that it keeps is read whole.
 NoneUnasked == \A load \in out :
   /\ load.file \in Large => load.tapped = load.file
   /\ Takes(load) /\ load.got \in Large => load.tapped = load.got
