@@ -8,9 +8,10 @@
 (* The phone's list and the Mac's file are two things. The Mac may replace *)
 (* a file at any time, the list is read again only later, and the Mac      *)
 (* sends the file as it is at the time, whatever version was asked for.    *)
-(* The phone tells a replaced file by its size, before it reads any of it, *)
-(* and each version here has a size of its own. A version of the very same *)
-(* size passes, and is no larger than the one the person was shown.        *)
+(* The phone tells a replaced file by its size, and each version here has  *)
+(* a size of its own. The Mac names no length, so the phone counts, and    *)
+(* stops once more than the listed size has arrived. A version of the very *)
+(* same size passes, and is no larger than the one the person was shown.   *)
 (*                                                                         *)
 (*   Choose   the person picks a file, or the Mac makes a newer one.       *)
 (*   Allow    the person taps Load the model.                              *)
@@ -64,7 +65,7 @@ vars == <<shown, mac, listed, allowed, try, out, view, picture, online, waiting,
 Current == online /\ listed
 May == IF Mutant = "early" THEN online ELSE Current
 
-\* The phone reads a download only when the Mac sends a file of the listed size (`src-mobile/src/remote.rs`).
+\* The phone keeps a download only when the Mac sends a file of the listed size (`src-mobile/src/remote.rs`).
 Takes(load) == load.got = load.file \/ Mutant = "any-size"
 
 MayLoad(file, tapped) == file \notin Large \/ tapped = file \/ (Mutant = "any-file" /\ tapped # None)
@@ -171,8 +172,11 @@ TypeOK ==
 \* The shape on screen is the file the person looks at, and a file that waits for a tap shows none.
 RightPicture == picture = IF view = "drawn" THEN shown ELSE None
 
-\* The phone reads no large file before a tap on Load the model for that very file.
-NoneUnasked == \A load \in out : Takes(load) /\ load.got \in Large => load.tapped = load.got
+\* Nothing large is read before a tap on Load the model for that very file. A download that the phone refuses is still
+\* read until it passes the listed size, so a large listed file needs the tap too. One that it keeps is read whole.
+NoneUnasked == \A load \in out :
+  /\ load.file \in Large => load.tapped = load.file
+  /\ Takes(load) /\ load.got \in Large => load.tapped = load.got
 
 \* The Mac is asked for a file only from a list of this connection. An older list may name a version long gone.
 AsksOnCurrentList == \A load \in out : load.got # None => load.current

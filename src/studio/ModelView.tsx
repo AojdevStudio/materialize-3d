@@ -68,7 +68,7 @@ type Props = {
    * `away` is why the model's file cannot be asked for now: the phone's computer is out of reach, or its file list is not
    * read again yet. No file is asked for then, no retry is offered, and these words stand in for a failure's.
    *
-   * `changed` is told that the computer holds another file than the listed one, which was not downloaded.
+   * `changed` is told that the computer holds another file than the listed one, which is not shown.
    */
   mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string; changed?: () => void }
 }

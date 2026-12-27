@@ -157,7 +157,8 @@ async fn forward(pairing: &crate::paired::Pairing, request: Request<Vec<u8>>) ->
     // An answer that is not the file, such as an error, has its own length.
     let listed = listed.filter(|_| reply.status().is_success());
     let changed = || text(StatusCode::PRECONDITION_FAILED, "This file changed on your computer.".into());
-    // Before any of the body: another size is another file, and nobody chose to download that one.
+    // Another size is another file, and nobody chose to download that one. Today's Mac app names no length for a file, so
+    // the count below is what stops it there: after the listed size at most, plus the part that crossed it.
     if listed.zip(reply.content_length()).is_some_and(|(listed, length)| listed as u64 != length) {
         return Ok(changed());
     }
@@ -211,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_of_another_size_than_the_listed_one_is_refused_before_its_body() {
+    fn a_file_of_another_size_than_the_listed_one_is_refused_once_the_sizes_differ() {
         use std::io::{BufRead, BufReader, Write};
         // `?v=` does not pick a version: the computer sends the file as it is now. Each answer is what it sends, the
         // size the window's list gave, and the status and length the window gets. The server never closes an answer it
