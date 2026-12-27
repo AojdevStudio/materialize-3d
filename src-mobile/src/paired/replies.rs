@@ -297,11 +297,13 @@ fn a_connection_can_learn_the_mac_after_a_failed_lookup_without_changing_the_pai
     let answer = std::thread::spawn(move || {
         for status in ["503 Unavailable", "200 OK"] {
             let (mut stream, _) = server.accept().unwrap();
-            let mut lines = BufReader::new(&stream).lines().map(Result::unwrap);
-            assert!(lines.next().unwrap().starts_with("GET /api/v1/computer "));
-            assert!(lines.take_while(|line| !line.is_empty()).any(|line| line.to_ascii_lowercase().starts_with("authorization: bearer ")));
+            let asked: Vec<String> = BufReader::new(&stream).lines().map(Result::unwrap).take_while(|line| !line.is_empty()).collect();
+            assert!(asked[0].starts_with("GET /api/v1/computer "));
+            assert!(asked.iter().any(|line| line.to_ascii_lowercase().starts_with("authorization: bearer ")));
             let body = json!({"id": MAC, "name": "Studio", "version": "1", "device": {"id": "phone"}});
-            write!(stream, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.to_string().len()).unwrap();
+            // In one write: the phone hangs up at the headers of a refusal, and a body written after them would find nobody.
+            let answer = format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.to_string().len());
+            stream.write_all(answer.as_bytes()).unwrap();
         }
     });
     let mut phone = Phone::new("learn");
