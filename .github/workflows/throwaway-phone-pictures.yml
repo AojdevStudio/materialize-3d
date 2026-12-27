@@ -1,0 +1,53 @@
+# Simulator pictures for three phone app pull requests. It runs only on its own branch, is never merged, and goes with it.
+# macos-26 is a standard hosted runner, which is free for a public repository.
+name: Throwaway phone pictures
+
+on:
+  push:
+    branches: [ci/throwaway-phone-pictures]
+
+concurrency:
+  group: throwaway-phone-pictures
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    name: Phone pictures
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: A simulator here can open an app
+        timeout-minutes: 16
+        run: scripts/throwaway-pictures/run.sh prove
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+      - name: Tools
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet xcodegen
+          bun install --frozen-lockfile
+          cd sidecar && bun install --frozen-lockfile
+      - name: Build the phone app
+        run: scripts/throwaway-pictures/run.sh build
+      - name: Walk through its screens
+        run: scripts/throwaway-pictures/run.sh walk
+      - name: What was seen
+        if: always()
+        run: cat "$RUNNER_TEMP"/m3d-pictures/proof/*.txt || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: phone-pictures
+          path: ${{ runner.temp }}/m3d-pictures/proof
+          retention-days: 3
+          if-no-files-found: warn
