@@ -2061,7 +2061,7 @@ test('Reload files checks for a replacement before retrying a failed download', 
   const list = page.getByRole('dialog', { name: 'Files' })
   await tapInPlace(page, list.getByRole('button', { name: 'plate.stl' }))
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
-  expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'plate.stl?v=2'])
+  expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1&size=10485760', 'plate.stl?v=2&size=10485760'])
 })
 
 const cut = (page: Page, away: boolean) => page.evaluate((away) => (window as unknown as { m3dCut(away: boolean): void }).m3dCut(away), away)
@@ -2242,7 +2242,7 @@ test('a file picked from the kept list is not asked for before the new list', as
   await expect(page.getByRole('heading', { name: /Can’t open/ })).toHaveCount(0)
   expect(await downloads(page)).toHaveLength(1)
   await fake(page, 'landFiles')
-  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'parts.3mf?v=1'])
+  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1&size=10485760', 'parts.3mf?v=1&size=10485760'])
 })
 
 test('a share open when the Mac comes back prepares its copy from the new list', async ({ page }) => {
@@ -2271,7 +2271,7 @@ for (const size of [...sizes, cutoutOnSide]) {
     await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
     await tapInPlace(page, list.getByRole('button', { name: 'chosen/plate.stl' }))
     await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
-    await expect.poll(() => downloaded(page)).toContain('chosen/plate.stl?v=1')
+    await expect.poll(() => downloaded(page)).toContain('chosen/plate.stl?v=1&size=10485760')
     const before = await downloaded(page)
     await cut(page, true)
     await fake(page, 'm3dRemoveFile', 'chosen/plate.stl')
@@ -2289,7 +2289,7 @@ for (const size of [...sizes, cutoutOnSide]) {
     // Having seen it, the person goes back, and the chat shows the model it would show by itself.
     await tapInPlace(page, list.getByRole('button', { name: 'Back' }))
     await expect(list).toHaveCount(0)
-    await expect.poll(() => downloaded(page)).toEqual([...before, 'other/plate.stl?v=1'])
+    await expect.poll(() => downloaded(page)).toEqual([...before, 'other/plate.stl?v=1&size=10485760'])
   })
 }
 

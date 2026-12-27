@@ -2772,7 +2772,7 @@ describe('a draft and the link to the computer', () => {
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 6 } })
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
-    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2`))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2&size=1000`))
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
@@ -2877,7 +2877,7 @@ describe('a draft and the link to the computer', () => {
     release()
     expect(await screen.findByText('Draw it')).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
-    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2`))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2&size=1000`))
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
@@ -2894,7 +2894,7 @@ describe('a draft and the link to the computer', () => {
     await linkIs({ kind: 'connected' })
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     fireEvent.click(await screen.findByRole('button', { name: 'base.stl' }))
-    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=1`))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=1&size=1000`))
 
     const fileReads = () => computerSide.requests.filter((r) => r === 'GET /chats/desk-clip/files').length
     const ended = async (id: number, seq: number) => {
@@ -2908,7 +2908,7 @@ describe('a draft and the link to the computer', () => {
       { rel: 'base.stl', size: 1000, modifiedMs: 2 },
     ]
     await ended(2, 6)
-    expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=2`)
+    expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=2&size=1000`)
     expect(screen.getByRole('button', { name: 'base.stl', pressed: true })).toBeTruthy()
 
     const loads = viewer.loads.length

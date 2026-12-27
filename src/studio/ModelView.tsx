@@ -67,8 +67,10 @@ type Props = {
   /**
    * `away` is why the model's file cannot be asked for now: the phone's computer is out of reach, or its file list is not
    * read again yet. No file is asked for then, no retry is offered, and these words stand in for a failure's.
+   *
+   * `changed` is told that the computer holds another file than the listed one, which was not downloaded.
    */
-  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string }
+  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string; changed?: () => void }
 }
 
 /** The file a model URL names, for the view's label. */
@@ -190,7 +192,11 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     let disposed = false
     const load = async () => {
       const response = await fetch(url)
-      if (!response.ok) throw new Error(await response.text())
+      if (!response.ok) {
+        // The phone's answer for a file that is not the listed size (`src-mobile/src/remote.rs`).
+        if (response.status === 412) mobile?.changed?.()
+        throw new Error(await response.text())
+      }
       const data = await response.arrayBuffer()
       if (disposed) return
       // The phone reads a 3MF itself: it gives sizes to print by, so it must know what is printed and how large.

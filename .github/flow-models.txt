@@ -117,7 +117,7 @@ Passes: src/studio/flow/SlicerLookHolds.cfg
 Fails: src/studio/flow/SlicerLookOwnAnswer.cfg
 Fails: src/studio/flow/SlicerLookStaleAnswer.cfg
 
-# The model above a design's chat on the phone: a retry, another file, a download that ends late, and a link that drops (src/mobile/ChatScreen.tsx, src/studio/ModelView.tsx).
+# The model above a design's chat on the phone: a retry, another file, a file replaced on the computer, a download that ends late, and a link that drops (src/mobile/ChatScreen.tsx, src/studio/ModelView.tsx, src-mobile/src/remote.rs).
 Model: src/mobile/flow/ModelPreview.tla
 Passes: src/mobile/flow/ModelPreviewHolds.cfg
 Fails: src/mobile/flow/ModelPreviewLate.cfg
@@ -125,6 +125,7 @@ Fails: src/mobile/flow/ModelPreviewAnyFile.cfg
 Fails: src/mobile/flow/ModelPreviewNoReturn.cfg
 Fails: src/mobile/flow/ModelPreviewEarly.cfg
 Fails: src/mobile/flow/ModelPreviewLateFailure.cfg
+Fails: src/mobile/flow/ModelPreviewAnySize.cfg
 
 # A reply and its Mac copy can reach the phone in either order (src/mobile/outbox.ts and ChatScreen.tsx).
 Model: src/mobile/flow/Reply.tla

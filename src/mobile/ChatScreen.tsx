@@ -57,7 +57,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
  * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Designs, or a file too large
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
  */
-function RemoteModelView({ url, file, full, title, ask, panel, retry, banner, away }: {
+function RemoteModelView({ url, file, full, title, ask, panel, retry, banner, away, changed }: {
   url: string
   file: ModelFile
   full: boolean
@@ -67,12 +67,13 @@ function RemoteModelView({ url, file, full, title, ask, panel, retry, banner, aw
   retry: number
   banner: ReactNode
   away?: string
+  changed: () => void
 }) {
   useEffect(() => modelReadsStopper(), [])
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
   return (
     <ModelView key={`${url}:${file.size}`} url={url} ext={extensionOf(file.rel)} retry reset={retry}
-      mobile={{ full, panel, away, tools: (view) => <ViewerTools view={view} title={title} ask={ask} banner={banner} /> }} />
+      mobile={{ full, panel, away, changed, tools: (view) => <ViewerTools view={view} title={title} ask={ask} banner={banner} /> }} />
   )
 }
 
@@ -295,8 +296,9 @@ export default function ChatScreen({
   const file = gone === undefined ? shownModel(files ?? [], chosenFile) : undefined
   // The list opens by itself for that, but not over the design menu, where the person is choosing something else.
   const listOpen = menu === 'files' || (gone !== undefined && typeof menu !== 'string')
+  // Rust refuses an answer of another size than `size`, so a file replaced since the list is not downloaded.
   const url = file && fits(file)
-    ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)
+    ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}&size=${file.size}`)
     : undefined
   const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || sameFile(file, requested))
   const changed = sharing && !sameFile(sharing, file)
@@ -393,7 +395,7 @@ export default function ChatScreen({
                 {!away && <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>Try again</button>}
               </div>
             ) : load ? (
-              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={ask} panel={panel} retry={listing?.reload ?? 0} banner={demoBanner} away={wait && WAIT[wait]} />
+              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={ask} panel={panel} retry={listing?.reload ?? 0} banner={demoBanner} away={wait && WAIT[wait]} changed={() => setTries((n) => n + 1)} />
             ) : (
               <div className="mobile-model-note">
                 <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>
