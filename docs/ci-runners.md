@@ -10,6 +10,9 @@ The macOS jobs run on a Mac Ossie owns. Every other job runs on a GitHub-hosted 
 | `Landing site` | `mac-mini-m4-materialize-3d-cad` | the Mac mini | `self-hosted`, `macOS`, `ARM64`, `m3d-mac-vz` |
 | `TLA+ models match the code`, `Flow models`, and Pullfrog | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `Kani proofs of the print info helpers` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
+| `Main branch alert` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
+
+The `Main branch alert` checks each workflow after a push to `main` finishes and every six hours. If a check fails, the alert opens one issue and assigns it to the repository owner. It lists the failed runs and closes the issue when no failures remain.
 
 The `macOS desktop build gate` runs on every push to main, and on a pull request only when it touches a path in `scripts/ci/mac-build-paths.ts`: Rust, build and CI scripts, workflows, package files, `vite.config.ts`, and the window and sidecar code that checks the platform or names the e2e harness. The `Which changes need the macOS build` job decides on a hosted runner, so a pull request the Linux job fully covers never waits for the Mac mini. GitHub counts the skipped job as passed. Because a Mac file system ignores case, the Linux job refuses any two tracked paths, folders, or module names that differ only in case (`scripts/ci/mac-build-paths.test.ts`).
 - 2026-12-14, Ossie: "yes, open the PR for the Mac path filter" ([Arch sweep 2026-12-12](t3-thread://v2/362b80a8-9948-4e42-90f5-a5e8393b1719/mcp:launch:05f86bab408e1ac706ffaf2c3d12e47c951c6adc96b6a34a30c1a7144ae86898)).
