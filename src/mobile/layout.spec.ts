@@ -2530,33 +2530,36 @@ test('the iPad still offers pairing and the demo at large type without a 3D draw
   await expect(page.getByRole('button', { name: 'Leave demo' })).toBeVisible()
 })
 
+/** A finger on the Settings pages: it swipes to a control, checks that it is in reach, and taps it. */
+function settingsFinger(page: Page, size: Size) {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const panel = page.locator('.mobile-settings, .mobile-pair')
+  const reach = async (control: Locator) => {
+    await expect(control).toBeVisible()
+    await swipeToTouch(page, panel, control)
+    expect(await onScreen(control)).toMatchObject(onScreenNow)
+    const { x, y, width, height } = (await control.boundingBox())!
+    if (await control.evaluate((el) => el.matches('button, input'))) expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+    expect(x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+    expect(x + width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+    expect(y + height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    if (size === duo.openOnSide) expect(x + width <= size.width / 2 || x >= size.width / 2).toBe(true)
+  }
+  const tap = async (name: string) => {
+    await reach(button(name))
+    await tapInPlace(page, button(name))
+  }
+  return { button, reach, tap }
+}
+
 for (const size of [...sizes, cutoutOnSide, desktop]) {
-  test(`${size.name}: Settings pages and welcome help stay in reach`, async ({ page }) => {
+  test(`${size.name}: the whole policy can be read before pairing, down to its link`, async ({ page }) => {
     await fold(page, size)
     await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
-    await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
     await page.goto('./')
-    const button = (name: string) => page.getByRole('button', { name, exact: true })
-    const panel = page.locator('.mobile-settings, .mobile-pair')
-    const reach = async (control: Locator) => {
-      await expect(control).toBeVisible()
-      await swipeToTouch(page, panel, control)
-      expect(await onScreen(control)).toMatchObject(onScreenNow)
-      const { x, y, width, height } = (await control.boundingBox())!
-      if (await control.evaluate((el) => el.matches('button, input'))) expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
-      expect(x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
-      expect(x + width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
-      expect(y + height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
-      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-      if (size === duo.openOnSide) expect(x + width <= size.width / 2 || x >= size.width / 2).toBe(true)
-    }
-    const tap = async (name: string) => {
-      await reach(button(name))
-      await tapInPlace(page, button(name))
-    }
-    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' })
+    const { button, reach, tap } = settingsFinger(page, size)
     await expect(button('Try a demo')).toBeVisible()
-    await shot('welcome')
     await page.addStyleTag({ content: '* { letter-spacing: 0.5px !important }' })
     await tap('Help and privacy')
     await tap('Privacy')
@@ -2565,6 +2568,23 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await reach(button('Open the policy online'))
     await tap('Back')
     await expect(button('Read privacy policy')).toBeFocused()
+  })
+}
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name}: Settings pages and welcome help stay in reach`, async ({ page }) => {
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
+    await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
+    await page.goto('./')
+    const { button, reach, tap } = settingsFinger(page, size)
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' })
+    await expect(button('Try a demo')).toBeVisible()
+    await shot('welcome')
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px !important }' })
+    await tap('Help and privacy')
+    await tap('Privacy')
+    await reach(button('Read privacy policy'))
     await tap('Back')
     await expect(button('Privacy')).toBeFocused()
     await tap('Back')
