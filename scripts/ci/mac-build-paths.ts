@@ -7,7 +7,7 @@
 // paths differ only in case, which only a Mac's file system would trip on.
 //   bun scripts/ci/mac-build-paths.ts [<base> <head>]   (default HEAD^1 HEAD, the pull request's merge commit)
 import { appendFile } from 'node:fs/promises'
-import { $ } from 'bun'
+import { changedFiles } from './changed-files'
 
 export const macPaths = [
   '.github/**',
@@ -40,8 +40,7 @@ export const macReason = (changed: readonly string[]) => changed.find((file) => 
 
 if (import.meta.main) {
   const [base = 'HEAD^1', head = 'HEAD'] = Bun.argv.slice(2)
-  // Without renames, a moved file lists both its old and new path. With -z, Git never quotes a name.
-  const changed = (await $`git diff --name-only --no-renames -z ${base} ${head}`.text()).split('\0').filter((file) => file !== '')
+  const changed = await changedFiles(base, head)
   const reason = process.env.GITHUB_EVENT_NAME === 'push' ? 'a push to main' : macReason(changed)
   console.log(reason === undefined ? `No change needs the macOS build (${changed.length} files changed).` : `The macOS build runs for ${reason}.`)
   const output = process.env.GITHUB_OUTPUT
