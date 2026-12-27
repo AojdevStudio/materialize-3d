@@ -94,16 +94,15 @@ pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<
                 .expect("a preflight answer"),
             None => text(StatusCode::UNAUTHORIZED, "This device is not paired with a computer.".into()),
             Some(pairing) => {
-                let answer = forward(&pairing, request);
-                let answer = match model_read {
+                let answer = answer(&pairing, request);
+                match model_read {
                     // Dropping the forward stops the download where it is.
                     Some((ticket, mut current)) => tokio::select! {
                         answer = answer => answer,
-                        _ = current.wait_for(|now| *now != ticket) => Ok(text(StatusCode::CONFLICT, "A newer model read took this one's place.".into())),
+                        _ = current.wait_for(|now| *now != ticket) => text(StatusCode::CONFLICT, "A newer model read took this one's place.".into()),
                     },
                     None => answer.await,
-                };
-                answer.unwrap_or_else(|err| text(StatusCode::BAD_GATEWAY, format!("The computer did not answer. {err}")))
+                }
             }
         };
         let (mut parts, body) = response.into_parts();
@@ -132,6 +131,14 @@ fn carries_token(method: &Method, path: &str) -> bool {
         ("GET", ["api", "v1", "chats", project, "files", rel @ ..]) => !project.is_empty() && !rel.is_empty() && rel.iter().all(|part| !part.is_empty()),
         _ => false,
     }
+}
+
+/// The computer's answer, or a 502 that the window shows as it is.
+async fn answer(pairing: &crate::paired::Pairing, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    // The error itself names the computer's address, and nothing in it tells a person what to do.
+    forward(pairing, request)
+        .await
+        .unwrap_or_else(|_| text(StatusCode::BAD_GATEWAY, "Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.".into()))
 }
 
 async fn forward(pairing: &crate::paired::Pairing, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>, reqwest::Error> {
@@ -172,6 +179,20 @@ fn text(status: StatusCode, body: String) -> Response<Vec<u8>> {
 mod tests {
     use super::{carries_token, is_model_read, url, ModelReads};
     use tauri::http::Method;
+
+    #[test]
+    fn a_computer_that_does_not_answer_gives_a_way_on_and_no_address() {
+        // Nothing listens on a port that was just let go.
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let origin = url::Url::parse(&format!("http://{free}/")).unwrap();
+        let pairing = crate::paired::Pairing { origin, name: "Studio".into(), token: "token".into(), computer: None, learned: false };
+        let request = tauri::http::Request::builder().uri("m3dremote://localhost/api/v1/chats").body(Vec::new()).unwrap();
+        let reply = tauri::async_runtime::block_on(super::answer(&pairing, request));
+        assert_eq!(reply.status().as_u16(), 502);
+        let words = String::from_utf8(reply.into_body()).unwrap();
+        assert!(words.contains("Open Materialize 3D on it"), "{words}");
+        assert!(!words.contains("127.0.0.1") && !words.contains("http"), "{words}");
+    }
 
     #[test]
     fn a_request_path_never_leaves_the_paired_computer() {

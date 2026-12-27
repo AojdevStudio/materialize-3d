@@ -90,7 +90,7 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
       <p id="usage-detail">{analytics.enabled
         ? 'If you pick Share, PostHog receives the app version and which screens and features you use. The app never sends PostHog your messages, file names or personal data.'
         : 'This build sends no usage data.'}</p>
-      <PrivacyLink className="mobile-secondary setting-end" label="Read privacy policy" />
+      <button className="mobile-secondary setting-end" data-to="policy" onClick={policy}>Read privacy policy</button>
     </>
   )
 }
@@ -222,7 +222,12 @@ export default function Settings({ access, appearance }: { access: Access; appea
       case 'privacy':
         return <Privacy access={access} sharing={sharing} policy={() => open('policy')} />
       case 'policy':
-        return <Policy />
+        return (
+          <>
+            <Policy />
+            {access.kind !== 'demo' && <PrivacyLink className="mobile-secondary setting-end" label="Open the policy online" />}
+          </>
+        )
       case 'pairing':
         return <PairingSteps />
       case 'help':

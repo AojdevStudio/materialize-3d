@@ -1,4 +1,4 @@
-/** The demo can read the policy without opening a browser. The demo test compares it with the public page. */
+/** The policy, readable with no network. The demo test compares it with the public page. */
 export default function Policy() {
   return (
     <article>
