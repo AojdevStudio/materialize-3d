@@ -74,6 +74,34 @@ final class PhonePictures: XCTestCase {
         XCTFail("\(what), after three taps")
     }
 
+    /// How light the whole screen is, from 0 for black to 1 for white.
+    private func lightness() -> Double {
+        var gray: UInt8 = 0
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage,
+              let dot = CGContext(data: &gray, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return .nan }
+        dot.interpolationQuality = .high
+        dot.draw(screen, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Double(gray) / 255
+    }
+
+    /// Chooses Light or Dark and looks at the screen itself. The choice is an invisible radio button over its row, which
+    /// iOS may call "not hittable", so this taps the place of its words.
+    private func pick(_ look: String) {
+        XCTAssertTrue(thing(look).waitForExistence(timeout: 30), "\(look) is there to tap")
+        for _ in 1...3 {
+            thing(look).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if comesTrue(within: 10, { look == "Dark" ? lightness() < 0.35 : lightness() > 0.65 }) { return }
+        }
+        XCTFail("the screen is \(look), after three taps, and not \(lightness()) light")
+    }
+
+    private func modelIsDrawn() {
+        let model = web.images.matching(NSPredicate(format: "label BEGINSWITH '3D model '")).firstMatch
+        XCTAssertTrue(model.waitForExistence(timeout: 60), "the model is drawn")
+        sleep(1)
+    }
+
     private func pickNewest(_ button: String) {
         let photos = app.images.matching(identifier: "PXGGridLayout-Info")
         tap(web.buttons[button], until: "the app offers Photos") { app.buttons["Photo Library"].exists }
@@ -145,9 +173,8 @@ final class PhonePictures: XCTestCase {
 
     private func choose(_ look: String) {
         open("Settings")
-        openPage("Appearance", "10 appearance before a choice")
-        thing(look).tap()
-        sleep(1)
+        tap(web.buttons["Appearance"], until: "Appearance opens") { web.buttons["Back"].exists }
+        pick(look)
         shot("11 appearance, \(look)")
         back(to: "Appearance")
         shot("12 settings, \(look)")
@@ -179,7 +206,9 @@ final class PhonePictures: XCTestCase {
 
     func testSettings5MacAway() {
         open("Settings")
-        openPage("Paired Mac", "20 the Mac answers")
+        tap(web.buttons["Paired Mac"], until: "Paired Mac opens") { web.buttons["Back"].exists }
+        XCTAssertTrue(web.staticTexts["Connected"].waitForExistence(timeout: 60), "the Mac answers")
+        shot("20 the Mac answers")
         link("down")
         tap(web.buttons["Check connection"], until: "the check ends") { starting("Your Mac did not answer").exists }
         shot("21 the Mac is away, and the check says so")
@@ -212,7 +241,7 @@ final class PhonePictures: XCTestCase {
         tap(thing("Design menu"), until: "the menu opens") { thing("View files").exists }
         sleep(1)
         shot("40 the menu before there is a file")
-        tap(thing("View files"), until: "the list opens") { web.buttons["Close"].exists || web.buttons["Back"].exists }
+        tap(thing("View files"), until: "the list opens") { web.buttons["Back"].exists }
         sleep(1)
         shot("41 the empty list")
     }
@@ -234,6 +263,8 @@ final class PhonePictures: XCTestCase {
     func testGaps4OneCopyOfAReplyAfterARestart() {
         let words = "Make the clip 2 mm thicker"
         openDesign("Desk cable clip")
+        // The chat is read, so the app knows after which entry the reply comes.
+        XCTAssertTrue(web.staticTexts["answered by faux-a"].waitForExistence(timeout: 60), "the chat shows")
         web.textViews.firstMatch.tap()
         web.textViews.firstMatch.typeText(words)
         link("drop-next-send")
@@ -278,9 +309,10 @@ final class PhonePictures: XCTestCase {
     func testDemo2AModel() {
         startDemo()
         openSample("Twist planter")
+        modelIsDrawn()
         shot("52 a sample design")
         tap(thing("View model"), until: "the model opens") { web.buttons["Close"].exists }
-        sleep(3)
+        modelIsDrawn()
         shot("53 the model on the whole screen")
     }
 
@@ -292,7 +324,7 @@ final class PhonePictures: XCTestCase {
         openSample("Ripple bowl")
         web.textViews.firstMatch.tap()
         web.textViews.firstMatch.typeText("Make the bowl deeper")
-        tap(web.buttons["Send reply"], until: "the reply shows") { web.staticTexts["Make the bowl deeper"].exists && !web.buttons["Send reply"].isEnabled }
+        tap(web.buttons["Send reply"], until: "the demo answers") { starting("This is a demo, so no agent ran").exists }
         sleep(2)
         shot("55 a reply in the demo")
     }
@@ -306,13 +338,14 @@ final class PhonePictures: XCTestCase {
         openPage("Privacy", "58 privacy in the demo")
         back(to: "Appearance")
         openPage("Appearance", "59 appearance in the demo")
-        thing("Dark").tap()
+        pick("Dark")
         back(to: "Demo guide")
         shot("60 settings in the demo, Dark")
         tap(web.buttons["Designs"].firstMatch, until: "the list shows") { web.buttons["Twist planter"].exists }
         sleep(1)
         shot("61 the sample designs, Dark")
         openSample("Twist planter")
+        modelIsDrawn()
         shot("62 a sample design, Dark")
         tap(web.buttons["Leave demo"], until: "the first screen is back") { web.buttons["Pair your Mac"].exists }
         shot("63 after the demo")

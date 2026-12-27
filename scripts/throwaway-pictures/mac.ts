@@ -155,4 +155,6 @@ Bun.serve({
     return new Response('done')
   },
 })
+// The sidecar holds its port until it has ended, and the next device's Mac needs that port.
+process.on('SIGTERM', () => void mac.quit().finally(() => process.exit(0)))
 console.log('ready')
