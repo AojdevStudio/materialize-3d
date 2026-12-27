@@ -1,7 +1,8 @@
 import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import Pairing from './Pairing'
-import { useTheme, useWindowTheme } from '../studio/theme'
+import { useAppearance, type Appearance } from './appearance'
+import Settings from './Settings'
 import ChatScreen from './ChatScreen'
 import DesignsScreen, { type Navigation } from './DesignsScreen'
 import { errorText, pairing, runOn, type Computer } from './remote'
@@ -11,16 +12,16 @@ import { dropKeptChats, PairedComputer } from './paired'
 import { useScreen } from './screen'
 import { analytics } from './usage'
 import type { Screen as UsageScreen } from '../analytics/analytics'
-import { ASK_TEXT, AskButtons, PrivacyLink, UsageSwitch, useConsent } from '../analytics/UsageViews'
+import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import '../studio/studio.css'
 import './mobile.css'
 
-type Screen = { kind: 'loading' } | { kind: 'unpaired' } | { kind: 'paired'; computer: Computer; demo: boolean }
+type Screen = { kind: 'loading' } | { kind: 'unpaired'; startPairing?: boolean } | { kind: 'paired'; computer: Computer; demo: boolean }
 
 export default function MobileApp() {
-  useWindowTheme()
   const sidebar = useScreen()
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
+  const appearance = useAppearance(screen.kind === 'paired' && screen.demo)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -55,6 +56,7 @@ export default function MobileApp() {
       {screen.kind === 'unpaired' && (
         <Pairing
           savedError={error}
+          startPairing={screen.startPairing}
           onDemo={() => showPaired(DEMO_COMPUTER, true)}
           onPaired={(computer) => {
             setError(null)
@@ -64,7 +66,8 @@ export default function MobileApp() {
         />
       )}
       {screen.kind === 'paired' && (
-        <Paired sidebar={sidebar} computer={screen.computer} demo={screen.demo} onForgot={() => setScreen({ kind: 'unpaired' })} />
+        <Paired sidebar={sidebar} computer={screen.computer} demo={screen.demo} appearance={appearance}
+          onForgot={(startPairing) => setScreen({ kind: 'unpaired', startPairing })} />
       )}
     </main>
   )
@@ -76,15 +79,22 @@ const tabScreens: Record<Navigation['tab'], UsageScreen | null> = { designs: 'ch
  * `PairedComputer` owns what the tabs and open design show and every write. Only a real pairing tracks usage data.
  * The demo never does, and it never asks.
  */
-function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; demo: boolean; sidebar: boolean; onForgot: () => void }) {
+function Paired({ computer, demo, sidebar, appearance, onForgot }: {
+  computer: Computer
+  demo: boolean
+  sidebar: boolean
+  appearance: Appearance
+  onForgot: (startPairing: boolean) => void
+}) {
+  const pairAfterDemo = useRef(false)
   // Each message the computer took is one event, counted where the computer takes it, not from a render.
   const [paired] = useState(
-    () => new PairedComputer(computer, onForgot, flushSync, () => {
+    () => new PairedComputer(computer, () => onForgot(pairAfterDemo.current), flushSync, () => {
       if (!demo) analytics.track({ name: 'feature_used', feature: 'message_sent' })
     }),
   )
   const view = useSyncExternalStore(paired.subscribe, paired.view)
-  const { chats, link, sends, reconnects, held, error, forgetError } = view
+  const { chats, link, sends, reconnects, held, error } = view
   const [nav, setNav] = useState<Navigation>({ tab: 'designs', open: null })
   const open = chats?.find((chat) => chat.id === nav.open?.id)
   const shown: UsageScreen | null = open ? 'chat' : tabScreens[nav.tab]
@@ -159,37 +169,16 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
         refresh={paired.retry}
       >
         {nav.tab === 'settings' && (
-          <section className="mobile-settings">
-            <h1>Settings</h1>
-            <section aria-labelledby="mobile-look-title">
-              <h2 id="mobile-look-title">Appearance</h2>
-              <DarkSwitch />
-            </section>
-            {/* The demo changes nothing on the device, so the real choice is made outside it. */}
-            {analytics.enabled && !demo && (
-              <section aria-labelledby="mobile-usage-title">
-                <h2 id="mobile-usage-title">Usage data</h2>
-                <UsageSwitch id="mobile-usage" analytics={analytics} linkClass="mobile-link" />
-              </section>
-            )}
-            {/* The demo has no Mac. Its banner leaves it. */}
-            {!demo && (
-              <section aria-labelledby="mobile-computer-title">
-                <h2 id="mobile-computer-title">Paired Mac</h2>
-                <div className="mobile-setting-row">
-                  <span>{computer.name}</span>
-                  <button type="button" className="mobile-link" onClick={paired.forget}>
-                    Forget
-                  </button>
-                </div>
-                {forgetError && (
-                  <p className="mobile-error" role="alert">
-                    {forgetError}
-                  </p>
-                )}
-              </section>
-            )}
-          </section>
+          <Settings
+            appearance={appearance}
+            access={demo ? {
+              kind: 'demo',
+              pair: () => {
+                pairAfterDemo.current = true
+                void paired.forget()
+              },
+            } : { kind: 'paired', name: computer.name, view, check: paired.retry, forget: paired.forget, forgetting: paired.forgetting() }}
+          />
         )}
       </DesignsScreen>
     </Activity>
@@ -201,17 +190,6 @@ function Paired({ computer, demo, sidebar, onForgot }: { computer: Computer; dem
       {chat}
       {asking && <UsageAsk onClosed={() => listTitle.current?.focus()} />}
     </>
-  )
-}
-
-/** Light unless the person turns this on, as on the desktop. The choice stays on this device. */
-function DarkSwitch() {
-  const { theme, toggle } = useTheme()
-  return (
-    <div className="setup-switch">
-      <input id="mobile-dark" type="checkbox" role="switch" checked={theme === 'dark'} onChange={toggle} />
-      <label htmlFor="mobile-dark">Dark mode</label>
-    </div>
   )
 }
 

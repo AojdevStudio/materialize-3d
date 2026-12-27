@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import fc from 'fast-check'
+import { version } from '../../package.json'
 import type { ChatEntry, MobileChatView } from '../../sidecar/src/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -435,7 +436,7 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('button', { name: /New design/i })).toBeNull()
     fireEvent.click(within(nav).getByText('Settings'))
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Paired Mac' })).toBeTruthy()
+    expect(button('Paired Mac')).toBeTruthy()
     expect(screen.getByText('Studio Mac')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
   }, 10_000)
@@ -1139,8 +1140,7 @@ describe('MobileApp', () => {
     await linkIs({ kind: 'connected' })
     await screen.findByRole('button', { name: 'Desk cable clip' })
     fireEvent.click(screen.getByRole('button', { name: 'Library' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Forget' }))
+    await forget()
     await screen.findByText('The Keychain refused to forget the pairing.')
     fireEvent.click(screen.getByRole('button', { name: 'Library' }))
     expect(screen.getAllByText('The Keychain refused to forget the pairing.')).toHaveLength(1)
@@ -1285,8 +1285,7 @@ describe('MobileApp', () => {
     await linkIs({ kind: 'offline', detail: 'Disconnected' })
     await screen.findByText('Mac offline · Last seen 10 min ago')
     expect(screen.getByText('Desk cable clip')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Forget' }))
+    await forget()
     await screen.findByText('Pair your Mac')
     expect(localStorage.getItem('m3d.chats')).toBeNull()
   })
@@ -1306,17 +1305,170 @@ describe('MobileApp', () => {
     await screen.findByText('Desk cable clip')
   })
 
+  it('shows the Mac link and last sync without an address, and checks again only offline', async () => {
+    const now = new Date(2026, 6, 8, 12)
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(button('Settings'))
+    expect(button('Paired Mac').textContent).toContain(computer.name + ' · Connected')
+    fireEvent.click(button('Paired Mac'))
+    expect(screen.getByText(/Last heard from/).textContent).toContain(now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
+    expect(screen.queryByText('Check connection')).toBeNull()
+    expect(document.body.textContent).not.toContain(new URL(computer.origin).hostname)
+    await linkIs({ kind: 'offline', detail: computer.origin })
+    expect(screen.getByText('Offline')).toBeTruthy()
+    const later = new Date(2026, 6, 8, 14)
+    vi.setSystemTime(later)
+    fireEvent.click(button('Check connection'))
+    await waitFor(() => expect(screen.getByText(/Last heard from/).textContent).toContain(later.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })))
+    fireEvent.click(button('Get pairing help'))
+    expect(screen.getByText('Can’t see a code?')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.activeElement).toBe(button('Get pairing help'))
+  })
+
+  it('says what Check connection found while the link stays down', async () => {
+    let up = false
+    answer({ paired_computer: computer })
+    computerAnswers(() => (up ? chats() : new Response('The computer did not answer.', { status: 502 })))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    fireEvent.click(button('Settings'))
+    fireEvent.click(button('Paired Mac'))
+    expect(screen.queryByText(/did not answer|refused|answered/)).toBeNull()
+    fireEvent.click(button('Check connection'))
+    expect(await screen.findByText('Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.')).toBeTruthy()
+    up = true
+    fireEvent.click(button('Check connection'))
+    expect(await screen.findByText('Your Mac answered. This device is connecting again.')).toBeTruthy()
+    expect(screen.queryByText(/did not answer/)).toBeNull()
+    computerAnswers(() => Response.json({ error: 'This device is not paired.' }, { status: 401 }))
+    fireEvent.click(button('Check connection'))
+    expect((await screen.findByRole('alert')).textContent).toContain('This device is not paired.')
+    await linkIs({ kind: 'connected' })
+    expect(screen.queryByText(/did not answer|answered/)).toBeNull()
+  })
+
+  it('says nothing about the Mac answering when it goes away again before a new check', async () => {
+    let up = false
+    answer({ paired_computer: computer })
+    computerAnswers(() => (up ? chats() : new Response('The computer did not answer.', { status: 502 })))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    fireEvent.click(button('Settings'))
+    fireEvent.click(button('Paired Mac'))
+    fireEvent.click(button('Check connection'))
+    await screen.findByText(/^Your Mac did not answer/)
+    up = true
+    await linkIs({ kind: 'connected' })
+    await screen.findByText(/Last heard from/)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    expect(button('Check connection')).toBeTruthy()
+    expect(screen.queryByText(/^Your Mac (did not answer|answered)/)).toBeNull()
+    up = false
+    fireEvent.click(button('Check connection'))
+    await screen.findByText(/^Your Mac did not answer/)
+    // The link comes and goes before React draws either, and the read it starts gets an answer.
+    up = true
+    await act(async () => {
+      stream.heard?.({ kind: 'connected' })
+      stream.heard?.({ kind: 'offline', detail: 'The computer did not answer.' })
+    })
+    expect(button('Check connection')).toBeTruthy()
+    expect(screen.queryByText(/^Your Mac (did not answer|answered)/)).toBeNull()
+  })
+
+  it('stays on the Forget page until Forget has ended', async () => {
+    let refuse = (_: unknown) => {}
+    answer({ paired_computer: computer, forget: new Promise((_, reject) => { refuse = reject }) })
+    computerAnswers(chats)
+    render(<MobileApp />)
+    await forget()
+    expect(await screen.findByRole('button', { name: 'Forgetting…' })).toBeTruthy()
+    fireEvent.click(button('Back'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('heading', { name: 'Forget this Mac?' })).toBeTruthy()
+    refuse('The Keychain is locked.')
+    expect((await screen.findByRole('alert')).textContent).toContain('The Keychain is locked.')
+    fireEvent.click(button('Back'))
+    expect(screen.queryByRole('heading', { name: 'Forget this Mac?' })).toBeNull()
+  })
+
+  it('explains Forget, keeps a draft on cancel or failure and retries only on confirmation', async () => {
+    answerWithDrafts({ paired_computer: computer })
+    kept.set('desk-clip', { text: 'Keep this', pictures: [], sent: null })
+    render(<MobileApp />)
+    await confirmForget()
+    expect(screen.getByRole('heading', { name: 'Forget this Mac?' })).toBeTruthy()
+    expect(screen.getByText(/unsent messages/).textContent).toMatch(/Mac keeps its chats.*Settings.*Phone and tablet/)
+    fireEvent.click(button('Keep pairing'))
+    expect(document.activeElement).toBe(button('Forget this Mac'))
+    expect(kept.get('desk-clip')?.text).toBe('Keep this')
+    expect(invoke).not.toHaveBeenCalledWith('forget')
+    fireEvent.click(button('Forget this Mac'))
+    device.forgetFails = 'The Keychain is locked.'
+    fireEvent.click(button('Forget this Mac'))
+    expect((await screen.findByRole('alert')).textContent).toContain('The Keychain is locked.')
+    expect(kept.get('desk-clip')?.text).toBe('Keep this')
+    device.forgetFails = null
+    fireEvent.click(button('Forget this Mac'))
+    await screen.findByText('Pair your Mac')
+    expect(kept.size).toBe(0)
+  })
+
+  it('shows the app version, help for current capabilities and the privacy policy when usage sharing is unavailable', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    expect(button('About Materialize 3D').textContent).toContain('Version ' + version)
+    fireEvent.click(button('About Materialize 3D'))
+    expect(screen.getByText('Version ' + version)).toBeTruthy()
+    fireEvent.click(button('Help'))
+    expect(screen.getByText(/Open a design and write/)).toBeTruthy()
+    expect(screen.getByText(/Open the print file on your Mac/)).toBeTruthy()
+    expect(screen.getByText(/Not yet/)).toBeTruthy()
+    expect(screen.getByText(/write a reply/)).toBeTruthy()
+    expect(screen.getByText(/Start a design on your Mac/)).toBeTruthy()
+    fireEvent.click(button('Privacy'))
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByText(/Tailscale/).textContent).toContain('Your Mac sends them to the AI you chose')
+    expect(button('Read privacy policy')).toBeTruthy()
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Privacy'))
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Help'))
+  })
+
+  it('offers pairing help and privacy before pairing, without a usage question or switch', async () => {
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Help and privacy' }))
+    fireEvent.click(button('Get pairing help'))
+    expect(screen.getByText('Can’t see a code?')).toBeTruthy()
+    fireEvent.click(button('Back'))
+    fireEvent.click(button('Privacy'))
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByText(/Tailscale/)).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Help and privacy'))
+  })
+
   it('turns dark from Settings and keeps the choice', async () => {
     answer({ paired_computer: computer })
     computerAnswers(chats)
     render(<MobileApp />)
     fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
-    const dark = screen.getByRole('switch', { name: 'Dark mode' })
+    fireEvent.click(button('Appearance'))
+    const dark = screen.getByRole('radio', { name: 'Dark' })
+    expect(screen.getByRole('radio', { name: 'Light', checked: true })).toBeTruthy()
     expect(document.documentElement.dataset.theme).toBe('light')
     fireEvent.click(dark)
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(localStorage.getItem('materialize-3d.theme')).toBe('dark')
-    fireEvent.click(dark)
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
     expect(document.documentElement.dataset.theme).toBe('light')
   })
 
@@ -1759,10 +1911,13 @@ const writes = () => computerSide.requests.filter((r) => r.startsWith('PUT') || 
 const puts = () => writes().filter((r) => r.startsWith('PUT'))
 const backToChats = () => fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
 /** Forget is in Settings. Designs returns to the list. */
-const forget = async () => {
+const confirmForget = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+  fireEvent.click(button('Paired Mac'))
+  fireEvent.click(button('Forget this Mac'))
+  return button('Forget this Mac')
 }
+const forget = async () => fireEvent.click(await confirmForget())
 const backFromSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
 const reopen = async () => {
   fireEvent.click(await screen.findByText('Desk cable clip'))
@@ -2377,6 +2532,8 @@ describe('a draft and the link to the computer', () => {
     backFromSettings()
     fireEvent.click(screen.getByText('Desk drawer'))
     expect(screen.queryByLabelText('Ask for a change')).toBeNull()
+    fireEvent.click(button('Settings'))
+    expect(button('Forgetting…')).toBeTruthy()
     release()
     await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -2403,8 +2560,7 @@ describe('a draft and the link to the computer', () => {
     const release = holdSave()
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
-    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
-    const forgetButton = await screen.findByRole('button', { name: 'Forget' })
+    const forgetButton = await confirmForget()
     fireEvent.click(forgetButton)
     fireEvent.click(forgetButton)
     release()

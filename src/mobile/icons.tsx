@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 /** The phone's line icons, drawn on one 20 px grid with one stroke. Each sits beside its word, so none is announced. */
-function Icon({ children }: { children: ReactNode }) {
+export function Icon({ children }: { children: ReactNode }) {
   return (
     <svg className="mobile-icon" viewBox="0 0 20 20" width={22} height={22} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
       {children}
