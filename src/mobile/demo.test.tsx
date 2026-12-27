@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import type Viewer from '../studio/ModelView'
@@ -54,6 +54,9 @@ const realChats = [
     status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
   },
 ]
+
+// The sample models are made once and kept. Made here, they are not on the first test's time.
+beforeAll(() => void demoDevice())
 
 afterEach(async () => {
   cleanup()

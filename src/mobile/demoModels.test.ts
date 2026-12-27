@@ -59,7 +59,8 @@ it.each([
   expect(words).toContain(height + ' mm')
 })
 
-it('opens the assembled planter print file with the two named STL meshes in millimetres', async () => {
+// jsdom reads the print file's large XML slowly, and that reading is what this proves, so it has a limit of its own.
+it('opens the assembled planter print file with the two named STL meshes in millimetres', { timeout: 15_000 }, async () => {
   const print = readPrintModel(await file('planter', 'planter.3mf'), new MeshBasicMaterial())
   expect(print.unit).toBe(1)
   expect(print.size?.toArray()).toEqual([120, 120, 92])
