@@ -274,11 +274,15 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
 
   return (
     <>
-      <div className="model-view" ref={host} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
+      <div className="model-view" ref={host} tabIndex={retry ? -1 : undefined} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
         {error && (
           <p className="preview-note">
             {away ?? `Could not show this model. ${error}`}
-            {retry && !away && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+            {retry && !away && <button type="button" onClick={() => {
+              // This button goes away, so the focus moves to the view around it.
+              host.current?.focus()
+              setAttempt((n) => n + 1)
+            }}>Try again</button>}
           </p>
         )}
       </div>
