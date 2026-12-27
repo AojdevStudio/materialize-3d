@@ -66,9 +66,10 @@ function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: bo
 }
 
 function Loading() {
+  const demo = useContext(DemoBanner)
   return (
     <>
-      <p role="status">Loading designs from your Mac</p>
+      <p role="status">{demo ? 'Loading the sample designs' : 'Loading designs from your Mac'}</p>
       <div aria-hidden="true" className="design-loading">
         <span /><span /><span /><span />
       </div>

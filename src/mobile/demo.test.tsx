@@ -67,6 +67,16 @@ describe('the demo', () => {
     await screen.findByRole('heading', { name: 'Designs' })
   }
 
+  it('names no Mac while the sample designs load', async () => {
+    network(() => new Response('Not found', { status: 404 }))
+    answerWithDrafts({ paired_computer: null })
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try a demo' }))
+    expect(screen.queryAllByText('Loading designs from your Mac')).toEqual([])
+    expect(screen.queryAllByText('Loading the sample designs')).not.toEqual([])
+    expect(await screen.findByRole('button', { name: 'Twist planter' })).toBeTruthy()
+  })
+
   it('offers four sample designs at distinct stages without suggesting a Mac is connected', async () => {
     await start()
     const stages = [
