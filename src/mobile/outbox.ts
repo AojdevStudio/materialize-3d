@@ -1,5 +1,5 @@
 import type { ChatEntry } from '../../sidecar/src/protocol'
-import { deviceDrafts, Refused, saveDraft, sendDraft, settleSend, type Picture } from './remote'
+import { deviceDrafts, Refused, saveDraft, sendDraft, settleSend, type Delivery, type Picture } from './remote'
 
 /** The link to the paired computer, as the event stream shows it. */
 export type Link = 'connecting' | 'connected' | 'offline'
@@ -25,10 +25,10 @@ export interface Message {
 export type Outbox =
   | { kind: 'loading' }
   | { kind: 'broken'; detail: string }
-  | { kind: 'draft'; message: Message; refused: string | null; reading: number }
+  | { kind: 'draft'; message: Message; refused: string | null; reading: number; mayHaveArrived?: true }
   | { kind: 'sending'; message: Message }
-  | { kind: 'unconfirmed'; message: Message; rev: number; refused: string | null }
-  | { kind: 'checking'; message: Message; rev: number; refused: string | null }
+  | { kind: 'unconfirmed'; message: Message; rev: number; refused: string | null; mayHaveArrived?: true }
+  | { kind: 'checking'; message: Message; rev: number; refused: string | null; mayHaveArrived?: true }
 
 export const PRINT_REQUEST = 'Make the print file.'
 
@@ -66,7 +66,7 @@ export function missingReplies(replies: LocalReply[], entries: ChatEntry[]) {
 
 const EMPTY: Message = { text: '', pictures: [] }
 
-const draft = (message: Message, refused: string | null = null): Outbox => ({ kind: 'draft', message, refused, reading: 0 })
+const draft = (message: Message, refused: string | null = null, mayHaveArrived?: true): Outbox => ({ kind: 'draft', message, refused, reading: 0, mayHaveArrived })
 
 /** Text saves wait this long after the last key, so typing writes the file once. */
 const SAVE_AFTER_MS = 400
@@ -139,7 +139,8 @@ export class Sender {
         const message = saved === null ? EMPTY : { text: saved.text, pictures: saved.pictures }
         this.#written = message
         if (saved?.sent) this.#replies = [bubble(message, null, saved.sent.rev)]
-        this.#set(saved?.sent ? { kind: 'unconfirmed', message, rev: saved.sent.rev, refused: null } : draft(message))
+        const mayHaveArrived = saved?.mayHaveArrived
+        this.#set(saved?.sent ? { kind: 'unconfirmed', message, rev: saved.sent.rev, refused: null, mayHaveArrived } : draft(message, null, mayHaveArrived))
         void this.settle()
       },
       (err) => this.#set({ kind: 'broken', detail: errorText(err) }),
@@ -189,24 +190,24 @@ export class Sender {
     clearTimeout(this.#saving)
     this.#saving = undefined
     const outbox = this.#outbox
-    if (outbox.kind === 'draft') this.#write(outbox.message, null)
-    if (outbox.kind === 'unconfirmed' || outbox.kind === 'checking') this.#write(outbox.message, outbox.rev)
+    if (outbox.kind === 'draft') this.#write(outbox.message, { sent: null, mayHaveArrived: outbox.mayHaveArrived })
+    if (outbox.kind === 'unconfirmed' || outbox.kind === 'checking') this.#write(outbox.message, { sent: { rev: outbox.rev }, mayHaveArrived: outbox.mayHaveArrived })
   }
 
-  #write(message: Message, rev: number | null) {
-    this.#save(message, rev).catch((err) => {
+  #write(message: Message, delivery: Delivery) {
+    this.#save(message, delivery).catch((err) => {
       const outbox = this.#outbox
       if (outbox.kind === 'draft') this.#set({ ...outbox, refused: errorText(err) })
     })
   }
 
-  /** Writes `message`, sent as `rev` or not sent, to the device file after every write before it. Rejects once the sender is closed. */
-  #save(message: Message, rev: number | null): Promise<void> {
+  /** Writes the message and its delivery state after every write before it. Rejects once the sender is closed. */
+  #save(message: Message, delivery: Delivery): Promise<void> {
     const gate = this.#gate
     const saved = this.#writes.then(async () => {
       await gate
       if (this.#closed) throw new Error(FORGOT)
-      await deviceDrafts.save(this.project, { ...message, sent: rev === null ? null : { rev } })
+      await deviceDrafts.save(this.project, { ...message, ...delivery })
       this.#written = message
       this.#tell()
     })
@@ -273,7 +274,7 @@ export class Sender {
 
   #edit(message: Message) {
     if (this.#outbox.kind !== 'draft') return
-    this.#set({ ...this.#outbox, message, refused: null })
+    this.#set({ kind: 'draft', message, refused: null, reading: this.#outbox.reading })
   }
 
   write(text: string) {
@@ -317,31 +318,31 @@ export class Sender {
       outbox = draft({ text: PRINT_REQUEST, pictures: [] })
     }
     if (!canSend(this.#link, outbox, this.#running) || outbox.kind !== 'draft') return
-    const { message } = outbox
+    const { message, mayHaveArrived } = outbox
     clearTimeout(this.#saving)
     this.#replies = [...this.#replies, bubble(message, after, null)]
     this.#set({ kind: 'sending', message })
-    await this.#order(() => this.#sendNow(message))
+    await this.#order(() => this.#sendNow(message, mayHaveArrived))
   }
 
-  #restore(message: Message, refused: string | null) {
+  #restore(message: Message, refused: string | null, mayHaveArrived?: true) {
     this.#replies = this.#replies.slice(0, -1)
-    this.#set(draft(message, refused))
+    this.#set(draft(message, refused, mayHaveArrived))
     this.flush()
   }
 
-  async #sendNow(message: Message) {
+  async #sendNow(message: Message, mayHaveArrived?: true) {
     let rev: number
     try {
       // The words as typed reach the device first, so a computer that never answers loses none of them.
-      await this.#save(message, null)
+      await this.#save(message, { sent: null, mayHaveArrived })
       await this.#gate
       rev = await saveDraft(this.#chat, message)
-      await this.#save(message, rev)
+      await this.#save(message, { sent: { rev }, mayHaveArrived })
       await this.#gate
     } catch (err) {
       // No send went out, so the draft stays as it was.
-      this.#restore(message, errorText(err))
+      this.#restore(message, errorText(err), mayHaveArrived)
       return
     }
     try {
@@ -352,10 +353,10 @@ export class Sender {
     } catch (err) {
       if (err instanceof Refused) {
         // Refused before it committed, so this revision never goes out, and the next send saves the draft again.
-        this.#restore(message, errorText(err))
+        this.#restore(message, errorText(err), mayHaveArrived)
         return
       }
-      this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err) })
+      this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err), mayHaveArrived })
       return this.settle()
     }
     this.#done()
@@ -377,19 +378,19 @@ export class Sender {
   settle = async (): Promise<void> => {
     const outbox = this.#outbox
     if (this.#lift !== null || this.#closed || outbox.kind !== 'unconfirmed' || this.#link !== 'connected') return
-    const { message, rev, refused } = outbox
+    const { message, rev, refused, mayHaveArrived } = outbox
     this.#relinked = false
-    this.#set({ kind: 'checking', message, rev, refused })
+    this.#set({ kind: 'checking', message, rev, refused, mayHaveArrived })
     let accepted: boolean
     try {
       accepted = await settleSend(this.#chat, rev)
     } catch (err) {
-      this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err) })
+      this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err), mayHaveArrived })
       if (this.#relinked) return this.settle()
       return
     }
     if (accepted) return this.#done()
     // The computer retired the revision, so the draft comes back, and the next send saves it as a new one.
-    this.#restore(message, refused)
+    this.#restore(message, refused, mayHaveArrived)
   }
 }

@@ -70,6 +70,9 @@ export function ReplyStatus({ replies, outbox, saved, remove, print }: {
           Send it when your Mac is back.
         </div>
       )}
+      {outbox.kind === 'draft' && outbox.mayHaveArrived && (
+        <p className="mobile-error">This may have reached your Mac before you paired again. Check the chat before you send it.</p>
+      )}
       {outbox.kind === 'draft' && outbox.refused && <p className="mobile-error" role="alert">{outbox.refused}</p>}
     </>
   )
