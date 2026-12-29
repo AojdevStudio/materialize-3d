@@ -30,7 +30,7 @@ export function proved(pr: Request, statuses: unknown): string[] {
       !pr.head || !sha.test(pr.head) || !Array.isArray(statuses)) return []
   // GitHub lists newest first. Never search past a failed or malformed replacement.
   if (statuses.some(s => typeof s?.context !== 'string')) return []
-  const status = statuses.find(s => s.context === context)
+  const status = statuses.find(s => s.context.toLowerCase() === context)
   if (status?.state !== 'success' || status.creator?.login !== owner ||
       typeof status.description !== 'string' || !status.description.startsWith(pr.head + ' ')) return []
   const keys: string[] = status.description.slice(pr.head.length + 1).split(',')

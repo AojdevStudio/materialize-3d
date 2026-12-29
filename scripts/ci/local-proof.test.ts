@@ -40,6 +40,7 @@ test('a failed gate cannot publish proof and a newer failure overrides success',
   expect(description(head, { ...receipt, checks: { ...receipt.checks, green: false } }, evidence)).toBeUndefined()
   expect(description(head, { ...receipt, checks: { green: true, commands: [{ ...receipt.checks.commands[0], exit: 1 }] } }, evidence)).toBeUndefined()
   expect(proved(pr, [{ ...status, state: 'failure' }, status])).toEqual([])
+  expect(proved(pr, [{ ...status, context: status.context.toUpperCase(), state: 'failure' }, status])).toEqual([])
 })
 
 test('a fork or Dependabot as author or actor gets no shortcuts', () => {
@@ -63,6 +64,15 @@ test("a deliberately broken commit fails the gate's CI test command", async () =
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a fresh checkout builds the production subpath even with site test credit', async () => {
+  const { jobs: { site } } = Bun.YAML.parse(await Bun.file(join(import.meta.dir, '../../.github/workflows/ci.yml')).text())
+  expect(site.defaults.run['working-directory']).toBe('site')
+  expect(site.steps).toContainEqual(expect.objectContaining({
+    if: "${{ contains(needs.mac-paths.outputs.proved, ',site,') }}",
+    run: 'SITE_BASE=/materialize-3d/ bun run build',
+  }))
 })
 
 test('each fallback tests its own proof key, including the shared action', async () => {
