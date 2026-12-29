@@ -155,7 +155,7 @@ describe('the table', () => {
 
   // The gate may leave a command to CI only because CI runs it: ci.yml runs on every pull request and every push to main.
   test('ci.yml runs every gate command', () => {
-    type Step = { run?: string; uses?: string; 'working-directory'?: string }
+    type Step = { if?: string; run?: string; uses?: string; 'working-directory'?: string }
     type Job = { steps: Step[]; defaults?: { run?: { 'working-directory'?: string } } }
     const read = (file: string) => Bun.YAML.parse(readFileSync(join(root, file), 'utf8'))
     const spelled = (step: Step, folder?: string): string[] => {
@@ -166,8 +166,14 @@ describe('the table', () => {
       return [where === undefined ? lines : `cd ${where} && ${lines}`, lines]
     }
     const { on, jobs } = read('.github/workflows/ci.yml') as { on: unknown; jobs: Record<string, Job> }
-    expect(on).toEqual({ pull_request: null, push: { branches: ['main'] } })
+    expect(on).toEqual({ pull_request: null, push: { branches: ['main'] }, schedule: [{ cron: '23 7 * * *' }] })
     const inCi = new Set(Object.values(jobs).flatMap((job) => job.steps.flatMap((step) => spelled(step, job.defaults?.run?.['working-directory']))))
+    // The Blender tests also need the slicer. CI builds it unconditionally before the smoke step.
+    const steps = jobs.linux.steps
+    const smoke = steps.findIndex(step => step.run?.includes('slicer-smoke.ts'))
+    expect(smoke).toBeGreaterThan(0)
+    expect(steps[smoke - 1].if).toBeUndefined()
+    inCi.add(steps[smoke - 1].run + ' && ' + steps[smoke].run)
     // A CI step can go on after the gate's command, as an install that its step follows with the tests.
     const covered = ({ run, ci = run }: Command) => [...inCi].some((step) => step === ci || step.startsWith(`${ci} && `))
     expect(gate.filter((entry) => !covered(entry)).map(({ run }) => run)).toEqual([])

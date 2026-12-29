@@ -315,3 +315,27 @@ test('only the default branch is checked out and no step interpolates the trigge
   expect(JSON.stringify(steps)).not.toContain('workflow_run.head')
   for (const step of steps) expect(step.run ?? '').not.toContain('${{')
 })
+
+test('the nightly suite includes every workflow and load only runs nightly', () => {
+  for (const { file } of watchedWorkflows()) {
+    expect(yaml(file).on.schedule).toEqual([{ cron: '23 7 * * *' }])
+  }
+  expect(Object.keys(yaml(load.file).on)).toEqual(['schedule'])
+  expect(alert.jobs.alert.if).toContain("github.event.workflow_run.event == 'schedule'")
+})
+
+test('a nightly failure opens the main issue and a green push cannot clear it', async () => {
+  const { check, runs, issues } = github()
+  const night = (n: number, result: string) => ({ ...run(n, result), event: 'schedule' })
+  runs[load.file] = [night(1, 'failure')]
+  runs[ci.file] = [run(3, 'success'), night(2, 'failure')]
+  expect((await check()).code).toBe(0)
+  expect(issues[0].body).toContain(load.name)
+  expect(issues[0].body).toContain(night(2, 'failure').html_url)
+  runs[load.file].unshift(night(4, 'success'))
+  expect((await check()).code).toBe(0)
+  expect(issues[0].state).toBe('open')
+  runs[ci.file].unshift(night(5, 'success'))
+  expect((await check()).code).toBe(0)
+  expect(issues[0].state).toBe('closed')
+})

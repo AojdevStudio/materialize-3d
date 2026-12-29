@@ -2,7 +2,7 @@
 # they describe live in
 # .agents/skills/formal-verify-materialize-3d/SKILL.md.
 #
-# It runs only when a covered source file, the skill, or this file changes. The
+# On pushes and PRs it runs only when a covered source file, the skill, or this file changes. The
 # covered files are the ones in the skill's models/sources.sha256. ci.yml's Linux
 # job, which runs on every pull request, fails when the paths below list other files.
 #
@@ -14,12 +14,11 @@
 # check.sh exits 0 when every verdict matches the one recorded in its CHECKS
 # table, so the known finding F2, recorded as `fails`, passes. A finding
 # that a code change fixes, or a passing check that starts to fail, fails the job.
-#
-# The job runs on GitHub-hosted ubuntu-latest and carries ci.yml's guard against
-# forks and Dependabot (docs/ci-runners.md).
 name: Formal verification
 
 on:
+  schedule:
+    - cron: '23 7 * * *'
   pull_request:
     paths: &covered
       - src-tauri/src/build_gate.rs
@@ -37,7 +36,7 @@ on:
     paths: *covered
 
 concurrency:
-  group: formal-verification-${{ github.ref }}
+  group: formal-verification-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -46,11 +45,6 @@ permissions:
 jobs:
   tlc:
     name: TLA+ models match the code
-    if: >-
-      github.actor != 'dependabot[bot]' && (
-      github.event_name == 'push' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     # Both runs take about 20 seconds. A hosted runner starts with no TLC jar, so each run downloads it.
     timeout-minutes: 10
@@ -59,6 +53,8 @@ jobs:
       SOURCES: .agents/skills/formal-verify-materialize-3d/models/sources.sha256
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - name: The covered code is the code the models were last confirmed against
         run: |

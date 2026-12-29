@@ -1,6 +1,5 @@
 // The push gate, the one command in .review-gate. It runs the commands below whose paths a change touches, and
-// CI runs every one of them on the pull request or on main (push-gate.test.ts checks that ci.yml has each). A red main
-// opens an issue (main-health.ts).
+// CI runs the unproved checks on the pull request and all of them nightly on main. A red main opens an issue.
 //
 // A changed path that no command lists runs everything, and so does a shared file, a base that Git cannot read, or a
 // change with no files. Only `noHeavyTests` lets a path skip the heavy commands, each entry with its reason.
@@ -8,12 +7,15 @@
 //
 // Provision the CI toolchains, platform libraries, and Google Chrome first. Export BAMBU_STUDIO_CLI for the validated
 // build. CI provisions it with scripts/ci/install-bambu-{linux,macos}.sh.
+import { rm } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { $ } from 'bun'
 import { changedFiles } from './changed-files'
 
 export type Command = {
   run: string
+  /** A Linux check CI can credit by name. Fresh installs, builds and Mac checks never qualify. */
+  proof?: string
   /** A change to one of these runs the command. */
   paths: readonly string[] | 'every change'
   /** Commands whose output this one uses. They run first, whatever changed, since a fresh worktree has nothing built. */
@@ -67,38 +69,38 @@ export const gate: readonly Command[] = [
   // The bake-off compiles sidecar sources, and the slicer smoke runs the bake-off's, so both installs always run.
   { run: 'cd sidecar && bun install --frozen-lockfile', paths: 'every change' },
   { run: 'cd bakeoff && bun install --frozen-lockfile', paths: 'every change' },
-  { run: 'bun scripts/release/release-facts.ts && bun test scripts/release', paths: 'every change' },
-  { run: 'bun test scripts/ci', paths: 'every change' },
-  { run: 'bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts', paths: 'every change' },
-  { run: 'bun .agents/skills/formal-verify-materialize-3d/scripts/check-hashes.ts', paths: 'every change' },
+  { proof: 'facts', run: 'bun scripts/release/release-facts.ts && bun test scripts/release', paths: 'every change' },
+  { proof: 'ci', run: 'bun test scripts/ci', paths: 'every change' },
+  { proof: 'paths', run: 'bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts', paths: 'every change' },
+  { proof: 'hash', run: 'bun .agents/skills/formal-verify-materialize-3d/scripts/check-hashes.ts', paths: 'every change' },
 
-  { run: 'bunx tsc --noEmit', paths: window },
+  { proof: 'types', run: 'bunx tsc --noEmit', paths: window },
   // A window test reads the mobile crate's source, and another holds the policy in the phone app to the privacy page.
-  { run: 'bun run test', paths: [...window, 'src-mobile/**', 'site/src/**'] },
-  { run: 'cd sidecar && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['sidecar/**', 'src/studio/extensions.json', 'src/assets/fonts/**'] },
+  { proof: 'web', run: 'bun run test', paths: [...window, 'src-mobile/**', 'site/src/**'] },
+  { proof: 'sidecar', run: 'cd sidecar && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['sidecar/**', 'src/studio/extensions.json', 'src/assets/fonts/**'] },
   {
-    run: 'uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py',
+    proof: 'py', run: 'uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py',
     paths: ['sidecar/src/templates/**', 'sidecar/test/m3d_test.py'],
   },
-  { run: 'cd bakeoff && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['bakeoff/**', 'sidecar/src/**'] },
-  { run: 'cd bakeoff/py && uv run --frozen pytest -q tests', paths: ['bakeoff/{py/**,.gitignore}'] },
+  { proof: 'bake', run: 'cd bakeoff && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['bakeoff/**', 'sidecar/src/**'] },
+  { proof: 'score', run: 'cd bakeoff/py && uv run --frozen pytest -q tests', paths: ['bakeoff/{py/**,.gitignore}'] },
   windowBuild,
-  { run: 'bun scripts/release/check-no-e2e-harness.ts', paths: [...window, ...desktopApp], needs: [windowBuild] },
+  { proof: 'scan', run: 'bun scripts/release/check-no-e2e-harness.ts', paths: [...window, ...desktopApp], needs: [windowBuild] },
 
   sidecarBuild,
-  { run: 'cd src-tauri && cargo test --lib --locked', paths: desktopApp, needs: crateBuilds },
+  { proof: 'rust', run: 'cd src-tauri && cargo test --lib --locked', paths: desktopApp, needs: crateBuilds },
   bambuStudio,
-  { run: 'cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture', paths: desktopCrate, needs: [...crateBuilds, bambuStudio] },
+  { proof: 'slice', run: 'cd src-tauri && cargo test --lib --locked studio::slice -- --ignored --nocapture', paths: desktopCrate, needs: [...crateBuilds, bambuStudio] },
   {
-    run: 'cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice && BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts',
+    proof: 'smoke', run: 'cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice && BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts',
     paths: slicer,
     needs: [...crateBuilds, bambuStudio],
   },
 
   // The mobile crate embeds the mobile window build.
   mobileBuild,
-  { run: 'bun run test:mobile-layout', paths: [...window, 'src-mobile/tauri.conf.json'] },
-  { run: 'cd src-mobile && cargo test --lib --locked', paths: [...window, 'src-mobile/**', 'src-tauri/icons/**'], needs: [mobileBuild] },
+  { proof: 'layout', run: 'bun run test:mobile-layout', paths: [...window, 'src-mobile/tauri.conf.json'] },
+  { proof: 'phone', run: 'cd src-mobile && cargo test --lib --locked', paths: [...window, 'src-mobile/**', 'src-tauri/icons/**'], needs: [mobileBuild] },
 
   // The macOS desktop build gate. On Linux, CI's Mac job covers these commands.
   {
@@ -115,7 +117,7 @@ export const gate: readonly Command[] = [
   // The landing site shows the app's own assets. Playwright uses the installed Google Chrome on either platform.
   siteInstall,
   chrome,
-  { run: 'cd site && bunx playwright test', paths: site, needs: [siteInstall, chrome] },
+  { proof: 'site', run: 'cd site && bunx playwright test', paths: site, needs: [siteInstall, chrome] },
 ]
 
 /** Files that every command depends on, or that decide what runs. */
@@ -234,9 +236,25 @@ const changedSinceMain = async () => {
   }
 }
 
+export const proofFile = async () => (await $`git rev-parse --git-path m3d-gate.json`.quiet().text()).trim()
+export const revision = async () => (await $`git rev-parse HEAD`.quiet().text()).trim()
+const clean = async () => !(await $`git status --porcelain --untracked-files=normal`.quiet().text())
+
 if (import.meta.main) {
   const { values } = parseArgs({ options: { plan: { type: 'boolean' } } })
+  const head = values.plan ? undefined : await revision()
   const chosen = plan(await changedSinceMain())
   for (const line of explain(chosen)) console.log(`push-gate: ${line}`)
-  if (!values.plan) process.exit(await execute(chosen))
+  if (head) {
+    // The shared receipt records only the outer command. Save which commands actually passed,
+    // never infer them afterwards from a possibly different origin/main.
+    const path = await proofFile()
+    await rm(path, { force: true })
+    const startedClean = await clean()
+    const exit = await execute(chosen)
+    if (exit !== 0) process.exit(exit)
+    if (startedClean && await clean() && head === await revision()) {
+      await Bun.write(path, JSON.stringify({ head, platform: process.platform, commands: chosen.runs.map(({ run }) => run) }))
+    } else console.warn('No publishable proof: the checkout was dirty or changed during checks.')
+  }
 }

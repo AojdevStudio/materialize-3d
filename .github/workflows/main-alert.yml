@@ -1,4 +1,4 @@
-# Keep one issue open while a push to main is red. A scheduled check covers a missed event.
+# Keep one issue open while a push or nightly run on main is red. A scheduled check covers a missed event.
 # Fork and Dependabot pull requests cannot start this job. The write token runs only with
 # code from the default branch. No step reads the triggering run's code or artifacts.
 name: Main branch alert
@@ -32,7 +32,7 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      (github.event_name == 'workflow_run' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule') &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5

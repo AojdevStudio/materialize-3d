@@ -287,7 +287,7 @@ async function tapInPlace(page: Page, target: Locator) {
  * Swipes `scroller` with one finger until all of `target` is on screen and can be touched, as a person on a phone or
  * tablet does. Chrome's touch events scroll only a box a finger can scroll: never one the page clips, and never one with
  * `touch-action: none`. (Its synthesized scroll gesture moves nothing in headless Chrome, so the finger moves step by
- * step.) The finger starts in the middle of the part of `scroller` inside the viewport, stays on that part, and always
+ * step.) The finger uses the visible height of the scroller, starting just inside the edge, and always
  * moves farther than a tap. It rests before it lifts, so no fling carries the list on after it.
  */
 async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
@@ -305,14 +305,16 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
         const shown = shownBox!.getBoundingClientRect()
         const top = Math.max(shown.top, 0)
         const bottom = Math.min(shown.bottom, innerHeight)
-        return { x: shown.left + shown.width / 2, y: (top + bottom) / 2, delta: el.getBoundingClientRect().top - top, reach: (bottom - top) / 2 - 4 }
+        const delta = el.getBoundingClientRect().top - top
+        // A half-screen swipe on a short landscape phone needs several more gestures per page.
+        return { x: shown.left + shown.width / 2, y: delta > 0 ? bottom - 8 : top + 8, delta, reach: bottom - top - 16 }
       }, box)
       // The finger moves up to bring later content into view, so it travels the opposite way to the target.
       const travel = -Math.sign(delta) * Math.min(reach, Math.max(Math.abs(delta), 40))
       const end = { x, y: y + travel }
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-      for (let step = 1; step <= 8; step += 1) {
-        await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (travel * step) / 8 }] })
+      for (let step = 1; step <= 3; step += 1) {
+        await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (travel * step) / 3 }] })
       }
       await page.waitForTimeout(150)
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [end] })

@@ -1,5 +1,6 @@
 ----------------------------- MODULE MainAlert -----------------------------
-(* Two pushes to one workflow. The second can come before or after the     *)
+(* Two runs of one event (push or nightly). A nightly failure is tracked  *)
+(* independently of green pushes. The second run can start before the    *)
 (* first run ends, and the runs can finish in either order. GitHub reports *)
 (* a run that a newer push cancelled and a run that timed out in the same  *)
 (* way. Another workflow can also finish at any time. A failed run can be  *)
@@ -11,14 +12,15 @@ EXTENDS Naturals
 CONSTANT Mutant
 Runs == {1, 2}
 Other == 3      \* a completion of another workflow
-VARIABLES result, waiting, check, issueOpen
-vars == <<result, waiting, check, issueOpen>>
+VARIABLES result, waiting, check, issueOpen, nightlyRed
+vars == <<result, waiting, check, issueOpen, nightlyRed>>
 
 Init ==
   /\ result = <<"pending", "none">>
   /\ waiting = 0
   /\ check = "idle"
   /\ issueOpen = FALSE
+  /\ nightlyRed = FALSE
 
 Push ==
   /\ result[2] = "none"
@@ -59,7 +61,8 @@ Deciding ==
 
 Read ==
   /\ waiting # 0 /\ check = "idle"
-  /\ check' = IF Deciding = 0 \/ result[Deciding] = "success" THEN "close" ELSE "open"
+  /\ check' = IF nightlyRed /\ Mutant # "Night" THEN "open"
+             ELSE IF Deciding = 0 \/ result[Deciding] = "success" THEN "close" ELSE "open"
   /\ waiting' = 0
   /\ UNCHANGED <<result, issueOpen>>
 
@@ -69,11 +72,16 @@ Write ==
   /\ check' = "idle"
   /\ UNCHANGED <<result, waiting>>
 
-Spec == Init /\ [][Push \/ (\E i \in Runs : Finish(i) \/ Retry(i) \/ FinishRetry(i)) \/ OtherFinishes \/ Read \/ Write]_vars
+Night == /\ nightlyRed' = ~nightlyRed
+         /\ waiting' = Other
+         /\ UNCHANGED <<result, check, issueOpen>>
+
+Next == Push \/ (\E i \in Runs : Finish(i) \/ Retry(i) \/ FinishRetry(i)) \/ OtherFinishes \/ Read \/ Write
+Spec == Init /\ [][(Next /\ UNCHANGED nightlyRed) \/ Night]_vars
 
 \* Once every event is handled, the issue is open exactly when the newest finished run did not succeed. So a failure
 \* or a timeout stays reported while the next run, or a retry, is still going.
 ReportsLatest ==
   waiting = 0 /\ check = "idle"
-    => (issueOpen <=> IF Finished(2) THEN result[2] # "success" ELSE result[1] \in {"failure", "timeout", "retrying"})
+    => (issueOpen <=> nightlyRed \/ IF Finished(2) THEN result[2] # "success" ELSE result[1] \in {"failure", "timeout", "retrying"})
 ==============================================================================

@@ -178,6 +178,7 @@ Fails: scripts/ci/flow/MainAlertCancelled.cfg
 Fails: scripts/ci/flow/MainAlertEvent.cfg
 Fails: scripts/ci/flow/MainAlertTimeout.cfg
 Fails: scripts/ci/flow/MainAlertRetry.cfg
+Fails: scripts/ci/flow/MainAlertNight.cfg
 
 # Phone requests: a revoke, a lost answer, a repeat, or a restart can land between any two steps of a start, a stop, or a retry.
 Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
@@ -197,3 +198,9 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetrySplit.cfg
 Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneStopEnds.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopForgotten.cfg
+
+# A PR may race publication of the local gate result or move to a new head or merge tree.
+Model: scripts/ci/flow/LocalProof.tla
+Passes: scripts/ci/flow/LocalProofHolds.cfg
+Fails: scripts/ci/flow/LocalProofStale.cfg
+Fails: scripts/ci/flow/LocalProofBase.cfg
