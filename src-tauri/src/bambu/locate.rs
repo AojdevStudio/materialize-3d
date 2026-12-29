@@ -565,6 +565,8 @@ mod tests {
             assert_eq!(select(found).expect("validated").exe, Path::new("/newer"));
         }
         assert_eq!(select(vec![older()]).expect("validated").exe, Path::new("/older"));
+        let first = select(vec![newer(), probed("/second", Some("02.09.02.65"), profiles)]).expect("validated");
+        assert_eq!(first.exe, Path::new("/newer"), "the first of equals");
     }
 
     #[test]

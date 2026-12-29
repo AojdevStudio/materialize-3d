@@ -46,7 +46,7 @@ export function bambuCli(): string {
   if (fromEnv !== undefined) return fromEnv
   const file = join(SCRATCH, 'tools', 'bambu.env')
   const line = existsSync(file) ? readFileSync(file, 'utf8').match(/^BAMBU_STUDIO_CLI=(.+)$/m) : null
-  if (line?.[1] === undefined) throw new Error('set BAMBU_STUDIO_CLI, or install Bambu Studio with scripts/ci/install-bambu-linux.sh into the scratch tools folder')
+  if (line?.[1] === undefined) throw new Error(`set BAMBU_STUDIO_CLI to a copy of Bambu Studio ${BAMBU_VERSION} you already have`)
   return line[1]
 }
 

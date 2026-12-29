@@ -41,7 +41,7 @@ const placeholder = (text: string) => text.replace(/<version>|\$V\b/g, "$version
 const site = "site/src/release.ts";
 const bambuSource = "src-tauri/src/bambu/locate.rs";
 const conf = "src-tauri/tauri.conf.json";
-const validatedPattern = /VALIDATED_VERSIONS: &\[&str\] = &\[("[^\]]+")\];/;
+const validatedPattern = /VALIDATED_VERSIONS: &\[&str\] = &\[\s*("[^\]]+)\];/;
 /** Every build the source accepts, newest first. */
 const validatedBambu = (read: Read, file = bambuSource) =>
   [...sourceValue(read, file, validatedPattern).matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
