@@ -104,12 +104,123 @@ describe('starting a design', () => {
     answerWithDrafts({ paired_computer: computer, phone_requests: ['new/draft', 'new/send'] })
   })
 
+  const created = { id: deskClip.project, title: 'Desk cable clip', createdMs: 10, model: SOL, helper: null }
+
   async function start() {
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
     fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
     return screen.findByRole('textbox', { name: 'What do you need?' })
   }
+
+  it('offers no creation without a pairing', async () => {
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    await screen.findByRole('button', { name: 'Pair your Mac' })
+    expect(screen.queryByRole('button', { name: 'New design' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Make it' })).toBeNull()
+  })
+
+  it('keeps the draft visible offline without offering to send', async () => {
+    const field = await start()
+    fireEvent.change(field, { target: { value: 'A clip' } })
+    fireEvent.click(button('Close'))
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    fireEvent.click(button('New design'))
+    expect(await screen.findByDisplayValue('A clip')).toBeTruthy()
+    expect(button('Make it').hasAttribute('disabled')).toBe(true)
+  })
+
+  it.each([400, 401, 409, 413, 422, 423])('shows a %i refusal once and returns the words for editing', async (status) => {
+    let sends = 0
+    computerAnswers(chats, {
+      '/api/v1/new/draft': () => Response.json({ rev: 17 }),
+      '/api/v1/new/send': () => {
+        sends++
+        return Response.json({ error: 'Request refused' }, { status })
+      },
+    })
+    fireEvent.change(await start(), { target: { value: 'A clip' } })
+    fireEvent.click(button('Make it'))
+    expect((await screen.findByRole('alert')).textContent).toBe('Request refused')
+    expect(sends).toBe(1)
+    expect(screen.getByDisplayValue('A clip').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('a revoked pairing cannot save or send a first message', async () => {
+    const writes: string[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!init?.method) return chats()
+      writes.push(url.replace('m3dremote://localhost/api/v1', ''))
+      return Response.json({ error: 'This device is not paired with this computer.' }, { status: 401 })
+    })
+    fireEvent.change(await start(), { target: { value: 'A clip' } })
+    fireEvent.click(button('Make it'))
+    expect((await screen.findByRole('alert')).textContent).toContain('not paired')
+    expect(screen.getByDisplayValue('A clip')).toBeTruthy()
+    expect(writes).toEqual(['/new/draft'])
+  })
+
+  it('lets the person replace a stale revision after recovery', async () => {
+    kept.set('new', { text: 'A clip', pictures: [], sent: { rev: 12 } })
+    const sends: number[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/new/draft')) return Response.json({ rev: 13 })
+      if (url.endsWith('/new/send')) {
+        sends.push(JSON.parse(String(init?.body)).rev)
+        if (sends.length === 1) return Response.json({ error: 'Draft changed' }, { status: 409 })
+        return Response.json({ project: created })
+      }
+      if (url.endsWith('/chats/desk-clip')) return Response.json(deskClip)
+      return Response.json([])
+    })
+    await start()
+    expect((await screen.findByRole('alert')).textContent).toBe('Draft changed')
+    expect(sends).toEqual([12])
+    fireEvent.click(button('Make it'))
+    await screen.findByRole('button', { name: 'Design menu' })
+    expect(sends).toEqual([12, 13])
+  })
+
+  it('keeps the same revision on retry after a refused start, even across relaunch', async () => {
+    let saves = 0
+    const sends: number[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/new/draft')) return Response.json({ rev: ++saves })
+      if (url.endsWith('/new/send')) {
+        sends.push(JSON.parse(String(init?.body)).rev)
+        if (sends.length === 1) return Response.json({ error: 'Engine unavailable' }, { status: 422 })
+        return Response.json({ project: created })
+      }
+      if (url.endsWith('/chats/desk-clip')) return Response.json(deskClip)
+      return Response.json([])
+    })
+    fireEvent.change(await start(), { target: { value: deskClip.entries[0].text } })
+    fireEvent.click(button('Make it'))
+    await screen.findByRole('alert')
+    fireEvent.click(button('Close'))
+    cleanup()
+    stream.heard = null
+    await start()
+    expect(sends).toEqual([1])
+    fireEvent.click(button('Make it'))
+    await screen.findByRole('button', { name: 'Design menu' })
+    expect(sends).toEqual([1, 1])
+    expect(saves).toBe(1)
+  })
+
+  it('opens the project in the send answer even when the list omits it', async () => {
+    computerAnswers(() => Response.json([]), {
+      '/api/v1/new/draft': () => Response.json({ rev: 17 }),
+      '/api/v1/new/send': () => Response.json({ project: created }),
+      '/api/v1/chats/desk-clip': () => Response.json(deskClip),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+    })
+    fireEvent.change(await start(), { target: { value: deskClip.entries[0].text } })
+    fireEvent.click(button('Make it'))
+    await screen.findByRole('button', { name: 'Design menu' })
+    expect(await screen.findByText(deskClip.entries[0].text)).toBeTruthy()
+  })
 
   it('keeps the words and photo when closed without creating a design', async () => {
     computerAnswers(() => Response.json([]))
@@ -132,7 +243,7 @@ describe('starting a design', () => {
       const path = url.replace('m3dremote://localhost/api/v1', '')
       if (init?.body) writes.push([init.method, path, JSON.parse(String(init.body))])
       if (path === '/new/draft') return Response.json({ rev: 17 })
-      if (path === '/new/send') return Response.json({ project: { id: deskClip.project } })
+      if (path === '/new/send') return Response.json({ project: created })
       if (path === '/chats') return writes.length === 2 ? chats() : Response.json([])
       if (path === '/chats/desk-clip') return Response.json(deskClip)
       return Response.json([])
@@ -144,7 +255,7 @@ describe('starting a design', () => {
     expect(writes).toEqual([])
     fireEvent.click(button('Make it'))
     await screen.findByRole('button', { name: 'Design menu' })
-    expect(screen.getByText(deskClip.entries[0].text)).toBeTruthy()
+    expect(await screen.findByText(deskClip.entries[0].text)).toBeTruthy()
     expect(writes).toEqual([
       ['PUT', '/new/draft', { text: deskClip.entries[0].text, pictures: [{ name: 'clip.png', data: 'cG5n' }] }],
       ['POST', '/new/send', { rev: 17 }],
@@ -203,7 +314,7 @@ describe('starting a design', () => {
           online = false
           throw new TypeError('Lost answer')
         }
-        return Response.json({ project: { id: clip.id } })
+        return Response.json({ project: created })
       }
       if (path === '/chats/desk-clip') return Response.json(deskClip)
       return Response.json([])
@@ -224,7 +335,7 @@ describe('starting a design', () => {
     await linkIs({ kind: 'connected' })
     fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
     await screen.findByRole('button', { name: 'Design menu' })
-    expect(screen.getAllByText(deskClip.entries[0].text)).toHaveLength(1)
+    expect(await screen.findAllByText(deskClip.entries[0].text)).toHaveLength(1)
     expect(revisions).toEqual([1, 1])
     expect(drafts).toBe(1)
     await waitFor(() => expect(kept.size).toBe(0))

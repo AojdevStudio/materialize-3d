@@ -1,4 +1,4 @@
-import { readRequests, START } from '../../sidecar/src/protocol'
+import { readRequests, START, type ModelChoice } from '../../sidecar/src/protocol'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { local, type SafeStorage } from '../storage'
 
@@ -106,7 +106,7 @@ export interface Picture {
  */
 export type Delivery = {
   /** `after` is the last chat entry on screen at the tap (`LocalReply`), absent when the chat was not read yet. */
-  sent: { rev: number; after?: number } | null
+  sent: { rev: number; after?: number; retry?: true } | null
   mayHaveArrived?: true
 }
 
@@ -140,11 +140,12 @@ export const NO_ANSWER = 'Your Mac did not answer. Open Materialize 3D on it, an
 /** The computer did not answer, so whether the request reached it is not known. Rust answers 502 for this. */
 export class Unreachable extends Error {}
 
-/**
- * The computer refused a send before it committed it, so its revision never goes out: a 409, 422, or 423 whose body is
- * `{ error }`. Any other failed answer, as Rust's own 413 or a body that is not the computer's, leaves that open.
- */
-export class Refused extends Error {}
+/** A start can be refused after its project exists. Only a stale revision (409) must be replaced. */
+export class Refused extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
 
 const REFUSALS = new Set([409, 422, 423])
 
@@ -173,7 +174,10 @@ export async function remoteJson<T>(path: string, write?: { method: 'PUT' | 'POS
   if (!response.ok) {
     const body = await response.text()
     const words = errorWords(body)
-    if (words !== null && REFUSALS.has(response.status)) throw new Refused(words)
+    if (path === '/api/v1/new/send' && response.status >= 400 && response.status < 500) {
+      throw new Refused(words || body || `The computer answered ${response.status}.`, response.status)
+    }
+    if (words !== null && REFUSALS.has(response.status)) throw new Refused(words, response.status)
     throw new Error(words || body || `The computer answered ${response.status}.`)
   }
   return (await response.json()) as T
@@ -186,15 +190,24 @@ export async function saveDraft(chat: string, draft: { text: string; pictures: P
   throw new Error(`The computer saved the draft with an answer this app cannot read: ${JSON.stringify(saved)}`)
 }
 
-/**
- * Sends revision `rev` of the draft under `chat`, the path of chat `project`. Resolves once the computer answers with
- * that chat. Any other answer throws, since it says nothing about whether the computer took the send.
- */
-export async function sendDraft(chat: string, project: string, rev: number): Promise<string> {
-  const sent = await remoteJson<unknown>(`${chat}/send`, { method: 'POST', body: { rev } })
-  const to = typeof sent === 'object' && sent !== null && 'project' in sent ? sent.project : null
-  const id = typeof to === 'object' && to !== null && 'id' in to ? to.id : null
-  if (typeof id === 'string' && id && id !== START && (project === START || id === project)) return id
+type Created = { id: string; title: string; createdMs: number; model: ModelChoice; helper: ModelChoice | null; printed?: boolean }
+export type Sent = { id: string; created?: Created }
+
+function model(value: unknown): value is ModelChoice {
+  return typeof value === 'object' && value !== null && 'provider' in value && typeof value.provider === 'string'
+    && 'modelId' in value && typeof value.modelId === 'string'
+}
+
+/** A new chat can open from the send answer, even before the next list read sees it. */
+export async function sendDraft(chat: string, project: string, rev: number): Promise<Sent> {
+  const sent = await remoteJson<{ project?: Partial<Created> }>(`${chat}/send`, { method: 'POST', body: { rev } })
+  const { id, title, createdMs, model: lead, helper, printed } = sent?.project ?? {}
+  if (typeof id === 'string' && id && id !== START) {
+    if (project === id) return { id }
+    if (project === START && typeof title === 'string' && typeof createdMs === 'number' && model(lead) && (helper === null || model(helper))) {
+      return { id, created: { id, title, createdMs, model: lead, helper, printed } }
+    }
+  }
   throw new Error(`The computer answered the send with something this app cannot read: ${JSON.stringify(sent)}`)
 }
 

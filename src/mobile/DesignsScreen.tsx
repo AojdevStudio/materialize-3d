@@ -57,7 +57,7 @@ function DesignRow({ chat, online, now, onOpen }: { chat: ListedDesign; online: 
           {!recent && <span id={`time-${id}`}>{when(chat.status.lastMs, now)}</span>}
         </span>
         <span id={recent ? undefined : `standing-${id}`} className="design-standing" data-tone={line.tone}>
-          {!recent && standingIcons[line.icon]}
+          {!recent && line.text && standingIcons[line.icon]}
           {recent ? line.label : checking ? 'Working · checking the walls' : line.text}
         </span>
       </span>
@@ -202,7 +202,7 @@ function Browse({ heading, failure, children, onSearch, onStart, ...rows }: Rows
   failure: ReactNode
   children: ReactNode
   onSearch?: () => void
-  onStart?: () => void
+  onStart?: (button: HTMLButtonElement) => void
 }) {
   const [query, setQuery] = useState<string | null>(null)
   const opener = useRef<HTMLButtonElement>(null)
@@ -229,7 +229,7 @@ function Browse({ heading, failure, children, onSearch, onStart, ...rows }: Rows
           </button>
         )}
         {onStart && (
-          <button type="button" className="design-new" aria-label="New design" aria-haspopup="dialog" onClick={onStart}>
+          <button type="button" className="design-new" aria-label="New design" aria-haspopup="dialog" onClick={(event) => onStart(event.currentTarget)}>
             <Icon><path d="M10 2v16M2 10h16" /></Icon>
           </button>
         )}
@@ -311,7 +311,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
   // Drawn from the first visit on, and then kept, so the browser holds its scroll place as it does the list's.
   const [libraryOpened, setLibraryOpened] = useState(false)
   if (tab === 'library' && !libraryOpened) setLibraryOpened(true)
-  const [starting, setStarting] = useState(false)
+  const [starting, setStarting] = useState<HTMLButtonElement | null>(null)
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(Date.now)
@@ -334,6 +334,9 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
   useEffect(() => {
     if (choosing) return () => trigger.current?.focus()
   }, [choosing])
+  useEffect(() => {
+    if (starting) return () => starting.focus({ preventScroll: true })
+  }, [starting])
   const age = readMs === null ? null : when(readMs, now)
   const elapsed = age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age
   const connection = !demo && (
@@ -379,7 +382,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
         )}
       </nav>
       <section className="mobile-chats" hidden={tab !== 'designs'}>
-        <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll} onStart={start && (() => setStarting(true))}>
+        <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll} onStart={start && setStarting}>
           {notice && <p role="status">{notice}</p>}
           {!demo && <div className="design-sync">
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
@@ -430,8 +433,8 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
         </section>
       )}
       {starting && start && (
-        <NewDesign view={view} start={start} close={() => setStarting(false)} open={(id) => {
-          setStarting(false)
+        <NewDesign view={view} start={start} close={() => setStarting(null)} open={(id) => {
+          setStarting(null)
           showAll()
           onOpen(id)
         }} />

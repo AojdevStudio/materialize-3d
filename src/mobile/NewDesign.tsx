@@ -13,40 +13,51 @@ type Props = {
   open: (id: string) => void
 }
 
-function Draft({ sender, view }: { sender: Sender; view: PairedView }) {
+function Draft({ sender, view, ready }: { sender: Sender; view: PairedView; ready: boolean }) {
   const composer = useRef<HTMLTextAreaElement>(null)
+  const replies = useSyncExternalStore(sender.subscribe, sender.replies)
   const outbox = useSyncExternalStore(sender.subscribe, sender.outbox)
   useEffect(() => {
-    const flush = () => sender.flush()
+    const flush = () => {
+      if (document.visibilityState === 'hidden') sender.flush()
+    }
     document.addEventListener('visibilitychange', flush)
     return () => {
       document.removeEventListener('visibilitychange', flush)
-      flush()
+      sender.flush()
     }
   }, [sender])
   return (
     <>
-      <ReplyStatus starting replies={sender.replies()} outbox={outbox} saved={false} remove={(index) => sender.removePicture(index)} />
-      <ReplyBox composer={composer} sender={sender} outbox={outbox} link={view.link} writing={view.held}
-        running={false} send={() => void sender.send(null)} />
+      <ReplyStatus starting replies={replies} outbox={outbox} saved={false} remove={(index) => sender.removePicture(index)} />
+      <ReplyBox composer={composer} sender={sender} outbox={outbox} link={ready ? view.link : 'connecting'} writing={view.held}
+        running={false} send={() => { if (ready && !view.held) void sender.send(null) }} />
     </>
   )
 }
 
 export default function NewDesign({ view, start, close, open }: Props) {
   const sheet = useRef<HTMLDialogElement>(null)
+  const sender = start()
+  const [attempt, retry] = useState(0)
   const previous = useRef(view.created)
   const [support, setSupport] = useState<'available' | 'update' | { error: string }>()
   useEffect(() => openSheet(sheet.current), [])
   useEffect(() => {
+    setSupport(undefined)
+    sender.link('connecting')
     if (view.link !== 'connected') return
     let current = true
     canStartDesign().then(
-      (allowed) => current && setSupport(allowed ? 'available' : 'update'),
+      (allowed) => {
+        if (!current) return
+        setSupport(allowed ? 'available' : 'update')
+        if (allowed) sender.link('connected')
+      },
       (error) => current && setSupport({ error: errorText(error) }),
     )
     return () => { current = false }
-  }, [view.link, view.reconnects])
+  }, [view.link, view.reconnects, attempt, sender])
   useEffect(() => {
     if (view.created && view.created !== previous.current) open(view.created)
   }, [view.created, open])
@@ -57,8 +68,13 @@ export default function NewDesign({ view, start, close, open }: Props) {
         <h2 id="new-title">What do you need?</h2>
       </div>
       {support === 'update' && <p>Update Materialize 3D on your Mac to start designs here.</p>}
-      {typeof support === 'object' && <p className="mobile-error" role="alert">{support.error}</p>}
-      {support === 'available' && <Draft sender={start()} view={view} />}
+      {typeof support === 'object' && (
+        <p className="mobile-error" role="alert">
+          {support.error}{' '}
+          <button type="button" className="mobile-link" onClick={() => retry(attempt + 1)}>Try again</button>
+        </p>
+      )}
+      {support !== 'update' && <Draft sender={sender} view={view} ready={support === 'available'} />}
       {!support && <p role="status">{view.link === 'offline' ? 'Wake your Mac and open Materialize 3D.' : 'Connecting'}</p>}
     </dialog>
   )

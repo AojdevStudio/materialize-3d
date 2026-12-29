@@ -3037,6 +3037,7 @@ for (const size of sizes) {
       expect(await onScreen(page.getByRole('button', { name, exact: true }))).toMatchObject(onScreenNow)
     }
     await page.getByRole('button', { name: 'Close', exact: true }).tap()
+    await expect(plus).toBeFocused()
     await tapInPlace(page, plus)
     await expect(field).toHaveValue('A cable clip')
   })

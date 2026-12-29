@@ -17,6 +17,8 @@ export interface PairedView {
   /** Counts the messages the computer took from this device. */
   sends: number
   created?: string
+  /** The send answer covers the gap before a list read includes the project. */
+  opening?: ListedDesign
   /** Counts the times the link came up again. */
   reconnects: number
   /** Send waits: a write to the computer is out, or the pairs it kept are not read yet. */
@@ -177,8 +179,8 @@ export class PairedComputer {
         this.#hold(true)
         this.#set({ link: 'connected', error: null, reconnects: this.#view.reconnects + 1 })
         this.refresh()
-        // Each sender hears each reconnect too, so a send left unconfirmed is settled.
-        for (const sender of this.#senders.values()) sender.link('connected')
+        // The start sheet checks for new/send before it lets the sender recover a start.
+        for (const sender of this.#senders.values()) if (sender.project !== START) sender.link('connected')
         return
       }
       if (message.kind === 'offline') {
@@ -274,7 +276,8 @@ export class PairedComputer {
         const readMs = Date.now()
         // The pairs and the release of Send land in one render, so Send never lets go while the old pairs show.
         this.#commit(() => {
-          this.#set({ chats: listed, readMs })
+          const opening = this.#view.opening
+          this.#set({ chats: listed, readMs, opening: opening && !listed.some((chat) => chat.id === opening.id) ? opening : undefined })
           this.#hold(false)
         })
         if (this.#listFailed) {
@@ -347,11 +350,16 @@ export class PairedComputer {
       // A send takes the lane, so it goes out after every pick before it and before every pick after it.
       sender = new Sender(
         project,
-        this.#view.link,
-        (id) => {
-          if (project === START && this.#closing) return
-          this.#set({ sends: this.#view.sends + 1, created: project === START ? id : this.#view.created })
-          if (project === START && this.#finished === this.#started) this.refresh()
+        project === START ? 'connecting' : this.#view.link,
+        ({ created }) => {
+          if (created && this.#closing) return
+          const sends = this.#view.sends + 1
+          if (created) {
+            const { id, title, createdMs, model: lead, helper, printed } = created
+            const status = { running: this.#turns.get(id)?.running ?? false, printed: !!printed, printFiles: 0, lastMs: createdMs }
+            this.#set({ sends, created: id, opening: { id, title, createdMs, lead, helper, status } })
+            if (this.#finished === this.#started) this.refresh()
+          } else this.#set({ sends })
           this.#sent()
         },
         (work) => this.#write(work),

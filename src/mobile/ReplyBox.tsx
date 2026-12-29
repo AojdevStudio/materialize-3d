@@ -102,7 +102,9 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   )
   if (outbox.kind === 'unconfirmed' || outbox.kind === 'checking') return (
     <div className="reply-delivery" role="status">
-      {!starting && (
+      {starting ? (
+        <strong>{outbox.kind === 'checking' ? 'Checking delivery' : 'Your Mac did not answer.'}</strong>
+      ) : (
         <>
           <strong>Did your reply arrive?</strong>
           <p>Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.</p>

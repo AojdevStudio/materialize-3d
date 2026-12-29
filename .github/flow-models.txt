@@ -204,3 +204,4 @@ Passes: src/mobile/flow/StartDesignHolds.cfg
 Fails: src/mobile/flow/StartDesignDiscard.cfg
 Fails: src/mobile/flow/StartDesignUnsaved.cfg
 Fails: src/mobile/flow/StartDesignAnother.cfg
+Fails: src/mobile/flow/StartDesignRevoked.cfg

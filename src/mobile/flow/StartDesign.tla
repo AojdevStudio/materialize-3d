@@ -21,9 +21,16 @@ Save == /\ box = "saving"
         /\ UNCHANGED <<rev, received, paired, visible, words>>
 
 \* Each revision names one design on the Mac (PhoneRequests.tla).
-Accept == /\ box = "sending" /\ paired
+Accept == /\ box = "sending" /\ (paired \/ Mutant = "revoked")
           /\ received' = received \cup {rev} /\ box' = "answer"
           /\ UNCHANGED <<saved, rev, paired, visible, words>>
+
+\* A refusal may follow creation. Another tap reuses the same saved revision.
+Refuse == /\ box = "sending" /\ box' = "refused"
+          /\ UNCHANGED <<saved, rev, received, paired, visible, words>>
+
+Retry == /\ visible /\ box = "refused" /\ box' = "sending"
+         /\ UNCHANGED <<saved, rev, received, paired, visible, words>>
 
 Lose == /\ box \in {"sending", "answer"}
         /\ box' = "checking"
@@ -43,7 +50,8 @@ Revoke == /\ paired /\ paired' = FALSE
 Done == /\ box = "answer" /\ box' = "done" /\ words' = FALSE /\ saved' = 0
         /\ UNCHANGED <<rev, received, paired, visible>>
 
-Spec == Init /\ [][Toggle \/ Make \/ Save \/ Accept \/ Lose \/ Restart \/ Recover \/ Revoke \/ Done]_vars
+Spec == Init /\ [][Toggle \/ Make \/ Save \/ Accept \/ Refuse \/ Retry \/ Lose \/ Restart \/ Recover \/ Revoke \/ Done]_vars
+Authorized == [][~paired => UNCHANGED received]_vars
 OneDesign == Cardinality(received) <= 1
 Kept == box = "done" \/ words
 =============================================================================

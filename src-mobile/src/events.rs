@@ -73,27 +73,35 @@ pub fn link_watch(channel: Channel<Link>, app: AppHandle, watcher: tauri::State<
 /// Only the request names cross into the window. An older Mac sends none.
 #[tauri::command]
 pub async fn phone_requests(paired: tauri::State<'_, Paired>) -> Result<Vec<String>, String> {
+    requests(paired.current()).await
+}
+
+async fn requests(pairing: Option<Pairing>) -> Result<Vec<String>, String> {
     #[derive(serde::Deserialize)]
     struct Features {
         #[serde(default)]
         requests: Vec<String>,
     }
-    let pairing = paired.current().ok_or("This device is not paired with a computer.")?;
-    let features = computer::<Features>(&pairing).await.ok_or("Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.")?;
+    let pairing = pairing.ok_or("This device is not paired with a computer.")?;
+    let features = computer::<Features>(&pairing).await?;
     Ok(features.requests)
 }
 
 pub(super) async fn computer_id(pairing: &Pairing) -> Option<String> {
-    Some(computer::<Identity>(pairing).await?.id)
+    Some(computer::<Identity>(pairing).await.ok()?.id)
 }
 
-async fn computer<T: serde::de::DeserializeOwned>(pairing: &Pairing) -> Option<T> {
+async fn computer<T: serde::de::DeserializeOwned>(pairing: &Pairing) -> Result<T, &'static str> {
+    const OFFLINE: &str = "Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.";
     let url = crate::remote::url(&pairing.origin, "/api/v1/computer", None);
-    let reply = crate::remote::client().get(url).bearer_auth(&pairing.token).send().await.ok()?;
-    if !reply.status().is_success() {
-        return None;
+    let reply = crate::remote::client().get(url).bearer_auth(&pairing.token).send().await.map_err(|_| OFFLINE)?;
+    if reply.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("This device is not paired with this computer.");
     }
-    reply.json().await.ok()
+    if !reply.status().is_success() {
+        return Err(OFFLINE);
+    }
+    reply.json().await.map_err(|_| OFFLINE)
 }
 
 /// Follows the stream until it fails or ends, and answers why.
@@ -168,6 +176,39 @@ fn take_events(buffered: &mut Vec<u8>) -> Result<Vec<serde_json::Value>, serde_j
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn phone_support_distinguishes_older_macs_and_revoked_pairings() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        assert_eq!(requests(None).await.unwrap_err(), "This device is not paired with a computer.");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let pairing = Pairing {
+            origin: format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap(),
+            name: "Computer".into(),
+            token: "test".into(),
+            computer: None,
+            learned: false,
+        };
+        let server = std::thread::spawn(move || {
+            for (status, body) in [
+                ("200 OK", r#"{"version":"0.4.0"}"#),
+                ("200 OK", r#"{"requests":["new/draft","new/send"]}"#),
+                ("401 Unauthorized", "{}"),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut lines = BufReader::new(&stream).lines().map(Result::unwrap);
+                assert!(lines.next().unwrap().starts_with("GET /api/v1/computer "));
+                assert!(lines.take_while(|line| !line.is_empty()).any(|line| line.eq_ignore_ascii_case("authorization: Bearer test")));
+                write!(stream, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        assert!(requests(Some(pairing.clone())).await.unwrap().is_empty());
+        assert_eq!(requests(Some(pairing.clone())).await.unwrap(), ["new/draft", "new/send"]);
+        assert_eq!(requests(Some(pairing)).await.unwrap_err(), "This device is not paired with this computer.");
+        server.join().unwrap();
+    }
 
     #[test]
     fn events_split_across_chunks_come_out_whole_and_comments_carry_none() {
