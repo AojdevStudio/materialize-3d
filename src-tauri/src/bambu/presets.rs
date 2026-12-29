@@ -116,6 +116,9 @@ impl PresetKind {
     }
 }
 
+/// Bambu Studio 02.09 added this plate. The app does not offer it, so a printer that cannot use it needs no record.
+const NOT_OFFERED_PLATE: &str = "3D Effect Plate";
+
 /// The plates a printer model takes: the one Bambu Studio starts it with, and the ones it cannot use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plates {
@@ -513,7 +516,7 @@ impl Resolver {
         let unsupported = optional_str(raw.get("not_support_bed_type"), &format!("{model} not_support_bed_type"))?
             .unwrap_or_default()
             .split(';')
-            .filter(|label| !label.is_empty())
+            .filter(|label| !label.is_empty() && *label != NOT_OFFERED_PLATE)
             .map(|label| plate(Plate::from_label(label), "not_support_bed_type", label))
             .collect::<Result<Vec<_>>>()?;
         Ok(Plates {
