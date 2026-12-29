@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{io_err, BambuError, Result};
 
-/// Bambu Studio builds whose CLI slicing has been proven end to end.
-pub const VALIDATED_VERSIONS: &[&str] = &["02.08.02.61"];
+/// Bambu Studio builds whose CLI slicing has been proven end to end, newest first.
+pub const VALIDATED_VERSIONS: &[&str] = &["02.09.02.65", "02.08.02.61"];
 
 /// Version string reported by `BambuStudio --help`, e.g. `02.08.02.61`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,7 +26,12 @@ impl BambuVersion {
     }
 
     pub fn is_validated(&self) -> bool {
-        VALIDATED_VERSIONS.contains(&self.0.as_str())
+        self.rank().is_some()
+    }
+
+    /// Its place in `VALIDATED_VERSIONS`, 0 for the newest, or none when it is not validated.
+    fn rank(&self) -> Option<usize> {
+        VALIDATED_VERSIONS.iter().position(|validated| *validated == self.0)
     }
 
     /// The version in the banner of `--help`: the text after `BambuStudio-` up to a colon or a space.
@@ -135,9 +140,9 @@ impl BambuStudio {
     /// Finds a validated Bambu Studio.
     ///
     /// `BAMBU_STUDIO_CLI` (with optional `BAMBU_STUDIO_PROFILES`) comes first and is the only
-    /// candidate when set. Otherwise the platform install locations are searched in order and
-    /// the first validated build wins over any earlier unvalidated one. There is no fallback
-    /// to an unvalidated build.
+    /// candidate when set. Otherwise the platform install locations are searched in order, the
+    /// newest validated build wins, and among equals the first found. There is no fallback to
+    /// an unvalidated build.
     pub fn locate() -> Result<Self> {
         Sources::new().locate(discover_candidates)
     }
@@ -224,11 +229,17 @@ fn detect_version_with_clock(
     Ok(None)
 }
 
-/// Picks the first validated candidate, or explains what was found instead.
+/// Picks the newest validated candidate, the first of equals, or explains what was found instead.
 fn select(mut probed: Vec<Probed>) -> Result<BambuStudio> {
     let chosen = probed
         .iter()
-        .position(|p| matches!(&p.version, Ok(Some(version)) if version.is_validated()));
+        .enumerate()
+        .filter_map(|(index, p)| match &p.version {
+            Ok(Some(version)) => Some((version.rank()?, index)),
+            _ => None,
+        })
+        .min()
+        .map(|(_, index)| index);
     let Some(index) = chosen else {
         let found = probed
             .into_iter()
@@ -546,6 +557,19 @@ mod tests {
     }
 
     #[test]
+    fn takes_the_newest_validated_build_and_still_accepts_the_older_one() {
+        let profiles = Path::new("/profiles");
+        let older = || probed("/older", Some("02.08.02.61"), profiles);
+        let newer = || probed("/newer", Some("02.09.02.65"), profiles);
+        for found in [vec![older(), newer()], vec![newer(), older()]] {
+            assert_eq!(select(found).expect("validated").exe, Path::new("/newer"));
+        }
+        assert_eq!(select(vec![older()]).expect("validated").exe, Path::new("/older"));
+        let first = select(vec![newer(), probed("/second", Some("02.09.02.65"), profiles)]).expect("validated");
+        assert_eq!(first.exe, Path::new("/newer"), "the first of equals");
+    }
+
+    #[test]
     fn refuses_unvalidated_builds_and_names_their_versions() {
         let profiles = Path::new("/profiles");
         let err = select(vec![
@@ -556,7 +580,7 @@ mod tests {
         let message = err.to_string();
         assert!(message.contains("/a (02.07.01.62)"), "{message}");
         assert!(message.contains("/b (unknown version)"), "{message}");
-        assert!(message.contains("02.08.02.61"), "{message}");
+        assert!(message.contains("02.09.02.65, 02.08.02.61"), "{message}");
     }
 
     /// A macOS-style bundle whose executable prints `version` the way `--help` does.

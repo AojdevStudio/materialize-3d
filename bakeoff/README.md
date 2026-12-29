@@ -26,7 +26,7 @@ The slicer binary needs `scripts/build-sidecar.sh` once, then this build:
 (cd src-tauri && cargo build --release --locked --features bakeoff --bin bakeoff-slice)
 ```
 
-Bambu Studio 02.08.02.61 comes from `scripts/ci/install-bambu-linux.sh`, with `RUNNER_TOOL_CACHE=~/scratch/20261207-blender-bakeoff/tools` and `GITHUB_ENV` pointing at `tools/bambu.env`. Alternatively, set `BAMBU_STUDIO_CLI`.
+A batch needs Bambu Studio 02.08.02.61, the build the frozen rules name. `scripts/ci/install-bambu-linux.sh` installs a newer one, and Bambu Lab withdrew the 02.08.02.61 download, so set `BAMBU_STUDIO_CLI` to a copy you already have.
 
 ```bash
 bun bakeoff/src/batch.ts --batch phase0-rerun --engine manifold --records ~/scratch/phase0-rerun-records   # a fresh batch, resumes where it stopped

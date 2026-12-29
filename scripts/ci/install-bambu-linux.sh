@@ -6,9 +6,9 @@
 # the Linux job runs it first.
 set -euo pipefail
 
-version=02.08.02.61
-asset=BambuStudio_ubuntu24.04-v${version}-20260820225108.AppImage
-sha256=d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd
+version=02.09.02.65
+asset=BambuStudio_ubuntu24.04-v${version}-20261208142859.AppImage
+sha256=7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c
 root="${RUNNER_TOOL_CACHE:?}/bambu-studio/${version}"
 cli="${root}/squashfs-root/AppRun"
 
