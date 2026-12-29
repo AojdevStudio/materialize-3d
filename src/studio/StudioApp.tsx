@@ -112,7 +112,7 @@ export default function StudioApp() {
       text={shown.text}
       onText={drafts.type}
       attachments={attachments}
-      onAttach={(more) => drafts.attach(more.map((a) => a.path))}
+      onAttach={drafts.pick}
       onPaste={drafts.paste}
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={() => {

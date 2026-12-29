@@ -235,13 +235,16 @@ export async function once<T extends JsonValue>(memo: Memo<T>, receipt: string, 
   const kept = await memo.get()
   if (kept !== undefined) return kept
   if (existsSync(receipt)) return memo.set(JSON.parse(readFileSync(receipt, 'utf8')) as T)
-  // Only create ops inside an existing project. A moved folder must stay missing.
-  try {
-    mkdirSync(dirname(receipt))
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error)) throw error
-    if (error.code === 'ENOENT') throw new Error(MISSING_FOLDER)
-    if (error.code !== 'EEXIST') throw error
+  // A retry may need both .m3d and ops again. Never create their parent project.
+  const ops = dirname(receipt)
+  for (const dir of [dirname(ops), ops]) {
+    try {
+      mkdirSync(dir)
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error)) throw error
+      if (error.code === 'ENOENT') throw new Error(MISSING_FOLDER)
+      if (error.code !== 'EEXIST') throw error
+    }
   }
   const result = await act()
   try {

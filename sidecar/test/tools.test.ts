@@ -44,6 +44,23 @@ const toolResults = async (app: App, project: string) =>
   ((await app.call('chat.open', { project })) as ChatView).entries.flatMap((entry) => (entry.kind === 'tool' ? [entry] : []))
 
 describe('an outside action', () => {
+  test('a retry repairs missing metadata but cannot recreate a missing project', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm3d-retry-'))
+    const project = join(dir, 'project')
+    const receipt = join(project, '.m3d', 'ops', 'op.json')
+    const memo = { get: async () => undefined, set: async (value: string) => value }
+    try {
+      mkdirSync(project)
+      expect(await once(memo, receipt, async () => 'finished')).toBe('finished')
+      expect(JSON.parse(readFileSync(receipt, 'utf8'))).toBe('finished')
+      renameSync(project, join(dir, 'moved'))
+      await expect(once(memo, receipt, async () => 'repeated')).rejects.toThrow('files were moved or deleted')
+      expect(existsSync(project)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('moving the project during an action keeps the result without recreating the folder', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'm3d-moved-'))
     const project = join(dir, 'project')

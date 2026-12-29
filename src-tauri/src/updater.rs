@@ -28,6 +28,7 @@ pub struct PendingUpdate(tokio::sync::Mutex<Option<Arc<Package>>>);
 /// Only the updater plugin's verified bytes enter the cache. A click joins an in-flight
 /// download. A failed attempt leaves the cell empty so the next click can retry.
 struct Package {
+    id: u32,
     update: Update,
     verified: tokio::sync::OnceCell<Vec<u8>>,
 }
@@ -42,7 +43,7 @@ pub enum UpdateCheck {
     #[serde(rename_all = "camelCase")]
     UpToDate { current_version: String },
     #[serde(rename_all = "camelCase")]
-    Available { current_version: String, version: String, notes: Option<String>, date: Option<String> },
+    Available { current_version: String, package_id: u32, version: String, notes: Option<String>, date: Option<String> },
 }
 
 /// Download progress, sent to the main webview while an update downloads.
@@ -50,7 +51,9 @@ pub const PROGRESS_EVENT: &str = "update:progress";
 
 #[derive(Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "UpdateProgress"))]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Progress {
+    package_id: u32,
     downloaded: u64,
     total: Option<u64>,
 }
@@ -75,10 +78,11 @@ fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<Updater, String> {
     builder.build().map_err(|e| format!("Could not set up the updater: {e}"))
 }
 
-pub(crate) fn describe(current_version: &str, found: Option<&Update>) -> UpdateCheck {
+fn describe(current_version: &str, found: Option<&Package>) -> UpdateCheck {
     match found {
         None => UpdateCheck::UpToDate { current_version: current_version.to_owned() },
-        Some(update) => UpdateCheck::Available {
+        Some(Package { id, update, .. }) => UpdateCheck::Available {
+            package_id: *id,
             current_version: current_version.to_owned(),
             version: update.version.clone(),
             notes: update.body.clone().filter(|notes| !notes.trim().is_empty()),
@@ -92,15 +96,13 @@ pub(crate) fn describe(current_version: &str, found: Option<&Update>) -> UpdateC
 pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, PendingUpdate>) -> Result<UpdateCheck, String> {
     let current_version = app.package_info().version.to_string();
     let found = updater(&app)?.check().await.map_err(|e| format!("Could not check for updates: {e}"))?;
-    let check = describe(&current_version, found.as_ref());
-    log::info!("updater: checked the feed, {check:?}");
     let mut slot = pending.0.lock().await;
     if let Some(update) = found {
         if !slot
             .as_ref()
             .is_some_and(|p| p.update.version == update.version && p.update.signature == update.signature && p.update.download_url == update.download_url)
         {
-            *slot = Some(Arc::new(Package { update, verified: Default::default() }));
+            *slot = Some(Arc::new(Package::new(update)));
         }
         let package = slot.as_ref().unwrap().clone();
         tauri::async_runtime::spawn(async move {
@@ -111,10 +113,19 @@ pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, Pend
     } else {
         *slot = None;
     }
+    let check = describe(&current_version, slot.as_deref());
+    log::info!("updater: checked the feed, {check:?}");
     Ok(check)
 }
 
 impl Package {
+    fn new(update: Update) -> Self {
+        // A superseded download can still emit progress, even for the same version.
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), update, verified: Default::default() }
+    }
+
     async fn bytes<R: Runtime>(&self, app: &AppHandle<R>) -> Result<&Vec<u8>, String> {
         self.verified
             .get_or_try_init(|| async {
@@ -126,7 +137,7 @@ impl Package {
                             downloaded += chunk as u64;
                             if downloaded - reported >= PROGRESS_STEP || total == Some(downloaded) {
                                 reported = downloaded;
-                                if let Err(e) = app.emit(PROGRESS_EVENT, Progress { downloaded, total }) {
+                                if let Err(e) = app.emit(PROGRESS_EVENT, Progress { package_id: self.id, downloaded, total }) {
                                     log::warn!("updater: could not report download progress: {e}");
                                 }
                             }
@@ -163,9 +174,15 @@ async fn save_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn update_install(app: AppHandle, gate: State<'_, Arc<BuildGate>>, pending: State<'_, PendingUpdate>, version: String) -> Result<(), String> {
+pub async fn update_install(
+    app: AppHandle,
+    gate: State<'_, Arc<BuildGate>>,
+    pending: State<'_, PendingUpdate>,
+    version: String,
+    package_id: u32,
+) -> Result<(), String> {
     let slot = pending.0.try_lock().map_err(|_| "An update is already in progress.")?;
-    let package = slot.as_ref().filter(|p| p.update.version == version).ok_or("This update changed. Check for updates again.")?;
+    let package = slot.as_ref().filter(|p| p.id == package_id && p.update.version == version).ok_or("This update changed. Check for updates again.")?;
     let bytes = package.bytes(&app).await?;
     let waiting = |passes: usize| {
         if let Err(e) = app.emit(WAITING_EVENT, passes) {
@@ -265,9 +282,12 @@ mod tests {
         use tauri::{Listener, Manager};
         let app = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
         let (sent, heard) = tokio::sync::oneshot::channel();
-        app.once(PROGRESS_EVENT, move |_| sent.send(()).unwrap());
-        update_check(app.handle().clone(), app.state()).await.expect("check");
-        tokio::time::timeout(std::time::Duration::from_secs(2), heard).await.expect("download started before the click").unwrap();
+        app.once(PROGRESS_EVENT, move |event| sent.send(serde_json::from_str::<serde_json::Value>(event.payload()).unwrap()).unwrap());
+        let offer = update_check(app.handle().clone(), app.state()).await.expect("check");
+        let progress = tokio::time::timeout(std::time::Duration::from_secs(2), heard).await.expect("download started before the click").unwrap();
+        let UpdateCheck::Available { package_id, .. } = offer else { panic!("expected offer") };
+        assert_eq!(progress["packageId"], package_id);
+        assert_eq!(update_check(app.handle().clone(), app.state()).await.unwrap(), offer);
     }
 
     #[test]
@@ -282,10 +302,11 @@ mod tests {
     #[tokio::test]
     async fn a_newer_version_is_offered_with_its_notes_and_date() {
         let app = app(KEY_A);
-        let found = check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await;
+        let package = Package::new(check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await.unwrap());
         assert_eq!(
-            describe(&current(&app), found.as_ref()),
+            describe(&current(&app), Some(&package)),
             UpdateCheck::Available {
+                package_id: package.id,
                 current_version: current(&app),
                 version: SIGNED_VERSION.into(),
                 notes: Some("What changed".into()),

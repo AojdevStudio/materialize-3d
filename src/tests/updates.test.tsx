@@ -23,6 +23,7 @@ async function launch() {
 
 const NEWER: UpdateCheck = {
   status: 'available',
+  packageId: 1,
   currentVersion: '0.2.1',
   version: '0.3.0',
   notes: 'Auto-update arrives.',
@@ -101,7 +102,7 @@ describe('updates', () => {
     fireEvent.click(screen.getByTestId('update-now'))
     await waitFor(() => expect(screen.getByTestId('update-now').textContent).toBe('Updating…'))
     fireEvent.click(screen.getByTestId('update-now'))
-    expect(installCalls()).toEqual([['update_install', { version: '0.3.0' }]])
+    expect(installCalls()).toEqual([['update_install', { version: '0.3.0', packageId: 1 }]])
   })
 
   it('Update now says it waits for running builds', async () => {
@@ -139,7 +140,7 @@ describe('updates', () => {
     let answer!: () => void
     let rejectOld!: () => void
     invokeMock.mockImplementation((cmd) => cmd === 'update_check'
-      ? new Promise((resolve) => { answer = () => resolve({ ...NEWER, version: '0.4.0' }) })
+      ? new Promise((resolve) => { answer = () => resolve({ ...NEWER, version: '0.4.0', packageId: 2 }) })
       : new Promise((_, reject) => { rejectOld = () => reject('This update changed. Check for updates again.') }))
     const checking = checkForUpdates('background')
     fireEvent.click(screen.getByTestId('update-now'))
@@ -150,7 +151,25 @@ describe('updates', () => {
     })
     expect(installCalls()).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: /Update now|Try again/ }))
-    expect(installCalls()[1][1]).toEqual({ version: '0.4.0' })
+    expect(installCalls()[1][1]).toEqual({ version: '0.4.0', packageId: 2 })
+  })
+
+  it('ignores late progress from a package replaced during prefetch', async () => {
+    const { UpdateBanner, checkForUpdates, useUpdateEvents } = await launch()
+    function App() {
+      useUpdateEvents()
+      return <UpdateBanner />
+    }
+    render(<App />)
+    feed(NEWER)
+    await act(() => checkForUpdates())
+    feed({ ...NEWER, packageId: 2 }, () => new Promise(() => {}))
+    await act(() => checkForUpdates())
+    fireEvent.click(screen.getByTestId('update-now'))
+    emit('update:progress', { packageId: 2, downloaded: 3000000, total: 9000000 })
+    emit('update:progress', { packageId: 1, downloaded: 7000000, total: 8000000 })
+    expect(screen.getByTestId('update-progress').textContent).toContain('3 of 9 MB')
+    expect(installCalls()).toEqual([['update_install', { version: NEWER.version, packageId: 2 }]])
   })
 
   it('a click during download shows the bytes already received and waits for the build without another install', async () => {
@@ -162,7 +181,7 @@ describe('updates', () => {
     }
     render(<App />)
     await act(() => checkForUpdatesAtLaunch())
-    emit('update:progress', { downloaded: 2000000, total: 3000000 })
+    emit('update:progress', { packageId: 1, downloaded: 2000000, total: 3000000 })
     expect(installCalls()).toHaveLength(0)
     fireEvent.click(screen.getByTestId('update-now'))
     fireEvent.click(screen.getByTestId('update-now'))

@@ -20,9 +20,34 @@ The app checks quietly at launch and every four hours. It downloads and verifies
 Preconditions:
 
 - A debug build. Export `M3D_E2E_UPDATE_FEED=<url of latest.json>` before `$S/m3d.sh up`. The debug binary then asks that URL instead of the GitHub release feed (`updater` in `src-tauri/src/updater.rs`). A release build never compiles the override. The override changes only the feed, so the archive must still carry a signature the build trusts.
-- A local feed. Run a bun server on 127.0.0.1 that answers `/latest.json` with `version`, `notes`, `pub_date`, and `platforms["linux-x86_64"]` holding `signature` and the archive `url`, and answers that `url` with the archive bytes. For the archive, the signature, and the version, use `ARCHIVE`, `ARCHIVE_SIG`, and `SIGNED_VERSION` from the tests in `src-tauri/src/updater.rs`. Do not copy them into a tracked file. To offer no update, announce a `version` no higher than the running one.
+- A local feed. Run a Bun server on 127.0.0.1 that answers `/latest.json` with `version`, `notes`, `pub_date`, and `platforms["linux-x86_64"]` holding `signature` and the archive `url`, and answers that `url` with the archive bytes. To offer no update, announce a `version` no higher than the running one.
+
+### Fixed signature fixture
+
+- For the non-runnable archive, signature and version, use `ARCHIVE`, `ARCHIVE_SIG` and `SIGNED_VERSION` from the tests in `src-tauri/src/updater.rs`. Do not copy them into a tracked file.
 - To let the install verify, make the build trust the key that signed that archive. Export `TAURI_CONFIG='{"plugins":{"updater":{"pubkey":"<KEY_A>"}}}'` before `up`, with the value of `KEY_A` from the same tests. It is a throwaway key whose private half was never kept. `cargo build` embeds it, so set the variable before the build and confirm it with `grep -c <40 characters from the middle of KEY_A> src-tauri/target/debug/materialize-3d`, which prints `1`. Every minisign key starts with the same prefix, so a slice from the start proves nothing. Without it the build trusts the release key, and the download is rejected.
 - The feed server can read `ARCHIVE` and `ARCHIVE_SIG` from `src-tauri/src/updater.rs` at start and serve the announced version from a file, so one server covers every state: write `9.9.9` or `0.0.1` to the file, or stop the server for the failed check **(observed 2026-11-03)**. Keep it as a scratch file outside the checkout.
+
+### Runnable Linux replacement
+
+For a working restart, generate a fresh test key pair in the disposable verification job. Run from the job's `src/` directory with the normal build dependencies installed. Keep the private key outside the checkout and the feed's served files. Use only the debug configuration below.
+
+```bash
+J=$(cd .. && pwd)
+umask 077
+bun tauri signer generate --ci -p '' -w "$J/scripts/test.key" >/dev/null
+export TAURI_CONFIG="$(jq -cn --arg pubkey "$(cat "$J/scripts/test.key.pub")" '{plugins:{updater:{pubkey:$pubkey}}}')"
+scripts/build-sidecar.sh
+TAURI_CONFIG="$(jq -c '.version="9.9.9"' <<<"$TAURI_CONFIG")" \
+  cargo build --manifest-path src-tauri/Cargo.toml --bin materialize-3d
+cp src-tauri/target/debug/materialize-3d "$J/scripts/new-app"
+bun tauri signer sign -f "$J/scripts/test.key" -p '' --app-version 9.9.9 "$J/scripts/new-app" >/dev/null
+rm "$J/scripts/test.key"
+```
+
+Serve only the copied `new-app` bytes and the manifest. Set the manifest version to `9.9.9` and its signature to the trimmed contents of `new-app.sig`. Keep the exported `TAURI_CONFIG` when running `$S/m3d.sh up` so it rebuilds the original version with the same public key. Confirm the running version is lower before clicking Update. Remove the disposable job during cleanup.
+
+### Checks
 
 - **Banner at launch (observed 2026-11-01, again 2026-11-03).** With the feed announcing 9.9.9, run `$S/wd.ts wait "[data-testid=update-banner]" 30000`. `update-banner` has `role=status`, `$S/wd.ts text "[data-testid=update-version]"` reads "Materialize 3D 9.9.9 is available.", the next span reads "You have 0.2.2.", and `$S/wd.ts text "[data-testid=update-now]"` reads "Update now".
 - **Notes (observed 2026-11-01).** Run `$S/wd.ts click "[data-testid=update-banner] summary"`. `text=What's new` matches it too, since `text=` quotes a label with an apostrophe. `$S/wd.ts text "[data-testid=update-notes]"` reads the feed's `notes`.
@@ -32,7 +57,7 @@ Preconditions:
 - **Failed check.** An offline launch shows no banner. A manual check against an unavailable feed shows a connection error and `text=Try again`. Restore the feed and click it to check again.
 - **Rejected signature.** Without the test key override, click `[data-testid=update-now]`. The alert says the app could not verify the update and offers Try again. The running binary must stay unchanged.
 - **Waiting for a turn.** From the code, not a run. On a build that trusts `KEY_A`, send a request that runs for minutes, such as a part that the agent builds and slices, and click `[data-testid=update-now]` while `[data-testid=working]` shows. While the turn runs, `update-progress` reads "Waiting for <n> build(s) to finish. Then the update installs and the app restarts." with n of 1 or more. A turn that ends during the download installs without the waiting text, so send again if that happens. A turn needs an inference login, see [studio](./studio.md).
-- **Working restart (observed 2026-12-29).** Use a disposable debug build and a second runnable Linux build with a higher version. Trust only the test key in the debug configuration and sign the replacement with `tauri signer sign --app-version` for that version. Wait for the verification log, type an unsent draft and click the sidebar’s Update once. Check the replacement binary against the signed input, then check the new window for the project and draft. WebDriver loses its original session on restart.
+- **Working restart (observed 2026-12-29).** Use the runnable Linux replacement above. Wait for the verification log, type an unsent draft and click the sidebar’s Update once. Run `cmp "$J/scripts/new-app" src-tauri/target/debug/materialize-3d`, then check the new window for the project and draft. WebDriver loses its original session on restart.
 - **Install and restart (observed 2026-11-01, again 2026-11-03).** With nothing running, click `[data-testid=update-now]`. The install writes the archive over the binary. On Linux the test archive is not a runnable app, so the restart fails and the WebDriver session ends with "session deleted because of page crash or hang". That is the expected end of the run.
 
 ## Gotchas

@@ -61,11 +61,11 @@ export function checkForUpdates(source: 'manual' | 'background' = 'manual'): Pro
       const check = await updater.check()
       const current = useUpdateStore.getState()
       if (current.phase === 'installing') {
-        if (check.status === 'upToDate' || check.version !== current.available?.version) useUpdateStore.setState({ replacement: check })
+        if (check.status === 'upToDate' || check.packageId !== current.available?.packageId) useUpdateStore.setState({ replacement: check })
         return
       }
       if (check.status === 'available') {
-        const same = current.available?.version === check.version
+        const same = current.available?.packageId === check.packageId
         if (!manual && same && current.failed === 'install') return
         useUpdateStore.setState({
           phase: 'available', currentVersion: check.currentVersion, available: check, failed: null, error: null,
@@ -106,7 +106,7 @@ export async function installUpdate(): Promise<void> {
   if (!available || phase === 'installing') return
   useUpdateStore.setState({ phase: 'installing', replacement: null, error: null, failed: null, waitingFor: null, dismissed: false })
   try {
-    await updater.install(available.version)
+    await updater.install(available.version, available.packageId)
   } catch (error) {
     local.remove(RESUME_PROJECT)
     const latest = useUpdateStore.getState().replacement
@@ -126,7 +126,8 @@ export const RESUME_PROJECT = 'update.resumeProject'
 
 export function useUpdateEvents() {
   useTauriEvent('update:progress', (progress) => {
-    useUpdateStore.setState({ progress })
+    const { available } = useUpdateStore.getState()
+    if (available && available.packageId === progress.packageId) useUpdateStore.setState({ progress })
   })
   useTauriEvent('update:waiting', (waitingFor) => {
     if (useUpdateStore.getState().phase === 'installing') useUpdateStore.setState({ waitingFor })

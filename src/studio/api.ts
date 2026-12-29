@@ -105,7 +105,7 @@ export const updater = {
   saved: (reply: string, ok: boolean) => emit(reply, ok),
   check: () => call<UpdateCheck>('update_check'),
   /** On success Rust restarts the app, so this returns only on failure. */
-  install: (version: string) => call<void>('update_install', { version }),
+  install: (version: string, packageId: number) => call<void>('update_install', { version, packageId }),
 }
 
 /** Opens the macOS setting that lets the app read Documents. */

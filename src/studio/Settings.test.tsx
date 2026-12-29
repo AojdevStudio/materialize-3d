@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
+const pickFile = vi.hoisted(() => vi.fn<() => Promise<string | null>>())
+vi.mock('../lib/fileDialog', () => ({ pickFile }))
+
 const menu: Listener[] = []
 const save: Listener[] = []
 const replied = vi.fn()
@@ -38,6 +41,7 @@ afterEach(() => {
   menu.length = 0
   save.length = 0
   replied.mockReset()
+  pickFile.mockReset()
   window.localStorage.clear()
   slicerAnswer = undefined
   printerSaved = undefined
@@ -163,14 +167,14 @@ describe('settings', () => {
       await screen.findByText('Engine 1.2.3')
       const real = invokeMock.getMockImplementation()!
       invokeMock.mockImplementation((command, args) => command === 'update_check'
-        ? Promise.resolve({ status: 'available', currentVersion: version, version: '9.9.9' })
+        ? Promise.resolve({ status: 'available', packageId: 1, currentVersion: version, version: '9.9.9' })
         : real(command, args))
       await act(async () => { vi.advanceTimersByTime(4 * 60 * 60 * 1000) })
       expect(screen.getByTestId('update-banner')).toBeTruthy()
       await openSettings()
       await show('Updates')
       fireEvent.click(button('Update now'))
-      expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toEqual([['update_install', { version: '9.9.9' }]])
+      expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toEqual([['update_install', { version: '9.9.9', packageId: 1 }]])
     } finally {
       vi.useRealTimers()
     }
@@ -185,7 +189,7 @@ describe('settings', () => {
     const real = invokeMock.getMockImplementation()!
     let answer = () => {}
     invokeMock.mockImplementation((command, args) => command === 'update_check'
-      ? new Promise((resolve) => (answer = () => resolve({ status: 'available', currentVersion: version, version: '9.9.9' })))
+      ? new Promise((resolve) => (answer = () => resolve({ status: 'available', packageId: 1, currentVersion: version, version: '9.9.9' })))
       : real(command, args))
     fireEvent.click(button('Check for updates'))
     expect(within(updates).getByText(/Checking/)).toBeTruthy()
@@ -198,7 +202,7 @@ describe('settings', () => {
     fireEvent.click(button('Update'))
     expect(screen.queryByTestId('settings')).toBeNull()
     fireEvent.click(screen.getByTestId('update-now'))
-    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toEqual([['update_install', { version: '9.9.9' }]])
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toEqual([['update_install', { version: '9.9.9', packageId: 1 }]])
   })
 
   it('keeps menu-opened Settings on screen through navigation until Close during setup', async () => {
@@ -215,6 +219,32 @@ describe('settings', () => {
     expect(await show('Privacy')).toBeTruthy()
     closeSettings()
     expect(button('Start setup')).toBeTruthy()
+  })
+
+  it('waits for an open Attach dialog and saves its selection before allowing restart', async () => {
+    mockApp()
+    let choose!: (path: string) => void
+    pickFile.mockImplementation(() => new Promise((resolve) => { choose = resolve }))
+    const real = invokeMock.getMockImplementation()!
+    const kept: string[][] = []
+    invokeMock.mockImplementation((cmd, args) => {
+      if (cmd === 'sidecar' && args.method === 'drafts.set') {
+        kept.push(args.params.attachments)
+        return Promise.resolve({ rev: 1 })
+      }
+      return real(cmd, args)
+    })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${project.id}`))
+    await act(async () => { useUpdateStore.setState({ phase: 'installing', waitingFor: 1 }) })
+    fireEvent.click(screen.getByTestId('attach'))
+    await act(async () => save.forEach((listener) => listener({ payload: 'update:saved:4' })))
+    expect(replied).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('attach'))
+    expect(pickFile).toHaveBeenCalledTimes(1)
+    await act(async () => choose('/tmp/clip.stl'))
+    expect(kept).toEqual([['/tmp/clip.stl']])
+    expect(replied).toHaveBeenCalledWith('update:saved:4', true)
   })
 
   it('a suggestion cannot change the start draft after the update saves it', async () => {
@@ -244,7 +274,7 @@ describe('settings', () => {
     fireEvent.click(await screen.findByTestId(`recent-${project.id}`))
     fireEvent.change(screen.getByTestId('prompt'), { target: { value: 'keep this' } })
     await act(async () => {
-      useUpdateStore.setState({ available: { status: 'available', currentVersion: version, version: '9.9.9', notes: null, date: null } })
+      useUpdateStore.setState({ available: { status: 'available', packageId: 1, currentVersion: version, version: '9.9.9', notes: null, date: null } })
       void installUpdate()
       save.forEach((listener) => listener({ payload: 'update:saved:3' }))
     })
