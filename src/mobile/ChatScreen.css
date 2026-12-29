@@ -462,6 +462,8 @@
 .mobile-steps section > .design-standing {
   margin-block: 0 32px;
   font-size: 0.9375rem;
+  /* Scroll anchoring moves by whole pixels when a live status gains or loses a line. */
+  line-height: round(1.35em, 1px);
 }
 
 .mobile-steps section > ol {
