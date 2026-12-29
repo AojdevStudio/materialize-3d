@@ -21,6 +21,10 @@ interface UpdateState {
   progress: UpdateProgress | null
   /** Running builds the downloaded update waits for before it installs. Null while downloading, 0 once ready to install. */
   waitingFor: number | null
+  /** A timed-out save must not set the project to reopen, even if it completes during a retry. */
+  saveReply: string | null
+  /** A check can swap Rust's pending package just before a click acquires it. */
+  replacement: UpdateCheck | null
   /** Later hides the banner for this launch only. The next launch asks again. */
   dismissed: boolean
 }
@@ -33,6 +37,8 @@ const UPDATE_DEFAULT_STATE: UpdateState = {
   failed: null,
   progress: null,
   waitingFor: null,
+  saveReply: null,
+  replacement: null,
   dismissed: false,
 }
 
@@ -54,7 +60,10 @@ export function checkForUpdates(source: 'manual' | 'background' = 'manual'): Pro
     try {
       const check = await updater.check()
       const current = useUpdateStore.getState()
-      if (current.phase === 'installing') return
+      if (current.phase === 'installing') {
+        if (check.status === 'upToDate' || check.version !== current.available?.version) useUpdateStore.setState({ replacement: check })
+        return
+      }
       if (check.status === 'available') {
         const same = current.available?.version === check.version
         if (!manual && same && current.failed === 'install') return
@@ -95,13 +104,21 @@ export function dismissUpdate(): void {
 export async function installUpdate(): Promise<void> {
   const { available, phase } = useUpdateStore.getState()
   if (!available || phase === 'installing') return
-  useUpdateStore.setState({ phase: 'installing', error: null, failed: null, waitingFor: null, dismissed: false })
+  useUpdateStore.setState({ phase: 'installing', replacement: null, error: null, failed: null, waitingFor: null, dismissed: false })
   try {
     await updater.install(available.version)
   } catch (error) {
     local.remove(RESUME_PROJECT)
+    const latest = useUpdateStore.getState().replacement
+    if (latest) {
+      useUpdateStore.setState({
+        ...UPDATE_DEFAULT_STATE, currentVersion: latest.currentVersion,
+        phase: latest.status, available: latest.status === 'available' ? latest : null,
+      })
+      return
+    }
     const reason = typeof error === 'string' ? error : 'The update could not be installed. Try again.'
-    useUpdateStore.setState({ phase: 'error', error: reason, failed: 'install', progress: null, waitingFor: null })
+    useUpdateStore.setState({ phase: 'error', error: reason, failed: 'install', progress: null, waitingFor: null, saveReply: null })
   }
 }
 

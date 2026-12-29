@@ -44,6 +44,25 @@ const toolResults = async (app: App, project: string) =>
   ((await app.call('chat.open', { project })) as ChatView).entries.flatMap((entry) => (entry.kind === 'tool' ? [entry] : []))
 
 describe('an outside action', () => {
+  test('moving the project during an action keeps the result without recreating the folder', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm3d-moved-'))
+    const project = join(dir, 'project')
+    mkdirSync(join(project, '.m3d', 'ops'), { recursive: true })
+    const receipt = join(project, '.m3d', 'ops', 'op.json')
+    let kept: string | undefined
+    const memo = { get: async () => kept, set: async (value: string) => (kept = value) }
+    try {
+      await once(memo, receipt, async () => {
+        renameSync(project, join(dir, 'moved'))
+        return 'finished'
+      })
+      expect(existsSync(project)).toBe(false)
+      expect(await once(memo, receipt, async () => 'repeated')).toBe('finished')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('runs once per operation: a rerun takes the result Pi kept, or else the receipt file the action left', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'm3d-once-'))
     let kept: { n: number } | undefined

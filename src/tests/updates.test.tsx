@@ -131,6 +131,28 @@ describe('updates', () => {
     expect(screen.getByTestId('update-progress').textContent).not.toContain('Waiting')
   })
 
+  it('a background result that supersedes a clicked version gives the next click the new offer', async () => {
+    const { UpdateBanner, checkForUpdates, checkForUpdatesAtLaunch } = await launch()
+    feed(NEWER)
+    render(<UpdateBanner />)
+    await act(() => checkForUpdatesAtLaunch())
+    let answer!: () => void
+    let rejectOld!: () => void
+    invokeMock.mockImplementation((cmd) => cmd === 'update_check'
+      ? new Promise((resolve) => { answer = () => resolve({ ...NEWER, version: '0.4.0' }) })
+      : new Promise((_, reject) => { rejectOld = () => reject('This update changed. Check for updates again.') }))
+    const checking = checkForUpdates('background')
+    fireEvent.click(screen.getByTestId('update-now'))
+    await act(async () => {
+      answer()
+      await checking
+      rejectOld()
+    })
+    expect(installCalls()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: /Update now|Try again/ }))
+    expect(installCalls()[1][1]).toEqual({ version: '0.4.0' })
+  })
+
   it('a click during download shows the bytes already received and waits for the build without another install', async () => {
     const { UpdateBanner, checkForUpdatesAtLaunch, useUpdateEvents } = await launch()
     feed(NEWER, () => new Promise(() => {}))

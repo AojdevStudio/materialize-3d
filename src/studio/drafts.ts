@@ -303,7 +303,7 @@ export function createDrafts(clock: Clock) {
      * engine refused, as while it restarts, is tried again once the engine is back or a pause passes. A draft that still
      * cannot be saved after a few tries calls the quit off.
      */
-    quit: async () => {
+    quit: async (reason: 'quit' | 'update' = 'quit') => {
       clearPause()
       await Promise.allSettled([...pastes])
       for (let failures = 0; ; ) {
@@ -314,7 +314,7 @@ export function createDrafts(clock: Clock) {
         if (!failed && settled) return
         if (!failed) continue
         if (++failures === QUIT_SAVE_TRIES) {
-          setError('A draft could not be saved, so Materialize 3D stayed open. Quit again once the engine is back.')
+          if (reason === 'quit') setError('A draft could not be saved, so Materialize 3D stayed open. Quit again once the engine is back.')
           throw new Error('a draft could not be saved')
         }
         await new Promise<void>((wake) => {
@@ -356,9 +356,12 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
   // Files dropped anywhere on the window join the next message, as Attach adds them.
   useTauriEvent('update:save', async (reply) => {
     // The build gate is closed. Keep the last edit stable until restart or an install failure.
-    useUpdateStore.setState({ waitingFor: 0 })
+    if (useUpdateStore.getState().phase !== 'installing') return
+    useUpdateStore.setState({ waitingFor: 0, saveReply: reply })
     try {
-      await quit(drafts.quit)
+      await quit(() => drafts.quit('update'))
+      // A timeout or a retry invalidates the old save, even if the write eventually succeeds.
+      if (useUpdateStore.getState().saveReply !== reply) return
       const id = useStudio.getState().current?.id
       if (id) {
         local.set(RESUME_PROJECT, id)

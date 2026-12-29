@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import { fileUrl, studio, type ProjectFile } from './api'
 import { isAgentFile } from '../../sidecar/src/fileKinds'
+import { useUpdateStore } from '../update/store'
 import { panelFiles } from './files'
 import { groupOf, lastActivity, type Group } from './sidebarGroups'
 
@@ -34,6 +35,7 @@ type Props = {
 
 /** The start screen: the question, the prompt box, suggestions, and the projects to pick up where the person left off. */
 export default function Start({ projects, status, composer, onSuggest, onOpen, onError }: Props) {
+  const restarting = useUpdateStore((s) => s.waitingFor === 0)
   const [chips, setChips] = useState<Partial<Record<string, Chip>>>({})
 
   const recent = [...projects].sort((a, b) => lastActivity(b, status[b.id]) - lastActivity(a, status[a.id])).slice(0, RECENT)
@@ -84,7 +86,7 @@ export default function Start({ projects, status, composer, onSuggest, onOpen, o
       {composer}
       <div className="chips">
         {SUGGESTIONS.map((s) => (
-          <button type="button" key={s} onClick={() => onSuggest(s)}>
+          <button type="button" key={s} disabled={restarting} onClick={() => onSuggest(s)}>
             {s}
           </button>
         ))}

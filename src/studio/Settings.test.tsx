@@ -24,7 +24,7 @@ vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDr
 import type { Login, MobilePairing, ModelChoice, ModelOption, PairedDevice, Printer, Project, Settings, Toolchain } from '../../sidecar/src/protocol'
 import type { BambuLastUsed, PrinterChoice, SlicerCheck } from './api'
 import { version } from '../../package.json'
-import { useUpdateStore } from '../update/store'
+import { installUpdate, RESUME_PROJECT, useUpdateStore } from '../update/store'
 import StudioApp from './StudioApp'
 
 Element.prototype.scrollIntoView = vi.fn()
@@ -201,6 +201,60 @@ describe('settings', () => {
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toEqual([['update_install', { version: '9.9.9' }]])
   })
 
+  it('keeps menu-opened Settings on screen through navigation until Close during setup', async () => {
+    mockApp()
+    const real = invokeMock.getMockImplementation()!
+    invokeMock.mockImplementation(async (cmd, args) => {
+      const value = await real(cmd, args)
+      if (cmd === 'sidecar' && args.method === 'state.get') value.setup = { step: 'welcome', done: false }
+      return value
+    })
+    render(<StudioApp />)
+    await screen.findByText('Start setup')
+    await act(async () => menu.forEach((listener) => listener({ payload: null })))
+    expect(await show('Privacy')).toBeTruthy()
+    closeSettings()
+    expect(button('Start setup')).toBeTruthy()
+  })
+
+  it('a suggestion cannot change the start draft after the update saves it', async () => {
+    mockApp()
+    render(<StudioApp />)
+    await screen.findByText('Engine 1.2.3')
+    await act(async () => {
+      useUpdateStore.setState({ phase: 'installing' })
+      save.forEach((listener) => listener({ payload: 'update:saved:2' }))
+    })
+    expect(replied).toHaveBeenCalledWith('update:saved:2', true)
+    fireEvent.click(button('A desk organizer'))
+    expect((screen.getByTestId('prompt') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('a late draft write after an update timeout cannot restore the project on an ordinary launch', async () => {
+    mockApp()
+    const real = invokeMock.getMockImplementation()!
+    let finishWrite!: () => void
+    let timeOut!: () => void
+    invokeMock.mockImplementation((cmd, args) => {
+      if (cmd === 'update_install') return new Promise((_, reject) => { timeOut = () => reject('Your draft could not be saved. The app stayed open.') })
+      if (cmd === 'sidecar' && args.method === 'drafts.set') return new Promise((resolve) => { finishWrite = () => resolve({ rev: 1 }) })
+      return real(cmd, args)
+    })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${project.id}`))
+    fireEvent.change(screen.getByTestId('prompt'), { target: { value: 'keep this' } })
+    await act(async () => {
+      useUpdateStore.setState({ available: { status: 'available', currentVersion: version, version: '9.9.9', notes: null, date: null } })
+      void installUpdate()
+      save.forEach((listener) => listener({ payload: 'update:saved:3' }))
+    })
+    expect(invokeMock.mock.calls.some(([cmd, args]) => cmd === 'sidecar' && args.method === 'drafts.set')).toBe(true)
+    await act(async () => timeOut())
+    await act(async () => finishWrite())
+    expect(window.localStorage.getItem(RESUME_PROJECT)).toBeNull()
+    expect(replied).not.toHaveBeenCalledWith('update:saved:3', true)
+  })
+
   it('saves the last keystroke before restart and reopens that project once', async () => {
     mockApp()
     let draft = ''
@@ -219,7 +273,10 @@ describe('settings', () => {
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${project.id}`))
     fireEvent.change(screen.getByTestId('prompt'), { target: { value: 'Make it wider' } })
-    await act(async () => save.forEach((listener) => listener({ payload: 'update:saved:1' })))
+    await act(async () => {
+      useUpdateStore.setState({ phase: 'installing' })
+      save.forEach((listener) => listener({ payload: 'update:saved:1' }))
+    })
     expect(replied).toHaveBeenCalledWith('update:saved:1', true)
     expect(draft).toBe('Make it wider')
     cleanup()

@@ -17,6 +17,7 @@ A TLA+ model describes code where a bad order of events harms a user and tests r
 
 | Check | Property | Harm if it breaks | Recorded |
 |---|---|---|---|
+| `no-stale-resume` | A timed-out save cannot restore a project later. | A normal launch opens the wrong chat. | holds |
 | `saved-before-install` | The window confirms the save for this attempt before installation. | The restart loses the last edit. | holds |
 | `no-build-cut-off` | The restart never kills a slice or the sidecar's chat work, nor cuts its last commit. | A half-made 3MF, or a turn's agent killed mid-job. | holds |
 | `gate-held-until-restart` | From the idle check to the restart, the gate is closed and no work runs. | Work starts that the restart then kills. | holds |
@@ -53,10 +54,11 @@ Exit 0 means every verdict matches the recorded one. Exit 1 means at least one d
 
 `--mutants` runs each broken variant of the code, named by `Mutant` in `UpdateRestart.tla`. Each one must fail its check. This shows that the passing checks can fail.
 
-The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, from `.github/flow-models.txt`, with everystate instead of TLC, on each PR its job runs on (forks and Dependabot are skipped, as for every build job). everystate reads each config as it is, so `models/Flow*.cfg` hold what check.sh adds at run time: the `Mutant`, the property, and `CHECK_DEADLOCK FALSE` in place of `-deadlock`. The list has two entries. In the first, `FlowHolds.cfg` checks the four invariants and must hold, and each `Fails` config sets one mutant and the invariant check.sh pairs it with. In the second, `FlowWakes.cfg` checks `UpdateGoesAhead` with the `UpdateRestartBuildsStop` bounds and must hold, and `FlowLateSubscribe.cfg` must break it. A new invariant goes in `FlowHolds.cfg`. A new mutant gets its own config and a `Fails` line under the entry for the property it breaks.
+The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, from `.github/flow-models.txt`, with everystate instead of TLC, on each PR its job runs on (forks and Dependabot are skipped, as for every build job). everystate reads each config as it is, so `models/Flow*.cfg` hold what check.sh adds at run time: the `Mutant`, the property, and `CHECK_DEADLOCK FALSE` in place of `-deadlock`. The list has two entries. In the first, `FlowHolds.cfg` checks the five invariants and must hold, and each `Fails` config sets one mutant and the invariant check.sh pairs it with. In the second, `FlowWakes.cfg` checks `UpdateGoesAhead` with the `UpdateRestartBuildsStop` bounds and must hold, and `FlowLateSubscribe.cfg` must break it. A new invariant goes in `FlowHolds.cfg`. A new mutant gets its own config and a `Fails` line under the entry for the property it breaks.
 
 | Mutant | The code change it stands for | Check it fails |
 |---|---|---|
+| `stale-save` | A save writes the project to restore after its update timed out. | `no-stale-resume` |
 | `skip-save` | The updater installs as soon as the gate closes without waiting for the window. | `saved-before-install` |
 | `split-close` | `close_when_idle` reads `running`, then closes the gate in a second send. | `gate-held-until-restart` |
 | `late-subscribe` | `borrow_and_update` moves after the idle check, so a build that ends in between is never heard. | `update-wakes` |
