@@ -271,7 +271,7 @@ export default function ChatScreen({
   // The summary does not count every model, such as one a person attached, so only the file list says there is none.
   // Until that list is known, a summary with no model says nothing.
   const standing = standingOf(status)
-  const shown = standing === 'empty' && files?.length !== 0
+  const shown = standing === null || (standing === 'empty' && files?.length !== 0)
     ? files && standingLine({ ...status, parts: files.length }, online)
     : standingLine(status, online)
   // A turn that waits for a sign-in still runs, but nothing goes on until the person acts on the Mac.

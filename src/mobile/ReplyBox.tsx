@@ -94,7 +94,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   const file = useRef<HTMLInputElement>(null)
   const starting = sender.project === START
   const prompt = starting ? 'What do you need?' : 'Ask for a change'
-  if (outbox.kind === 'loading') return null
+  if (outbox.kind === 'loading' || (starting && outbox.kind === 'sending')) return null
   if (outbox.kind === 'broken') return (
     <p className="mobile-error">
       {outbox.detail} <button type="button" className="mobile-link" onClick={sender.reload}>Try again</button>
@@ -102,7 +102,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   )
   if (outbox.kind === 'unconfirmed' || outbox.kind === 'checking') return (
     <div className="reply-delivery" role="status">
-      {starting ? <strong>{outbox.message.text}</strong> : (
+      {!starting && (
         <>
           <strong>Did your reply arrive?</strong>
           <p>Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.</p>
@@ -122,7 +122,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
       event.preventDefault()
       send()
     }}>
-      <textarea ref={composer} value={editable || starting ? outbox.message.text : ''} rows={starting ? 3 : 1} placeholder={starting ? undefined : prompt}
+      <textarea ref={composer} value={editable ? outbox.message.text : ''} rows={starting ? 3 : 1} placeholder={starting ? undefined : prompt}
         aria-label={prompt} disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
       <div className="composer-bar">
         <button type="button" className="mobile-link attach" disabled={!editable} onClick={() => file.current?.click()}>

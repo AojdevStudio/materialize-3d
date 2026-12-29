@@ -172,6 +172,17 @@ describe('starting a design', () => {
     expect(screen.queryByRole('button', { name: 'Make it' })).toBeNull()
   })
 
+  it('does not call an older design empty when its files could not be read', async () => {
+    const older = { ...listedChat('clip', 'Clip'), status: { running: false, printed: false, printFiles: 0, lastMs: 0 } }
+    localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [older] }))
+    computerAnswers(() => Response.json([older]), { '/api/v1/chats/clip/files': () => new Response('', { status: 502 }) })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: /Refresh, Synced/ })
+    expect(button('Clip').textContent).not.toContain('No model yet')
+    expect(button('Clip').textContent).not.toContain('undefined')
+  })
+
   it('recovers a lost answer after a second tap and relaunch, opening the one message', async () => {
     const revisions: number[] = []
     let drafts = 0
@@ -204,6 +215,8 @@ describe('starting a design', () => {
     fireEvent.click(make)
     fireEvent.click(make)
     await waitFor(() => expect(revisions).toEqual([1]))
+    await screen.findByRole('button', { name: 'Check delivery' })
+    expect(screen.getAllByText(deskClip.entries[0].text)).toHaveLength(1)
     cleanup()
     stream.heard = null
     online = recover = true

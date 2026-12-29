@@ -11,13 +11,17 @@ export const standings = {
   empty: { label: 'No model yet', tone: 'muted', icon: 'empty' },
 } as const satisfies Record<Standing, { label: string; tone: string; icon: string }>
 
-export function standingOf(status: ProjectStatus): Standing {
+export function standingOf(status: ProjectStatus): Standing | null {
   const group = groupOf(status)
-  return group === 'drafts' ? (status.parts > 0 ? 'made' : 'empty') : group
+  if (group !== 'drafts') return group
+  // A list cached from v0.4.0 can predate the first successful read of the file names.
+  if (status.parts === undefined) return null
+  return status.parts > 0 ? 'made' : 'empty'
 }
 
 export function standingLine(status: ProjectStatus, online: boolean) {
   const standing = standingOf(status)
+  if (!standing) return { label: '', text: '', tone: 'muted', icon: 'unknown' } as const
   if (standing === 'working' && !online) {
     const label = 'Was working when last seen'
     return { label, text: label, tone: 'muted', icon: 'unknown' } as const

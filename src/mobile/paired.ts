@@ -248,7 +248,9 @@ export class PairedComputer {
           const files = await remoteJson<ModelFile[]>(api(`/chats/${encodeURIComponent(id)}/files`))
           status.parts = files.filter(({ rel }) => isPart(rel)).length
         } catch {
-          status.parts = this.#view.chats?.find((chat) => chat.id === id)?.status.parts ?? 0
+          // A missing file list tells us nothing about whether the design has a model.
+          const known = this.#view.chats?.find((chat) => chat.id === id)?.status.parts
+          if (known !== undefined) status.parts = known
         }
       }))
     }
