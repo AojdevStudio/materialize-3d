@@ -230,6 +230,13 @@ function holdReads(gate: string) {
   const open = Store.open.bind(Store)
   Store.open = async (options) => {
     const store = await open(options)
+    // A phone write has entered its real transaction. The held abort cannot clear the
+    // saved stop ahead of that transaction, even when HTTP delivery is slow.
+    const requireDevice = store.requireDevice.bind(store)
+    store.requireDevice = async (tx, device) => {
+      await requireDevice(tx, device)
+      if (device && existsSync(join(gate, 'hold-abort'))) writeFileSync(join(gate, `entered-${device}`), '')
+    }
     // Pause at the real abort, after the caller has committed its decision to stop.
     const prototype = Object.getPrototypeOf(store.root)
     const abort = prototype.abort

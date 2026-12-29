@@ -421,8 +421,8 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
             {tab === 'library' && forgetFailure}
             <DesignRead view={view} refresh={refresh}>
               <LibraryScreen
-                chats={rows.chats}
-                online={rows.online}
+                view={view}
+                refresh={refresh}
                 choice={library}
                 choose={setLibrary}
                 onOpen={(id) => onOpen(id, 'model')}

@@ -16,8 +16,8 @@ export function shown(chats: ListedDesign[], standing: Standing | null): ListedD
   return standing === null ? chats : chats.filter((chat) => standingOf(chat.status) === standing)
 }
 
-/** The Mac can mark a design printed before it has a model, but a tile opens on one. */
-const hasModel = ({ parts = 0, printFiles }: DesignStatus) => parts > 0 || printFiles > 0
+/** An older Mac's list may not yet say whether there is a model to open. */
+const hasModel = ({ parts, printFiles }: DesignStatus) => printFiles > 0 || (parts === undefined ? undefined : parts > 0)
 
 export const libraryViews = [
   {

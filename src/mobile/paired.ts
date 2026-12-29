@@ -10,6 +10,8 @@ import { isPart } from '../../sidecar/src/fileKinds'
 export interface PairedView {
   /** The chat list as last read, or as kept from the last launch. Null until one is read. */
   chats: ListedDesign[] | null
+  /** Older Mac file lists still queued or in flight. Never saved with the designs. */
+  checkingParts: ReadonlySet<string>
   /** Kept with the list. Older versions saved no time. */
   readMs: number | null
   reading: boolean
@@ -129,6 +131,7 @@ export class PairedComputer {
     this.#view = {
       // A saved empty list cannot tell us there are still no designs.
       chats: kept?.chats.length ? kept.chats : null,
+      checkingParts: new Set(),
       readMs: kept?.readMs ?? null,
       reading: false,
       link: 'connecting',
@@ -269,19 +272,20 @@ export class PairedComputer {
 
   async #readParts(id: string, key: string) {
     try {
-      const files = await remoteJson<ModelFile[]>(api(`/chats/${encodeURIComponent(id)}/files`))
+      const parts = await remoteJson<ModelFile[]>(api(`/chats/${encodeURIComponent(id)}/files`))
+        .then((files) => files.filter(({ rel }) => isPart(rel)).length)
+        .catch(() => undefined)
       const { chats, readMs } = this.#view
-      if (this.#closing || !chats || !this.#missing.has(key)) return
+      if (this.#closing || !chats || !this.#missing.delete(key)) return
+      const checkingParts = new Set(this.#missing.values())
+      if (parts === undefined) return this.#set({ checkingParts })
       const chat = chats.find((item) => item.id === id)
       if (!chat) return
-      const status = { ...chat.status, parts: files.filter(({ rel }) => isPart(rel)).length }
+      const status = { ...chat.status, parts }
       const updated = chats.map((item) => item === chat ? { ...chat, status } : item)
-      this.#set({ chats: updated })
+      this.#set({ chats: updated, checkingParts })
       storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: updated, readMs }))
-    } catch {
-      // No count is different from a confirmed empty design.
     } finally {
-      this.#missing.delete(key)
       this.#partReads.delete(key)
       this.#fillParts()
     }
@@ -310,7 +314,10 @@ export class PairedComputer {
         // The pairs and the release of Send land in one render, so Send never lets go while the old pairs show.
         this.#commit(() => {
           const opening = this.#view.opening
-          this.#set({ chats: listed, readMs, opening: opening && !listed.some((chat) => chat.id === opening.id) ? opening : undefined })
+          this.#set({
+            chats: listed, readMs, checkingParts: new Set(this.#missing.values()),
+            opening: opening && !listed.some((chat) => chat.id === opening.id) ? opening : undefined,
+          })
           this.#hold(false)
         })
         if (this.#listFailed) {

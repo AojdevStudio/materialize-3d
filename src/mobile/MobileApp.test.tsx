@@ -114,18 +114,24 @@ describe('starting a design', () => {
   }
 
   it('offers no new design while Forget is pending', async () => {
+    computerAnswers(() => Response.json([]))
     const release = holdForget()
     try {
-      render(<MobileApp />)
+      await act(async () => { render(<MobileApp />) })
       await linkIs({ kind: 'connected' })
+      const plus = screen.getByLabelText('New design', { selector: 'button' })
       await forget()
-      backFromSettings()
+      expect(screen.getByText('Forgetting…')).toBeTruthy()
+      expect(plus.isConnected).toBe(false)
+      const designs = screen.getByText('Designs', { selector: 'button' })
+      fireEvent.click(designs)
+      expect(designs.getAttribute('aria-current')).toBe('page')
       expect(screen.queryByRole('button', { name: 'New design' })).toBeNull()
     } finally {
-      release()
+      await act(async () => { release() })
       device.forgetWaits = null
     }
-    await screen.findByText('Pair your Mac')
+    expect(screen.getByText('Pair your Mac')).toBeTruthy()
   })
 
   it('retries a failed list refresh inside the start sheet after a refusal', async () => {
@@ -358,6 +364,46 @@ describe('starting a design', () => {
     fireEvent.click(button('New design'))
     expect(await screen.findByText('Update Materialize 3D on your Mac to start designs here.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Make it' })).toBeNull()
+  })
+
+  it.each([true, false])('waits for an older Mac before calling Library empty (printed %s)', async (printed) => {
+    const old = { ...listedChat('clip', 'Cable clip'), status: { running: false, printed, printFiles: 0, lastMs: 1 } }
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => (finish = resolve))
+    const files = vi.fn(() => pending)
+    computerAnswers(() => Response.json([old]), { '/api/v1/chats/clip/files': files })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(files).toHaveBeenCalled())
+    fireEvent.click(button('Library'))
+    const library = within(screen.getByRole('region', { name: 'Library' }))
+    expect(library.queryByText('No models yet')).toBeNull()
+    expect(library.getByText('Loading the model files')).toBeTruthy()
+    fireEvent.click(library.getByRole('radio', { name: 'Print files' }))
+    expect(library.getByText('No print files yet')).toBeTruthy()
+    fireEvent.click(library.getByRole('radio', { name: 'Printed' }))
+    expect(library.getByText(printed ? 'Loading the model files' : 'Nothing marked printed')).toBeTruthy()
+    await act(async () => finish(Response.json([{ rel: 'clip.stl', size: 123, modifiedMs: 1 }])))
+    fireEvent.click(library.getByRole('radio', { name: 'All models' }))
+    expect(await library.findByRole('button', { name: 'Cable clip' })).toBeTruthy()
+    expect(library.queryByText('Loading the model files')).toBeNull()
+  })
+
+  it('offers a retry when an older Mac cannot confirm an empty Library', async () => {
+    const old = { ...listedChat('clip', 'Cable clip'), status: { running: false, printed: false, printFiles: 0, lastMs: 1 } }
+    let unavailable = true
+    computerAnswers(() => Response.json([old]), {
+      '/api/v1/chats/clip/files': () => unavailable ? new Response('', { status: 502 }) : Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(button('Library'))
+    const library = within(screen.getByRole('region', { name: 'Library' }))
+    expect(await library.findByText('The model files did not load.')).toBeTruthy()
+    expect(library.queryByText('No models yet')).toBeNull()
+    unavailable = false
+    fireEvent.click(library.getByRole('button', { name: 'Reload files' }))
+    expect(await library.findByText('No models yet')).toBeTruthy()
   })
 
   it('keeps a known model in Library when the same older design cannot refresh its files', async () => {
@@ -2262,10 +2308,10 @@ const puts = () => writes().filter((r) => r.startsWith('PUT'))
 const backToChats = () => fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
 /** Forget is in Settings. Designs returns to the list. */
 const confirmForget = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
-  fireEvent.click(button('Paired Mac'))
-  fireEvent.click(button('Forget this Mac'))
-  return button('Forget this Mac')
+  fireEvent.click(await screen.findByText('Settings', { selector: 'button' }))
+  fireEvent.click(screen.getByLabelText('Paired Mac', { selector: 'button' }))
+  fireEvent.click(screen.getByText('Forget this Mac', { selector: 'button' }))
+  return screen.getByText('Forget this Mac', { selector: 'button' })
 }
 const forget = async () => fireEvent.click(await confirmForget())
 const backFromSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Designs' }))

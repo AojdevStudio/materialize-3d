@@ -684,7 +684,9 @@ describe('a paired device', () => {
       const gate = scratch()
       const { base, restart, projects } = await computer({ M3D_READ_GATE: gate })
       const id = await chat(app)
-      const call = as(base, (await pair(app, base)).token)
+      const peer = await pair(app, base)
+      const call = as(base, peer.token)
+      const entered = join(gate, `entered-${peer.device.id}`)
       const path = `/chats/${id}`
       const work = async () => ((await (await call(path)).json()) as ChatView).work
       const stop = (work: string | null) => call(`${path}/stop`, post({ work }))
@@ -701,22 +703,30 @@ describe('a paired device', () => {
       expect((await stop(running)).status).toBe(409)
       expect(await read(id)).toMatchObject({ running: true, work: both })
       writeFileSync(hold, '')
-      const one = stop(both)
-      await eventually('second abort reached', () => aborts() === 'abort\nabort\n')
-      let joined = false
-      const two = stop(both).then((response) => {
-        joined = true
-        return response
-      })
-      // Let the tool end on its own while the abort is still in flight.
-      writeFileSync(join(projects, id, 'go'), '')
-      await eventually('work ended before abort', async () => !(await read(id)).running)
-      const device = phone(base, (await pair(app, base)).token, id)
-      expect((await device.send(await device.draft('blocked'))).status).toBe(423)
-      const three = stop(both)
-      expect(joined).toBe(false)
-      rmSync(hold)
-      expect((await Promise.all([one, two, three])).map((r) => r.status)).toEqual([200, 200, 200])
+      const stops: Promise<Response>[] = []
+      try {
+        stops.push(stop(both))
+        await eventually('second abort reached', () => aborts() === 'abort\nabort\n')
+        rmSync(entered)
+        let joined = false
+        stops.push(stop(both).then((response) => {
+          joined = true
+          return response
+        }))
+        await eventually('second stop entered while running', () => existsSync(entered))
+        rmSync(entered)
+        // Let the tool end on its own while the abort is still in flight.
+        writeFileSync(join(projects, id, 'go'), '')
+        await eventually('work ended before abort', async () => !(await read(id)).running)
+        const device = phone(base, (await pair(app, base)).token, id)
+        expect((await device.send(await device.draft('blocked'))).status).toBe(423)
+        stops.push(stop(both))
+        await eventually('third stop entered after work ended', () => existsSync(entered))
+        expect(joined).toBe(false)
+      } finally {
+        rmSync(hold)
+      }
+      expect((await Promise.all(stops)).map((r) => r.status)).toEqual([200, 200, 200])
       expect(aborts()).toBe('abort\nabort\n')
 
       await app.sendDraft(id, 'Fail.')
