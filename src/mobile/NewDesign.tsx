@@ -8,6 +8,7 @@ import { openSheet } from './sheet'
 
 type Props = {
   view: PairedView
+  refresh: () => void
   start: () => Sender
   close: () => void
   open: (id: string) => void
@@ -36,7 +37,7 @@ function Draft({ sender, view, ready }: { sender: Sender; view: PairedView; read
   )
 }
 
-export default function NewDesign({ view, start, close, open }: Props) {
+export default function NewDesign({ view, refresh, start, close, open }: Props) {
   const sheet = useRef<HTMLDialogElement>(null)
   const sender = start()
   const [attempt, retry] = useState(0)
@@ -72,6 +73,12 @@ export default function NewDesign({ view, start, close, open }: Props) {
         <p className="mobile-error" role="alert">
           {support.error}{' '}
           <button type="button" className="mobile-link" onClick={() => retry(attempt + 1)}>Try again</button>
+        </p>
+      )}
+      {support === 'available' && view.held && view.error && (
+        <p className="mobile-error" role="alert">
+          {view.error}{' '}
+          <button type="button" className="mobile-link" onClick={refresh} disabled={view.reading}>Load again</button>
         </p>
       )}
       {support !== 'update' && <Draft sender={sender} view={view} ready={support === 'available'} />}

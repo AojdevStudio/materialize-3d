@@ -113,6 +113,83 @@ describe('starting a design', () => {
     return screen.findByRole('textbox', { name: 'What do you need?' })
   }
 
+  it('offers no new design while Forget is pending', async () => {
+    const release = holdForget()
+    try {
+      render(<MobileApp />)
+      await linkIs({ kind: 'connected' })
+      await forget()
+      backFromSettings()
+      expect(screen.queryByRole('button', { name: 'New design' })).toBeNull()
+    } finally {
+      release()
+      device.forgetWaits = null
+    }
+    await screen.findByText('Pair your Mac')
+  })
+
+  it('retries a failed list refresh inside the start sheet after a refusal', async () => {
+    let fail = false
+    computerAnswers(() => fail ? new Response('List unavailable', { status: 500 }) : chats(), {
+      '/api/v1/new/draft': () => Response.json({ rev: 17 }),
+      '/api/v1/new/send': () => {
+        fail = true
+        return Response.json({ error: 'Draft changed' }, { status: 409 })
+      },
+    })
+    const field = await start()
+    fireEvent.change(field, { target: { value: 'A clip' } })
+    fireEvent.click(button('Make it'))
+    const sheet = within(screen.getByRole('dialog', { name: 'What do you need?' }))
+    await sheet.findByText('Draft changed')
+    fireEvent.change(sheet.getByRole('textbox'), { target: { value: 'A clip for the desk' } })
+    expect(button('Make it').hasAttribute('disabled')).toBe(true)
+    fail = false
+    fireEvent.click(await sheet.findByRole('button', { name: 'Load again' }))
+    await waitFor(() => expect(button('Make it').hasAttribute('disabled')).toBe(false))
+    expect(sheet.getByDisplayValue('A clip for the desk')).toBeTruthy()
+  })
+
+  it('lets an older Mac show designs and accept replies while a file list is pending', async () => {
+    const old = (id: string) => ({ ...listedChat(id, id), status: { running: false, printed: false, printFiles: 0, lastMs: 0 } })
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => (finish = resolve))
+    const files = vi.fn(() => pending)
+    const listed = [old('slow'), old('desk-clip')]
+    computerAnswers(() => Response.json(listed), {
+      '/api/v1/chats/slow/files': files,
+      '/api/v1/chats/desk-clip/files': () => Response.json([{ rel: 'clip.stl', size: 123, modifiedMs: 0 }]),
+      '/api/v1/chats/desk-clip': () => Response.json(deskClip),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(button('desk-clip').textContent).toContain('Model made'))
+    expect(files).toHaveBeenCalledTimes(1)
+    expect(button('slow').textContent).not.toContain('No model yet')
+    fireEvent.click(button('desk-clip'))
+    fireEvent.change(await screen.findByLabelText('Ask for a change'), { target: { value: 'Longer' } })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    await act(async () => finish(Response.json([])))
+  })
+
+  it('ignores an old file lookup once a newer list supplies the part count', async () => {
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => (finish = resolve))
+    const files = vi.fn(() => pending)
+    let current = false
+    const old = { ...listedChat('clip', 'Clip'), status: { running: false, printed: false, printFiles: 0, lastMs: 0 } }
+    computerAnswers(() => Response.json([current ? listedChat('clip', 'Clip') : old]), { '/api/v1/chats/clip/files': files })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(files).toHaveBeenCalled())
+    current = true
+    fireEvent.click(await screen.findByRole('button', { name: /Refresh, Synced/ }))
+    await waitFor(() => expect(button('Clip').textContent).toContain('No model yet'))
+    await act(async () => finish(Response.json([{ rel: 'clip.stl', size: 123, modifiedMs: 0 }])))
+    expect(button('Clip').textContent).toContain('No model yet')
+  })
+
   it('offers no creation without a pairing', async () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
@@ -281,6 +358,19 @@ describe('starting a design', () => {
     fireEvent.click(button('New design'))
     expect(await screen.findByText('Update Materialize 3D on your Mac to start designs here.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Make it' })).toBeNull()
+  })
+
+  it('keeps a known model in Library when the same older design cannot refresh its files', async () => {
+    const older = { ...listedChat('clip', 'Clip'), status: { running: false, printed: false, printFiles: 0, lastMs: 1 } }
+    const known = { ...older, status: { ...older.status, parts: 1 } }
+    localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [known] }))
+    const files = vi.fn(() => new Response('', { status: 502 }))
+    computerAnswers(() => Response.json([older]), { '/api/v1/chats/clip/files': files })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(files).toHaveBeenCalled())
+    fireEvent.click(button('Library'))
+    expect(button('Clip')).toBeTruthy()
   })
 
   it('does not call an older design empty when its files could not be read', async () => {

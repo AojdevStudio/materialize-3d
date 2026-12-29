@@ -205,3 +205,10 @@ Fails: src/mobile/flow/StartDesignDiscard.cfg
 Fails: src/mobile/flow/StartDesignUnsaved.cfg
 Fails: src/mobile/flow/StartDesignAnother.cfg
 Fails: src/mobile/flow/StartDesignRevoked.cfg
+
+# Opening a start while Forget runs and applying file counts on older Macs.
+Model: src/mobile/flow/DesignAccess.tla
+Passes: src/mobile/flow/DesignAccessHolds.cfg
+Fails: src/mobile/flow/DesignAccessForget.cfg
+Fails: src/mobile/flow/DesignAccessWait.cfg
+Fails: src/mobile/flow/DesignAccessLate.cfg

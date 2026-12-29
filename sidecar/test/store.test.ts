@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -31,10 +31,18 @@ registerStorageConformance({ describe, expect, it }, 'the store on Bun SQLite', 
 describe('one writer', () => {
   test('a second sidecar on the same store is refused, and a crashed owner frees it', async () => {
     const { data, projects } = scratch()
+    // Store.open creates the database only after taking ownership. Start the contender then,
+    // so its startup overlaps the owner's migrations. Ready also suffices if the OS coalesces events.
+    mkdirSync(data)
+    const locked = Promise.withResolvers<void>()
+    const watcher = watch(data, () => {
+      if (existsSync(join(data, 'store.sqlite'))) locked.resolve()
+    })
     const first = spawnSidecar(data, projects)
-    expect(await first.next()).toMatchObject({ kind: 'event', event: { type: 'ready' } })
-
+    const ready = first.next()
+    await Promise.race([locked.promise, ready]).finally(() => watcher.close())
     const second = spawnSidecar(data, projects)
+    expect(await ready).toMatchObject({ kind: 'event', event: { type: 'ready' } })
     expect(await second.child.exited).toBe(EXIT.storeInUse)
     expect(await second.stderr()).toContain('Another copy of Materialize 3D owns the store.')
 

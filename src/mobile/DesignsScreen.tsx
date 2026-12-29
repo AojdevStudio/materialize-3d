@@ -433,7 +433,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
         </section>
       )}
       {starting && start && (
-        <NewDesign view={view} start={start} close={() => setStarting(null)} open={(id) => {
+        <NewDesign view={view} refresh={refresh} start={start} close={() => setStarting(null)} open={(id) => {
           setStarting(null)
           showAll()
           onOpen(id)

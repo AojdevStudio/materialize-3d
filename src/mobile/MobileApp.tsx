@@ -185,7 +185,7 @@ function Paired({ computer, demo, sidebar, appearance, onForgot, reset }: {
         notice={notice ? 'Sample designs reset.' : undefined}
         onOpen={(id, side = 'chat') => !paired.forgetting() && setNav({ tab: nav.tab === 'settings' ? 'designs' : nav.tab, open: { id, side } })}
         refresh={paired.retry}
-        start={demo ? undefined : () => paired.sender(START)}
+        start={demo || paired.forgetting() ? undefined : () => paired.sender(START)}
       >
         {nav.tab === 'settings' && (
           <Settings

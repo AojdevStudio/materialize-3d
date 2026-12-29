@@ -236,22 +236,54 @@ export class PairedComputer {
     })
   }
 
-  async #readChats(): Promise<ListedDesign[]> {
-    const chats = await remoteJson<ListedDesign[]>(api('/chats'))
-    const older = chats.filter(({ status }) => status.parts === undefined && !status.printFiles)
-    for (let i = 0; i < older.length && !this.#closing; i += 4) {
-      await Promise.all(older.slice(i, i + 4).map((chat) => this.#readParts(chat)))
-    }
-    return chats
+  // v0.4.0 omits part counts. Only the latest list queues work, and a slow file read occupies just one slot.
+  readonly #missing = new Map<string, string>()
+  readonly #partReads = new Set<string>()
+
+  #queueParts(listed: ListedDesign[]) {
+    this.#missing.clear()
+    const previous = new Map(this.#view.chats?.map(({ id, status }) => [id, status]))
+    return listed.map((chat) => {
+      const { id, status } = chat
+      if (status.parts !== undefined || status.printFiles) return chat
+      this.#missing.set(this.#partKey(id, status.lastMs), id)
+      // Keep a known model visible during a refresh. Never infer emptiness from a previous list.
+      const known = previous.get(id)
+      if (known?.lastMs !== status.lastMs || !known.parts) return chat
+      return { ...chat, status: { ...status, parts: known.parts } }
+    })
   }
 
-  async #readParts({ id, status }: ListedDesign) {
+  #fillParts() {
+    for (const [key, id] of this.#missing) {
+      if (this.#closing || this.#partReads.size >= 4) break
+      if (this.#partReads.has(key)) continue
+      this.#partReads.add(key)
+      void this.#readParts(id, key)
+    }
+  }
+
+  #partKey(id: string, lastMs: number) {
+    return `${this.#forgets}:${lastMs}:${id}`
+  }
+
+  async #readParts(id: string, key: string) {
     try {
       const files = await remoteJson<ModelFile[]>(api(`/chats/${encodeURIComponent(id)}/files`))
-      status.parts = files.filter(({ rel }) => isPart(rel)).length
+      const { chats, readMs } = this.#view
+      if (this.#closing || !chats || !this.#missing.has(key)) return
+      const chat = chats.find((item) => item.id === id)
+      if (!chat) return
+      const status = { ...chat.status, parts: files.filter(({ rel }) => isPart(rel)).length }
+      const updated = chats.map((item) => item === chat ? { ...chat, status } : item)
+      this.#set({ chats: updated })
+      storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: updated, readMs }))
     } catch {
-      const known = this.#view.chats?.find((chat) => chat.id === id)?.status.parts
-      if (known !== undefined) status.parts = known
+      // No count is different from a confirmed empty design.
+    } finally {
+      this.#missing.delete(key)
+      this.#partReads.delete(key)
+      this.#fillParts()
     }
   }
 
@@ -266,13 +298,14 @@ export class PairedComputer {
     const quiet = this.#finished === before
     this.#out.add(request)
     this.#set({ reading: true })
-    this.#readChats().then(
+    remoteJson<ListedDesign[]>(api('/chats')).then(
       (answer) => {
         this.#out.delete(request)
         // A newer read that failed does not drop this answer, but one that succeeded does, and so does a hold since.
         if (request <= this.#applied || request <= this.#heldAt || !quiet || this.#started !== before || this.#closing) return
         this.#applied = request
-        const listed = this.#withTurns(answer, request)
+        const turns = this.#withTurns(answer, request)
+        const listed = this.#queueParts(turns)
         const readMs = Date.now()
         // The pairs and the release of Send land in one render, so Send never lets go while the old pairs show.
         this.#commit(() => {
@@ -288,8 +321,9 @@ export class PairedComputer {
         storage().set(CHATS_KEY, JSON.stringify({ pairing: this.computer.id, chats: listed, readMs }))
         // An answer asked for before a turn began or ended lacks what the turn made, so one more read brings it, unless
         // a newer read is still on its way. One that failed is not.
-        const behind = this.#changedAt >= request || listed.some((chat, at) => chat !== answer[at])
+        const behind = this.#changedAt >= request || turns.some((chat, at) => chat !== answer[at])
         if (behind && !this.#out.has(this.#lists)) this.refresh()
+        this.#fillParts()
       },
       (err) => {
         this.#out.delete(request)
@@ -384,6 +418,7 @@ export class PairedComputer {
     // A second tap while a Forget runs would pause senders the first one may yet resume.
     if (this.#closing) return
     this.#closing = true
+    this.#missing.clear()
     this.#set({ forgetError: null })
     this.#forgets += 1
     const paused = [...this.#senders.values()]
