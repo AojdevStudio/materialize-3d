@@ -80,7 +80,7 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
   return (
     <>
       <h2>Your designs</h2>
-      <p>Messages and photos go to your Mac over your own Tailscale network when you tap Make it or Send reply. Your Mac sends them to the AI you chose. This device keeps the chat list and stores the pairing in the iOS Keychain.</p>
+      <p>Messages and photos go to your Mac over your own Tailscale network when you tap Make it or Send reply, or Send in older versions. Your Mac sends them to the AI you chose. This device keeps the chat list and stores the pairing in the iOS Keychain.</p>
       <h2>Optional usage data</h2>
       {access.kind === 'paired' && analytics.enabled && (
         <label className="setting-switch">
