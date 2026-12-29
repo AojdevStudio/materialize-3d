@@ -981,6 +981,25 @@ mod tests {
     }
 
     #[test]
+    fn a_printer_that_cannot_use_the_3d_effect_plate_keeps_its_other_plates() {
+        let profiles = fixture_profiles();
+        let cannot_use = |plates: &str| {
+            write(
+                profiles.path(),
+                "machine/model.json",
+                json!({ "type": "machine_model", "name": "Test Printer", "default_bed_type": "Textured PEI Plate", "not_support_bed_type": plates }),
+            );
+        };
+        cannot_use("Cool Plate;3D Effect Plate");
+        let plates = resolve(profiles.path()).expect("resolves").plates;
+        assert_eq!(plates.taken(), [Plate::Engineering, Plate::HighTemp, Plate::TexturedPei, Plate::Supertack]);
+
+        cannot_use("Cool Plate;Glass Plate");
+        let err = resolve(profiles.path()).expect_err("a plate nothing knows");
+        assert!(err.to_string().contains(r#"not_support_bed_type "Glass Plate" is not a build plate"#), "{err}");
+    }
+
+    #[test]
     fn the_printer_models_plates_come_with_its_presets() {
         let profiles = fixture_profiles();
         let plates = resolve(profiles.path()).expect("resolves").plates;
