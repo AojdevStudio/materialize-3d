@@ -1,5 +1,4 @@
-import type { MobileChat, ProjectStatus } from '../../sidecar/src/protocol'
-import { standingOf, type Standing } from './designs'
+import { standingOf, type Standing, type DesignStatus, type ListedDesign } from './designs'
 
 /**
  * Text without the differences a search looks past: case, and the accents on Latin and Greek letters. In other scripts a
@@ -13,29 +12,29 @@ export function matches(title: string, query: string): boolean {
   return fold(query).trim().split(/\s+/).every((word) => name.includes(word))
 }
 
-export function shown(chats: MobileChat[], standing: Standing | null): MobileChat[] {
+export function shown(chats: ListedDesign[], standing: Standing | null): ListedDesign[] {
   return standing === null ? chats : chats.filter((chat) => standingOf(chat.status) === standing)
 }
 
 /** The Mac can mark a design printed before it has a model, but a tile opens on one. */
-const hasModel = ({ parts, printFiles }: ProjectStatus) => parts > 0 || printFiles > 0
+const hasModel = ({ parts = 0, printFiles }: DesignStatus) => parts > 0 || printFiles > 0
 
 export const libraryViews = [
   {
     label: 'All models',
-    includes: ({ status }: MobileChat) => hasModel(status),
+    includes: ({ status }: ListedDesign) => hasModel(status),
     empty: 'No models yet',
     hint: 'Open a design and ask for a model. It shows here when it is ready.',
   },
   {
     label: 'Print files',
-    includes: ({ status }: MobileChat) => status.printFiles > 0,
+    includes: ({ status }: ListedDesign) => status.printFiles > 0,
     empty: 'No print files yet',
     hint: 'Open a design and ask for a print file. It shows here when it is ready.',
   },
   {
     label: 'Printed',
-    includes: ({ status }: MobileChat) => status.printed && hasModel(status),
+    includes: ({ status }: ListedDesign) => status.printed && hasModel(status),
     empty: 'Nothing marked printed',
     hint: 'Mark a design printed on your Mac to see it here.',
   },

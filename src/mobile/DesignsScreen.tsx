@@ -1,6 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
-import type { MobileChat } from '../../sidecar/src/protocol'
-import { standingLine, standings, when, type Standing } from './designs'
+import { standingLine, standings, when, type Standing, type ListedDesign } from './designs'
 import { libraryViews, matches, shown, type LibraryView } from './find'
 import { DemoBanner, DesignPicture, FeaturedDesign } from './DemoGuide'
 import LibraryScreen from './LibraryScreen'
@@ -36,7 +35,7 @@ type Props = {
   children: ReactNode
 }
 
-function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: boolean; now?: number; onOpen: Props['onOpen'] }) {
+function DesignRow({ chat, online, now, onOpen }: { chat: ListedDesign; online: boolean; now?: number; onOpen: Props['onOpen'] }) {
   const line = standingLine(chat.status, online)
   const checking = useContext(DemoBanner) && chat.status.running
   const recent = now === undefined
@@ -79,7 +78,7 @@ function Loading() {
   )
 }
 
-type Rows = Pick<Props, 'onOpen'> & { chats: MobileChat[]; online: boolean; now: number }
+type Rows = Pick<Props, 'onOpen'> & { chats: ListedDesign[]; online: boolean; now: number }
 
 function DesignRows({ chats, online, now, onOpen }: Rows) {
   return (

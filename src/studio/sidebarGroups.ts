@@ -8,7 +8,7 @@ const GROUPS: readonly Group[] = ['working', 'ready', 'printed', 'drafts']
  * The group a project belongs to. A running turn wins. A project the person marked printed stays printed. A project
  * with a print file is ready. Everything else, including a project whose status has not come yet, is a draft.
  */
-export function groupOf(status: ProjectStatus | undefined): Group {
+export function groupOf(status: Pick<ProjectStatus, 'running' | 'printed' | 'printFiles'> | undefined): Group {
   if (status === undefined) return 'drafts'
   if (status.running) return 'working'
   if (status.printed) return 'printed'

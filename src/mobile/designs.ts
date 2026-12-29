@@ -1,5 +1,8 @@
-import type { ProjectStatus } from '../../sidecar/src/protocol'
+import type { MobileChat, ProjectStatus } from '../../sidecar/src/protocol'
 import { groupOf } from '../studio/sidebarGroups'
+
+export type DesignStatus = Omit<ProjectStatus, 'parts'> & { parts?: number }
+export type ListedDesign = Omit<MobileChat, 'status'> & { status: DesignStatus }
 
 export type Standing = 'working' | 'printed' | 'ready' | 'made' | 'empty'
 
@@ -11,15 +14,14 @@ export const standings = {
   empty: { label: 'No model yet', tone: 'muted', icon: 'empty' },
 } as const satisfies Record<Standing, { label: string; tone: string; icon: string }>
 
-export function standingOf(status: ProjectStatus): Standing | null {
+export function standingOf(status: DesignStatus): Standing | null {
   const group = groupOf(status)
   if (group !== 'drafts') return group
-  // A list cached from v0.4.0 can predate the first successful read of the file names.
   if (status.parts === undefined) return null
   return status.parts > 0 ? 'made' : 'empty'
 }
 
-export function standingLine(status: ProjectStatus, online: boolean) {
+export function standingLine(status: DesignStatus, online: boolean) {
   const standing = standingOf(status)
   if (!standing) return { label: '', text: '', tone: 'muted', icon: 'unknown' } as const
   if (standing === 'working' && !online) {

@@ -1,6 +1,7 @@
 import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react'
-import type { MobileChat, ModelChoice, ModelOption, Role } from '../../sidecar/src/protocol'
+import type { ModelChoice, ModelOption, Role } from '../../sidecar/src/protocol'
 import { sameModel } from '../studio/agents'
+import type { ListedDesign } from './designs'
 import { useModelName } from '../studio/ModelName'
 import type { Roles } from './ChatScreen'
 import { DemoBanner } from './DemoGuide'
@@ -22,7 +23,7 @@ function maker({ provider, modelId }: ModelChoice) {
 type Props = {
   children?: ReactNode
   start: MenuPage
-  chat: MobileChat
+  chat: ListedDesign
   models: ModelOption[]
   error: string | null
   loading: boolean

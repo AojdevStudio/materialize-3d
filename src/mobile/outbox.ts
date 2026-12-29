@@ -375,6 +375,12 @@ export class Sender {
     this.#sent(id)
   }
 
+  async #recover(rev: number): Promise<string | null> {
+    // A start can have made a project even before a refusal. Only replay its saved revision.
+    if (this.project === START) return sendDraft(this.#chat, START, rev)
+    return await settleSend(this.#chat, rev) ? this.project : null
+  }
+
   /**
    * Asks the computer for its final word on the unconfirmed send, while the link is up. A settle that gets no answer
    * leaves the send unconfirmed until the link comes up again or the person checks again.
@@ -385,17 +391,15 @@ export class Sender {
     const { message, rev, refused, mayHaveArrived } = outbox
     this.#relinked = false
     this.#set({ kind: 'checking', message, rev, refused, mayHaveArrived })
-    let accepted: boolean
+    let id: string | null
     try {
-      // A start can have made a project even before a refusal. Only replay its saved revision.
-      if (this.project === START) return this.#done(await sendDraft(this.#chat, START, rev))
-      accepted = await settleSend(this.#chat, rev)
+      id = await this.#recover(rev)
     } catch (err) {
       this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err), mayHaveArrived })
       if (this.#relinked) return this.settle()
       return
     }
-    if (accepted) return this.#done(this.project)
+    if (id !== null) return this.#done(id)
     // The computer retired the revision, so the draft comes back, and the next send saves it as a new one.
     this.#restore(message, refused, mayHaveArrived)
   }

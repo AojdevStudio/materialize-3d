@@ -1,21 +1,21 @@
+import type { ListedDesign } from './designs'
 import { chatEvent, type ChatListener } from './live'
 import { Sender, type Link } from './outbox'
 import { errorText, pairing, remoteJson, storage, Unreachable, watchLink, type Computer } from './remote'
 import type { Roles } from './ChatScreen'
-import { START, type MobileChat, type ModelFile } from '../../sidecar/src/protocol'
+import { START, type ModelFile } from '../../sidecar/src/protocol'
 import { isPart } from '../../sidecar/src/fileKinds'
 
 /** What the paired screen shows. A new object each time anything in it changes, so React can read it as a snapshot. */
 export interface PairedView {
   /** The chat list as last read, or as kept from the last launch. Null until one is read. */
-  chats: MobileChat[] | null
+  chats: ListedDesign[] | null
   /** Kept with the list. Older versions saved no time. */
   readMs: number | null
   reading: boolean
   link: Link
   /** Counts the messages the computer took from this device. */
   sends: number
-  /** The last design this phone started, so only its open sheet follows the answer. */
   created?: string
   /** Counts the times the link came up again. */
   reconnects: number
@@ -35,7 +35,7 @@ const api = (path: string) => `/api/v1${path}`
  */
 const CHATS_KEY = 'm3d.chats'
 
-type KeptList = { pairing: string; chats: MobileChat[]; readMs?: number }
+type KeptList = { pairing: string; chats: ListedDesign[]; readMs?: number }
 
 function savedChats(pairing: string): KeptList | null {
   // No storage, as in a private window, reads as nothing kept: the list waits for the computer.
@@ -226,7 +226,7 @@ export class PairedComputer {
    * `chats` with what each turn event says, where the event came after list read `request` was asked for. The computer
    * may have answered that read before the turn began or ended (`flow/DesignRow.tla`).
    */
-  #withTurns(chats: MobileChat[], request: number): MobileChat[] {
+  #withTurns(chats: ListedDesign[], request: number): ListedDesign[] {
     return chats.map((chat) => {
       const turn = this.#turns.get(chat.id)
       if (turn === undefined || turn.reads < request || turn.running === chat.status.running) return chat
@@ -234,27 +234,23 @@ export class PairedComputer {
     })
   }
 
-  /** v0.4.0 lists models but omits the part count. Only read file names and sizes, never the models. */
-  async #readChats(): Promise<MobileChat[]> {
-    const chats = await remoteJson<MobileChat[]>(api('/chats'))
-    const older = chats.filter(({ status }) => status.parts === undefined)
+  async #readChats(): Promise<ListedDesign[]> {
+    const chats = await remoteJson<ListedDesign[]>(api('/chats'))
+    const older = chats.filter(({ status }) => status.parts === undefined && !status.printFiles)
     for (let i = 0; i < older.length && !this.#closing; i += 4) {
-      await Promise.all(older.slice(i, i + 4).map(async ({ id, status }) => {
-        if (status.printFiles > 0) {
-          status.parts = status.printFiles
-          return
-        }
-        try {
-          const files = await remoteJson<ModelFile[]>(api(`/chats/${encodeURIComponent(id)}/files`))
-          status.parts = files.filter(({ rel }) => isPart(rel)).length
-        } catch {
-          // A missing file list tells us nothing about whether the design has a model.
-          const known = this.#view.chats?.find((chat) => chat.id === id)?.status.parts
-          if (known !== undefined) status.parts = known
-        }
-      }))
+      await Promise.all(older.slice(i, i + 4).map((chat) => this.#readParts(chat)))
     }
     return chats
+  }
+
+  async #readParts({ id, status }: ListedDesign) {
+    try {
+      const files = await remoteJson<ModelFile[]>(api(`/chats/${encodeURIComponent(id)}/files`))
+      status.parts = files.filter(({ rel }) => isPart(rel)).length
+    } catch {
+      const known = this.#view.chats?.find((chat) => chat.id === id)?.status.parts
+      if (known !== undefined) status.parts = known
+    }
   }
 
   /**

@@ -1,11 +1,10 @@
-import type { MobileChat } from '../../sidecar/src/protocol'
 import { DesignPicture } from './DemoGuide'
-import { standingLine } from './designs'
+import { standingLine, type ListedDesign } from './designs'
 import { libraryViews, type LibraryView } from './find'
 import { ModelIcon, standingIcons } from './icons'
 
 type Props = {
-  chats: MobileChat[]
+  chats: ListedDesign[]
   online: boolean
   choice: LibraryView
   choose: (view: LibraryView) => void

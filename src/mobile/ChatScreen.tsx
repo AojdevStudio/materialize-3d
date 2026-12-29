@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { extensionOf, isAgentFile, isPart, isPrintFile } from '../../sidecar/src/fileKinds'
-import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
+import type { ChatView as SavedChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
 import { ComputerModelNames } from '../studio/ModelName'
 import { DemoBanner } from './DemoGuide'
 import DesignMenu, { type MenuPage } from './DesignMenu'
@@ -14,7 +14,7 @@ import Messages from './Messages'
 import ReplyBox, { ReplyStatus } from './ReplyBox'
 import { conversation, stepWords } from './conversation'
 import ViewerTools from './ViewerTools'
-import { standingLine, standingOf } from './designs'
+import { standingLine, standingOf, type ListedDesign } from './designs'
 import { BackIcon, CloseIcon, ModelIcon, ShareIcon, standingIcons } from './icons'
 import { useSession } from './live'
 import { emptyDraft, missingReplies, PRINT_REQUEST } from './outbox'
@@ -95,7 +95,7 @@ export default function ChatScreen({
   onPick,
   onBack,
 }: {
-  chat: MobileChat
+  chat: ListedDesign
   /** The tab the design was opened from, where Back returns. */
   from?: 'Designs' | 'Library'
   /** What the person asked for: a tile of the Library opens the model full screen. */

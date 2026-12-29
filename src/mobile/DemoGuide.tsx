@@ -1,7 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import type { MobileChat } from '../../sidecar/src/protocol'
 import { samplePicture } from './demoModels'
-import { standingLine, when } from './designs'
+import { standingLine, when, type ListedDesign } from './designs'
 import { ModelIcon, standingIcons } from './icons'
 import './DemoGuide.css'
 
@@ -12,7 +11,7 @@ export function DesignPicture({ id }: { id: string }) {
   return picture ? <img className="sample-image" alt="" src={picture} /> : <ModelIcon />
 }
 
-export function FeaturedDesign({ chat, now, open }: { chat: MobileChat; now: number; open: (id: string) => void }) {
+export function FeaturedDesign({ chat, now, open }: { chat: ListedDesign; now: number; open: (id: string) => void }) {
   const line = standingLine(chat.status, true)
   return (
     <button className="design-card demo-feature" aria-label={chat.title} aria-describedby="sample-stage" onClick={() => open(chat.id)}>
