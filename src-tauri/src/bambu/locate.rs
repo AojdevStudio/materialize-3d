@@ -569,6 +569,22 @@ mod tests {
         assert_eq!(first.exe, Path::new("/newer"), "the first of equals");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_newer_build_without_its_profiles_does_not_hide_a_working_one() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let whole = fake_app(root.path(), "Whole.app", "02.08.02.61");
+        let bare = fake_app(root.path(), "Bare.app", "02.09.02.65");
+        std::fs::remove_dir_all(bare.join("Contents/Resources")).expect("no profiles");
+        let found = || Sources { env_cli: None, env_profiles: None };
+        let studio = found()
+            .locate(|| [&bare, &whole].map(|app| Candidate { exe: exe_of(app), profiles_dir: None }).into())
+            .expect("the build that can slice");
+        assert_eq!(studio.exe, exe_of(&whole));
+        let error = found().locate(discovers(&bare)).expect_err("nothing else to use");
+        assert!(matches!(error, BambuError::ProfilesNotFound { .. }), "{error}");
+    }
+
     #[test]
     fn refuses_unvalidated_builds_and_names_their_versions() {
         let profiles = Path::new("/profiles");
