@@ -56,22 +56,28 @@ async function sh(command: string[], cwd = REPO_DIR): Promise<{ code: number; ou
   return { code, out: out.trim(), err: err.trim() }
 }
 
+/** The Bambu Studio the slicer finds, refused unless it is the build the frozen rules name. */
+export async function frozenStudio(cli: string, presetCache: string): Promise<string> {
+  const check = await runSlicer(cli, ['--check'], { cache: presetCache, printer: PRINTER })
+  if (!check.ok) throw new Error(`the slicer check failed: ${check.error}`)
+  if (check.studio !== BAMBU_VERSION) throw new Error(`Bambu Studio ${check.studio} is not ${BAMBU_VERSION}`)
+  return check.studio
+}
+
 /**
  * Rules section 1, host conditions: every required program is there, and the uv cache is warm. A batch with Blender
  * slots also checks Blender and rust-blender-mcp and starts Blender once. Blender runs are offered `run` too.
  */
 async function preflight(engines: readonly Engine[], cli: string, presetCache: string, dir: string): Promise<{ studio: string; blender: BlenderHost | null }> {
   if (!existsSync(SLICER)) throw new Error(`no ${SLICER}: build it with cargo build --release --features bakeoff --bin bakeoff-slice in src-tauri`)
-  const check = await runSlicer(cli, ['--check'], { cache: presetCache, printer: PRINTER })
-  if (!check.ok) throw new Error(`the slicer check failed: ${check.error}`)
-  if (check.studio !== BAMBU_VERSION) throw new Error(`Bambu Studio ${check.studio} is not ${BAMBU_VERSION}`)
+  const studio = await frozenStudio(cli, presetCache)
   const uv = await sh(['uv', '--version'])
   if (uv.code !== 0) throw new Error('uv is missing')
   const warm = await sh(['uv', 'run', '--no-project', ...RUN_PACKAGES.flatMap((p) => ['--with', p]), 'python', '-c', 'import manifold3d, numpy, PIL'])
   if (warm.code !== 0) throw new Error(`warming the uv cache failed: ${warm.err}`)
   const scorer = await sh(['uv', 'sync', '--frozen', '--quiet', '--project', join(BAKEOFF_DIR, 'py')])
   if (scorer.code !== 0) throw new Error(`the scorer's environment failed: ${scorer.err}`)
-  return { studio: check.studio, blender: engines.includes('blender') ? await blenderPreflight(dir) : null }
+  return { studio, blender: engines.includes('blender') ? await blenderPreflight(dir) : null }
 }
 
 /** Start the pinned Blender and run a scene call through the same bridge that the app uses. */

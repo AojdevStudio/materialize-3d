@@ -141,8 +141,8 @@ impl BambuStudio {
     ///
     /// `BAMBU_STUDIO_CLI` (with optional `BAMBU_STUDIO_PROFILES`) comes first and is the only
     /// candidate when set. Otherwise the platform install locations are searched in order, the
-    /// newest validated build wins, and among equals the first found. There is no fallback to
-    /// an unvalidated build.
+    /// newest validated build that has its profiles wins, and among equals the first found. There
+    /// is no fallback to an unvalidated build.
     pub fn locate() -> Result<Self> {
         Sources::new().locate(discover_candidates)
     }
@@ -229,17 +229,21 @@ fn detect_version_with_clock(
     Ok(None)
 }
 
-/// Picks the newest validated candidate, the first of equals, or explains what was found instead.
+/// Picks the newest validated candidate that can slice, the first of equals, or explains what was found instead.
 fn select(mut probed: Vec<Probed>) -> Result<BambuStudio> {
     let chosen = probed
         .iter()
         .enumerate()
         .filter_map(|(index, p)| match &p.version {
-            Ok(Some(version)) => Some((version.rank()?, index)),
+            Ok(Some(version)) => {
+                // A build with no profiles cannot slice, so it never stands ahead of one that has them.
+                let bare = p.profiles_dir.is_none() && derive_profiles_dir(&p.exe).is_none();
+                Some((bare, version.rank()?, index))
+            }
             _ => None,
         })
         .min()
-        .map(|(_, index)| index);
+        .map(|(.., index)| index);
     let Some(index) = chosen else {
         let found = probed
             .into_iter()
