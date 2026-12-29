@@ -8,7 +8,7 @@ Keep `CLAUDE.md`, `.claude/CLAUDE.md`, and `CLAUDE.local.md` absent from this re
 Materialize 3D is a chat studio for agent-made 3D prints.
 
 - The window is `src/studio`. A Bun sidecar (`sidecar/`) runs the agent on Pi Durable and owns every chat. Rust (`src-tauri/src`) starts the sidecar, forwards the window's calls, keeps sign-ins in the Keychain, serves project files, and gates updates.
-- The agent's `slice` step runs in `src-tauri/src/studio/slice.rs`. It slices STL parts with only the validated Bambu Studio 02.08.02.61 build and the P2S presets that `src-tauri/src/bambu` resolves.
+- The agent's `slice` step runs in `src-tauri/src/studio/slice.rs`. It slices STL parts with only a validated Bambu Studio build (the newest is 02.09.02.65) and the P2S presets that `src-tauri/src/bambu` resolves.
 - Keep private device identifiers, addresses, and credentials outside tracked files.
 
 ## App verification

@@ -54,7 +54,6 @@ describe("release facts", () => {
   });
 
   test.each([
-    ["a Bambu build index.html does not name", { bambuStudio: { ...release.bambuStudio, version: "99.99.99.99" } }, "site Bambu Studio build: site/index.html says"],
     ["a DMG link with a .zip suffix", { dmgUrl: `${release.dmgUrl}.zip` }, "site DMG: site/src/release.ts links"],
     ["a DMG link without the tag's v", { dmgUrl: release.dmgUrl.replace(`/v${release.version}/`, `/${release.version}/`) }, "site DMG: site/src/release.ts links"],
     ["a DMG link in a folder under the release", { dmgUrl: `${download}folder/${dmg}` }, "site DMG: site/src/release.ts links"],
@@ -63,6 +62,13 @@ describe("release facts", () => {
     const problems = check(readRepo, offering(change));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(problem);
+  });
+
+  test("the site offering a Bambu build its copies do not name fails for each copy", () => {
+    const problems = check(readRepo, offering({ bambuStudio: { ...release.bambuStudio, version: "99.99.99.99" } }));
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain("site Bambu Studio build: site/index.html says");
+    expect(problems[1]).toContain("site Bambu Studio build: docs/install-macos.md says");
   });
 
   const mac = ".agents/skills/verify-materialize-3d/scripts/mac.ts";

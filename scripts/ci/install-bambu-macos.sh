@@ -4,9 +4,9 @@
 # a verified install is reused. Nothing is copied into /Applications.
 set -euo pipefail
 
-version=02.08.02.61
-asset=Bambu_Studio_mac-v${version}-20260820225108.dmg
-sha256=cf648a95858fb630e1353c4987038df60d6caab693f18411fb95fb809f2d6926
+version=02.09.02.65
+asset=Bambu_Studio_v${version}-20261207204539.dmg
+sha256=9e7b79a3f78fa1513fc9521db5f8d38b8d96140660b318cdfe978df53e02f1c8
 root="${RUNNER_TOOL_CACHE:?}/bambu-studio/${version}"
 cli="${root}/BambuStudio.app/Contents/MacOS/BambuStudio"
 

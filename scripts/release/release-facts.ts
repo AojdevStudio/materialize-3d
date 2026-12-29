@@ -10,7 +10,8 @@
  *
  * The site describes the published download, so its facts have their own source, site/src/release.ts: the version,
  * the DMG, the Bambu Studio build, and the minimum macOS. They trail the source on main from a change there until
- * the release is published (docs/releasing.md, step 7). The default check compares the site only with itself.
+ * the release is published (docs/releasing.md, step 7). The default check compares the site, and the install guide's
+ * Bambu Studio build, only with release.ts.
  * --published compares it with the Latest release and with the source at that release's tag.
  */
 import { readFileSync } from "node:fs";
@@ -21,7 +22,8 @@ export type Read = (file: string) => string;
 
 /** Every match of `pattern` in `file` is one copy, with the value in group 1. */
 type Copy = { file: string; pattern: RegExp; normalize?: (text: string) => string };
-type Fact = { name: string; source: string; value: string; copies: readonly Copy[] };
+/** A copy says `value`, or one of `also`. */
+type Fact = { name: string; source: string; value: string; also?: readonly string[]; copies: readonly Copy[] };
 
 const root = join(import.meta.dir, "../..");
 export const readRepo: Read = (file) => readFileSync(join(root, file), "utf8");
@@ -39,8 +41,10 @@ const placeholder = (text: string) => text.replace(/<version>|\$V\b/g, "$version
 const site = "site/src/release.ts";
 const bambuSource = "src-tauri/src/bambu/locate.rs";
 const conf = "src-tauri/tauri.conf.json";
-const validatedPattern = /VALIDATED_VERSIONS: &\[&str\] = &\["([^"]+)"\];/;
-const validatedBambu = (read: Read) => sourceValue(read, bambuSource, validatedPattern);
+const validatedPattern = /VALIDATED_VERSIONS: &\[&str\] = &\[("[^\]]+")\];/;
+/** Every build the source accepts, newest first. */
+const validatedBambu = (read: Read, file = bambuSource) =>
+  [...sourceValue(read, file, validatedPattern).matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
 /** Release tags up to v0.3.2 keep the validated build in the file's old place. Drop it once the Latest tag has locate.rs. */
 const bambuSourceBefore = "src-tauri/src/bambu/studio.rs";
 const minimumMacOS = (read: Read) => sourceValue(read, conf, /"minimumSystemVersion": "([^"]+)"/);
@@ -54,6 +58,7 @@ function siteDmg(offered: Release): string | undefined {
 
 function facts(read: Read, offered: Release): Fact[] {
   const bunSource = ".github/actions/setup-bun/action.yml";
+  const [newestBambu, ...olderBambu] = validatedBambu(read);
   return [
     {
       name: "app version",
@@ -67,23 +72,31 @@ function facts(read: Read, offered: Release): Fact[] {
     {
       name: "Bambu Studio build",
       source: bambuSource,
-      value: validatedBambu(read),
+      value: newestBambu!,
       copies: [
         "scripts/ci/install-bambu-linux.sh",
         "scripts/ci/install-bambu-macos.sh",
         "AGENTS.md",
-        "docs/install-macos.md",
         "docs/verify-on-mac.md",
         "docs/releasing.md",
-        ".agents/skills/verify-materialize-3d/scripts/mac.ts",
-        ".agents/skills/verify-materialize-3d/features/README.md",
       ].map((file) => ({ file, pattern: bambuBuild })),
+    },
+    {
+      // These name a copy installed on one of our machines, which may be an older accepted build.
+      name: "installed Bambu Studio build",
+      source: bambuSource,
+      value: newestBambu!,
+      also: olderBambu,
+      copies: [".agents/skills/verify-materialize-3d/scripts/mac.ts", ".agents/skills/verify-materialize-3d/features/README.md"].map(
+        (file) => ({ file, pattern: bambuBuild }),
+      ),
     },
     {
       name: "site Bambu Studio build",
       source: site,
       value: offered.bambuStudio.version,
-      copies: [{ file: "site/index.html", pattern: bambuBuild }],
+      // The install guide is for the published download, so it follows the site, not main.
+      copies: ["site/index.html", "docs/install-macos.md"].map((file) => ({ file, pattern: bambuBuild })),
     },
     {
       name: "Bun version",
@@ -131,11 +144,12 @@ function facts(read: Read, offered: Release): Fact[] {
 export function check(read: Read, offered: Release = release): string[] {
   const problems: string[] = [];
   for (const fact of facts(read, offered)) {
+    const allowed = [fact.value, ...(fact.also ?? [])];
     for (const { file, pattern, normalize = (text: string) => text } of fact.copies) {
       const found = new Set([...read(file).matchAll(pattern)].map((match) => normalize(match[1] ?? match[0])));
       if (found.size === 0) problems.push(`${fact.name}: ${file} no longer names it. Update its pattern in scripts/release/release-facts.ts.`);
       for (const copy of found) {
-        if (copy !== fact.value) problems.push(`${fact.name}: ${file} says ${copy}, but ${fact.source} says ${fact.value}`);
+        if (!allowed.includes(copy)) problems.push(`${fact.name}: ${file} says ${copy}, but ${fact.source} says ${allowed.join(" or ")}`);
       }
     }
   }
@@ -175,7 +189,7 @@ export function checkPublished(latest: Published, offered: Release = release): s
     }
   };
   const bambuAtTag = holds(bambuSource) ? bambuSource : bambuSourceBefore;
-  const bambu = sourceValue(latest.atTag, bambuAtTag, validatedPattern);
+  const bambu = validatedBambu(latest.atTag, bambuAtTag)[0];
   if (offered.bambuStudio.version !== bambu) {
     problems.push(`site Bambu Studio build: ${site} says ${offered.bambuStudio.version}, but ${bambuAtTag} at ${latest.tag} says ${bambu}`);
   }
