@@ -10,6 +10,11 @@ export function formatProgress(progress: UpdateProgress | null): string {
     : `Downloading… ${mb(progress.downloaded)} MB`
 }
 
+export function installStatus(progress: UpdateProgress | null, waitingFor: number | null) {
+  if (waitingFor === null) return `${formatProgress(progress)} The app restarts when the update is installed.`
+  return waitingFor > 0 ? waitingMessage(waitingFor) : 'Installing the update and restarting…'
+}
+
 /**
  * The strip under the toolbar that offers a newer release. Nothing installs
  * until Update now is clicked. Later hides it until the next launch.
@@ -48,7 +53,7 @@ export function UpdateBanner() {
         <span>You have {available.currentVersion}.</span>
         {installing && (
           <span data-testid="update-progress">
-            {waitingFor > 0 ? waitingMessage(waitingFor) : `${formatProgress(progress)} The app restarts when the update is installed.`}
+            {installStatus(progress, waitingFor)}
           </span>
         )}
         {available.notes && !installing && (

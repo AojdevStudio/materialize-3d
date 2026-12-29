@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useUpdateStore } from '../update/store'
 import { pickFile } from '../lib/fileDialog'
 import attachIcon from '../assets/icons/attach.svg?raw'
 import { fileName } from './files'
@@ -30,7 +31,7 @@ interface ComposerProps {
   text: string
   onText: (text: string) => void
   attachments: Attachment[]
-  onAttach: (files: Attachment[]) => void
+  onAttach: (selection: Promise<string | null>) => void
   /** Pictures pasted into the composer, with their previews, for the screen they were pasted on to keep. */
   onPaste: (pictures: PastedPicture[]) => void
   onRemove: (index: number) => void
@@ -50,6 +51,7 @@ interface ComposerProps {
 export function Composer({ place, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
   const { placeholder, autoFocus, hint, sendLabel } = PLACES[place]
   const empty = !text.trim() && attachments.length === 0
+  const restarting = useUpdateStore((s) => s.waitingFor === 0)
   const off = empty || busy || locked !== undefined
 
   const paste = (event: React.ClipboardEvent) => {
@@ -66,14 +68,16 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
   }
 
   // Any file: a photo, a PDF, a 3MF, an STL, or anything else the agent can read.
-  const pick = () =>
-    pickFile().then(
-      (path) => path && onAttach([savedAttachment(path)]),
-      (err: unknown) => onError(String(err)),
-    )
+  const pick = () => {
+    if (useUpdateStore.getState().waitingFor === 0) return
+    onAttach(pickFile().catch((err: unknown) => {
+      onError(String(err))
+      return null
+    }))
+  }
 
   return (
-    <div className={locked === undefined ? 'composer' : 'composer locked'}>
+    <div inert={restarting} className={locked === undefined ? 'composer' : 'composer locked'}>
       {attachments.length > 0 && (
         <ul className="attachments" data-testid="attachments">
           {attachments.map((a, i) => (
@@ -100,7 +104,7 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
         }}
       />
       <div className="composer-bar">
-        <button type="button" className="attach" onClick={pick} data-testid="attach">
+        <button type="button" className="attach" disabled={restarting} onClick={pick} data-testid="attach">
           <span className="attach-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: attachIcon }} />
           Attach
         </button>

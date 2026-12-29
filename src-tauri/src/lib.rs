@@ -19,6 +19,21 @@ fn app_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
+const CHECK_UPDATES: &str = "update:check";
+
+fn handle_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: tauri::menu::MenuEvent) {
+    use tauri::Emitter;
+    if event.id() == CHECK_UPDATES {
+        if let Some(window) = app.get_webview_window(studio::window::MAIN) {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        if let Err(error) = app.emit(CHECK_UPDATES, ()) {
+            log::warn!("updater: could not request a check: {error}");
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     studio::register_protocol(tauri::Builder::default())
@@ -54,6 +69,14 @@ pub fn run() {
             tauri::WebviewWindowBuilder::from_config(app.handle(), main_window)?
                 .on_navigation(studio::may_navigate)
                 .build()?;
+            if cfg!(target_os = "macos") {
+                // Insert after About in Tauri's application menu. Keep the native Edit and Quit items intact.
+                let items = app.menu().ok_or("no application menu")?.items()?;
+                let menu = items.first().and_then(|i| i.as_submenu()).ok_or("no application submenu")?;
+                let check = tauri::menu::MenuItem::with_id(app, CHECK_UPDATES, "Check for Updates…", true, None::<&str>)?;
+                menu.insert(&check, 1)?;
+                app.on_menu_event(handle_menu);
+            }
             sidecar::start(app.handle().clone());
             #[cfg(feature = "e2e")]
             e2e::start(app.handle())?;
@@ -143,6 +166,18 @@ mod acl_tests {
 
     use crate::studio::window::tests::{block, quoted, API_TS};
     use crate::studio::window::{MAIN, POP_OUT_PREFIX};
+
+    #[test]
+    fn only_the_update_menu_item_asks_the_window_to_check() {
+        use tauri::Listener;
+        let app = tauri::test::mock_app();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.listen("update:check", move |_| tx.send(()).unwrap());
+        for id in ["copy", "paste", "quit", "update:check"] {
+            super::handle_menu(app.handle(), tauri::menu::MenuEvent { id: id.into() });
+            assert_eq!(rx.try_recv().is_ok(), id == "update:check");
+        }
+    }
 
     fn registered_commands() -> BTreeSet<String> {
         block(include_str!("lib.rs"), "generate_handler![", "]")

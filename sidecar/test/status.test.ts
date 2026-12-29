@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, renameSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatEntry, ChatView, ProjectStatus } from '../src/protocol'
@@ -39,6 +39,24 @@ async function idle(app: App, project: string) {
 }
 
 describe('project status', () => {
+  test('a moved folder leaves the chat readable and a send cannot recreate it', async () => {
+    const where = scratch()
+    const app = await start(where)
+    try {
+      const { project } = await app.sendDraft('new', 'A cable clip')
+      await idle(app, project)
+      const folder = join(where.projects, project)
+      renameSync(folder, folder + '-moved')
+      expect(await status(app, project)).toMatchObject({ missingFolder: true })
+      const chat = await app.call('chat.open', { project }) as ChatView
+      expect(chat.entries).toContainEqual(expect.objectContaining({ text: 'A cable clip' }))
+      await expect(app.sendDraft(project, 'Make it wider')).rejects.toThrow(/moved or deleted/)
+      expect(existsSync(folder)).toBe(false)
+    } finally {
+      await app.quit()
+    }
+  }, 30_000)
+
   test('counts the .3mf files outside refs/ and hidden folders, and keeps the printed mark across a relaunch', async () => {
     const where = scratch()
     const app = await start(where)

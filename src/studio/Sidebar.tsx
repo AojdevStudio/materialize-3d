@@ -4,6 +4,7 @@ import { BrandRow, Icon, WorkingRing } from './marks'
 import { printerModel } from './presetNames'
 import { ago, detail, type Group, groupProjects, lastActivity } from './sidebarGroups'
 import { markPrinted, useStudio } from './store'
+import { installUpdate, useUpdateStore } from '../update/store'
 import { useTheme } from './theme'
 import { useDismiss } from './useDismiss'
 import bambuMark from '../assets/icons/bambulab.svg?raw'
@@ -72,6 +73,8 @@ type Props = {
 
 /** The projects sidebar: projects grouped by status, newest first in each group, with the time of their last activity. */
 export default function Sidebar({ projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
+  const available = useUpdateStore((s) => s.available)
+  const installing = useUpdateStore((s) => s.phase === 'installing')
   const status = useStudio((s) => s.status)
   const [now, setNow] = useState(() => Date.now())
   const [menuFor, setMenuFor] = useState<string | null>(null)
@@ -214,6 +217,14 @@ export default function Sidebar({ projects, current, engine, printer, onOpen, on
           </section>
         ))}
       </div>
+      {available && (
+        <div className="sidebar-update">
+          <span>Materialize 3D {available.currentVersion}</span>
+          <button type="button" className="primary" disabled={installing} onClick={() => void installUpdate()}>
+            {installing ? 'Updating…' : 'Update'}
+          </button>
+        </div>
+      )}
       <footer className="sessions-footer">
         <button type="button" className="icon-button" aria-label="Settings" onClick={onSettings} data-testid="settings-open">
           <Icon className="side-icon" svg={gear} />

@@ -32,21 +32,23 @@ import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
+import { useTauriEvent } from '../update/useTauriEvent'
+import { checkForUpdates, checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
 import './studio.css'
 
 export default function StudioApp() {
   const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
-  /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
-  const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
-  const openings = useRef(0)
-  const openFix = (step: Setup['step']) => {
-    openings.current += 1
-    setFixing({ step, opening: openings.current })
-  }
   /** The Settings section on screen. Closing it shows the screen it was opened from. */
   const [settings, setSettings] = useState<Section | null>(null)
 
+  /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
+  const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number; back: Section | null } | null>(null)
+  const openings = useRef(0)
+  const openFix = (step: Setup['step']) => {
+    openings.current += 1
+    setFixing({ step, opening: openings.current, back: settings })
+    setSettings(null)
+  }
   const items = useMemo(
     () => buildChat(view?.entries ?? [], view?.running ?? true, view?.handoffs ?? []),
     [view?.entries, view?.running, view?.handoffs],
@@ -58,14 +60,22 @@ export default function StudioApp() {
   useWindowTheme()
   useEffect(() => {
     void checkForUpdatesAtLaunch()
+    const timer = window.setInterval(() => void checkForUpdates('background'), 4 * 60 * 60 * 1000)
+    return () => window.clearInterval(timer)
   }, [])
+  useTauriEvent('update:check', () => {
+    // Closing Settings will mount the step again. Its old save may finish underneath Updates.
+    if (fixing !== null) setFixing({ ...fixing, opening: ++openings.current })
+    setSettings('updates')
+    void checkForUpdates()
+  })
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
   const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit)
 
   const consent = useConsent(analytics)
   useEffect(() => analytics.track({ name: 'app_opened' }), [])
-  const usageScreen: UsageScreen = (setup !== null && !setup.done) || fixing !== null ? 'setup' : settings !== null ? 'settings' : current ? 'chat' : 'start'
+  const usageScreen: UsageScreen = settings !== null ? 'settings' : (setup !== null && !setup.done) || fixing !== null ? 'setup' : current ? 'chat' : 'start'
   useEffect(() => analytics.track({ name: 'screen_viewed', screen: usageScreen }), [usageScreen])
   // A part is built once any project's folder holds a model the agent wrote, as the sidecar's status read finds it at
   // launch and after each turn, whatever chat is on screen. From then on the bar asks, in any chat, until it is answered.
@@ -102,7 +112,7 @@ export default function StudioApp() {
       text={shown.text}
       onText={drafts.type}
       attachments={attachments}
-      onAttach={(more) => drafts.attach(more.map((a) => a.path))}
+      onAttach={drafts.pick}
       onPaste={drafts.paste}
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={() => {
@@ -167,13 +177,13 @@ export default function StudioApp() {
     </section>
   )
 
-  if (setup !== null && !setup.done) {
+  if (settings === null && fixing === null && setup !== null && !setup.done) {
     return (
       <SetupFlow setup={setup} onError={setError} error={errorBar} signIn={signInAsk} />
     )
   }
 
-  if (fixing !== null) {
+  if (settings === null && fixing !== null) {
     const { step, opening } = fixing
     return (
       <SetupStep
@@ -182,7 +192,11 @@ export default function StudioApp() {
         refused={gate.refused}
         onDone={(wentOn) => {
           // A save that ends after its step was left still counts, but closes only the opening it came from.
-          if (openings.current === opening) setFixing(null)
+          if (openings.current === opening) {
+            openings.current += 1
+            setFixing(null)
+            setSettings(fixing.back)
+          }
           afterSetup(wentOn && step === 'check')
         }}
         onError={setError}

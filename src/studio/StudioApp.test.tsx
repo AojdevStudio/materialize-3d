@@ -61,6 +61,25 @@ fireEvent.click(screen.getByTestId('files-tab'))
 reset()
 
 describe('StudioApp', () => {
+  it('skips a missing recent folder on start and opens its saved chat with a readable notice', async () => {
+    mockSidecar({
+      'projects.status': () => Promise.resolve({ [projectB.id]: { running: false, printed: false, parts: 0, printFiles: 0, lastMs: 1, missingFolder: true } }),
+      'chat.open': () => Promise.resolve(view(projectB.id, {
+        entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }],
+      })),
+    })
+    const real = invokeMock.getMockImplementation()!
+    invokeMock.mockImplementation((command, args) => command === 'studio_files' ? Promise.resolve(null) : real(command, args))
+    render(<StudioApp />)
+    const recent = await screen.findByTestId(`recent-${projectB.id}`)
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'studio_files')).toHaveLength(0)
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(recent)
+    expect(await screen.findByText('The clip is ready.')).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/files.*moved or deleted/i)
+    expect(projectList().getByText(projectB.title)).toBeTruthy()
+  })
+
   it.each(['send', 'sidebar'])('keeps files, the opened guide, view, draft, and chat when reopening the project from %s', async (source) => {
     const title = source === 'send' ? 'A clip' : projectA.title
     const id = source === 'send' ? '2026-11-06-a-clip' : projectA.id

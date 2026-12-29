@@ -8,6 +8,9 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/FlowUngatedTurn.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowEarlyRelease.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardDropped.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardLeaked.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSkipSave.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSkipPicker.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowStaleSave.cfg
 
 # Liveness: a pending update always goes ahead once builds stop (check.sh update-wakes).
 Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
@@ -197,3 +200,15 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetrySplit.cfg
 Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneStopEnds.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopForgotten.cfg
+
+# The printer save can finish after Back or the Mac menu takes the window elsewhere.
+Model: src/studio/flow/PrinterSave.tla
+Passes: src/studio/flow/PrinterSaveHolds.cfg
+Fails: src/studio/flow/PrinterSaveBack.cfg
+Fails: src/studio/flow/PrinterSaveMenu.cfg
+
+# A recheck can swap the download while the previous package still reports bytes.
+Model: src/update/PackageChange.tla
+Passes: src/update/PackageChangeHolds.cfg
+Fails: src/update/PackageChangeVersion.cfg
+Fails: src/update/PackageChangeStale.cfg

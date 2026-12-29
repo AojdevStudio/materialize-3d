@@ -93,7 +93,9 @@ export type Project = {
  * one, such as one the agent built. `lastMs` is its last activity: when it was made, when its last turn started, or
  * when a file in its folder last changed.
  */
-export type ProjectStatus = { running: boolean; printed: boolean; printFiles: number; parts: number; lastMs: number }
+export type ProjectStatus = { running: boolean; printed: boolean; printFiles: number; parts: number; lastMs: number; missingFolder?: true }
+
+export const MISSING_FOLDER = "This project's files were moved or deleted. You can still read the chat."
 
 /** The draft key of the start screen, whose message has no project yet. Every other draft is keyed by its project id. */
 export const START = 'new'

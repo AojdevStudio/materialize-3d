@@ -61,16 +61,22 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) -> std::io::Result<
     Ok(())
 }
 
-fn list(dir: &Path) -> Result<Vec<ProjectFile>, String> {
+fn list(dir: &Path) -> Result<Option<Vec<ProjectFile>>, String> {
     let mut out = Vec::new();
-    walk(dir, dir, &mut out).map_err(|e| format!("listing {}: {e}", dir.display()))?;
+    if let Err(error) = walk(dir, dir, &mut out) {
+        if error.kind() == std::io::ErrorKind::NotFound && matches!(dir.try_exists(), Ok(false)) {
+            return Ok(None);
+        }
+        log::warn!("listing {}: {error}", dir.display());
+        return Err("Could not read this project's files. Check the folder permissions and try again.".into());
+    }
     out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
-    Ok(out)
+    Ok(Some(out))
 }
 
-/// Every file in the project, newest first.
+/// Every file in the project, newest first. A missing project folder is distinct from an empty one.
 #[tauri::command]
-pub fn studio_files(project: String) -> Result<Vec<ProjectFile>, String> {
+pub fn studio_files(project: String) -> Result<Option<Vec<ProjectFile>>, String> {
     list(&project_dir(&project)?)
 }
 
@@ -307,15 +313,20 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.path().join("notes.txt"), dir.path().join("linked.txt")).expect("link");
 
-        let files = list(dir.path()).expect("list");
+        let files = list(dir.path()).expect("list").expect("folder exists");
         let shown: Vec<_> = files.iter().map(|f| (f.rel.as_str(), f.modified_ms)).collect();
         assert_eq!(shown, [("print/arm.3mf", 4_000_000), ("parts/arm.stl", 3_000_000), ("notes.txt", 2_000_000), ("refs/photo.png", 1_000_000)]);
         assert_eq!(files[0].print, Some(PrintInfo::default()), "a 3MF that is not a zip holds nothing to show");
         assert!(files[1..].iter().all(|f| f.print.is_none()));
         assert_eq!(serde_json::to_value(&files[2]).expect("json"), serde_json::json!({ "rel": "notes.txt", "size": 0, "modifiedMs": 2_000_000 }));
 
-        let missing = list(&dir.path().join("gone")).expect_err("no folder");
-        assert!(missing.starts_with(&format!("listing {}: ", dir.path().join("gone").display())), "{missing}");
+        let gone = dir.path().join("gone");
+        assert!(list(&gone).expect("missing folder").is_none());
+        assert!(!gone.exists());
+        std::fs::create_dir(&gone).unwrap();
+        assert!(list(&gone).unwrap().unwrap().is_empty());
+        let error = list(&dir.path().join("notes.txt")).expect_err("not a directory");
+        assert!(!error.contains(&dir.path().display().to_string()) && !error.contains("os error"));
     }
 
     /// A project id no machine has, so each path stops at the check under test or at the missing folder.

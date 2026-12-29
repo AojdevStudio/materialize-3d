@@ -108,7 +108,8 @@ describe('Settings sidebar', () => {
     { from: 'tools', name: 'Projects folder' },
     { from: 'folder', name: 'Phone and tablet' },
     { from: 'phone', name: 'Privacy' },
-    { from: 'privacy', name: 'Agents and models' },
+    { from: 'privacy', name: 'Updates' },
+    { from: 'updates', name: 'Agents and models' },
   ] as const)('$name opens its section, and only it has the selected fill', ({ from, name }) => {
     const { main, nav } = sidebars(from)
     // A role query reads a fresh style for each button it checks, and a click throws those away. So the reference rows,
@@ -120,8 +121,8 @@ describe('Settings sidebar', () => {
     fireEvent.mouseOut(item)
     expect(screen.getByRole('region', { name })).toBeTruthy()
     const items = within(nav).getAllByRole('button')
-    // The role query leaves out hidden buttons, so all six items, the clicked one among them, must still be listed.
-    expect(items).toHaveLength(6)
+    // The role query leaves out hidden buttons, so all seven items, the clicked one among them, must still be listed.
+    expect(items).toHaveLength(7)
     expect(items).toContain(item)
     expect(items.map((each) => looks(each, row))).toEqual(items.map((each) => (each === item ? open : closed)))
   })
@@ -139,7 +140,7 @@ describe('Settings sidebar', () => {
     const projectsRow = within(main).getByTestId('projects-row')
     const mainIcon = placed(projectsRow.firstElementChild as Element)
     const items = within(nav).getAllByRole('button')
-    expect(items.map((item) => item.textContent?.trim())).toEqual(['Agents and models', 'Slicer and printer', 'Build tools', 'Projects folder', 'Phone and tablet', 'Privacy'])
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Agents and models', 'Slicer and printer', 'Build tools', 'Projects folder', 'Phone and tablet', 'Privacy', 'Updates'])
     for (const item of items) {
       const first = item.firstElementChild as Element
       expect(item.firstChild).toBe(first)

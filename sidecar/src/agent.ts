@@ -26,7 +26,7 @@ import { createEditTool, createReadTool, createWriteTool } from '@earendil-works
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import type { Host } from './host'
 import { modelName } from './offered'
-import { type Handoff, HELPER, KEPT_ENV, META_DIR, type ModelChoice, type Plate, type Printer, RUN_PROGRAM, type Toolchain } from './protocol'
+import { type Handoff, HELPER, KEPT_ENV, META_DIR, MISSING_FOLDER, type ModelChoice, type Plate, type Printer, RUN_PROGRAM, type Toolchain } from './protocol'
 import { isLoginFailure, isRetired } from './inference'
 import { textOf } from './transcript'
 
@@ -235,10 +235,25 @@ export async function once<T extends JsonValue>(memo: Memo<T>, receipt: string, 
   const kept = await memo.get()
   if (kept !== undefined) return kept
   if (existsSync(receipt)) return memo.set(JSON.parse(readFileSync(receipt, 'utf8')) as T)
+  // A retry may need both .m3d and ops again. Never create their parent project.
+  const ops = dirname(receipt)
+  for (const dir of [dirname(ops), ops]) {
+    try {
+      mkdirSync(dir)
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error)) throw error
+      if (error.code === 'ENOENT') throw new Error(MISSING_FOLDER)
+      if (error.code !== 'EEXIST') throw error
+    }
+  }
   const result = await act()
-  mkdirSync(dirname(receipt), { recursive: true })
-  writeFileSync(`${receipt}.new`, JSON.stringify(result))
-  renameSync(`${receipt}.new`, receipt)
+  try {
+    writeFileSync(`${receipt}.new`, JSON.stringify(result))
+    renameSync(`${receipt}.new`, receipt)
+  } catch (error) {
+    // If the folder moved during the action, still commit its result to Pi for replay.
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+  }
   return memo.set(result)
 }
 
@@ -307,7 +322,6 @@ export function agentTools({ host, projectOf, signedIn, loginSaves, printer, hel
       }
       const receipt = await once(op.memo, op.receipt, async () => {
         if (existsSync(exited)) return { exitCode: Number(readFileSync(exited, 'utf8')), output: tailOf(log) }
-        mkdirSync(dirname(op.receipt), { recursive: true })
         await api.memo('started', true, context)
         const added = logFollower(log)
         const show = () => {

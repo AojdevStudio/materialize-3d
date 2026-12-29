@@ -20,6 +20,7 @@ import {
   type Draft,
   type Engine,
   META_DIR,
+  MISSING_FOLDER,
   type ModelChoice,
   type PairedDevice,
   type Printer,
@@ -384,6 +385,7 @@ export class Store {
       let id = base
       // A folder already on disk, which the store may not list, is never taken over.
       for (let n = 2; taken.has(id) || existsSync(join(this.projectsDir, id)); n++) id = `${base}-${n}`
+      mkdirSync(join(this.projectsDir, id), { recursive: true })
       this.projectFolder(id)
       const conversation = await tx.createConversation({ ownership: { kind: 'ownerless' } })
       // The project keeps the lead shown on the start screen at Send, or the saved default without one.
@@ -645,13 +647,17 @@ export class Store {
   }
 
   /**
-   * The project's folder, made if it is missing. A send calls this before it gives a turn this app's instructions, so
-   * the folder then holds this app's guide template and modeling helpers in its hidden folder, which those
-   * instructions describe.
+   * Only startProject creates the project folder. A later send can refresh its helpers but never replace a lost folder.
    */
   projectFolder(id: string): string {
     const dir = join(this.projectsDir, id)
-    mkdirSync(join(dir, META_DIR), { recursive: true })
+    try {
+      mkdirSync(join(dir, META_DIR))
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error)) throw error
+      if (error.code === 'ENOENT') throw new Error(MISSING_FOLDER)
+      if (error.code !== 'EEXIST') throw error
+    }
     writeFileSync(join(dir, META_DIR, 'guide-template.html'), GUIDE_TEMPLATE)
     writeFileSync(join(dir, META_DIR, 'm3d.py'), modelingHelpers)
     return dir

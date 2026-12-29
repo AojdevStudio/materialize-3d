@@ -16,7 +16,8 @@ export const listeners = { sidecar: [] as Listener[], drop: [] as Listener[], fl
 export const tauriCore = () => ({ invoke: invokeMock })
 export const tauriEvent = () => ({
   listen: (name: string, listener: Listener) => {
-    ;(name === 'studio://flush' ? listeners.flush : listeners.sidecar).push(listener)
+    if (name === 'studio://flush') listeners.flush.push(listener)
+    if (name === 'sidecar://event') listeners.sidecar.push(listener)
     return Promise.resolve(() => {})
   },
 })
