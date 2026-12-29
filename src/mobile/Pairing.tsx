@@ -337,7 +337,7 @@ function Welcome({ savedError, onDemo, onStart, onHelp }: Pick<Props, 'savedErro
       </div>
       <div className="welcome-copy">
         <h1 tabIndex={-1}>Design a 3D print from your {deviceName() === 'iPad' ? 'iPad' : 'phone'}.</h1>
-        <p>Start a design on your Mac. It builds the model and prepares a print file. Turn the model and ask for changes here.</p>
+        <p>Describe what you need. Your Mac builds the model and prepares a print file.</p>
         <p className="welcome-needs"><MacIcon />Needs your Mac and the Tailscale app.</p>
         {savedError && <p className="mobile-error" role="alert">{savedError}</p>}
         <div className="pair-actions">

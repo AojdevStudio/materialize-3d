@@ -98,12 +98,132 @@ const choosePicture = () =>
 const button = (name: string) => screen.getByRole('button', { name })
 const startPairing = async () => fireEvent.click(await screen.findByRole('button', { name: 'Pair your Mac' }))
 
+describe('starting a design', () => {
+  beforeEach(() => {
+    kept.clear()
+    answerWithDrafts({ paired_computer: computer, phone_requests: ['new/draft', 'new/send'] })
+  })
+
+  async function start() {
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
+    return screen.findByRole('textbox', { name: 'What do you need?' })
+  }
+
+  it('keeps the words and photo when closed without creating a design', async () => {
+    computerAnswers(() => Response.json([]))
+    const field = await start()
+    fireEvent.change(field, { target: { value: 'A cable clip' } })
+    fireEvent.change(screen.getByLabelText('Choose photo'), { target: { files: [new File(['png'], 'clip.png')] } })
+    await screen.findByRole('img', { name: 'clip.png' })
+    fireEvent.click(button('Close'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('What do you need? Describe it and your Mac builds it.')).toBeTruthy()
+    fireEvent.click(button('New design'))
+    expect(await screen.findByDisplayValue('A cable clip')).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'clip.png' })).toBeTruthy()
+    expect(button('Make it')).toBeTruthy()
+  })
+
+  it('sends the words and photo only on Make it and opens the resulting design', async () => {
+    const writes: unknown[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const path = url.replace('m3dremote://localhost/api/v1', '')
+      if (init?.body) writes.push([init.method, path, JSON.parse(String(init.body))])
+      if (path === '/new/draft') return Response.json({ rev: 17 })
+      if (path === '/new/send') return Response.json({ project: { id: deskClip.project } })
+      if (path === '/chats') return writes.length === 2 ? chats() : Response.json([])
+      if (path === '/chats/desk-clip') return Response.json(deskClip)
+      return Response.json([])
+    })
+    const field = await start()
+    fireEvent.change(field, { target: { value: deskClip.entries[0].text } })
+    fireEvent.change(screen.getByLabelText('Choose photo'), { target: { files: [new File(['png'], 'clip.png')] } })
+    await screen.findByRole('img', { name: 'clip.png' })
+    expect(writes).toEqual([])
+    fireEvent.click(button('Make it'))
+    await screen.findByRole('button', { name: 'Design menu' })
+    expect(screen.getByText(deskClip.entries[0].text)).toBeTruthy()
+    expect(writes).toEqual([
+      ['PUT', '/new/draft', { text: deskClip.entries[0].text, pictures: [{ name: 'clip.png', data: 'cG5n' }] }],
+      ['POST', '/new/send', { rev: 17 }],
+    ])
+  })
+
+  it('reads v0.4.0 files when parts are absent and explains why it cannot start', async () => {
+    answerWithDrafts({ paired_computer: computer, phone_requests: [] })
+    const old = (id: string) => ({ ...listedChat(id, id), status: { running: false, printed: false, printFiles: 0, lastMs: 0 } })
+    computerAnswers(() => Response.json([old('Clip'), old('Empty')]), {
+      '/api/v1/chats/Clip/files': () => Response.json([{ rel: 'clip.stl', size: 123, modifiedMs: 0 }]),
+      '/api/v1/chats/Empty/files': () => Response.json([{ rel: 'refs/clip.stl', size: 123, modifiedMs: 0 }]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    expect((await screen.findByRole('button', { name: 'Clip' })).textContent).toContain('Model made')
+    expect(button('Empty').textContent).toContain('No model yet')
+    expect(document.body.textContent).not.toContain('undefined parts')
+    fireEvent.click(button('Library'))
+    expect(button('Clip')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Empty' })).toBeNull()
+    fireEvent.click(button('Designs'))
+    fireEvent.click(button('New design'))
+    expect(await screen.findByText('Update Materialize 3D on your Mac to start designs here.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Make it' })).toBeNull()
+  })
+
+  it('recovers a lost answer after a second tap and relaunch, opening the one message', async () => {
+    const revisions: number[] = []
+    let drafts = 0
+    let online = true
+    let recover = false
+    const clip = listedChat('desk-clip', 'Desk cable clip')
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!online) throw new TypeError('Disconnected')
+      const path = url.replace('m3dremote://localhost/api/v1', '')
+      if (path === '/chats') return Response.json(revisions.length ? [clip] : [])
+      if (path === '/new/draft' && init?.method === 'PUT') {
+        expect(JSON.parse(String(init.body))).toEqual({ text: deskClip.entries[0].text, pictures: [] })
+        return Response.json({ rev: ++drafts })
+      }
+      if (path === '/new/send' && init?.method === 'POST') {
+        revisions.push(JSON.parse(String(init.body)).rev)
+        if (!recover) {
+          online = false
+          throw new TypeError('Lost answer')
+        }
+        return Response.json({ project: { id: clip.id } })
+      }
+      if (path === '/chats/desk-clip') return Response.json(deskClip)
+      return Response.json([])
+    })
+    const field = await start()
+    fireEvent.change(field, { target: { value: deskClip.entries[0].text } })
+    const make = await screen.findByRole('button', { name: 'Make it' })
+    await waitFor(() => expect(make.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(make)
+    fireEvent.click(make)
+    await waitFor(() => expect(revisions).toEqual([1]))
+    cleanup()
+    stream.heard = null
+    online = recover = true
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
+    await screen.findByRole('button', { name: 'Design menu' })
+    expect(screen.getAllByText(deskClip.entries[0].text)).toHaveLength(1)
+    expect(revisions).toEqual([1, 1])
+    expect(drafts).toBe(1)
+    await waitFor(() => expect(kept.size).toBe(0))
+  })
+})
+
 describe('first run', () => {
   it('shows the local model, requirements and Mac labels, and restores focus from help and pairing', async () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
     await screen.findByText('Design a 3D print from your phone.')
-    expect(screen.getByText(/ask for changes here/i)).toBeTruthy()
+    expect(screen.getByText('Describe what you need. Your Mac builds the model and prepares a print file.')).toBeTruthy()
     expect(screen.getByText('Needs your Mac and the Tailscale app.')).toBeTruthy()
     expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;.*#\/bracket.stl$/)
     await startPairing()
@@ -431,9 +551,8 @@ describe('MobileApp', () => {
     const nav = screen.getByRole('navigation')
     expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual(['Designs', 'Library', 'Settings'])
     expect(within(nav).getByText('Designs').closest('button')?.getAttribute('aria-current')).toBe('page')
-    expect(screen.getByText('Start new designs on your Mac')).toBeTruthy()
-    expect(screen.getByText('For now, designs start on your Mac. They show up here, and you can reply from this iPhone.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /New design/i })).toBeNull()
+    expect(button('New design')).toBeTruthy()
+    expect(screen.queryByText(/designs start on your Mac/i)).toBeNull()
     fireEvent.click(within(nav).getByText('Settings'))
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
     expect(button('Paired Mac')).toBeTruthy()
@@ -1217,7 +1336,7 @@ describe('MobileApp', () => {
     finish(Response.json([]))
     await screen.findByText('Your first design')
     expect(screen.queryByRole('button', { name: /^(Search|Filter) designs$/ })).toBeNull()
-    expect(screen.getByText(/start.*on your Mac/i)).toBeTruthy()
+    expect(screen.getByText('What do you need? Describe it and your Mac builds it.')).toBeTruthy()
     expect(screen.queryByText('Loading designs from your Mac')).toBeNull()
   })
 
@@ -1431,7 +1550,7 @@ describe('MobileApp', () => {
     expect(screen.getByText(/Open the print file on your Mac/)).toBeTruthy()
     expect(screen.getByText(/Not yet/)).toBeTruthy()
     expect(screen.getByText(/write a reply/)).toBeTruthy()
-    expect(screen.getByText(/Start a design on your Mac/)).toBeTruthy()
+    expect(screen.getByText('Describe what you need. Your Mac builds the model and prepares a print file.')).toBeTruthy()
     fireEvent.click(button('Privacy'))
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.getByText(/Tailscale/).textContent).toContain('Your Mac sends them to the AI you chose')

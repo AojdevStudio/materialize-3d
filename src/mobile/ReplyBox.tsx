@@ -1,4 +1,5 @@
 import { useContext, useRef, type RefObject } from 'react'
+import { START } from '../../sidecar/src/protocol'
 import { extensionOf } from '../../sidecar/src/fileKinds'
 import { DemoBanner } from './DemoGuide'
 import { CheckIcon, standingIcons } from './icons'
@@ -20,7 +21,8 @@ async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
   return { name: usable ? file.name : `photo-${taken.length + 1}${ext}`, data: url.slice(url.indexOf(',') + 1) }
 }
 
-export function ReplyStatus({ replies, outbox, saved, remove, print }: {
+export function ReplyStatus({ starting, replies, outbox, saved, remove, print }: {
+  starting?: boolean
   replies: LocalReply[]
   outbox: Outbox
   saved: boolean
@@ -63,7 +65,7 @@ export function ReplyStatus({ replies, outbox, saved, remove, print }: {
             ))}
           </ul>
           <p>{photos.length} {photos.length === 1 ? 'photo' : 'photos'} attached</p>
-          {!demo && <p>Your photo goes to your Mac when you send the reply.</p>}
+          {!demo && !starting && <p>Your photo goes to your Mac when you send the reply.</p>}
         </div>
       )}
       {saved && (
@@ -90,6 +92,8 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   send: () => void
 }) {
   const file = useRef<HTMLInputElement>(null)
+  const starting = sender.project === START
+  const prompt = starting ? 'What do you need?' : 'Ask for a change'
   if (outbox.kind === 'loading') return null
   if (outbox.kind === 'broken') return (
     <p className="mobile-error">
@@ -98,8 +102,12 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   )
   if (outbox.kind === 'unconfirmed' || outbox.kind === 'checking') return (
     <div className="reply-delivery" role="status">
-      <strong>Did your reply arrive?</strong>
-      <p>Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.</p>
+      {starting ? <strong>{outbox.message.text}</strong> : (
+        <>
+          <strong>Did your reply arrive?</strong>
+          <p>Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.</p>
+        </>
+      )}
       {outbox.refused && <details><summary>Details</summary>{outbox.refused}</details>}
       {link === 'connected' && (
         <button type="button" className="mobile-primary" onClick={sender.settle} disabled={outbox.kind === 'checking'}>
@@ -114,8 +122,8 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
       event.preventDefault()
       send()
     }}>
-      <textarea ref={composer} value={editable ? outbox.message.text : ''} rows={1} placeholder="Ask for a change"
-        aria-label="Ask for a change" disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
+      <textarea ref={composer} value={editable || starting ? outbox.message.text : ''} rows={starting ? 3 : 1} placeholder={starting ? undefined : prompt}
+        aria-label={prompt} disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
       <div className="composer-bar">
         <button type="button" className="mobile-link attach" disabled={!editable} onClick={() => file.current?.click()}>
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -129,7 +137,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
             event.target.value = ''
             if (picked) void sender.addPicture(readPicture(picked, outbox.message.pictures))
           }} />
-        <button type="submit" className="mobile-primary" disabled={!canSend(link, outbox, running) || writing}>Send reply</button>
+        <button type="submit" className="mobile-primary" disabled={!canSend(link, outbox, running) || writing}>{starting ? 'Make it' : 'Send reply'}</button>
       </div>
     </form>
   )

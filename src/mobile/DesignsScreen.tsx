@@ -5,9 +5,10 @@ import { libraryViews, matches, shown, type LibraryView } from './find'
 import { DemoBanner, DesignPicture, FeaturedDesign } from './DemoGuide'
 import LibraryScreen from './LibraryScreen'
 import {
-  BackIcon, CheckIcon, CloseIcon, DesignsIcon, FilterIcon, ListIcon, MacIcon, ModelIcon, NextIcon, RefreshIcon, SearchIcon, SettingsIcon, standingIcons,
+  BackIcon, CheckIcon, CloseIcon, DesignsIcon, FilterIcon, Icon, ListIcon, MacIcon, ModelIcon, NextIcon, RefreshIcon, SearchIcon, SettingsIcon, standingIcons,
 } from './icons'
-import { deviceName } from './live'
+import type { Sender } from './outbox'
+import NewDesign from './NewDesign'
 import type { PairedView } from './paired'
 import { openSheet } from './sheet'
 
@@ -31,6 +32,7 @@ type Props = {
   onTab: (tab: Navigation['tab']) => void
   onOpen: (id: string, side?: Side) => void
   refresh: () => void
+  start?: () => Sender
   children: ReactNode
 }
 
@@ -195,12 +197,13 @@ const noDesigns: Record<Standing, string> = {
   empty: 'No designs are waiting for a model right now.',
 }
 
-function Browse({ heading, failure, children, onSearch, ...rows }: Rows & {
+function Browse({ heading, failure, children, onSearch, onStart, ...rows }: Rows & {
   heading: ReactNode
   /** Why the list on screen was not read again. A search shows it, since it takes the page's place. */
   failure: ReactNode
   children: ReactNode
   onSearch?: () => void
+  onStart?: () => void
 }) {
   const [query, setQuery] = useState<string | null>(null)
   const opener = useRef<HTMLButtonElement>(null)
@@ -224,6 +227,11 @@ function Browse({ heading, failure, children, onSearch, ...rows }: Rows & {
         {!!rows.chats.length && (
           <button ref={opener} type="button" aria-label="Search designs" onClick={search}>
             <SearchIcon />
+          </button>
+        )}
+        {onStart && (
+          <button type="button" className="design-new" aria-label="New design" aria-haspopup="dialog" onClick={onStart}>
+            <Icon><path d="M10 2v16M2 10h16" /></Icon>
           </button>
         )}
       </div>
@@ -269,7 +277,7 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
       <div className="design-state">
         <ModelIcon />
         <h2>Your first design</h2>
-        <p>Start a design on your Mac. It will show up here.</p>
+        <p>What do you need? Describe it and your Mac builds it.</p>
       </div>
     )
   }
@@ -277,12 +285,7 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
   const results = featured ? chats.slice(1) : shown(chats, standing)
   return (
     <>
-      {featured ? <FeaturedDesign chat={featured} now={now} open={onOpen} /> : !standing && !offline && (
-        <div className="design-card">
-          <h2>Start new designs on your Mac</h2>
-          <p>For now, designs start on your Mac. They show up here, and you can reply from this {deviceName()}.</p>
-        </div>
-      )}
+      {featured && <FeaturedDesign chat={featured} now={now} open={onOpen} />}
       <div className="design-heading">
         {standing ? (
           <>
@@ -301,7 +304,7 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
 }
 
 /** Keep the list mounted under Settings so the browser holds its scroll position. */
-export default function DesignsScreen({ view, tab, notice, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
+export default function DesignsScreen({ view, tab, notice, sidebar, inert, title, onTab, onOpen, refresh, start, children }: Props) {
   const demo = useContext(DemoBanner)
   const { chats, link, reading, readMs, error, forgetError } = view
   const [standing, setStanding] = useState<Standing | null>(null)
@@ -309,6 +312,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
   // Drawn from the first visit on, and then kept, so the browser holds its scroll place as it does the list's.
   const [libraryOpened, setLibraryOpened] = useState(false)
   if (tab === 'library' && !libraryOpened) setLibraryOpened(true)
+  const [starting, setStarting] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(Date.now)
@@ -376,7 +380,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
         )}
       </nav>
       <section className="mobile-chats" hidden={tab !== 'designs'}>
-        <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll}>
+        <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll} onStart={start && (() => setStarting(true))}>
           {notice && <p role="status">{notice}</p>}
           {!demo && <div className="design-sync">
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
@@ -425,6 +429,13 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
             </DesignRead>
           </Browse>
         </section>
+      )}
+      {starting && start && (
+        <NewDesign view={view} start={start} close={() => setStarting(false)} open={(id) => {
+          setStarting(false)
+          showAll()
+          onOpen(id)
+        }} />
       )}
       {choosing && (
         <FilterSheet

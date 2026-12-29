@@ -2,7 +2,8 @@ import { chatEvent, type ChatListener } from './live'
 import { Sender, type Link } from './outbox'
 import { errorText, pairing, remoteJson, storage, Unreachable, watchLink, type Computer } from './remote'
 import type { Roles } from './ChatScreen'
-import type { MobileChat } from '../../sidecar/src/protocol'
+import { START, type MobileChat, type ModelFile } from '../../sidecar/src/protocol'
+import { isPart } from '../../sidecar/src/fileKinds'
 
 /** What the paired screen shows. A new object each time anything in it changes, so React can read it as a snapshot. */
 export interface PairedView {
@@ -14,6 +15,8 @@ export interface PairedView {
   link: Link
   /** Counts the messages the computer took from this device. */
   sends: number
+  /** The last design this phone started, so only its open sheet follows the answer. */
+  created?: string
   /** Counts the times the link came up again. */
   reconnects: number
   /** Send waits: a write to the computer is out, or the pairs it kept are not read yet. */
@@ -231,6 +234,27 @@ export class PairedComputer {
     })
   }
 
+  /** v0.4.0 lists models but omits the part count. Only read file names and sizes, never the models. */
+  async #readChats(): Promise<MobileChat[]> {
+    const chats = await remoteJson<MobileChat[]>(api('/chats'))
+    const older = chats.filter(({ status }) => status.parts === undefined)
+    for (let i = 0; i < older.length && !this.#closing; i += 4) {
+      await Promise.all(older.slice(i, i + 4).map(async ({ id, status }) => {
+        if (status.printFiles > 0) {
+          status.parts = status.printFiles
+          return
+        }
+        try {
+          const files = await remoteJson<ModelFile[]>(api(`/chats/${encodeURIComponent(id)}/files`))
+          status.parts = files.filter(({ rel }) => isPart(rel)).length
+        } catch {
+          status.parts = this.#view.chats?.find((chat) => chat.id === id)?.status.parts ?? 0
+        }
+      }))
+    }
+    return chats
+  }
+
   /**
    * Reads the chat list. While the computer is away, the list from the last read stands, and the link says why it is
    * not newer. A read that fails while the link is up, or while Send waits on it, shows why. A read that ends after the
@@ -242,7 +266,7 @@ export class PairedComputer {
     const quiet = this.#finished === before
     this.#out.add(request)
     this.#set({ reading: true })
-    remoteJson<MobileChat[]>(api('/chats')).then(
+    this.#readChats().then(
       (answer) => {
         this.#out.delete(request)
         // A newer read that failed does not drop this answer, but one that succeeded does, and so does a hold since.
@@ -326,8 +350,10 @@ export class PairedComputer {
       sender = new Sender(
         project,
         this.#view.link,
-        () => {
-          this.#set({ sends: this.#view.sends + 1 })
+        (id) => {
+          if (project === START && this.#closing) return
+          this.#set({ sends: this.#view.sends + 1, created: project === START ? id : this.#view.created })
+          if (project === START && this.#finished === this.#started) this.refresh()
           this.#sent()
         },
         (work) => this.#write(work),

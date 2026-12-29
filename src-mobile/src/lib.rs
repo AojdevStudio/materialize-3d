@@ -31,6 +31,7 @@ pub fn run() {
             remote::stop_model_reads,
             drafts::draft_load,
             drafts::draft_save,
+            events::phone_requests,
             events::link_watch
         ])
         .run(tauri::generate_context!())

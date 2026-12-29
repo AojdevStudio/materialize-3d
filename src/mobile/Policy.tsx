@@ -13,14 +13,14 @@ export default function Policy() {
       </p>
       <p>
         It keeps the pairing with your computer in the iOS Keychain, and the list of your chats on the device. A message
-        you write, and any photo you add, stays in the app until you tap Send, which hands it to your computer. If you
+        you write, and any photo you add, stays in the app until you tap Make it or Send reply, which hands it to your computer. If you
         back up your device, the backup can hold it too. Your computer sends your messages and photos to the AI services
         chosen for each chat. Forget deletes the pairing and the list from the device, and tries to delete your unsent
         messages there too. A message or photo you sent, even one your computer refused, can stay on your computer.
       </p>
       <p>
         The app uses the camera to scan the pairing code your computer shows, and to take a photo you add to a message.
-        A photo goes to your computer when you tap Send. In the demo, nothing leaves the device.
+        A photo goes to your computer when you tap Make it or Send reply. In the demo, nothing leaves the device.
       </p>
       <h2>Usage data</h2>
       <p>

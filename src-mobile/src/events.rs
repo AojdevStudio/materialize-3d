@@ -70,13 +70,30 @@ pub fn link_watch(channel: Channel<Link>, app: AppHandle, watcher: tauri::State<
     }
 }
 
+/// Only the request names cross into the window. An older Mac sends none.
+#[tauri::command]
+pub async fn phone_requests(paired: tauri::State<'_, Paired>) -> Result<Vec<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct Features {
+        #[serde(default)]
+        requests: Vec<String>,
+    }
+    let pairing = paired.current().ok_or("This device is not paired with a computer.")?;
+    let features = computer::<Features>(&pairing).await.ok_or("Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.")?;
+    Ok(features.requests)
+}
+
 pub(super) async fn computer_id(pairing: &Pairing) -> Option<String> {
+    Some(computer::<Identity>(pairing).await?.id)
+}
+
+async fn computer<T: serde::de::DeserializeOwned>(pairing: &Pairing) -> Option<T> {
     let url = crate::remote::url(&pairing.origin, "/api/v1/computer", None);
     let reply = crate::remote::client().get(url).bearer_auth(&pairing.token).send().await.ok()?;
     if !reply.status().is_success() {
         return None;
     }
-    Some(reply.json::<Identity>().await.ok()?.id)
+    reply.json().await.ok()
 }
 
 /// Follows the stream until it fails or ends, and answers why.

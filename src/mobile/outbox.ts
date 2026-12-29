@@ -1,4 +1,4 @@
-import type { ChatEntry } from '../../sidecar/src/protocol'
+import { START, type ChatEntry } from '../../sidecar/src/protocol'
 import { deviceDrafts, Refused, saveDraft, sendDraft, settleSend, type Delivery, type Picture } from './remote'
 
 /** The link to the paired computer, as the event stream shows it. */
@@ -116,17 +116,17 @@ export class Sender {
   readonly #heard = new Set<() => void>()
   readonly #chat: string
   /** Called when the computer holds a message this device sent. */
-  readonly #sent: () => void
+  readonly #sent: (id: string) => void
   /** Runs a send's saves and send in their turn among the device's other writes to the computer, such as role picks. */
   readonly #order: (work: () => Promise<void>) => Promise<unknown>
 
   constructor(
     readonly project: string,
     link: Link,
-    sent: () => void,
+    sent: (id: string) => void,
     order: (work: () => Promise<void>) => Promise<unknown> = (work) => work(),
   ) {
-    this.#chat = `/api/v1/chats/${encodeURIComponent(project)}`
+    this.#chat = project === START ? '/api/v1/new' : `/api/v1/chats/${encodeURIComponent(project)}`
     this.#link = link
     this.#sent = sent
     this.#order = order
@@ -348,13 +348,14 @@ export class Sender {
       this.#restore(message, errorText(err), mayHaveArrived)
       return
     }
+    let id: string
     try {
       const reply = this.#replies[this.#replies.length - 1]
       this.#replies = [...this.#replies.slice(0, -1), { ...reply, rev }]
       this.#tell()
-      await sendDraft(this.#chat, this.project, rev)
+      id = await sendDraft(this.#chat, this.project, rev)
     } catch (err) {
-      if (err instanceof Refused) {
+      if (err instanceof Refused && this.project !== START) {
         // Refused before it committed, so this revision never goes out, and the next send saves the draft again.
         this.#restore(message, errorText(err), mayHaveArrived)
         return
@@ -362,16 +363,16 @@ export class Sender {
       this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err), mayHaveArrived })
       return this.settle()
     }
-    this.#done()
+    this.#done(id)
   }
 
-  #done() {
+  #done(id: string) {
     // The computer holds the message now, and the read this starts shows it. Until then nobody could tell its entry from
     // an older one, so a bubble that matches nothing gives way here.
     this.#replies = this.#replies.filter(({ after }) => after !== null)
     this.#set(draft(EMPTY))
     this.flush()
-    this.#sent()
+    this.#sent(id)
   }
 
   /**
@@ -386,13 +387,15 @@ export class Sender {
     this.#set({ kind: 'checking', message, rev, refused, mayHaveArrived })
     let accepted: boolean
     try {
+      // A start can have made a project even before a refusal. Only replay its saved revision.
+      if (this.project === START) return this.#done(await sendDraft(this.#chat, START, rev))
       accepted = await settleSend(this.#chat, rev)
     } catch (err) {
       this.#set({ kind: 'unconfirmed', message, rev, refused: errorText(err), mayHaveArrived })
       if (this.#relinked) return this.settle()
       return
     }
-    if (accepted) return this.#done()
+    if (accepted) return this.#done(this.project)
     // The computer retired the revision, so the draft comes back, and the next send saves it as a new one.
     this.#restore(message, refused, mayHaveArrived)
   }

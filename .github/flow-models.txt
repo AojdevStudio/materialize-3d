@@ -197,3 +197,10 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetrySplit.cfg
 Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneStopEnds.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopForgotten.cfg
+
+# The phone keeps the words and replays the same start after a lost answer (src/mobile/outbox.ts).
+Model: src/mobile/flow/StartDesign.tla
+Passes: src/mobile/flow/StartDesignHolds.cfg
+Fails: src/mobile/flow/StartDesignDiscard.cfg
+Fails: src/mobile/flow/StartDesignUnsaved.cfg
+Fails: src/mobile/flow/StartDesignAnother.cfg

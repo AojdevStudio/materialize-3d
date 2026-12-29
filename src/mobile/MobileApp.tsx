@@ -1,4 +1,5 @@
 import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { START } from '../../sidecar/src/protocol'
 import { flushSync } from 'react-dom'
 import Pairing from './Pairing'
 import { useAppearance, type Appearance } from './appearance'
@@ -184,6 +185,7 @@ function Paired({ computer, demo, sidebar, appearance, onForgot, reset }: {
         notice={notice ? 'Sample designs reset.' : undefined}
         onOpen={(id, side = 'chat') => !paired.forgetting() && setNav({ tab: nav.tab === 'settings' ? 'designs' : nav.tab, open: { id, side } })}
         refresh={paired.retry}
+        start={demo ? undefined : () => paired.sender(START)}
       >
         {nav.tab === 'settings' && (
           <Settings

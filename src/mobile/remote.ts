@@ -1,3 +1,4 @@
+import { readRequests, START } from '../../sidecar/src/protocol'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { local, type SafeStorage } from '../storage'
 
@@ -58,6 +59,11 @@ export function runOn(next: Device | null) {
 
 /** What Cancel found: the computer if the save had already won, and whether the code had left this device. */
 type Cancelled = { computer: Computer | null; codeSent: boolean }
+
+export async function canStartDesign() {
+  const requests = readRequests({ requests: await invoke('phone_requests') })
+  return requests.includes('new/draft') && requests.includes('new/send')
+}
 
 export const pairing = {
   current: () => invoke<Computer | null>('paired_computer'),
@@ -184,10 +190,11 @@ export async function saveDraft(chat: string, draft: { text: string; pictures: P
  * Sends revision `rev` of the draft under `chat`, the path of chat `project`. Resolves once the computer answers with
  * that chat. Any other answer throws, since it says nothing about whether the computer took the send.
  */
-export async function sendDraft(chat: string, project: string, rev: number): Promise<void> {
+export async function sendDraft(chat: string, project: string, rev: number): Promise<string> {
   const sent = await remoteJson<unknown>(`${chat}/send`, { method: 'POST', body: { rev } })
   const to = typeof sent === 'object' && sent !== null && 'project' in sent ? sent.project : null
-  if (typeof to === 'object' && to !== null && 'id' in to && to.id === project) return
+  const id = typeof to === 'object' && to !== null && 'id' in to ? to.id : null
+  if (typeof id === 'string' && id && id !== START && (project === START || id === project)) return id
   throw new Error(`The computer answered the send with something this app cannot read: ${JSON.stringify(sent)}`)
 }
 

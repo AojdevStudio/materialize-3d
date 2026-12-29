@@ -80,7 +80,7 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
   return (
     <>
       <h2>Your designs</h2>
-      <p>Messages and photos go to your Mac over your own Tailscale network when you tap Send. Your Mac sends them to the AI you chose. This device keeps the chat list and stores the pairing in the iOS Keychain.</p>
+      <p>Messages and photos go to your Mac over your own Tailscale network when you tap Make it or Send reply. Your Mac sends them to the AI you chose. This device keeps the chat list and stores the pairing in the iOS Keychain.</p>
       <h2>Optional usage data</h2>
       {access.kind === 'paired' && analytics.enabled && (
         <label className="setting-switch">
@@ -141,7 +141,7 @@ const answers = [
   ['Where do I print?', 'Open the print file on your Mac. Check the model there before printing.'],
   ['Will I get an alert?', 'Not yet. Open Designs to see what changed.'],
   ['What if my Mac goes offline?', 'You can browse the saved design list and write a reply. Tap Send when your Mac is back.'],
-  ['How do I start a design?', 'Start a design on your Mac for now. Open it in Designs to ask for changes here.'],
+  ['How do I start a design?', 'Describe what you need. Your Mac builds the model and prepares a print file.'],
 ]
 
 export default function Settings({ access, appearance }: { access: Access; appearance?: Appearance }) {

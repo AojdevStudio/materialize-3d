@@ -508,7 +508,7 @@ body,
 }
 
 /* At the foot of the screen, clear of a side strip and the status bar. */
-.mobile-sheet.design-filter {
+.mobile-sheet:is(.design-filter, .new-design) {
   position: fixed;
   inset: auto var(--right) 0 var(--left);
   width: min(560px, 100% - var(--left) - var(--right));
@@ -519,7 +519,7 @@ body,
   color: inherit;
 }
 
-.design-filter::backdrop {
+:is(.design-filter, .new-design)::backdrop {
   background: rgb(0 0 0 / 30%);
 }
 
@@ -937,4 +937,42 @@ dialog h2:focus {
 
 .mobile-sheet-note .mobile-link {
   padding: 0;
+}
+
+.design-heading:has(.design-new) h1 {
+  margin-right: auto;
+}
+
+.design-heading button.design-new {
+  margin-left: 0;
+  border-radius: 50%;
+  background: var(--s-primary);
+  color: var(--s-primary-text);
+}
+
+.mobile-sheet.new-design {
+  bottom: max(0px, 100% - var(--app-top, 0px) - var(--app-height, 100%));
+  max-height: calc(var(--app-height, 100%) - var(--top));
+}
+
+.new-design .composer {
+  margin: 12px 0 0;
+}
+
+.new-design textarea {
+  display: block;
+  box-sizing: border-box;
+  font-size: max(16px, 1rem);
+  color: inherit;
+}
+
+.new-design .composer-bar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.new-design .mobile-primary {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-weight: 600;
 }
