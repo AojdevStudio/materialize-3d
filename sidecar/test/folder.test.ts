@@ -59,8 +59,8 @@ describe('folderSummary', () => {
     expect(folderSummary(join(dir, 'projects', project))).toEqual({ printFiles: 3, parts: 5, newestMs: 5_000_000 })
   })
 
-  test('a folder not made yet is empty', () => {
-    expect(folderSummary(join(dir, 'projects', '2026-11-17-not-made'))).toEqual({ printFiles: 0, parts: 0, newestMs: 0 })
+  test('distinguishes a missing folder from an empty one', () => {
+    expect(folderSummary(join(dir, 'projects', '2026-11-17-not-made'))).toEqual({ printFiles: 0, parts: 0, newestMs: 0, missingFolder: true })
   })
 })
 

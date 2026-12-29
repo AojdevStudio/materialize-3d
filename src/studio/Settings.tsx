@@ -15,9 +15,11 @@ import smartphone from '../assets/icons/smartphone.svg?raw'
 import terminal from '../assets/icons/terminal.svg?raw'
 import fileText from '../assets/icons/file-text.svg?raw'
 import { PrivacyLink, UsageSwitch } from '../analytics/UsageViews'
+import UpdateRow from '../update/UpdateRow'
+import gear from '../assets/icons/settings.svg?raw'
 import { analytics } from './usage'
 
-const ORDER = ['agents', 'slicer', 'tools', 'folder', 'phone', 'privacy'] as const
+const ORDER = ['agents', 'slicer', 'tools', 'folder', 'phone', 'privacy', 'updates'] as const
 export type Section = (typeof ORDER)[number]
 
 const SECTIONS: Record<Section, { name: string; about: string; icon: string }> = {
@@ -26,6 +28,7 @@ const SECTIONS: Record<Section, { name: string; about: string; icon: string }> =
   tools: { name: 'Build tools', about: 'What the agent builds and checks your parts with.', icon: terminal },
   folder: { name: 'Projects folder', about: 'Each project is a folder here, with its parts, guides, and print files.', icon: blocks },
   phone: { name: 'Phone and tablet', about: 'Read and send to your chats from your iPhone or iPad, over your Tailscale network.', icon: smartphone },
+  updates: { name: 'Updates', about: 'Check for a newer version of Materialize 3D.', icon: gear },
   privacy: { name: 'Privacy', about: 'What this app shares, and with whom.', icon: fileText },
 }
 
@@ -152,6 +155,8 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
         )
       case 'phone':
         return <Phones onError={onError} />
+      case 'updates':
+        return <UpdateRow />
       case 'privacy':
         // A build with no PostHog key sends nothing, so it has no switch to show.
         return analytics.enabled ? <UsageSwitch id="settings-usage" analytics={analytics} linkClass="usage-link" /> : <PrivacyLink className="usage-link" />

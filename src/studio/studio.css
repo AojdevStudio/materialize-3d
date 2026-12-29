@@ -374,6 +374,20 @@ pre {
   background: var(--s-soft);
 }
 
+.sidebar-update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 4px;
+  color: var(--s-muted);
+  font-size: 12px;
+}
+
+.sidebar-update button {
+  padding: 4px 8px;
+  font-size: inherit;
+}
+
 .sessions-footer {
   display: flex;
   align-items: center;
@@ -1974,6 +1988,15 @@ fieldset.setup-group {
   padding: 10px 12px;
   border-radius: 6px;
   background: var(--s-soft);
+}
+
+.settings-folder button:disabled,
+.sidebar-update button:disabled {
+  opacity: 0.75;
+}
+
+.settings-folder .setup-what {
+  flex: 1;
 }
 
 .settings-folder code {

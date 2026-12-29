@@ -43,7 +43,7 @@ pub(crate) mod tests {
     #[test]
     fn the_window_hears_each_event_rust_sends_by_its_name() {
         let window = quoted(block(API_TS, "interface Events {", "}"), '\'');
-        let rust = [crate::sidecar::EVENT, super::super::quit::FLUSH, crate::updater::PROGRESS_EVENT, crate::updater::WAITING_EVENT];
+        let rust = [crate::sidecar::EVENT, super::super::quit::FLUSH, crate::CHECK_UPDATES, crate::updater::SAVE_EVENT, crate::updater::PROGRESS_EVENT, crate::updater::WAITING_EVENT];
         assert_eq!(window, rust.map(str::to_owned).into(), "src/studio/api.ts Events");
     }
 

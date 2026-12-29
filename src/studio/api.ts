@@ -1,5 +1,5 @@
 import { invoke, type InvokeArgs } from '@tauri-apps/api/core'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type { Method, Methods, SidecarEvent } from '../../sidecar/src/protocol'
 import type { BambuLastUsed, PrinterChoice, ProjectFile, SlicerCheck, UpdateCheck, UpdateProgress } from './native-types'
@@ -41,6 +41,8 @@ const call = <T>(command: (typeof COMMANDS)[number], ...args: [InvokeArgs?]) => 
 export interface Events {
   'sidecar://event': SidecarEvent
   'studio://flush': null
+  'update:check': null
+  'update:save': string
   'update:progress': UpdateProgress
   'update:waiting': number
 }
@@ -100,6 +102,7 @@ export const onFileDrop = (handler: (paths: string[]) => void) =>
   )
 
 export const updater = {
+  saved: (reply: string, ok: boolean) => emit(reply, ok),
   check: () => call<UpdateCheck>('update_check'),
   /** On success Rust restarts the app, so this returns only on failure. */
   install: (version: string) => call<void>('update_install', { version }),
@@ -120,7 +123,7 @@ export const studio = {
   bambuLastUsed: () => call<BambuLastUsed | null>('bambu_last_used'),
   /** Fails when the validated Bambu Studio is not installed. */
   printers: () => call<PrinterChoice[]>('studio_printers'),
-  files: (project: string) => call<ProjectFile[]>('studio_files', { project }),
+  files: (project: string) => call<ProjectFile[] | null>('studio_files', { project }),
   reveal: (project: string, rel: string) => call<void>('studio_reveal', { project, rel }),
   openInBambu: (project: string, rel: string) => call<void>('studio_open_in_bambu', { project, rel }),
   popOut: (project: string, rel: string, version: number) => call<void>('studio_pop_out', { project, rel, version }),

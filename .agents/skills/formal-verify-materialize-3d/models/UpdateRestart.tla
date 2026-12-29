@@ -30,7 +30,7 @@ CONSTANTS
   MaxUpdates,  \* how many times update_install can run
   Mutant       \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "split-close", "late-subscribe", "ungated-slice",
+Mutants == {"none", "skip-save", "split-close", "late-subscribe", "ungated-slice",
             "guard-dropped", "guard-leaked", "ungated-turn", "early-release"}
 ASSUME Mutant \in Mutants /\ Slice \in Builds /\ Turn \in Builds /\ Turn /= Slice /\ MaxStarts \in Nat
 
@@ -42,10 +42,11 @@ VARIABLES
               \* early-release: the sidecar still committing after its pass
               \* is gone)
   starts,     \* build task -> starts so far, counted only when MaxStarts > 0
+  saved,      \* the window confirmed the final draft save for this click
   upd,        \* where update_install is
   updates     \* update_install runs so far
 
-vars == <<running, closed, unseen, build, starts, upd, updates>>
+vars == <<running, closed, unseen, build, starts, upd, updates, saved>>
 
 Waiting == {"top", "check", "close", "mark", "sleep"}
 Alive == upd /= "exited"
@@ -57,6 +58,7 @@ Init ==
   /\ build = [b \in Builds |-> "idle"]
   /\ starts = [b \in Builds |-> 0]
   /\ upd = "idle"
+  /\ saved = FALSE
   /\ updates = 0
 
 ----------------------------------------------------------------------------
@@ -91,13 +93,13 @@ Enter(b) ==
   /\ running' = running + 1
   /\ unseen' = TRUE
   /\ Started(b)
-  /\ UNCHANGED <<closed, upd, updates>>
+  /\ UNCHANGED <<closed, upd, updates, saved>>
 
 \* Mutants ungated-slice and ungated-turn: the task runs without a pass.
 StartUngated(b) ==
   /\ CanStart(b) /\ ~Gated(b)
   /\ Started(b)
-  /\ UNCHANGED <<running, closed, unseen, upd, updates>>
+  /\ UNCHANGED <<running, closed, unseen, upd, updates, saved>>
 
 \* Drop for OwnedRunning. One send_modify, which always notifies.
 Leave(b) ==
@@ -106,7 +108,7 @@ Leave(b) ==
   /\ IF Gated(b)
        THEN running' = running - 1 /\ unseen' = TRUE
        ELSE UNCHANGED <<running, unseen>>
-  /\ UNCHANGED <<closed, starts, upd, updates>>
+  /\ UNCHANGED <<closed, starts, upd, updates, saved>>
 
 \* Mutant early-release: the pass drops while the sidecar still has its last
 \* commit to make.
@@ -114,73 +116,80 @@ ReleaseEarly(b) ==
   /\ Alive /\ build[b] = "running" /\ EarlyRelease(b)
   /\ build' = [build EXCEPT ![b] = "writing"]
   /\ running' = running - 1 /\ unseen' = TRUE
-  /\ UNCHANGED <<closed, starts, upd, updates>>
+  /\ UNCHANGED <<closed, starts, upd, updates, saved>>
 
 FinishWrite(b) ==
   /\ Alive /\ build[b] = "writing"
   /\ build' = [build EXCEPT ![b] = "idle"]
-  /\ UNCHANGED <<running, closed, unseen, starts, upd, updates>>
+  /\ UNCHANGED <<running, closed, unseen, starts, upd, updates, saved>>
 
 ----------------------------------------------------------------------------
 (* update_install. It holds the PendingUpdate lock for the whole run, so   *)
 (* only one runs at a time.                                                *)
 
+\* A verified prefetch can finish before the click. It never closes the gate.
+Prefetch ==
+  /\ upd = "idle" /\ upd' = "ready"
+  /\ UNCHANGED <<running, closed, unseen, build, starts, updates, saved>>
+
 Click ==
-  /\ upd = "idle" /\ updates < MaxUpdates
-  /\ upd' = "download" /\ updates' = updates + 1
-  /\ UNCHANGED <<running, closed, unseen, build, starts>>
+  /\ upd \in {"idle", "ready"} /\ updates < MaxUpdates
+  /\ upd' = IF upd = "ready" THEN "top" ELSE "download"
+  /\ unseen' = IF upd = "ready" THEN FALSE ELSE unseen
+  /\ updates' = updates + 1 /\ saved' = FALSE
+  /\ UNCHANGED <<running, closed, build, starts>>
 
 DownloadFails ==
   /\ upd = "download" /\ upd' = "idle"
-  /\ UNCHANGED <<running, closed, unseen, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, unseen, build, starts, updates, saved>>
 
 \* The download verified. close_when_idle subscribes, which marks the
 \* channel's current version as seen.
 Downloaded ==
   /\ upd = "download" /\ upd' = "top" /\ unseen' = FALSE
-  /\ UNCHANGED <<running, closed, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, build, starts, updates, saved>>
 
 \* Loop top: changes.borrow_and_update(). Mutant late-subscribe moves it
 \* after the idle check (MarkSeen).
 Top ==
   /\ upd = "top" /\ upd' = "check"
   /\ unseen' = IF Mutant = "late-subscribe" THEN unseen ELSE FALSE
-  /\ UNCHANGED <<running, closed, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, build, starts, updates, saved>>
 
 Busy == running > 0 \/ closed
 
 \* The idle check and the close in one send_if_modified.
 CheckAndClose ==
   /\ upd = "check" /\ ~Busy /\ Mutant /= "split-close"
-  /\ closed' = TRUE /\ unseen' = TRUE /\ upd' = "install"
-  /\ UNCHANGED <<running, build, starts, updates>>
+  /\ closed' = TRUE /\ unseen' = TRUE /\ upd' = IF Mutant = "skip-save" THEN "install" ELSE "save"
+  /\ UNCHANGED <<running, build, starts, updates, saved>>
 
 \* Mutant split-close: read running, then close in a second send.
 CheckOnly ==
   /\ upd = "check" /\ ~Busy /\ Mutant = "split-close"
   /\ upd' = "close"
-  /\ UNCHANGED <<running, closed, unseen, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, unseen, build, starts, updates, saved>>
 
 CloseLate ==
   /\ upd = "close"
-  /\ closed' = TRUE /\ unseen' = TRUE /\ upd' = "install"
-  /\ UNCHANGED <<running, build, starts, updates>>
+  /\ closed' = TRUE /\ unseen' = TRUE /\ upd' = IF Mutant = "skip-save" THEN "install" ELSE "save"
+  /\ UNCHANGED <<running, build, starts, updates, saved>>
 
 \* send_if_modified returned false: no change, no notification.
 CheckBusy ==
   /\ upd = "check" /\ Busy
   /\ upd' = IF Mutant = "late-subscribe" THEN "mark" ELSE "sleep"
-  /\ UNCHANGED <<running, closed, unseen, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, unseen, build, starts, updates, saved>>
 
 MarkSeen ==
   /\ upd = "mark" /\ upd' = "sleep" /\ unseen' = FALSE
-  /\ UNCHANGED <<running, closed, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, build, starts, updates, saved>>
 
 \* changes.changed().await returns once the channel holds an unseen change.
 Wake ==
   /\ upd = "sleep" /\ unseen
   /\ upd' = "top" /\ unseen' = FALSE
-  /\ UNCHANGED <<running, closed, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, build, starts, updates, saved>>
 
 \* Drop for Closed on an error return. Mutant guard-leaked never drops it.
 Reopen ==
@@ -188,7 +197,14 @@ Reopen ==
   /\ IF Mutant = "guard-leaked"
        THEN UNCHANGED <<closed, unseen>>
        ELSE closed' = FALSE /\ unseen' = TRUE
-  /\ UNCHANGED <<running, build, starts, updates>>
+  /\ UNCHANGED <<running, build, starts, updates, saved>>
+
+\* save_window accepts only this click's successful reply. Failure or timeout reopens the gate.
+Saved ==
+  /\ upd = "save" /\ upd' = "install" /\ saved' = TRUE
+  /\ UNCHANGED <<running, closed, unseen, build, starts, updates>>
+
+SaveFails == upd = "save" /\ Reopen
 
 \* update.install, then install_when_idle returns the Closed guard and
 \* update_install binds it to _closed until the restart. Mutant
@@ -198,21 +214,21 @@ InstallOk ==
   /\ IF Mutant = "guard-dropped"
        THEN closed' = FALSE /\ unseen' = TRUE
        ELSE UNCHANGED <<closed, unseen>>
-  /\ UNCHANGED <<running, build, starts, updates>>
+  /\ UNCHANGED <<running, build, starts, updates, saved>>
 
 InstallFails == upd = "install" /\ Reopen
 
 \* app.restart() asked the event loop to exit. process::exit(0) follows.
 Exit ==
   /\ upd = "restarting" /\ upd' = "exited"
-  /\ UNCHANGED <<running, closed, unseen, build, starts, updates>>
+  /\ UNCHANGED <<running, closed, unseen, build, starts, updates, saved>>
 
 ----------------------------------------------------------------------------
 Next ==
   \/ \E b \in Builds : Enter(b) \/ StartUngated(b) \/ Leave(b) \/ ReleaseEarly(b) \/ FinishWrite(b)
-  \/ Click \/ DownloadFails \/ Downloaded
+  \/ Prefetch \/ Click \/ DownloadFails \/ Downloaded
   \/ Top \/ CheckAndClose \/ CheckOnly \/ CloseLate \/ CheckBusy \/ MarkSeen \/ Wake
-  \/ InstallOk \/ InstallFails \/ Exit
+  \/ Saved \/ SaveFails \/ InstallOk \/ InstallFails \/ Exit
 
 \* The updater's wait loop and every running build make progress. Nothing
 \* forces a build or a click to start.
@@ -232,8 +248,10 @@ NoBuildCutOff == upd = "exited" => \A b \in Builds : build[b] = "idle"
 
 \* From the idle check to the restart, the gate is closed and no build runs.
 GateHeldUntilRestart ==
-  upd \in {"install", "restarting", "exited"} =>
+  upd \in {"save", "install", "restarting", "exited"} =>
     closed /\ \A b \in Builds : build[b] = "idle"
+
+SavedBeforeInstall == upd \in {"install", "restarting", "exited"} => saved
 
 \* A failed update leaves builds free to start again.
 FailedUpdateReopens == upd = "idle" => ~closed

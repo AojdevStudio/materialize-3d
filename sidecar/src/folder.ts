@@ -15,9 +15,9 @@ const MODEL_TYPES: Record<string, string> = { '.stl': 'model/stl', '.3mf': 'mode
  * What a project's folder holds for the sidebar: how many print files (`isPrintFile`) and parts (`isPart`) it holds,
  * and when a file in it last changed. Folders the file list skips are skipped here too. A folder not made yet is empty.
  */
-export function folderSummary(root: string): { printFiles: number; parts: number; newestMs: number } {
+export function folderSummary(root: string): { printFiles: number; parts: number; newestMs: number; missingFolder?: true } {
   const summary = { printFiles: 0, parts: 0, newestMs: 0 }
-  if (!existsSync(root)) return summary
+  if (!existsSync(root)) return { ...summary, missingFolder: true }
   const walk = (dir: string, rel: string) => {
     let entries: Dirent[]
     try {

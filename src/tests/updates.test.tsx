@@ -131,29 +131,49 @@ describe('updates', () => {
     expect(screen.getByTestId('update-progress').textContent).not.toContain('Waiting')
   })
 
+  it('a click during download shows the bytes already received and waits for the build without another install', async () => {
+    const { UpdateBanner, checkForUpdatesAtLaunch, useUpdateEvents } = await launch()
+    feed(NEWER, () => new Promise(() => {}))
+    function App() {
+      useUpdateEvents()
+      return <UpdateBanner />
+    }
+    render(<App />)
+    await act(() => checkForUpdatesAtLaunch())
+    emit('update:progress', { downloaded: 2000000, total: 3000000 })
+    expect(installCalls()).toHaveLength(0)
+    fireEvent.click(screen.getByTestId('update-now'))
+    fireEvent.click(screen.getByTestId('update-now'))
+    expect(screen.getByTestId('update-progress').textContent).toContain('2 of 3 MB')
+    emit('update:waiting', 1)
+    expect(screen.getByTestId('update-progress').textContent).toContain('Waiting for 1 build')
+    expect(installCalls()).toHaveLength(1)
+  })
+
   it('a failed install shows the error, keeps the app running, and can be retried', async () => {
     const { UpdateBanner, checkForUpdatesAtLaunch } = await launch()
     feed(NEWER, async () => {
-      throw 'The update did not download or its signature did not verify: signature mismatch'
+      throw 'Materialize 3D could not verify the update. Check your connection and try again.'
     })
     render(<UpdateBanner />)
     await act(() => checkForUpdatesAtLaunch())
     fireEvent.click(screen.getByTestId('update-now'))
-    await waitFor(() => expect(screen.getByTestId('update-error').textContent).toContain('signature mismatch'))
+    await waitFor(() => expect(screen.getByTestId('update-error').textContent).toContain('could not verify'))
     expect(screen.getByRole('alert').textContent).toContain('0.3.0 did not install')
     expect(screen.getByRole('alert').textContent).toContain('The current version keeps running.')
     fireEvent.click(screen.getByText('Try again'))
     await waitFor(() => expect(installCalls()).toHaveLength(2))
   })
 
-  it('a failed check shows the error and can be dismissed', async () => {
-    const { UpdateBanner, checkForUpdatesAtLaunch } = await launch()
+  it('a failed background check stays quiet and the next scheduled check finds an update', async () => {
+    const { UpdateBanner, checkForUpdatesAtLaunch, checkForUpdates } = await launch()
     feed(new Error('Could not check for updates: error sending request'))
     render(<UpdateBanner />)
     await act(() => checkForUpdatesAtLaunch())
-    expect(screen.getByTestId('update-error').textContent).toBe('Could not check for updates: error sending request')
-    fireEvent.click(screen.getByText('Dismiss'))
     expect(screen.queryByTestId('update-banner')).toBeNull()
+    feed(NEWER)
+    await act(() => checkForUpdates('background'))
+    expect(screen.getByTestId('update-version').textContent).toContain('0.3.0')
   })
 
   it('a failed recheck reports a check failure, not a failed install', async () => {
@@ -165,6 +185,9 @@ describe('updates', () => {
     await act(() => checkForUpdates())
     expect(screen.getByRole('alert').textContent).toContain('Could not check for updates.')
     expect(screen.getByRole('alert').textContent).not.toContain('did not install')
+    expect(screen.getByTestId('update-error').textContent).toBe('Could not check for updates. Check your connection and try again.')
+    fireEvent.click(screen.getByText('Dismiss'))
+    expect(screen.queryByTestId('update-banner')).toBeNull()
     expect(installCalls()).toHaveLength(0)
   })
 

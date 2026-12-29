@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile, type SlicerCheck } from './api'
+import { MISSING_FOLDER } from '../../sidecar/src/protocol'
 import { viewOf, type PanelView } from './files'
 import { openChat, type OpenChat } from './openChat'
 import { projectFiles, type ProjectFiles } from './projectFiles'
@@ -120,7 +121,11 @@ const fresh = (): Kept => ({
     fail: (message) => setError(message),
   }),
   files: projectFiles({
-    list: (project) => studio.files(project),
+    list: async (project) => {
+      const files = await studio.files(project)
+      if (files === null) throw MISSING_FOLDER
+      return files
+    },
     show: (files, move) =>
       set(({ panelView }) =>
         move === null ? { files } : 'opensOn' in move ? { files, panelView: panelView ?? move.opensOn } : { files, selected: null, panelView: move.takesOver },

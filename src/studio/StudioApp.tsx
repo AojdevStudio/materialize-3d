@@ -32,7 +32,8 @@ import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
+import { useTauriEvent } from '../update/useTauriEvent'
+import { checkForUpdates, checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
 import './studio.css'
 
 export default function StudioApp() {
@@ -58,7 +59,13 @@ export default function StudioApp() {
   useWindowTheme()
   useEffect(() => {
     void checkForUpdatesAtLaunch()
+    const timer = window.setInterval(() => void checkForUpdates('background'), 4 * 60 * 60 * 1000)
+    return () => window.clearInterval(timer)
   }, [])
+  useTauriEvent('update:check', () => {
+    setSettings('updates')
+    void checkForUpdates()
+  })
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
   const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit)
@@ -167,13 +174,13 @@ export default function StudioApp() {
     </section>
   )
 
-  if (setup !== null && !setup.done) {
+  if (settings !== 'updates' && setup !== null && !setup.done) {
     return (
       <SetupFlow setup={setup} onError={setError} error={errorBar} signIn={signInAsk} />
     )
   }
 
-  if (fixing !== null) {
+  if (settings !== 'updates' && fixing !== null) {
     const { step, opening } = fixing
     return (
       <SetupStep

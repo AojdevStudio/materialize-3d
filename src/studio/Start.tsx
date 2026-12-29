@@ -38,11 +38,12 @@ export default function Start({ projects, status, composer, onSuggest, onOpen, o
 
   const recent = [...projects].sort((a, b) => lastActivity(b, status[b.id]) - lastActivity(a, status[a.id])).slice(0, RECENT)
   /**
-   * Each recent project's id, when it last changed, and its state as its sidebar group says it, empty while its status
-   * has not come. A file a turn writes moves the time on. A change to any of them reads the folder again.
+   * Wait for the sidebar's folder summary before requesting optional thumbnails and guides.
+   * A project whose folder is missing still opens its chat.
    */
   const reads = recent
-    .map((p) => [p.id, lastActivity(p, status[p.id]), status[p.id] === undefined ? '' : STATE[groupOf(status[p.id])]].join('\t'))
+    .filter((p) => status[p.id] && !status[p.id].missingFolder)
+    .map((p) => [p.id, lastActivity(p, status[p.id]), STATE[groupOf(status[p.id])]].join('\t'))
     .join('\n')
 
   // A chip changes only when its folder read lands, so its line never pairs a new status with an old folder, as just
@@ -54,14 +55,19 @@ export default function Start({ projects, status, composer, onSuggest, onOpen, o
       const [id, , state] = read.split('\t')
       void studio.files(id).then(
         (files) => {
+          // The folder can move between the status read and this optional preview.
+          if (files === null) {
+            if (live) setChips((chips) => ({ ...chips, [id]: undefined }))
+            return
+          }
           const line = state === STATE.drafts && panelFiles(files).guide !== undefined ? 'guide ready' : state
-          if (live) setChips((chips) => ({ ...chips, [id]: { render: newestRender(files), line: line === '' ? undefined : line } }))
+          if (live) setChips((chips) => ({ ...chips, [id]: { render: newestRender(files), line } }))
         },
         (err: unknown) => {
           if (!live) return
           // Only a draft needs its folder, to tell "guide ready" from "draft". Without the folder a draft shows no line,
           // and every other state still comes from its status.
-          const line = state === '' || state === STATE.drafts ? undefined : state
+          const line = state === STATE.drafts ? undefined : state
           setChips((chips) => ({ ...chips, [id]: { render: chips[id]?.render, line } }))
           onError(String(err))
         },
@@ -87,7 +93,7 @@ export default function Start({ projects, status, composer, onSuggest, onOpen, o
         <div className="recent" data-testid="recent">
           <span className="recent-label">Pick up where you left off</span>
           {recent.map((p) => {
-            const chip = chips[p.id]
+            const chip = status[p.id]?.missingFolder ? undefined : chips[p.id]
             return (
               <button type="button" key={p.id} className="recent-chip" onClick={() => onOpen(p)} data-testid={`recent-${p.id}`}>
                 {chip?.render !== undefined && <img src={fileUrl(p.id, chip.render.rel, chip.render.modifiedMs)} alt="" />}

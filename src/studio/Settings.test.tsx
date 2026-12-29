@@ -2,12 +2,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
+const menu: Listener[] = []
+const save: Listener[] = []
+const replied = vi.fn()
 type Listener = (event: { payload: unknown }) => void
 const { invokeMock, revealMock, listeners } = vi.hoisted(() => ({ invokeMock: vi.fn(), revealMock: vi.fn(), listeners: [] as Listener[] }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 vi.mock('@tauri-apps/api/event', () => ({
+  emit: (...args: unknown[]) => replied(...args),
   listen: (name: string, listener: Listener) => {
+    if (name === 'update:save') save.push(listener)
+    if (name === 'update:check') menu.push(listener)
     if (name === 'sidecar://event') listeners.push(listener)
     return Promise.resolve(() => {})
   },
@@ -17,15 +23,22 @@ vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDr
 
 import type { Login, MobilePairing, ModelChoice, ModelOption, PairedDevice, Printer, Project, Settings, Toolchain } from '../../sidecar/src/protocol'
 import type { BambuLastUsed, PrinterChoice, SlicerCheck } from './api'
+import { version } from '../../package.json'
+import { useUpdateStore } from '../update/store'
 import StudioApp from './StudioApp'
 
 Element.prototype.scrollIntoView = vi.fn()
 
 afterEach(() => {
   cleanup()
+  useUpdateStore.setState(useUpdateStore.getInitialState())
   invokeMock.mockReset()
   revealMock.mockReset()
   listeners.length = 0
+  menu.length = 0
+  save.length = 0
+  replied.mockReset()
+  window.localStorage.clear()
   slicerAnswer = undefined
   printerSaved = undefined
 })
@@ -116,6 +129,7 @@ function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting
     if (command === 'studio_projects_folder') return Promise.resolve(FOLDER)
     if (command === 'studio_printers') return Promise.resolve(printers)
     if (command === 'bambu_last_used') return Promise.resolve(lastUsedA1Mini)
+    if (command === 'update_check') return Promise.resolve({ status: 'upToDate', currentVersion: version })
     if (command === 'studio_files') return Promise.resolve([])
     if (command !== 'sidecar') return Promise.resolve(undefined)
     if (args.method === 'printer.set' && printerSaved) return printerSaved.then(() => answers['printer.set'](args.params))
@@ -141,12 +155,107 @@ async function show(name: string) {
 }
 
 describe('settings', () => {
-  it('opens from the gear on the six sections, without Agent tools', async () => {
+  it('checks again after four hours and installs directly from Settings', async () => {
+    mockApp()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      render(<StudioApp />)
+      await screen.findByText('Engine 1.2.3')
+      const real = invokeMock.getMockImplementation()!
+      invokeMock.mockImplementation((command, args) => command === 'update_check'
+        ? Promise.resolve({ status: 'available', currentVersion: version, version: '9.9.9' })
+        : real(command, args))
+      await act(async () => { vi.advanceTimersByTime(4 * 60 * 60 * 1000) })
+      expect(screen.getByTestId('update-banner')).toBeTruthy()
+      await openSettings()
+      await show('Updates')
+      fireEvent.click(button('Update now'))
+      expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toEqual([['update_install', { version: '9.9.9' }]])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('checks from Settings and keeps Update by the version after Later', async () => {
+    mockApp()
+    render(<StudioApp />)
+    await openSettings()
+    const updates = await show('Updates')
+    expect(updates.textContent).toContain(version)
+    const real = invokeMock.getMockImplementation()!
+    let answer = () => {}
+    invokeMock.mockImplementation((command, args) => command === 'update_check'
+      ? new Promise((resolve) => (answer = () => resolve({ status: 'available', currentVersion: version, version: '9.9.9' })))
+      : real(command, args))
+    fireEvent.click(button('Check for updates'))
+    expect(within(updates).getByText(/Checking/)).toBeTruthy()
+    await act(async () => answer())
+    expect(updates.textContent).toContain('Version 9.9.9 is ready')
+    closeSettings()
+    fireEvent.click(screen.getByTestId('update-later'))
+    expect(screen.queryByTestId('update-banner')).toBeNull()
+    expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'update_install')).toBe(false)
+    fireEvent.click(button('Update'))
+    expect(screen.queryByTestId('settings')).toBeNull()
+    fireEvent.click(screen.getByTestId('update-now'))
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toEqual([['update_install', { version: '9.9.9' }]])
+  })
+
+  it('saves the last keystroke before restart and reopens that project once', async () => {
+    mockApp()
+    let draft = ''
+    const real = invokeMock.getMockImplementation()!
+    invokeMock.mockImplementation(async (cmd, args) => {
+      if (cmd === 'sidecar' && args.method === 'drafts.set') {
+        draft = args.params.text
+        return { rev: 1 }
+      }
+      const value = await real(cmd, args)
+      if (cmd === 'sidecar' && args.method === 'state.get' && draft) {
+        value.drafts[project.id] = { text: draft, attachments: [], rev: 1 }
+      }
+      return value
+    })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${project.id}`))
+    fireEvent.change(screen.getByTestId('prompt'), { target: { value: 'Make it wider' } })
+    await act(async () => save.forEach((listener) => listener({ payload: 'update:saved:1' })))
+    expect(replied).toHaveBeenCalledWith('update:saved:1', true)
+    expect(draft).toBe('Make it wider')
+    cleanup()
+    useUpdateStore.setState(useUpdateStore.getInitialState())
+    render(<StudioApp />)
+    expect(await screen.findByDisplayValue('Make it wider')).toBeTruthy()
+    expect(screen.queryByTestId('start-screen')).toBeNull()
+    cleanup()
+    render(<StudioApp />)
+    await screen.findByText('Engine 1.2.3')
+    expect(screen.getByTestId('start-screen')).toBeTruthy()
+  })
+
+  it('the Mac menu opens Updates, checks again, and offers a plain retry on failure', async () => {
+    mockApp()
+    render(<StudioApp />)
+    await screen.findByText('Engine 1.2.3')
+    const real = invokeMock.getMockImplementation()!
+    let offline = true
+    invokeMock.mockImplementation((command, args) => command === 'update_check' && offline
+      ? Promise.reject('error sending request for url (https://example.invalid)')
+      : real(command, args))
+    await act(async () => menu.forEach((listener) => listener({ payload: null })))
+    expect(section('Updates').textContent).toContain('Could not check for updates')
+    expect(section('Updates').textContent).not.toContain('example.invalid')
+    offline = false
+    fireEvent.click(button('Try again'))
+    expect(await screen.findByText("You're up to date")).toBeTruthy()
+  })
+
+  it('opens from the gear on the seven sections, without Agent tools', async () => {
     mockApp()
     render(<StudioApp />)
     await openSettings()
     const nav = within(screen.getByRole('navigation', { name: 'Settings' }))
-    expect(nav.getAllByRole('button').map((item) => item.textContent?.trim())).toEqual(['Agents and models', 'Slicer and printer', 'Build tools', 'Projects folder', 'Phone and tablet', 'Privacy'])
+    expect(nav.getAllByRole('button').map((item) => item.textContent?.trim())).toEqual(['Agents and models', 'Slicer and printer', 'Build tools', 'Projects folder', 'Phone and tablet', 'Privacy', 'Updates'])
     expect(nav.getByRole('button', { name: 'Agents and models' }).getAttribute('aria-current')).toBe('page')
     expect(screen.queryByText(/Agent tools/)).toBeNull()
     expect(screen.queryByTestId('start-screen')).toBeNull()

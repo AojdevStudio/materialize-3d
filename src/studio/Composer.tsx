@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useUpdateStore } from '../update/store'
 import { pickFile } from '../lib/fileDialog'
 import attachIcon from '../assets/icons/attach.svg?raw'
 import { fileName } from './files'
@@ -50,6 +51,7 @@ interface ComposerProps {
 export function Composer({ place, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
   const { placeholder, autoFocus, hint, sendLabel } = PLACES[place]
   const empty = !text.trim() && attachments.length === 0
+  const restarting = useUpdateStore((s) => s.waitingFor === 0)
   const off = empty || busy || locked !== undefined
 
   const paste = (event: React.ClipboardEvent) => {
@@ -73,7 +75,7 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
     )
 
   return (
-    <div className={locked === undefined ? 'composer' : 'composer locked'}>
+    <div inert={restarting} className={locked === undefined ? 'composer' : 'composer locked'}>
       {attachments.length > 0 && (
         <ul className="attachments" data-testid="attachments">
           {attachments.map((a, i) => (
