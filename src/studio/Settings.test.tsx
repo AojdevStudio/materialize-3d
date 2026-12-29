@@ -490,6 +490,27 @@ describe('settings', () => {
     expect(screen.getByRole('region', { name: 'Check your Mac' })).toBeTruthy()
   })
 
+  it.each(['Close', 'Check for Updates'])('a late printer save cannot undo %s', async (action) => {
+    const store = mockApp()
+    render(<StudioApp />)
+    await openSettings()
+    const slicer = await show('Slicer and printer')
+    let land = () => {}
+    printerSaved = new Promise((resolve) => (land = resolve))
+    fireEvent.click(within(await within(slicer).findByTestId('settings-printer')).getByRole('button', { name: 'Change' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Looks right' }))
+    if (action === 'Close') {
+      fireEvent.click(within(screen.getByTestId('setup')).getAllByRole('button', { name: 'Back' })[0])
+      closeSettings()
+    } else {
+      await act(async () => menu.forEach((listener) => listener({ payload: null })))
+    }
+    await act(async () => land())
+    expect(store.settings.printer.machine).toBe(A1_MINI.machine)
+    if (action === 'Close') expect(screen.getByTestId('start-screen')).toBeTruthy()
+    else expect(section('Updates')).toBeTruthy()
+  })
+
   it('a printer save the step left by Back does not close the setup step opened after it', async () => {
     const store = mockApp()
     render(<StudioApp />)

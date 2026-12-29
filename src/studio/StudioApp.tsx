@@ -64,6 +64,8 @@ export default function StudioApp() {
     return () => window.clearInterval(timer)
   }, [])
   useTauriEvent('update:check', () => {
+    // Closing Settings will mount the step again. Its old save may finish underneath Updates.
+    if (fixing !== null) setFixing({ ...fixing, opening: ++openings.current })
     setSettings('updates')
     void checkForUpdates()
   })
@@ -191,6 +193,7 @@ export default function StudioApp() {
         onDone={(wentOn) => {
           // A save that ends after its step was left still counts, but closes only the opening it came from.
           if (openings.current === opening) {
+            openings.current += 1
             setFixing(null)
             setSettings(fixing.back)
           }
