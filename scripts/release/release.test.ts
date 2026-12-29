@@ -15,7 +15,7 @@ const today = (file: string, pattern: RegExp) => {
   return value;
 };
 const version = today("package.json", /"version": "([^"]+)"/);
-const bambu = today("src-tauri/src/bambu/locate.rs", /VALIDATED_VERSIONS: &\[&str\] = &\["([^"]+)"\]/);
+const bambu = today("src-tauri/src/bambu/locate.rs", /VALIDATED_VERSIONS: &\[&str\] = &\["([^"]+)"/);
 const bun = today(".github/actions/setup-bun/action.yml", /bun-version: "([^"]+)"/);
 const macos = today("src-tauri/tauri.conf.json", /"minimumSystemVersion": "([^"]+)"/);
 const identifier = today("src-tauri/tauri.conf.json", /"identifier": "([^"]+)"/);
@@ -63,6 +63,38 @@ describe("release facts", () => {
     const problems = check(readRepo, offering(change));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(problem);
+  });
+
+  const mac = ".agents/skills/verify-materialize-3d/scripts/mac.ts";
+  test.each([
+    ["AGENTS.md", bambu],
+    ["scripts/ci/install-bambu-linux.sh", bambu],
+    ["docs/verify-on-mac.md", bambu],
+    ["docs/install-macos.md", release.bambuStudio.version],
+    [mac, release.bambuStudio.version],
+  ])("a Bambu build in neither locate.rs nor release.ts fails in %s", (file, named) => {
+    const problems = check((path) => (path === file ? readRepo(path).replaceAll(named, "99.99.99.99") : readRepo(path)));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(`${file} says 99.99.99.99`);
+  });
+
+  const accepting = (...list: string[]) =>
+    changing("src-tauri/src/bambu/locate.rs", /(VALIDATED_VERSIONS: &\[&str\] = &)\[[^\]]*\]/, `$1[${list.map((v) => `"${v}"`).join(", ")}]`);
+
+  test("the install guide follows the published download, and an installed copy may be any accepted build", () => {
+    expect(check(accepting(bambu, release.bambuStudio.version))).toEqual([]);
+    const newest = check(changing("docs/install-macos.md", release.bambuStudio.version, "99.99.99.99"));
+    expect(newest).toEqual([`site Bambu Studio build: docs/install-macos.md says 99.99.99.99, but site/src/release.ts says ${release.bambuStudio.version}`]);
+  });
+
+  test("--published reads the newest build from a tag that accepts two", () => {
+    const tag = published();
+    const two = (list: string): Published => ({
+      ...tag,
+      atTag: (file) => (file === "src-tauri/src/bambu/locate.rs" ? `pub const VALIDATED_VERSIONS: &[&str] = &[${list}];` : tag.atTag(file)),
+    });
+    expect(checkPublished(two(`"${release.bambuStudio.version}", "01.00.00.00"`))).toEqual([]);
+    expect(checkPublished(two(`"99.99.99.99", "${release.bambuStudio.version}"`))).toHaveLength(1);
   });
 
   test("the source moves to a new Bambu build and minimum macOS while the site still offers the published release", () => {

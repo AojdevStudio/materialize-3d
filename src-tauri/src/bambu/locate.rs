@@ -546,6 +546,17 @@ mod tests {
     }
 
     #[test]
+    fn takes_the_newest_validated_build_and_still_accepts_the_older_one() {
+        let profiles = Path::new("/profiles");
+        let older = || probed("/older", Some("02.08.02.61"), profiles);
+        let newer = || probed("/newer", Some("02.09.02.65"), profiles);
+        for found in [vec![older(), newer()], vec![newer(), older()]] {
+            assert_eq!(select(found).expect("validated").exe, Path::new("/newer"));
+        }
+        assert_eq!(select(vec![older()]).expect("validated").exe, Path::new("/older"));
+    }
+
+    #[test]
     fn refuses_unvalidated_builds_and_names_their_versions() {
         let profiles = Path::new("/profiles");
         let err = select(vec![
@@ -556,7 +567,7 @@ mod tests {
         let message = err.to_string();
         assert!(message.contains("/a (02.07.01.62)"), "{message}");
         assert!(message.contains("/b (unknown version)"), "{message}");
-        assert!(message.contains("02.08.02.61"), "{message}");
+        assert!(message.contains("02.09.02.65, 02.08.02.61"), "{message}");
     }
 
     /// A macOS-style bundle whose executable prints `version` the way `--help` does.

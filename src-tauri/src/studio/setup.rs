@@ -83,8 +83,8 @@ mod tests {
             [
                 serde_json::json!({ "found": "ready", "version": "02.08.02.61" }),
                 serde_json::json!({ "found": "none" }),
-                other("Bambu Studio 01.10.00.00 is installed. The app slices with version 02.08.02.61.".to_owned()),
-                other("Bambu Studio of an unknown version is installed. The app slices with version 02.08.02.61.".to_owned()),
+                other("Bambu Studio 01.10.00.00 is installed. The app slices with version 02.09.02.65 or 02.08.02.61.".to_owned()),
+                other("Bambu Studio of an unknown version is installed. The app slices with version 02.09.02.65 or 02.08.02.61.".to_owned()),
                 other(format!("no Bambu profile directory found next to {}", validated.display())),
             ]
         );
