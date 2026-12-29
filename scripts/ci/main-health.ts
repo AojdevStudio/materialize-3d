@@ -18,7 +18,7 @@ export type Run = {
 }
 type Workflow = { file: string, name: string }
 
-const events = ['push', 'schedule']
+type Event = 'push' | 'schedule'
 
 function decidingRun(runs: Run[], event: string) {
   const eligible = runs.filter(run => run.event === event && run.head_branch === 'main')
@@ -30,12 +30,12 @@ function decidingRun(runs: Run[], event: string) {
   return eligible.find((run, index) => run.status === 'completed' && !superseded(run, eligible[index - 1]))
 }
 
-export function redWorkflows(histories: (Workflow & { runs: Run[] })[]) {
+export function redWorkflows(histories: (Workflow & { event: Event, runs: Run[] })[]) {
   // A push cannot clear a failing nightly suite, or vice versa.
-  return histories.flatMap(({ file, name, runs }) => events.flatMap(event => {
+  return histories.flatMap(({ file, name, event, runs }) => {
     const run = decidingRun(runs, event)
     return run && run.conclusion !== 'success' ? [{ file, name, run }] : []
-  }))
+  })
 }
 
 type Push = { branches?: string[], tags?: string[] } | null
@@ -52,12 +52,15 @@ export function testsMain(on: unknown) {
   return branches?.includes('main') ?? events.push?.tags === undefined
 }
 
-export function watchedWorkflows(): Workflow[] {
+export function watchedWorkflows(): (Workflow & { events: Event[] })[] {
   const dir = join(import.meta.dir, '../../.github/workflows')
   return readdirSync(dir).filter(file => /\.ya?ml$/.test(file)).sort().flatMap(file => {
     const workflow = Bun.YAML.parse(readFileSync(join(dir, file), 'utf8')) as { name: string, on: unknown }
     const nightly = file !== 'main-alert.yml' && typeof workflow.on === 'object' && workflow.on !== null && 'schedule' in workflow.on
-    return testsMain(workflow.on) || nightly ? [{ file, name: workflow.name }] : []
+    const events: Event[] = []
+    if (testsMain(workflow.on)) events.push('push')
+    if (nightly) events.push('schedule')
+    return events.length ? [{ file, name: workflow.name, events }] : []
   })
 }
 
@@ -103,7 +106,7 @@ async function main() {
     return lastFinished(await api(`actions/runs/${run.id}/attempts/${run.run_attempt - 1}`))
   }
 
-  async function history(workflow: Workflow, event: string) {
+  async function history(workflow: Workflow, event: Event) {
     const runs: Run[] = []
     // Keep push history unfiltered to avoid GitHub's 1,000-result cap. Query schedules
     // separately so a missing first nightly run doesn't mean scanning years of PRs.
@@ -114,11 +117,11 @@ async function main() {
       const mainRuns = batch.filter(run =>
         run.event === event && run.head_branch === 'main' && Date.parse(run.created_at) <= cutoff)
       runs.push(...await Promise.all(mainRuns.map(lastFinished)))
-      if (batch.length < 100 || decidingRun(runs, event)) return { ...workflow, runs }
+      if (batch.length < 100 || decidingRun(runs, event)) return { ...workflow, event, runs }
     }
   }
 
-  const red = redWorkflows(await Promise.all(watchedWorkflows().flatMap(workflow => events.map(event => history(workflow, event)))))
+  const red = redWorkflows(await Promise.all(watchedWorkflows().flatMap(workflow => workflow.events.map(event => history(workflow, event)))))
   const issues = (await list<Issue>('issues')).filter(issue =>
     !issue.pull_request && issue.title === title && issue.user?.login === bot)
   const rows = red.map(({ name, run }) =>
