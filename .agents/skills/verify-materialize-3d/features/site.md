@@ -37,7 +37,7 @@ Walk this when `scripts/ci/privacy-claims.test.ts` fails on a hash, when a PR ch
 
 1. Run `bun test scripts/ci/privacy-claims.test.ts` from the repository root. A hash failure names the changed files.
 2. For each changed file, find the rows below that name it. Read each claim against the change, and run the check or recipe in its row. When the page itself changed, read every added or changed sentence, find the row for its claim whatever file that row names, and add a row when none fits. A new claim that the code does not hold, such as "at most one event after Off", passes every check here.
-3. If a claim no longer holds, change the code or the page. A change to the page copy is user-visible: it needs its own PR with a screenshot, and `site/tests/site.spec.ts` must match the new copy.
+3. If a claim no longer holds, change the code or the page. Keep the page and in-app wording together with the change they describe. Follow the PR proof rule in `AGENTS.md` and update `site/tests/site.spec.ts` to match the new copy.
 4. Record the new hashes with the command the failure prints, and run the check again.
 
 `src/studio/StudioApp.tsx` is not pinned, since most studio PRs change it. `bun run test:studio-usage` covers the bar's `m3d.analytics.partBuilt`. Studio tests send messages through `chat.send`, but none checks that a send tracks `message_sent`, so that is a manual check: in `onSend`, the `drafts.send` promise tracks `message_sent` only when it resolves to a project, which means the sidecar took the message.

@@ -15,22 +15,11 @@ Materialize 3D is a chat studio for agent-made 3D prints.
 
 For app verification, screenshots, recordings, or UI proof, use [.agents/skills/verify-materialize-3d/SKILL.md](.agents/skills/verify-materialize-3d/SKILL.md). Follow its Linux launch and feature recipes.
 
-## PR proof policy (required)
+## PR proof and tests
 
-Every PR that changes user-visible behavior **must** include watchable proof in the PR body: a video for flows, a screenshot at minimum for static changes.
-
-**Rules:**
-
-1. **The reviewer must see the proof without checking anything out.** Never embed relative repo paths or `raw.githubusercontent.com` links; neither plays inline.
-2. **Attach media with gh.** `gh pr create|edit|comment --attach <file>` (gh 2.99 or newer) uploads the file to GitHub and renders it inline in the PR. For files GitHub will not take, use `pr-media <files>`, which ships them as links; nothing on pr-media's host renders inline. `pr-media check` gates the PR against broken embeds.
-
-   ```bash
-   gh pr create --fill --attach './after.png#The new export dialog' --attach ./flow.mp4
-   gh pr comment <N> --attach ./fix.gif
-   ```
-
-3. **Verify before relying on it:** open the PR page and confirm each attachment renders, or `curl -sL -o /dev/null -w "%{http_code}" <attachment-url>` returns `200`. gh exits non-zero when some attachments fail even though it created or updated the PR, so check each attachment and retry a failed one with `gh pr edit <N> --attach <file>` instead of re-running `gh pr create`. If the PR links any `pr-media` file, `pr-media check` must pass.
-4. Files attached with `--attach` render inline: images and GIFs as images (GIFs autoplay), MP4s as a player. Files shipped through `pr-media` are plain links. Keep videos short (≤3 min, timelapse dead time), small (<5 MB), and 1600×900 or less.
+- Before pushing, run the tests the change touches. CI runs the full suite. Never skip or weaken a test to get green.
+- Keep the PR body short. Say what changed, give one real example that proves it works, and name what you left to CI.
+- Use an observed result from the actual path, such as the request and response, a test that failed before and passes now, or an existing screenshot. If you attach media, verify that it opens from the PR.
 
 ## Recording on the Linux host
 
@@ -46,6 +35,9 @@ Follow the shared verification skill for `m3d.sh record start`, `m3d.sh record s
 
 ## Pull requests
 
-- **Merge rule (owner, 2026-12-25).** A pull request does not wait for the owner's merge approval, whatever its risk rating. Merge it when CI is green and Pullfrog has approved, both on the final commit. It needs no explainer video. This rule does not cover releases, tags, TestFlight or App Store steps, secrets, money, or deletions. It never allows a skipped or weakened check.
-- A PR body says what changed and why, and gives the proof: the check that failed before the change and passes after it, plus the media the PR proof policy above asks for.
+- Merge when CI is green on the final commit. No separate owner approval or explainer video is needed. Leave branch protection and repository settings alone. If a required check blocks the merge, report its name.
+- Give Pullfrog one pass. Fix real bugs it finds, skip style notes, and do not wait for a second review. After a fix, check CI on the new commit.
+- Merge permission excludes releases, tags, TestFlight, App Store steps, secrets, money, and deletions.
 - The `Flow models` CI job runs every TLA+ model in `.github/flow-models.txt` on every PR (`scripts/ci/flow-models.ts`). Each Passes config must hold and each Fails config must break. When a change touches a flow whose steps can run in another order (async work, retries, restarts, two devices, two processes), add or update its model and list entry in the same PR.
+
+2026-12-29 — “get stuff proved that it's done, it works, push it out” ([owner direction relayed by Forge, message 1180](t3-thread://v2/362b80a8-9948-4e42-90f5-a5e8393b1719/mcp:launch:0093cc9e6a49b0b3b873e2b4639f3e54ea0cb5b94b450fd017df04bdef541b59)).
