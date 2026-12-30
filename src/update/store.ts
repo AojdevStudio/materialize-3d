@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { newer } from '../studio/chatView'
 import { local } from '../storage'
 import { updater, type UpdateCheck, type UpdateProgress } from '../studio/api'
+import { useBuildWaits } from './buildWaits'
 import { useTauriEvent } from './useTauriEvent'
 
 type AvailableUpdate = Extract<UpdateCheck, { status: 'available' }>
@@ -84,16 +84,8 @@ export async function installUpdate(): Promise<void> {
   }
 }
 
-// The sidecar sends a chat event for every project on startup and when a login wait changes.
-// Keep just these flags, so opening another project cannot hide a parked turn.
-export const useLoginWaits = create<Record<string, { seq: number; parked: boolean }>>(() => ({}))
-
 export function useUpdateEvents() {
-  useTauriEvent('sidecar://event', (event) => {
-    if (event.type === 'ready') useLoginWaits.setState({}, true)
-    if (event.type !== 'chat' || !newer(useLoginWaits.getState()[event.project]?.seq, event.seq)) return
-    useLoginWaits.setState({ [event.project]: { seq: event.seq, parked: event.waiting?.kind === 'login' } })
-  })
+  useBuildWaits()
   useTauriEvent('update:progress', (progress) => {
     useUpdateStore.setState({ progress })
   })

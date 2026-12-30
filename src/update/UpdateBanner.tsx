@@ -1,6 +1,7 @@
 import { useStudio } from '../studio/store'
 import type { UpdateProgress } from '../studio/api'
-import { dismissUpdate, installUpdate, useLoginWaits, useUpdateStore } from './store'
+import { dismissUpdate, installUpdate, useUpdateStore } from './store'
+import { useLoginWaits } from './buildWaits'
 import styles from './UpdateBanner.module.css'
 
 export function Waiting({ count }: { count: number }) {
@@ -8,12 +9,7 @@ export function Waiting({ count }: { count: number }) {
   const status = useStudio((s) => s.status)
   // A turn parked for sign-in still reports running. The gate counts passes, not project IDs.
   const waits = useLoginWaits()
-  const view = useStudio((s) => s.view)
-  const running = projects.filter(({ id }) => {
-    if (!status[id]?.running) return false
-    if (view?.project === id && view.seq >= (waits[id]?.seq ?? 0)) return view.waiting?.kind !== 'login'
-    return !waits[id]?.parked
-  })
+  const running = projects.filter(({ id }) => status[id]?.running && !waits[id]?.parked)
   return running.length === 1 ? <>It waits for <b>{running[0].title}</b> to finish building before it restarts.</>
     : <>Waiting for {count === 1 ? '1 build' : `${count} builds`} to finish. Then the update installs and the app restarts.</>
 }

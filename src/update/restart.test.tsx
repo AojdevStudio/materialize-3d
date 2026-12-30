@@ -15,7 +15,10 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
     if (name === 'sidecar://event') {
       listeners.sidecar.push(handler)
-      return () => listeners.sidecar.splice(listeners.sidecar.indexOf(handler), 1)
+      return () => {
+        const index = listeners.sidecar.indexOf(handler)
+        if (index >= 0) listeners.sidecar.splice(index, 1)
+      }
     }
     events.set(name, handler)
     return () => events.delete(name)
@@ -107,6 +110,11 @@ it('names the building design when another design is waiting for sign-in in the 
   const chat = (seq: number, login: boolean) => emit({
     type: 'chat', ...view(projectA.id, { seq, running: true, waiting: login ? { kind: 'login' } : null }),
   })
+  chat(99, false)
+  cleanup()
+  useUpdateStore.setState(useUpdateStore.getInitialState(), true)
+  render(<StudioApp />)
+  await screen.findByTestId('prompt')
   chat(2, true)
   fireEvent.click(screen.getByTestId('update-now'))
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
@@ -116,4 +124,28 @@ it('names the building design when another design is waiting for sign-in in the 
   expect(waiting()).toContain(projectB.title)
   chat(3, false)
   expect(waiting()).toContain('Waiting for 1 build')
+})
+
+it('keeps a sign-in wait learned by opening a design when switching to the building design', async () => {
+  const running = { running: true, parts: 0, printed: false, printFiles: 0, lastMs: 1 }
+  const login = { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix: 'Sign in to Anthropic.' }
+  mockSidecar({
+    'projects.status': async () => ({ [projectA.id]: running, [projectB.id]: running }),
+    'chat.open': async ({ project }) => view(String(project), { seq: 20, running: true, waiting: project === projectA.id ? login : null }),
+  }, [projectA, projectB])
+  offerUpdate()
+  render(<StudioApp />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Designs' }))
+  const designs = within(await screen.findByRole('region', { name: 'Designs' }))
+  fireEvent.click(await designs.findByText(projectA.title))
+  await screen.findByTestId('setup-needed')
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Projects' })).getByText(projectB.title))
+  await screen.findByTestId('stop')
+  fireEvent.click(screen.getByTestId('update-now'))
+  await act(async () => events.get('update:waiting')!({ payload: 1 }))
+  expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
+  emit({ type: 'chat', ...view(projectA.id, { seq: 19, running: true }) })
+  expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
+  emit({ type: 'chat', ...view(projectA.id, { seq: 21, running: true }) })
+  expect(screen.getByTestId('update-progress').textContent).toContain('Waiting for 1 build')
 })
