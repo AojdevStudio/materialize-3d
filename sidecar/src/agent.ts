@@ -279,13 +279,17 @@ function operation<T extends JsonValue>(api: ToolExecutionApi, context: Context)
   return { env, id, memo, receipt: join(env.cwd, META_DIR, 'ops', `${id}.json`) }
 }
 
-/** Both a tool call and a local rebuild run uv under the same watch, timeout and environment. */
+/**
+ * Both a tool call and a local rebuild run uv under the same watch, timeout and environment. `jail` is a command that
+ * runs uv with fewer rights.
+ */
 export async function runUv(
   { env, id, receipt }: { env: ProjectEnv; id: string; receipt: string },
   args: string[],
   context: Context,
   timeoutSeconds = 600,
   output?: (text: string) => void,
+  jail: string[] = [],
 ) {
   const vars = { ...commandEnv(), M3D_OPERATION_ID: id }
   const log = `${receipt}.log`
@@ -297,7 +301,7 @@ export async function runUv(
   }
   const poll = output && setInterval(show, LOG_POLL_MS)
   const ran = await env
-    .exec(['/bin/sh', '-c', GUARD, 'm3d-run', String(process.pid), log, exited, RUN_PROGRAM, ...args], { env: vars, inheritEnv: false, timeout: timeoutSeconds }, context)
+    .exec(['/bin/sh', '-c', GUARD, 'm3d-run', String(process.pid), log, exited, ...jail, RUN_PROGRAM, ...args], { env: vars, inheritEnv: false, timeout: timeoutSeconds }, context)
     .finally(() => clearInterval(poll))
   if (output) show()
   // A quit or a stop cut the command off before it finished, so it has no result to keep. Pi takes the throw as

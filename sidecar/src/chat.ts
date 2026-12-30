@@ -231,8 +231,8 @@ export class Chats {
   /** A send writes attachments before its live run appears in Pi. Replays can prepare the same draft together. */
   readonly #preparing = new Map<string, number>()
   readonly #rebuilds = new Map<string, { cancel(): void; done: Promise<boolean> }>()
-  /** Active and startup-waiting rebuilds, so a quit cancels them at once instead of waiting. */
-  readonly #rebuildCancels = new Set<() => void>()
+  /** Size changes that run or wait for startup, so a stop or a quit ends either. */
+  readonly #sizeJobs = new Set<{ project: string; cancel: () => void }>()
   readonly #reconciled = Promise.withResolvers<void>()
   #settled = false
   /** One abort per saved stop. Other stops of the same run wait for it. */
@@ -258,7 +258,7 @@ export class Chats {
   }
 
   cancelRebuilds(): void {
-    for (const cancel of this.#rebuildCancels) cancel()
+    for (const { cancel } of this.#sizeJobs) cancel()
   }
 
   async applySizes(id: string, values: Record<string, number>): Promise<AppliedSizes> {
@@ -268,7 +268,8 @@ export class Chats {
     const done = Promise.withResolvers<boolean>()
     let rebuilding = false
     let reserved = false
-    this.#rebuildCancels.add(job.cancel)
+    const entry = { project: id, cancel: job.cancel }
+    this.#sizeJobs.add(entry)
     try {
       return await busy.during(async () => {
         if (!this.#settled) await awaitWithContext(this.#reconciled.promise, job.context)
@@ -294,7 +295,7 @@ export class Chats {
       const message = error instanceof Error && !('code' in error) ? error.message.trim() : ''
       return { ok: false, reason: message || 'Could not rebuild this design. The original files are unchanged.' }
     } finally {
-      this.#rebuildCancels.delete(job.cancel)
+      this.#sizeJobs.delete(entry)
       if (reserved) this.#rebuilds.delete(id)
       done.resolve(rebuilding)
     }
@@ -860,9 +861,10 @@ export class Chats {
   /** Save the stop before aborting. No send or continuation may cross it, even if the run ends by itself. */
   async stop(project: string, request?: DeviceWork): Promise<boolean> {
     const rebuild = this.#rebuilds.get(project)
-    if (!request && rebuild) {
-      rebuild.cancel()
-      if (await rebuild.done) return true
+    // A phone's stop names a chat turn, and a phone does not show a size change made on this Mac.
+    if (!request) {
+      for (const job of this.#sizeJobs) if (job.project === project) job.cancel()
+      if (await rebuild?.done) return true
     }
     const { store } = this.#o
     const conversation = await this.#conversation(project)

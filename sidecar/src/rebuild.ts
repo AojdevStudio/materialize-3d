@@ -3,6 +3,7 @@ import {
   chmodSync,
   constants,
   copyFileSync,
+  existsSync,
   type Dirent,
   linkSync,
   lstatSync,
@@ -29,10 +30,23 @@ import helpers from './templates/m3d.py' with { type: 'text' }
 const PACKAGES = ['--with', 'manifold3d', '--with', 'numpy', '--with', 'pillow']
 const MODEL = ['run', ...PACKAGES, 'python', 'build/model.py']
 const GUIDE = ['run', ...PACKAGES, 'python', 'build/guide.py']
+const CHANGED = 'The design changed during the build. Open the sizes again.'
 const RESIZED = join(META_DIR, 'resized')
 const PREVIEW = 'build/preview.png'
 const REBUILD_PREFIX = '.m3d-rebuild-'
-const REBUILD_DIR = /^\.m3d-rebuild-[A-Za-z0-9_-]{6,}$/
+/** Marks a staging folder as this app's own, so the sweep never removes a person's folder with a like name. */
+const OWNED = 'made-by-materialize-3d'
+
+/**
+ * A build script can hold the design's own path, and would then write past its staging copy into the live design. macOS
+ * refuses it every write among the projects outside `work`. Elsewhere `untouched` finds such a write after the run.
+ */
+const JAIL = '/usr/bin/sandbox-exec'
+const jail = (projects: string, work: string) =>
+  process.platform === 'darwin' && existsSync(JAIL)
+    ? [JAIL, '-D', `PROJECTS=${projects}`, '-D', `WORK=${work}`, '-p',
+        '(version 1)(allow default)(deny file-write* (subpath (param "PROJECTS")))(allow file-write* (subpath (param "WORK")))']
+    : []
 
 const isPreview = (rel: string) => rel.toLowerCase() === PREVIEW
 
@@ -96,9 +110,9 @@ export function sweepRebuilds(projectsDir: string): void {
     return
   }
   for (const entry of entries) {
-    if (!REBUILD_DIR.test(entry.name)) continue
+    if (!entry.name.startsWith(REBUILD_PREFIX)) continue
     const path = join(projectsDir, entry.name)
-    if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) continue
+    if (!entry.isDirectory() || !regularFile(realpathSync.native(path), OWNED)) continue
     try {
       removeTree(path)
     } catch {
@@ -111,6 +125,10 @@ function stamp(path: string) {
   const { dev, ino, size, mtimeNs } = lstatSync(path, { bigint: true })
   return `${dev}:${ino}:${size}:${mtimeNs}`
 }
+
+/** Whether the live design still holds the files it held when the build started. */
+const untouched = (folder: string, original: Map<string, string>) =>
+  [...original].every(([rel, was]) => lstatSync(join(folder, rel), { throwIfNoEntry: false }) !== undefined && stamp(join(folder, rel)) === was)
 
 /** Copies active build inputs into a writable staging copy, skipping folders the app already skips. */
 function stageTree(source: string, target: string, original: Map<string, string>, rel = '') {
@@ -223,7 +241,9 @@ export async function rebuild(projects: string, project: Project, values: Record
   const next = join(work, 'next')
   const run = crypto.randomUUID()
   const started = performance.now()
+  const limits = jail(dirname(folder), work)
   try {
+    writeFileSync(join(work, OWNED), '')
     context.abortSignal?.throwIfAborted()
     const original = new Map<string, string>()
     stageTree(folder, stage, original)
@@ -237,10 +257,11 @@ export async function rebuild(projects: string, project: Project, values: Record
     writeFileSync(join(stage, 'params.json'), params)
 
     const op = { id: run, env: new ProjectEnv({ cwd: stage }), receipt: join(work, 'run') }
-    const { exitCode, output } = await runUv(op, MODEL, context)
+    const { exitCode, output } = await runUv(op, MODEL, context, undefined, undefined, limits)
     context.abortSignal?.throwIfAborted()
     console.error(JSON.stringify({ run, event: 'sizes.build', exitCode, durationMs: Math.round(performance.now() - started) }))
     const checks = output.split(/\r?\n/).filter((line) => /^(check ok: |fit |.+  WT yes  NM ok\b)/.test(line))
+    if (!untouched(folder, original)) return { ok: false, reason: CHANGED }
     if (exitCode !== 0) return { ok: false, reason: output.match(/^FAIL .+$/m)?.[0] ?? 'The model script failed. The design is unchanged.' }
     if (!checks.some((line) => line.startsWith('check ok: '))) return { ok: false, reason: 'The script did not confirm that the parts passed their checks.' }
     const files = modelFiles({ real: stage }).filter(({ rel }) => isPart(rel) && !isPrintFile(rel))
@@ -270,7 +291,7 @@ export async function rebuild(projects: string, project: Project, values: Record
     if (regularFile(stage, 'build/guide.py') && !freshPages.some((page) => page.kind === 'guide')) {
       const guideStarted = performance.now()
       const guideOp = { id: `${run}-guide`, env: new ProjectEnv({ cwd: stage }), receipt: join(work, 'guide') }
-      const guideRun = await runUv(guideOp, GUIDE, context)
+      const guideRun = await runUv(guideOp, GUIDE, context, undefined, undefined, limits)
       context.abortSignal?.throwIfAborted()
       console.error(JSON.stringify({ run, event: 'sizes.guide', exitCode: guideRun.exitCode, durationMs: Math.round(performance.now() - guideStarted) }))
       if (guideRun.exitCode === 0) freshPages = stagePages(stage)
@@ -291,7 +312,7 @@ export async function rebuild(projects: string, project: Project, values: Record
     let edited = false
     const restoreModes: [string, number][] = []
     assembleNext(folder, next, original, skipLower, () => { edited = true }, restoreModes)
-    if (edited || original.size) return { ok: false, reason: 'The design changed during the build. Open the sizes again.' }
+    if (edited || original.size) return { ok: false, reason: CHANGED }
     for (const rel of outputs) {
       mkdirSync(dirname(join(next, rel)), { recursive: true })
       copyFileSync(join(checked, rel), join(next, rel), constants.COPYFILE_EXCL)

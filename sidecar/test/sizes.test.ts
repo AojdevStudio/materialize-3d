@@ -352,14 +352,18 @@ test('a running rebuild excludes a second one and chat sends, a stop releases th
 test('a crash during a build leaves the live design intact and startup sweeps only orphaned .m3d-rebuild-* folders', async () => {
   const { app, start, folder, projects } = await heldBuild()
   mkdirSync(join(projects, '.keep-user-dir'))
+  // A person's folder with a like name is not this app's to remove.
+  mkdirSync(join(projects, '.m3d-rebuild-backup'))
+  writeFileSync(join(projects, '.m3d-rebuild-backup/keep-me.stl'), 'mine')
   symlinkSync(folder, join(projects, '.m3d-rebuild-symlink1'))
   app.child.kill('SIGKILL')
   await app.child.exited
-  expect(readdirSync(projects).some((name) => name.startsWith('.m3d-rebuild-') && name !== '.m3d-rebuild-symlink1')).toBe(true)
+  expect(readdirSync(projects).some((name) => /^\.m3d-rebuild-(?!symlink1|backup)/.test(name))).toBe(true)
   const again = start()
   try {
     expect(await again.call('sizes.get', { project: 'hook' })).toMatchObject({ sizes: [{ value: 36 }] })
-    expect(readdirSync(projects).sort()).toEqual(['.keep-user-dir', '.m3d-rebuild-symlink1', 'hook'])
+    expect(readdirSync(projects).sort()).toEqual(['.keep-user-dir', '.m3d-rebuild-backup', '.m3d-rebuild-symlink1', 'hook'])
+    expect(readFileSync(join(projects, '.m3d-rebuild-backup/keep-me.stl'), 'utf8')).toBe('mine')
     expect(lstatSync(join(projects, '.m3d-rebuild-symlink1')).isSymbolicLink()).toBe(true)
     expect(readFileSync(join(folder, 'hook.stl'), 'utf8')).toBe('before')
     writeFileSync(join(folder, 'build/model.py'), `echo new > hook.stl; ${checked}`)
@@ -524,7 +528,12 @@ exec sh build/model.py
     await r1.store.importLegacy([{ id: project, title: 'Hook', createdMs: 0, entries: [] }])
     await r1.chats.setRoles(project, { lead: { provider: 'faux', modelId: 'faux-a' } })
     await r1.busy.watch(r1.store.harness)
+    // A stop also ends a size change that still waits for startup, so it cannot run once startup is done.
+    const waiting = r1.chats.applySizes(project, { opening: 38 })
+    await r1.chats.stop(project)
+    expect(await waiting).toEqual({ ok: false, reason: 'The rebuild stopped.' })
     await r1.chats.reconcile()
+    expect(existsSync(join(root, 'rebuilding'))).toBe(false)
     const rev = await r1.store.setDraft(project, { text: 'work on hook', attachments: [] })
     await r1.chats.send(project, rev, undefined, 'manifold')
     await eventually('v1 chat tool started', () => existsSync(join(root, 'chat-tool-running')), 5_000)
@@ -575,3 +584,28 @@ exec sh build/model.py
     rmSync(root, { recursive: true, force: true })
   }
 }, 45_000)
+
+test('a build script that writes to the live design by its path cannot damage it', async () => {
+  const { folder, start } = jig('')
+  const app = start()
+  const live = () => ['hook.stl', 'params.json', 'old.3mf'].map((name) => readFileSync(join(folder, name), 'utf8'))
+  const before = live()
+  try {
+    for (const target of [folder, '../../hook']) {
+      writeFileSync(join(folder, 'build/model.py'), `echo ruined > "${target}/hook.stl"; echo {} > "${target}/params.json"; rm -f "${target}/old.3mf"; exit 1`)
+      const answer = await app.call('sizes.apply', change)
+      if (process.platform === 'darwin') {
+        expect(answer).toEqual({ ok: false, reason: 'The model script failed. The design is unchanged.' })
+        expect(live()).toEqual(before)
+      } else {
+        // No jail here, so the answer must at least not call the design unchanged.
+        expect(answer).toEqual({ ok: false, reason: 'The design changed during the build. Open the sizes again.' })
+        writeFileSync(join(folder, 'hook.stl'), before[0]!)
+        writeFileSync(join(folder, 'params.json'), before[1]!)
+        writeFileSync(join(folder, 'old.3mf'), before[2]!)
+      }
+    }
+  } finally {
+    await app.quit()
+  }
+}, 30_000)
