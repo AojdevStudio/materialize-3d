@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type FocusEventHandler, type MouseEventHandler, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { UpdateProgress } from '../studio/api'
 import gear from '../assets/icons/settings.svg?raw'
 import { BrandRow, Icon } from '../studio/marks'
@@ -57,7 +57,11 @@ function Installing({ available, waitingFor }: Extract<UpdateState, { phase: 'in
   )
 }
 
-function Failure({ state, settings = false }: { state: Extract<UpdateState, { phase: 'error' }>; settings?: boolean }) {
+function Failure({ state, settings = false, onInstall = installUpdate }: {
+  state: Extract<UpdateState, { phase: 'error' }>
+  settings?: boolean
+  onInstall?: MouseEventHandler<HTMLButtonElement>
+}) {
   const { failed, available, error, dismissed } = state
   const lastCheck = failed === 'check' ? state.lastCheck : available
   const Title = settings ? 'h1' : 'strong'
@@ -73,7 +77,7 @@ function Failure({ state, settings = false }: { state: Extract<UpdateState, { ph
       </div>
       <div className={settings ? styles.actions : styles.buttons}>
         {available && (
-          <button type="button" className={settings ? styles.install : styles.primary} onClick={installUpdate}>
+          <button type="button" className={settings ? styles.install : styles.primary} onClick={onInstall}>
             {failed === 'install' ? 'Try again' : `Update to ${available.version}`}
           </button>
         )}
@@ -85,25 +89,44 @@ function Failure({ state, settings = false }: { state: Extract<UpdateState, { ph
   )
 }
 
+function useUpdateFocus(phase: UpdateState['phase']) {
+  const panel = useRef<HTMLDivElement>(null)
+  const requested = useRef(false)
+  const onBlur: FocusEventHandler<HTMLDivElement> = (event) => {
+    // Saving makes the window inert. Only reclaim focus if that displaced this panel.
+    if (event.target === event.currentTarget && event.currentTarget.closest('[inert]')) requested.current = true
+  }
+  useLayoutEffect(() => {
+    if (requested.current) panel.current?.focus()
+    requested.current = false
+  }, [phase])
+  const startInstall: MouseEventHandler<HTMLButtonElement> = (event) => {
+    requested.current = event.detail === 0
+    void installUpdate()
+  }
+  return { panel, onBlur, startInstall }
+}
+
 /**
  * The strip under the toolbar that offers a newer release. Nothing installs
  * until Update now is clicked. Later hides it until the next launch.
  */
 export function UpdateBanner() {
   const state = useUpdateStore()
+  const { panel, onBlur, startInstall } = useUpdateFocus(state.phase)
   if (state.phase === 'idle' || state.phase === 'checking' || state.phase === 'upToDate') return null
   if (state.phase !== 'installing' && state.dismissed) return null
   if (state.phase === 'error') {
     return (
-      <div className={styles.banner} role="alert" data-testid="update-banner">
-        <Failure state={state} />
+      <div className={styles.banner} ref={panel} onBlur={onBlur} tabIndex={-1} role="alert" data-testid="update-banner">
+        <Failure state={state} onInstall={startInstall} />
       </div>
     )
   }
   const { available } = state
   const installing = state.phase === 'installing'
   return (
-    <div className={styles.banner} role="status" data-testid="update-banner">
+    <div className={styles.banner} ref={panel} onBlur={onBlur} tabIndex={-1} role="status" data-testid="update-banner">
       <div className={styles.text}>
         <strong data-testid="update-version">Materialize 3D {available.version} is available.</strong>
         <span>You have {available.currentVersion}.</span>
@@ -120,7 +143,7 @@ export function UpdateBanner() {
         )}
       </div>
       <div className={styles.buttons}>
-        <button type="button" className={styles.primary} disabled={installing} onClick={() => void installUpdate()} data-testid="update-now">
+        <button type="button" className={styles.primary} disabled={installing} onClick={startInstall} data-testid="update-now">
           {installing ? 'Updating…' : 'Update now'}
         </button>
         <button type="button" disabled={installing} onClick={dismissUpdate} data-testid="update-later">
@@ -158,11 +181,14 @@ function Checked({ checked, lastSuccess = false }: { checked: number; lastSucces
 
 export function UpdateSettings() {
   const state = useUpdateStore()
+  const { panel, onBlur } = useUpdateFocus(state.phase)
   const checking = state.phase === 'checking' && state.progress ? 'Downloading' : 'Checking for updates'
   const check = <button type="button" onClick={checkForUpdates}>{state.phase === 'idle' ? 'Check now' : 'Check again'}</button>
   return (
     <div
       className={styles.settings}
+      ref={panel}
+      onBlur={onBlur}
       role={state.phase === 'error' ? 'alert' : undefined}
       tabIndex={-1}
       onClickCapture={(event) => {

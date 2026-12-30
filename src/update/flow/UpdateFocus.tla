@@ -1,0 +1,41 @@
+--------------------------- MODULE UpdateFocus ---------------------------
+\* UpdateBanner.tsx: a keyboard install or retry focuses the panel. A reader
+\* can move away while builds finish. Saving makes the whole window inert.
+CONSTANT Mutant
+VARIABLES phase, focus, heldPanel, restore
+vars == <<phase, focus, heldPanel, restore>>
+
+Init == phase = "ready" /\ focus = "elsewhere" /\ heldPanel = FALSE /\ restore = FALSE
+
+Start ==
+  /\ phase \in {"ready", "error"}
+  /\ phase' = "waiting" /\ focus' \in {"panel", "elsewhere"}
+  /\ heldPanel' = FALSE
+  \* A broken handler remembers the click instead of the focus at save time.
+  /\ restore' = (Mutant = "steal" /\ focus' = "panel")
+
+Tab ==
+  /\ phase = "waiting"
+  /\ focus' = IF focus = "panel" THEN "elsewhere" ELSE "panel"
+  /\ UNCHANGED <<phase, heldPanel, restore>>
+
+\* The browser may keep focus, or blur the element when inert takes effect.
+Save ==
+  /\ phase = "waiting" /\ phase' = "saving"
+  /\ focus' \in {focus, "body"}
+  /\ heldPanel' = (focus = "panel")
+  /\ restore' = (restore \/ (focus = "panel" /\ focus' = "body" /\ Mutant /= "drop"))
+
+\* On a failed save or install the app becomes interactive again. A successful
+\* restart has no more focus changes in this window.
+Fail ==
+  /\ phase = "saving" /\ phase' = "error"
+  /\ focus' = IF restore THEN "panel" ELSE focus
+  /\ restore' = FALSE /\ UNCHANGED heldPanel
+
+Next == Start \/ Tab \/ Save \/ Fail
+Spec == Init /\ [][Next]_vars
+
+RestorePanel == phase = "error" /\ heldPanel => focus = "panel"
+LeaveReader == phase = "error" /\ ~heldPanel => focus # "panel"
+==========================================================================
