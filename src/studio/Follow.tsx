@@ -7,7 +7,7 @@ export function buildActivity(items: ChatItem[]) {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]
     if (item.kind === 'user') break
-    if (item.kind === 'handoff' && item.state === 'running') return STEP_LINES.helper.doing
+    if (item.kind === 'handoff' && item.state === 'running') return item.progress?.doing || STEP_LINES.helper.doing
     if (item.kind !== 'trace' || !item.running) continue
     const step = item.lines.find((line) => line.kind === 'tool' && line.state === 'running')
     if (step?.kind !== 'tool') continue

@@ -331,6 +331,24 @@ describe('StudioApp', () => {
     expect(sends()).toHaveLength(0)
   })
 
+  it("follows the helper's newest step in the preview heading", async () => {
+    const entries = [
+      { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] },
+      { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'h1', name: 'helper', args: { task: 'Build the shelf' } }] },
+    ]
+    const handoff = { task: '41', conversation: 42, helper: models[1], startedMs: Date.now() }
+    const live = (seq: number, last: { name: string; args: unknown } | null) =>
+      view(projectA.id, { entries, running: true, seq, handoffs: [{ callId: 'h1', handoff, steps: seq - 1, last }] })
+    mockSidecar({ 'chat.open': () => Promise.resolve(live(1, null)) }, [projectA])
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    expect(await screen.findByRole('heading', { name: 'Asking the helper' })).toBeTruthy()
+    await emit({ type: 'chat', ...live(2, { name: 'write', args: { path: 'shelf.py' } }) })
+    expect(screen.getByRole('heading', { name: 'Writing shelf.py' })).toBeTruthy()
+    await emit({ type: 'chat', ...live(3, { name: 'run', args: { args: ['shelf.py'] } }) })
+    expect(screen.getByRole('heading', { name: 'Running uv shelf.py' })).toBeTruthy()
+  })
+
   it('shows Stop as the primary button with a square icon while a turn runs', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { running: true })) })
     render(<StudioApp />)

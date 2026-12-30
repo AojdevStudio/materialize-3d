@@ -98,8 +98,8 @@
   .build-heading h2 { margin: 0; font-size: 18px; }
   .build-details { margin: 0 16px 8px; padding-top: 6px; }
   .build-details summary { margin-top: 4px; }
-  .studio-follow .chat { display: block; }
-  .studio-follow .messages { overflow: visible; min-height: 0; gap: 4px; padding-block: 6px; }
+  .studio-follow:has(.build-details details[open]) { --chat-min: 290px; }
+  .studio-follow .messages { min-height: 44px; gap: 4px; margin-block: 6px; padding-block: 0; }
   .studio-follow .msg-user .bubble { padding: 8px 12px; }
   .studio-follow .messages > p.trace-head { padding: 0; }
 }
