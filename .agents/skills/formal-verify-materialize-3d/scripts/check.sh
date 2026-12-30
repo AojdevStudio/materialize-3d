@@ -34,6 +34,7 @@ stale-save     no-stale-resume
 skip-picker    no-picker-cut-off
 skip-save      saved-before-install
 ignore-paste   saved-before-install
+sample-late    saved-before-install
 split-close    gate-held-until-restart
 late-subscribe update-wakes
 ungated-slice  no-build-cut-off

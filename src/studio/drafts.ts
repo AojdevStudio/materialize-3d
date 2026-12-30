@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { type AppState, type Draft, type Engine, type Project, type SavedDraft, type SentRoles, type SidecarEvent, START } from '../../sidecar/src/protocol'
@@ -370,9 +370,14 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
   useEffect(() => onSidecarEvent(drafts.heard).stop, [drafts])
   useEffect(() => drafts.close, [drafts])
   useEffect(() => onQuitFlush(() => quit(drafts.quit)).stop, [drafts])
+  // The composer stays editable while we wait for builds. Count every failed paste from
+  // the click, even one that has already settled by the time Rust asks us to save.
+  const failuresAtClick = useRef(0)
+  useEffect(() => useUpdateStore.subscribe((update, before) => {
+    if (update.phase === 'installing' && before.phase !== 'installing') failuresAtClick.current = drafts.failedPastes
+  }), [drafts])
   useUpdateSave(async () => {
-    // Include pastes that finish while the role saves run, before the draft flush starts.
-    const failed = drafts.failedPastes
+    const failed = failuresAtClick.current
     await quit(() => drafts.quit('update'))
     if (drafts.failedPastes !== failed) throw new Error('a pasted picture could not be saved')
     return useStudio.getState().current?.id

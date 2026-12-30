@@ -7,11 +7,11 @@ import { useTauriEvent } from './useTauriEvent'
 
 // Reconciliation and live chat events cover background designs. Opening a design can also
 // reveal a login wait that started before the window was listening.
-export const useLoginWaits = create<Record<string, { seq: number; parked: boolean }>>(() => ({}))
+export const useBuildViews = create<Record<string, { seq: number; building: boolean }>>(() => ({}))
 
 function remember(view: ChatView) {
-  if (!newer(useLoginWaits.getState()[view.project]?.seq, view.seq)) return
-  useLoginWaits.setState({ [view.project]: { seq: view.seq, parked: view.waiting?.kind === 'login' } })
+  if (!newer(useBuildViews.getState()[view.project]?.seq, view.seq)) return
+  useBuildViews.setState({ [view.project]: { seq: view.seq, building: view.running && view.waiting?.kind !== 'login' } })
 }
 
 export function useBuildWaits() {
@@ -21,11 +21,11 @@ export function useBuildWaits() {
     })
     return () => {
       stop()
-      useLoginWaits.setState({}, true)
+      useBuildViews.setState({}, true)
     }
   }, [])
   useTauriEvent('sidecar://event', (event) => {
-    if (event.type === 'ready') useLoginWaits.setState({}, true)
+    if (event.type === 'ready') useBuildViews.setState({}, true)
     if (event.type === 'chat') remember(event)
   })
 }

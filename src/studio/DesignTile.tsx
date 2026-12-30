@@ -3,30 +3,34 @@ import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import { isAgentFile } from '../../sidecar/src/fileKinds'
 import { fileUrl, studio, type ProjectFile } from './api'
 import { panelFiles } from './files'
-import { groupOf, lastActivity, type Group } from './sidebarGroups'
+import { designCategory, designLabels, lastActivity } from './sidebarGroups'
 
-const RECENT: Record<Group, string> = { working: 'working', ready: '3MF ready', printed: 'printed', drafts: 'draft' }
+const RECENT = { working: 'working', ready: '3MF ready', printed: 'printed', drafts: 'draft', model: designLabels.model }
 
 type Props = {
   project: Project
   status: ProjectStatus | undefined
   recent?: boolean
-  label?: string
+  current?: boolean
+  empty?: boolean
+  onFolder?: (id: string, activity: number, empty: boolean) => void
   onOpen: (project: Project) => void
   onError: (message: string) => void
 }
 
-type Preview = { render?: ProjectFile; line?: string }
+type Preview = { render?: ProjectFile; line?: string; emptyAt?: number }
 
-export default function DesignTile({ project, status, recent, label, onOpen, onError }: Props) {
+export default function DesignTile({ project, status, recent, current, empty: knownEmpty, onFolder, onOpen, onError }: Props) {
   const { id, title } = project
   const button = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<Preview>({})
-  const group = groupOf(status)
-  const state = recent && status ? RECENT[group] : undefined
-  const running = status?.running === true
   const activity = lastActivity(project, status)
-  const parts = status?.parts ?? 0
+  const empty = knownEmpty ?? (preview.emptyAt === activity)
+  const group = designCategory(status, empty)
+  const state = recent ? designCategory(status) : undefined
+  const emptyState = recent ? designCategory(status, true) : undefined
+  const running = status?.running === true
+  const parts = empty && group === 'drafts' ? 0 : status?.parts ?? 0
   const prints = status?.printFiles ?? 0
   const counts = [
     parts > 0 && `${parts} ${parts === 1 ? 'part' : 'parts'}`,
@@ -40,12 +44,14 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
         (files) => {
           if (!live) return
           const render = files.filter((f) => isAgentFile(f.rel) && f.rel.toLowerCase().endsWith('.png')).sort((a, b) => b.modifiedMs - a.modifiedMs)[0]
-          const line = state === 'draft' && panelFiles(files).guide !== undefined ? 'guide ready' : state
-          setPreview({ render, line })
+          const category = files.length ? state : emptyState
+          const line = category && (category === 'drafts' && panelFiles(files).guide ? 'guide ready' : RECENT[category])
+          setPreview({ render, line, emptyAt: files.length === 0 ? activity : undefined })
+          onFolder?.(id, activity, files.length === 0)
         },
         (err: unknown) => {
           if (!live) return
-          setPreview(({ render }) => ({ render, line: state === 'draft' ? undefined : state }))
+          setPreview(({ render }) => ({ render, line: state && state !== 'drafts' ? RECENT[state] : undefined }))
           onError(String(err))
         },
       )
@@ -65,12 +71,12 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
       live = false
       observer?.disconnect()
     }
-  }, [id, recent, activity, running, state, onError])
+  }, [id, recent, activity, running, state, emptyState, onError, onFolder])
 
   const { render } = preview
-  const line = recent ? preview.line : label
+  const line = recent ? preview.line : group && designLabels[group]
   return (
-    <button type="button" ref={button} className="recent-chip" onClick={() => onOpen(project)} title={recent ? undefined : title} data-testid={recent ? `recent-${id}` : undefined}>
+    <button type="button" ref={button} className="recent-chip" aria-current={current} onClick={() => onOpen(project)} title={recent ? undefined : title} data-testid={recent ? `recent-${id}` : undefined}>
       <span className="recent-part">
         {render !== undefined && (
           <span className={render.rel === 'build/preview.png' ? 'part-isometric' : 'part-picture'}>
@@ -78,9 +84,9 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
           </span>
         )}
       </span>
-      <span className="recent-text">
+      <span className="recent-text" data-group={group}>
         <span className="recent-title">{title}</span>
-        {line !== undefined && <span className="recent-detail" data-state={recent ? line : group}><span>{line}</span></span>}
+        {line !== undefined && <span className="recent-detail" data-state={group === 'model' ? 'ready' : recent ? line : group}><span>{line}</span></span>}
         {counts && <span>{counts}</span>}
       </span>
     </button>

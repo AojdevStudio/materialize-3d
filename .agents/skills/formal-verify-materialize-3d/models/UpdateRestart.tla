@@ -30,7 +30,7 @@ CONSTANTS
   MaxUpdates,  \* how many times update_install can run
   Mutant       \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
+Mutants == {"none", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "sample-late", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
             "guard-dropped", "guard-leaked", "ungated-turn", "early-release"}
 ASSUME Mutant \in Mutants /\ Slice \in Builds /\ Turn \in Builds /\ Turn /= Slice /\ MaxStarts \in Nat
 
@@ -47,16 +47,17 @@ VARIABLES
   saved,      \* the window finished the save and may restore the project
   upd,        \* where update_install is
   picker,     \* an Attach selection or pasted picture is still pending
+  failedPaste, \* latest failure since Click, before or during the final save
   updates     \* update_install runs so far
 
-vars == <<quitting, running, closed, unseen, build, starts, upd, updates, saved, late, picker>>
+vars == <<quitting, running, closed, unseen, build, starts, upd, updates, saved, late, picker, failedPaste>>
 
 Waiting == {"top", "check", "close", "mark", "sleep"}
 Alive == upd /= "exited"
 
 Init ==
   /\ quitting = FALSE
-  /\ picker = FALSE
+  /\ picker = FALSE /\ failedPaste = "none"
   /\ running = 0
   /\ closed = FALSE
   /\ unseen = FALSE
@@ -98,13 +99,13 @@ Enter(b) ==
   /\ running' = running + 1
   /\ unseen' = TRUE
   /\ Started(b)
-  /\ UNCHANGED <<quitting, closed, upd, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, closed, upd, updates, saved, late, picker, failedPaste>>
 
 \* Mutants ungated-slice and ungated-turn: the task runs without a pass.
 StartUngated(b) ==
   /\ CanStart(b) /\ ~Gated(b)
   /\ Started(b)
-  /\ UNCHANGED <<quitting, running, closed, unseen, upd, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, upd, updates, saved, late, picker, failedPaste>>
 
 \* Drop for OwnedRunning. One send_modify, which always notifies.
 Leave(b) ==
@@ -112,8 +113,8 @@ Leave(b) ==
   /\ build' = [build EXCEPT ![b] = "idle"]
   /\ IF Gated(b)
        THEN running' = running - 1 /\ unseen' = TRUE
-       ELSE UNCHANGED <<quitting, running, unseen>>
-  /\ UNCHANGED <<quitting, closed, starts, upd, updates, saved, late, picker>>
+       ELSE UNCHANGED <<running, unseen>>
+  /\ UNCHANGED <<quitting, closed, starts, upd, updates, saved, late, picker, failedPaste>>
 
 \* Mutant early-release: the pass drops while the sidecar still has its last
 \* commit to make.
@@ -121,12 +122,12 @@ ReleaseEarly(b) ==
   /\ Alive /\ build[b] = "running" /\ EarlyRelease(b)
   /\ build' = [build EXCEPT ![b] = "writing"]
   /\ running' = running - 1 /\ unseen' = TRUE
-  /\ UNCHANGED <<quitting, closed, starts, upd, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, closed, starts, upd, updates, saved, late, picker, failedPaste>>
 
 FinishWrite(b) ==
   /\ Alive /\ build[b] = "writing"
   /\ build' = [build EXCEPT ![b] = "idle"]
-  /\ UNCHANGED <<quitting, running, closed, unseen, starts, upd, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, starts, upd, updates, saved, late, picker, failedPaste>>
 
 ----------------------------------------------------------------------------
 (* update_install. It holds the PendingUpdate lock for the whole run, so   *)
@@ -135,24 +136,25 @@ FinishWrite(b) ==
 Click ==
   /\ upd = "idle" /\ updates < MaxUpdates
   /\ upd' = "download" /\ updates' = updates + 1 /\ saved' = FALSE
+  /\ failedPaste' = "none"
   /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, late, picker>>
 
 DownloadFails ==
   /\ upd = "download" /\ upd' = "idle"
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 \* The download verified. close_when_idle subscribes, which marks the
 \* channel's current version as seen.
 Downloaded ==
   /\ upd = "download" /\ upd' = "top" /\ unseen' = FALSE
-  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker, failedPaste>>
 
 \* Loop top: changes.borrow_and_update(). Mutant late-subscribe moves it
 \* after the idle check (MarkSeen).
 Top ==
   /\ upd = "top" /\ upd' = "check"
   /\ unseen' = IF Mutant = "late-subscribe" THEN unseen ELSE FALSE
-  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker, failedPaste>>
 
 Busy == running > 0 \/ closed
 
@@ -160,34 +162,34 @@ Busy == running > 0 \/ closed
 CheckAndClose ==
   /\ upd = "check" /\ ~Busy /\ Mutant /= "split-close"
   /\ closed' = TRUE /\ unseen' = TRUE /\ upd' = "claim"
-  /\ UNCHANGED <<quitting, running, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, build, starts, updates, saved, late, picker, failedPaste>>
 
 \* Mutant split-close: read running, then close in a second send.
 CheckOnly ==
   /\ upd = "check" /\ ~Busy /\ Mutant = "split-close"
   /\ upd' = "close"
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 CloseLate ==
   /\ upd = "close"
   /\ closed' = TRUE /\ unseen' = TRUE /\ upd' = "claim"
-  /\ UNCHANGED <<quitting, running, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, build, starts, updates, saved, late, picker, failedPaste>>
 
 \* send_if_modified returned false: no change, no notification.
 CheckBusy ==
   /\ upd = "check" /\ Busy
   /\ upd' = IF Mutant = "late-subscribe" THEN "mark" ELSE "sleep"
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 MarkSeen ==
   /\ upd = "mark" /\ upd' = "sleep" /\ unseen' = FALSE
-  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker, failedPaste>>
 
 \* changes.changed().await returns once the channel holds an unseen change.
 Wake ==
   /\ upd = "sleep" /\ unseen
   /\ upd' = "top" /\ unseen' = FALSE
-  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker, failedPaste>>
 
 \* Drop for Closed on an error return. Mutant guard-leaked never drops it.
 Reopen ==
@@ -196,40 +198,41 @@ Reopen ==
   /\ IF Mutant = "guard-leaked"
        THEN UNCHANGED <<closed, unseen>>
        ELSE closed' = FALSE /\ unseen' = TRUE
-  /\ UNCHANGED <<quitting, running, build, starts, updates, picker>>
+  /\ UNCHANGED <<quitting, running, build, starts, updates, picker, failedPaste>>
 
 \* QuitFlush serializes the two shutdown paths. A normal quit can be
 \* cancelled on save failure. A successful quit does not return to idle.
-Committing == upd \in {"save", "pasteFailed", "install", "restarting", "exited"}
+Committing == upd \in {"save", "install", "restarting", "exited"}
 Quit ==
   /\ Alive /\ ~quitting /\ (~Committing \/ Mutant = "quit-during-update")
   /\ quitting' = TRUE
-  /\ UNCHANGED <<running, closed, unseen, build, starts, upd, updates, saved, late, picker>>
+  /\ UNCHANGED <<running, closed, unseen, build, starts, upd, updates, saved, late, picker, failedPaste>>
 
 CancelQuit ==
   /\ quitting /\ quitting' = FALSE
-  /\ UNCHANGED <<running, closed, unseen, build, starts, upd, updates, saved, late, picker>>
+  /\ UNCHANGED <<running, closed, unseen, build, starts, upd, updates, saved, late, picker, failedPaste>>
 
 Claim ==
   /\ upd = "claim"
   /\ IF quitting /\ Mutant /= "update-during-quit"
        THEN Reopen
        ELSE /\ upd' = IF Mutant = "skip-save" THEN "install" ELSE "save"
-            /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker>>
+            /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 \* save_window accepts only this click's successful reply. Failure or timeout reopens the gate.
 Saved ==
   /\ ~picker \/ Mutant = "skip-picker"
+  /\ failedPaste = "none" \/ Mutant = "ignore-paste" \/ (Mutant = "sample-late" /\ failedPaste = "beforeSave")
   /\ upd = "save" /\ upd' = "install" /\ saved' = TRUE
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, late, picker, failedPaste>>
 
-\* A pending paste fails during this attempt. Reporting success would install without its picture.
+\* A paste can fail while a build is running, before the window even receives the save request.
 PasteFails ==
-  /\ upd = "save" /\ picker /\ picker' = FALSE
-  /\ upd' = IF Mutant = "ignore-paste" THEN "install" ELSE "pasteFailed"
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late>>
+  /\ upd \in Waiting \cup {"download", "claim", "save"} /\ picker /\ picker' = FALSE
+  /\ failedPaste' = IF upd = "save" THEN "duringSave" ELSE "beforeSave"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, upd, updates, saved, late>>
 
-SaveFails == upd \in {"save", "pasteFailed"} /\ Reopen
+SaveFails == upd = "save" /\ Reopen
 
 \* A delayed write in drafts.ts may finish after cleanup or even during another attempt.
 \* The reply must still belong to the active save before writing the resume marker.
@@ -237,7 +240,7 @@ LateSave ==
   /\ Alive /\ late > 0
   /\ late' = 0
   /\ saved' = IF Mutant = "stale-save" \/ (upd = "save" /\ late = updates) THEN TRUE ELSE saved
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, upd, updates, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, upd, updates, picker, failedPaste>>
 
 \* update.install, then install_when_idle returns the Closed guard and
 \* update_install binds it to _closed until the restart. Mutant
@@ -247,23 +250,23 @@ InstallOk ==
   /\ IF Mutant = "guard-dropped"
        THEN closed' = FALSE /\ unseen' = TRUE
        ELSE UNCHANGED <<closed, unseen>>
-  /\ UNCHANGED <<quitting, running, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, build, starts, updates, saved, late, picker, failedPaste>>
 
 InstallFails == upd = "install" /\ Reopen
 
 \* app.restart() asked the event loop to exit. process::exit(0) follows.
 Exit ==
   /\ upd = "restarting" /\ upd' = "exited"
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker>>
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 ----------------------------------------------------------------------------
 OpenPicker ==
-  /\ ~picker /\ upd \notin {"save", "pasteFailed", "install", "restarting", "exited"}
-  /\ picker' = TRUE /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, upd, updates, saved, late>>
+  /\ ~picker /\ ~Committing
+  /\ picker' = TRUE /\ UNCHANGED <<failedPaste, quitting, running, closed, unseen, build, starts, upd, updates, saved, late>>
 
 \* Either cancelled or added to the original draft, which Saved then flushes.
 FinishPicker ==
-  /\ Alive /\ picker /\ picker' = FALSE /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, upd, updates, saved, late>>
+  /\ Alive /\ picker /\ picker' = FALSE /\ UNCHANGED <<failedPaste, quitting, running, closed, unseen, build, starts, upd, updates, saved, late>>
 
 Next ==
   \/ Quit \/ CancelQuit
@@ -301,7 +304,7 @@ NoStaleResume == saved => upd \in {"install", "restarting", "exited"}
 
 NoPickerCutOff == upd \in {"install", "restarting", "exited"} => ~picker
 
-SavedBeforeInstall == upd \in {"install", "restarting", "exited"} => saved
+SavedBeforeInstall == upd \in {"install", "restarting", "exited"} => saved /\ failedPaste = "none"
 
 \* A failed update leaves builds free to start again.
 FailedUpdateReopens == upd = "idle" => ~closed

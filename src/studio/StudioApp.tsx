@@ -12,6 +12,7 @@ import SetupFlow, { SetupStep } from './Setup'
 import Settings, { type Section } from './Settings'
 import Start from './Start'
 import Designs from './Designs'
+import { formatSize, panelSelection } from './files'
 import TopBar from './TopBar'
 import {
   afterSetup,
@@ -38,6 +39,7 @@ import { checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../upd
 import './studio.css'
 import './start.css'
 import './designs.css'
+import './look.css'
 
 export default function StudioApp() {
   const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
@@ -109,9 +111,14 @@ export default function StudioApp() {
   const slicerFound = slicer === undefined || slicer === 'failed' ? null : slicer.found === 'ready'
   const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
+  // Keep the focused rail button mounted while the new project's first file list is in flight.
+  const [wasLooking, setWasLooking] = useState(false)
+  const looking = current !== null && (panelView === null ? wasLooking : panelView === 'model')
+  if (looking !== wasLooking) setWasLooking(looking)
+  const shownPart = looking && view && !running && !items.length ? panelSelection(files, selected).fileOf('model') : undefined
   const composer = (
     <Composer
-      place={current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
+      place={looking ? 'change' : current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
       focusPrompt={!current && home === 'start'}
       text={shown.text}
       onText={drafts.type}
@@ -222,18 +229,25 @@ export default function StudioApp() {
   }
 
   return (
-    <div inert={restarting} className={`studio ${current ? 'studio-work' : 'studio-start'}`}>
-      {!current && (
+    <div inert={restarting} className={`studio ${looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
+      {(!current || looking) && (
         <TopBar
-          designs={home === 'designs'}
-          searching={searching}
-          onDesigns={() => setHome(home === 'designs' ? 'start' : 'designs')}
-          onSearch={() => setHome(searching ? 'start' : { collapsed: false, search: panel?.search ?? '' })}
+          designs={!current && home === 'designs'}
+          searching={!current && searching}
+          onDesigns={() => {
+            if (current) drafts.show(null)
+            setHome(!current && home === 'designs' ? 'start' : 'designs')
+          }}
+          onSearch={() => {
+            if (current) drafts.show(null)
+            setHome(!current && searching ? 'start' : { collapsed: false, search: panel?.search ?? '' })
+          }}
           onSettings={() => setSettings('agents')}
         />
       )}
       {(current || panel) && (
         <Sidebar
+          rail={looking}
           panel={panel && [panel, setHome]}
           projects={projects}
           current={current?.id ?? null}
@@ -246,6 +260,14 @@ export default function StudioApp() {
       )}
 
       <main className="chat" aria-label="Chat">
+        {looking && <h2>Your changes</h2>}
+        {shownPart && (
+          <div className="showing-part">
+            <span>Showing</span>
+            <strong>{shownPart.rel}</strong>
+            <small>{formatSize(shownPart.size)}</small>
+          </div>
+        )}
         <UpdateBanner />
         {errorBar}
         {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
@@ -262,7 +284,6 @@ export default function StudioApp() {
               startedMs={view?.turn?.startedMs}
               onError={setError}
             />
-            {composer}
           </>
         ) : home === 'designs' ? (
           <Designs projects={projects} status={status} composer={startComposer} onOpen={drafts.open} onNew={newProject} onError={setError} />
@@ -278,8 +299,9 @@ export default function StudioApp() {
         )}
       </main>
 
+      {current && <div className={looking ? 'start designs-list change-prompt' : 'chat-prompt'}>{composer}</div>}
       {current && (
-        <RightPanel project={current.id} files={files} view={panelView ?? 'guide'} selected={selected} onView={setPanelView} onOpen={openFile} onError={setError} />
+        <RightPanel project={current.id} title={looking ? current.title : undefined} files={files} view={panelView ?? 'guide'} selected={selected} onView={setPanelView} onOpen={openFile} onError={setError} />
       )}
     </div>
   )

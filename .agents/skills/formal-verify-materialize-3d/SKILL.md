@@ -59,6 +59,7 @@ The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, fro
 
 | Mutant | The code change it stands for | Check it fails |
 |---|---|---|
+| `sample-late` | The window starts counting paste failures after the build wait. | `saved-before-install` |
 | `ignore-paste` | The window reports success when a pending paste fails during the save. | `saved-before-install` |
 | `skip-picker` | The window confirms its save while Attach is open. | `no-picker-cut-off` |
 | `stale-save` | A save writes the project to restore after its update timed out. | `no-stale-resume` |
@@ -101,7 +102,7 @@ Then read each covered function that changed. Also look for new code that reache
 | `Top`, `CheckAndClose`, `CheckBusy`, `Wake` | `BuildGate::close_when_idle`. Its `subscribe`, `borrow_and_update`, one `send_if_modified`, and `changed().await`. |
 | Quit, CancelQuit, Claim | QuitFlush::hold and begin_update in studio/quit.rs claim the same shutdown slot. A normal quit already saving prevents an install. The updater keeps its claim through restart or drops it on failure. |
 | `Reopen` | `Drop for Closed`, on each error return of `install_when_idle`. |
-| `Downloaded`, `DownloadFails`, `Saved`, `PasteFails`, `SaveFails` | `update_install` verifies the archive before waiting for builds. Attachment selection must finish before the window confirms its save. A failed paste during that save stops this attempt. After the gate closes, `save_window` waits for the reply from `useDrafts` or fails on timeout. |
+| `Downloaded`, `DownloadFails`, `Saved`, `PasteFails`, `SaveFails` | `update_install` verifies the archive before waiting for builds. Attachment selection must finish before the window confirms its save. Any paste that fails from the click through the save stops this attempt. After the gate closes, `save_window` waits for the reply from `useDrafts` or fails on timeout. |
 | `Click`, `InstallOk`, `InstallFails`, `Exit` | `update_install` and `install_when_idle` in `updater.rs`, then Tauri's `AppHandle::restart`, which ends in `process::exit(0)`. |
 | `ReadToken`, `Forget` | `Mobile.#device` in `mobile.ts`, and `Store.forgetDevice`. `Allowed` is the pairing check inside each commit a phone's request makes. |
 | `MakeDesign`, `SendMessage` | `Store.startProject`, then the commit in `Chats.#send`. |

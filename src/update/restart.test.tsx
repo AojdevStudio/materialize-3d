@@ -78,7 +78,7 @@ it('one click waits for the other design, then reopens the same project with the
   expect(screen.getByTestId('attachments').textContent).toContain('clip.stl')
 })
 
-it('never confirms a restart when a pending paste fails and does not guess between running projects', async () => {
+it.each(['before click', 'while waiting'])('refuses restart after a paste started %s fails and does not guess between running projects', async (when) => {
   let rejectPaste!: (error: Error) => void
   const running = { running: true, parts: 0, printed: false, printFiles: 0, lastMs: 1 }
   mockSidecar({
@@ -88,14 +88,23 @@ it('never confirms a restart when a pending paste fails and does not guess betwe
   offerUpdate()
   render(<StudioApp />)
   const prompt = await screen.findByTestId('prompt')
-  fireEvent.paste(prompt, { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
-  await waitFor(() => expect(sidecarCalls('drafts.picture')).toHaveLength(1))
+  const paste = async () => {
+    fireEvent.paste(prompt, { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
+    await waitFor(() => expect(sidecarCalls('drafts.picture')).toHaveLength(1))
+  }
+  if (when === 'before click') await paste()
   fireEvent.click(screen.getByTestId('update-now'))
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
   expect(screen.getByTestId('update-progress').textContent).toContain('Waiting for 1 build')
+  if (when === 'while waiting') {
+    await paste()
+    await act(async () => rejectPaste(new Error('disk full')))
+  }
   await act(async () => { events.get('update:save')!({ payload: 'update:saved:2' }) })
-  expect(reply).not.toHaveBeenCalled()
-  await act(async () => rejectPaste(new Error('disk full')))
+  if (when === 'before click') {
+    expect(reply).not.toHaveBeenCalled()
+    await act(async () => rejectPaste(new Error('disk full')))
+  }
   expect(reply).toHaveBeenCalledExactlyOnceWith('update:saved:2', false)
 })
 
@@ -147,5 +156,8 @@ it('keeps a sign-in wait learned by opening a design when switching to the build
   emit({ type: 'chat', ...view(projectA.id, { seq: 19, running: true }) })
   expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
   emit({ type: 'chat', ...view(projectA.id, { seq: 21, running: true }) })
+  expect(screen.getByTestId('update-progress').textContent).toContain('Waiting for 1 build')
+  emit({ type: 'chat', ...view(projectB.id, { seq: 19, running: false }) })
+  expect(screen.getByTestId('stop')).toBeTruthy()
   expect(screen.getByTestId('update-progress').textContent).toContain('Waiting for 1 build')
 })
