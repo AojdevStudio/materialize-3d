@@ -593,9 +593,8 @@ describe('a paired device', () => {
         expect(((await app.call('state.get')) as StoredState).projects).toEqual([])
 
         // Load the window code at runtime so it keeps its own DOM and TypeScript settings.
-        const mobile = join(import.meta.dir, '../../src/mobile')
-        const { Sender } = await import(join(mobile, 'outbox.ts'))
-        const { runOn } = await import(join(mobile, 'remote.ts'))
+        const { Sender } = await import(join(import.meta.dir, '../../src/mobile/outbox.ts'))
+        const { runOn } = await import(join(import.meta.dir, '../../src/mobile/remote.ts'))
         const file = (project: string) => join(dir, `phone-${encodeURIComponent(project)}.json`)
         const text = 'desk bracket'
         if (recovery === 'refusal and relaunch') {
