@@ -21,6 +21,13 @@ export default defineConfig({
     launchOptions: { chromiumSandbox: true },
     viewport: { width: 1440, height: 900 },
   },
+  // The axe scans run last, one at a time, when no other page draws. Beside a second software-drawn 3D view, the
+  // view loads so much later that a scan passes the 30 s test limit (#520). `teardown` runs them after the other
+  // tests even when one of those fails, which `dependencies` would not.
+  projects: [
+    { name: "page", grepInvert: /axe reports/, teardown: "axe" },
+    { name: "axe", grep: /axe reports/, workers: 1 },
+  ],
   webServer: {
     command: `bun run build && bunx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
     env: { SITE_BASE: base },
