@@ -306,6 +306,31 @@ describe('StudioApp', () => {
     expect(screen.getByText('One body').tagName).toBe('LI')
   })
 
+  it('follows the live step and keeps the next draft when the build ends', async () => {
+    const turn = { requestId: 'r1', model: settings.model, engine: 'manifold', thinking: 'high', tools: ['write'], instructions: '', app: '0.2.2', startedMs: Date.now() }
+    const asked = { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] }
+    const write = { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'c1', name: 'write', args: { path: 'shelf.py' } }] }
+    const live = { running: true, turn, entries: [asked, write] }
+    mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, live)) }, [projectA])
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    expect(await screen.findByRole('heading', { name: 'Writing shelf.py' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: projectA.title })).toBeTruthy()
+    expect(prompt().placeholder).toBe('Add something while it builds')
+    fireEvent.click(screen.getByText('Show technical details'))
+    expect(screen.getByText('manifold')).toBeTruthy()
+    type('Move the slot')
+    const wrote = { id: 3, kind: 'tool', callId: 'c1', name: 'write', text: 'ok', failed: false }
+    await emit({ type: 'chat', ...view(projectA.id, { ...live, seq: 2, entries: [asked, write, wrote] }) })
+    expect(screen.getByRole('heading', { name: 'Building' })).toBeTruthy()
+    expect(screen.getByText('Wrote')).toBeTruthy()
+    await emit({ type: 'chat', ...view(projectA.id, { seq: 3, entries: [asked, write, wrote] }) })
+    expect(screen.queryByText('Show technical details')).toBeNull()
+    expect(screen.queryByTestId('stop')).toBeNull()
+    expect(prompt().value).toBe('Move the slot')
+    expect(sends()).toHaveLength(0)
+  })
+
   it('shows Stop as the primary button with a square icon while a turn runs', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { running: true })) })
     render(<StudioApp />)

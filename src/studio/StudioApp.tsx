@@ -26,6 +26,7 @@ import {
   useStudioEvents,
 } from './store'
 import { buildChat } from './transcript'
+import { buildActivity, BuildDetails } from './Follow'
 import Sidebar, { type ProjectPanel } from './Sidebar'
 import { useWindowTheme } from './theme'
 import { local } from '../storage'
@@ -40,6 +41,7 @@ import './studio.css'
 import './start.css'
 import './designs.css'
 import './look.css'
+import './follow.css'
 
 export default function StudioApp() {
   const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
@@ -112,7 +114,7 @@ export default function StudioApp() {
 
   // Keep the focused rail button mounted while the new project's first file list is in flight.
   const [wasLooking, setWasLooking] = useState(false)
-  const looking = current !== null && (panelView === null ? wasLooking : panelView === 'model')
+  const looking = current !== null && (running || (panelView === null ? wasLooking : panelView === 'model'))
   if (looking !== wasLooking) setWasLooking(looking)
   const shownPart = looking && view && !running && !items.length ? panelSelection(files, selected).fileOf('model') : undefined
   const composer = (
@@ -228,7 +230,7 @@ export default function StudioApp() {
   }
 
   return (
-    <div className={`studio ${looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
+    <div className={`studio ${running ? 'studio-look studio-follow' : looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
       {(!current || looking) && (
         <TopBar
           designs={!current && home === 'designs'}
@@ -259,7 +261,12 @@ export default function StudioApp() {
       )}
 
       <main className="chat" aria-label="Chat">
-        {looking && <h2>Your changes</h2>}
+        {running && current ? (
+          <header className="build-heading">
+            <h2>{current.title}</h2>
+            <span className="recent-detail" data-state="working">Building</span>
+          </header>
+        ) : looking && <h2>Your changes</h2>}
         {shownPart && (
           <div className="showing-part">
             <span>Showing</span>
@@ -283,6 +290,7 @@ export default function StudioApp() {
               startedMs={view?.turn?.startedMs}
               onError={setError}
             />
+            {running && <BuildDetails turn={view?.turn ?? null} />}
           </>
         ) : home === 'designs' ? (
           <Designs projects={projects} status={status} composer={startComposer} onOpen={drafts.open} onNew={newProject} onError={setError} />
@@ -300,7 +308,7 @@ export default function StudioApp() {
 
       {current && <div className={looking ? 'start designs-list change-prompt' : 'chat-prompt'}>{composer}</div>}
       {current && (
-        <RightPanel project={current.id} title={looking ? current.title : undefined} files={files} view={panelView ?? 'guide'} selected={selected} onView={setPanelView} onOpen={openFile} onError={setError} />
+        <RightPanel project={current.id} title={running ? buildActivity(items) : looking ? current.title : undefined} files={files} view={panelView ?? 'guide'} selected={selected} onView={setPanelView} onOpen={openFile} onError={setError} />
       )}
     </div>
   )
