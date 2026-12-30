@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { pickFile } from '../lib/fileDialog'
 import attachIcon from '../assets/icons/attach.svg?raw'
 import { fileName } from './files'
@@ -49,6 +49,8 @@ interface ComposerProps {
 
 export function Composer({ place, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
   const { placeholder, autoFocus, hint, sendLabel } = PLACES[place]
+  const [expanded, setExpanded] = useState(false)
+  const options = useRef<HTMLButtonElement>(null)
   const empty = !text.trim() && attachments.length === 0
   const off = empty || busy || locked !== undefined
 
@@ -87,6 +89,7 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
       <textarea
         value={text}
         rows={2}
+        aria-label={placeholder}
         placeholder={locked ?? placeholder}
         autoFocus={autoFocus}
         data-testid="prompt"
@@ -105,8 +108,17 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
           Attach
         </button>
         {hint !== undefined && <span className="composer-hint">{hint}</span>}
+        {place === 'start' && (
+          <button type="button" className="build-options" ref={options} aria-expanded={expanded} aria-controls="build-options" onClick={() => setExpanded(!expanded)}>
+            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
+              <circle cx="9" cy="7" r="3" /><circle cx="15" cy="17" r="3" />
+            </svg>
+            Build options
+          </button>
+        )}
         <span className="spacer" />
-        {picker}
+        {place === 'chat' && picker}
         {running && onStop ? (
           <button type="button" className="primary stop" onClick={onStop} data-testid="stop">
             <svg viewBox="0 0 10 10" width={10} height={10} aria-hidden="true">
@@ -117,9 +129,23 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
         ) : (
           <button type="button" className="primary" onClick={onSend} data-testid="send" disabled={off}>
             {sendLabel}
+            {place === 'start' && (
+              <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 20V4m-7 7 7-7 7 7" />
+              </svg>
+            )}
           </button>
         )}
       </div>
+      {place === 'start' && (
+        <div id="build-options" hidden={!expanded} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.currentTarget.querySelector('[role="menu"]')) return
+          setExpanded(false)
+          options.current?.focus()
+        }}>
+          {picker}
+        </div>
+      )}
     </div>
   )
 }

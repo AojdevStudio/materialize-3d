@@ -30,7 +30,15 @@ function reset() {
 afterEach(reset)
 
 /** The sidebar's project list. The start screen's recent chips name the same projects. */
-const projectList = () => within(screen.getByRole('navigation', { name: 'Projects' }))
+const projectList = () => {
+  const designs = screen.queryByRole('button', { name: 'Designs', expanded: false })
+  if (designs) fireEvent.click(designs)
+  return within(screen.getByRole('navigation', { name: 'Projects' }))
+}
+function showBuildOptions() {
+  const options = screen.queryByRole('button', { name: 'Build options', expanded: false })
+  if (options) fireEvent.click(options)
+}
 const openRow = () => projectList().findByRole('button', { current: true })
 const openTitle = () => projectList().getByRole('button', { current: true }).getAttribute('title')
 const prompt = () => screen.getByTestId('prompt') as HTMLTextAreaElement
@@ -73,7 +81,7 @@ describe('StudioApp', () => {
       { rel: 'guide-v2.html', size: 100, modifiedMs: 2 },
     ] })
     render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    const sidebar = projectList()
     await sidebar.findByText('Project B')
     if (source === 'send') {
       type(title)
@@ -116,7 +124,7 @@ describe('StudioApp', () => {
         })),
     }, [projectB], {}, { [projectB.id]: [{ rel: 'guide.html', size: 334, modifiedMs: 1 }] })
     render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    const sidebar = projectList()
     fireEvent.click(await sidebar.findByText('Project B'))
     expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be loaded.')
     expect((await screen.findByTestId('html-preview')).getAttribute('src')).toContain('/guide.html?')
@@ -187,7 +195,7 @@ describe('StudioApp', () => {
       entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'Making the clip.', calls: [] }], running: true,
     })) })
     render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    const sidebar = projectList()
     fireEvent.click(await sidebar.findByText('Project B'))
     await screen.findByTestId('working')
     fireEvent.click(sidebar.getByText('Project B'))
@@ -279,7 +287,7 @@ describe('StudioApp', () => {
   it('shows the small mark and the app name at the top of the sidebar', async () => {
     mockSidecar()
     render(<StudioApp />)
-    const brand = await within(screen.getByRole('navigation', { name: 'Projects' })).findByTestId('brand')
+    const brand = await projectList().findByTestId('brand')
     expect(brand.textContent).toBe('Materialize 3D')
     expect(brand.querySelector('img')?.getAttribute('src')).toBe(mark)
   })
@@ -295,6 +303,7 @@ describe('StudioApp', () => {
       }),
     }, [projectA, projectB, projectC])
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     const working = await screen.findByTestId('group-working')
     expect(within(working).getByRole('heading').textContent?.trim()).toBe('Working1')
     expect(within(working).getByTestId(`project-${projectA.id}`).textContent).toBe('Project ABuilding parts2m')
@@ -314,6 +323,7 @@ describe('StudioApp', () => {
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: true, printed: false, printFiles: 0, lastMs: Date.now() } }),
     }, [projectA, projectB, projectC])
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     await screen.findByTestId('group-working')
     expect(projectList().getByTestId('projects-row').textContent?.trim()).toBe('Projects3')
   })
@@ -325,6 +335,7 @@ describe('StudioApp', () => {
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: false, printed: false, printFiles: 1, lastMs: Date.now() } }),
     }, [projectA, projectB, clip])
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     await screen.findByTestId('group-ready')
     const titles = () => projectList().queryAllByRole('listitem').map((row) => row.querySelector('.row-title')?.textContent)
     fireEvent.click(projectList().getByRole('button', { name: 'Search projects' }))
@@ -384,6 +395,7 @@ describe('StudioApp', () => {
       },
     })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     const ready = await screen.findByTestId('group-ready')
     fireEvent.click(within(ready).getByRole('button', { name: 'Project B menu' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as printed' }))
@@ -397,7 +409,7 @@ describe('StudioApp', () => {
   it("shows a phone's cut-off start with its unsent words, keeps an edit made here, and clears words that went out", async () => {
     mockSidecar({}, [projectA])
     render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    const sidebar = projectList()
     await sidebar.findByText(projectA.title)
     const cutOff = (id: string, title: string) => {
       emit({ type: 'project', project: { ...projectB, id, title } })
@@ -420,7 +432,7 @@ describe('StudioApp', () => {
   it('clears a cut-off start read from the saved state once its words went out', async () => {
     mockSidecar({}, [projectA], { [projectA.id]: { text: 'A hook' } })
     render(<StudioApp />)
-    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectA.title))
+    fireEvent.click(await projectList().findByText(projectA.title))
     await waitFor(() => expect(prompt().value).toBe('A hook'))
     emit({ type: 'chat', ...view(projectA.id, { turn: { requestId: `draft-${draftRevs}` } as ChatView['turn'] }) })
     await waitFor(() => expect(prompt().value).toBe(''))
@@ -438,6 +450,7 @@ describe('StudioApp', () => {
       },
     }, [project])
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     const ready = await screen.findByTestId('group-ready')
     fireEvent.click(within(ready).getByRole('button', { name: 'Project B menu' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as printed' }))
@@ -452,6 +465,7 @@ describe('StudioApp', () => {
     let running = false
     mockSidecar({ 'projects.status': () => Promise.resolve({ [projectB.id]: { running, printed: false, printFiles: 0, lastMs: Date.now() } }) })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     await screen.findByTestId('group-drafts')
     running = true
     await emit({ type: 'chat', ...view(projectB.id, { running: true, seq: 2 }) })
@@ -472,7 +486,7 @@ describe('StudioApp', () => {
   it('flips the theme from the toggle at the bottom of the sidebar, and saves the choice', async () => {
     mockSidecar()
     render(<StudioApp />)
-    const toggle = within(screen.getByRole('navigation', { name: 'Projects' })).getByRole('button', { name: 'Dark mode' })
+    const toggle = projectList().getByRole('button', { name: 'Dark mode' })
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
     fireEvent.click(toggle)
@@ -487,6 +501,7 @@ describe('StudioApp', () => {
   it('shows the engine version the sidecar answers with', async () => {
     mockSidecar()
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     expect((await screen.findByText('Engine 1.2.3')).dataset.testid).toBe('engine')
   })
 
@@ -494,6 +509,7 @@ describe('StudioApp', () => {
     let answerPing: (value: unknown) => void = () => {}
     mockSidecar({ 'app.ping': () => new Promise((resolve) => (answerPing = resolve)) })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     await waitFor(() => expect(sidecarCalls('app.ping')).toHaveLength(1))
     await emit({ type: 'engine', state: 'stopped', detail: 'The engine stopped.' })
     await act(async () => answerPing({ version: '1.2.3' }))
@@ -564,7 +580,7 @@ describe('StudioApp', () => {
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(openTitle()).toBe('A clip'))
     await act(async () => answerRetry())
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    const sidebar = projectList()
     expect(sidebar.getByText('A clip')).toBeTruthy()
     expect(sidebar.getByText('Project B')).toBeTruthy()
   })
@@ -762,6 +778,7 @@ describe('StudioApp', () => {
     render(<StudioApp />)
     await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Opus 5.5'))
     type('A clip')
+    showBuildOptions()
     fireEvent.click(screen.getByTestId('model-picker'))
     fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByText('GPT 6.1 Sol'))
     await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
@@ -784,6 +801,7 @@ describe('StudioApp', () => {
       { new: { text: '', attachments: ['/Users/me/a.jpg'] } },
     )
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     await screen.findByText('Engine 1.2.3')
     type('A clip')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
@@ -804,6 +822,7 @@ describe('StudioApp', () => {
     render(<StudioApp />)
     const helper = () => screen.getByTestId('helper-picker')
     const pick = (name: string) => {
+      showBuildOptions()
       fireEvent.click(helper())
       fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText(name))
     }
@@ -835,6 +854,7 @@ describe('StudioApp', () => {
     const helper = () => screen.getByTestId('helper-picker') as HTMLButtonElement
     await waitFor(() => expect(helper().textContent).toBe('Default'))
     expect(helper().disabled).toBe(false)
+    showBuildOptions()
     fireEvent.click(helper())
     fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText('No helper'))
     expect(helper().textContent).toBe('None')
@@ -870,6 +890,7 @@ describe('StudioApp', () => {
     const sonnet = { provider: 'anthropic', modelId: 'claude-sonnet-5-5' }
     const opus = { provider: 'anthropic', modelId: 'claude-opus-5-5' }
     const pickHelper = (name: string) => {
+      showBuildOptions()
       fireEvent.click(screen.getByTestId('helper-picker'))
       fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText(name))
     }
@@ -1221,6 +1242,7 @@ describe('StudioApp', () => {
       mockSidecar({ 'settings.set': (_, real) => real().then(() => Promise.reject(new Error(LOST))) })
       render(<StudioApp />)
       await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Opus 5.5'))
+      showBuildOptions()
       fireEvent.click(screen.getByTestId('model-picker'))
       fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByText('Sonnet 5.5'))
       await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(LOST))
@@ -1440,7 +1462,7 @@ describe('StudioApp', () => {
       },
     })
     render(<StudioApp />)
-    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    const sidebar = projectList()
     fireEvent.click(await sidebar.findByText('Project B'))
     await screen.findByText('The chat is open.')
     await emit({ type: 'ready', version: '1.2.3' })
@@ -1484,6 +1506,44 @@ describe('StudioApp', () => {
       ]),
     )
     expect(screen.queryByTestId('sign-in')).toBeNull()
+  })
+
+  it('opens Build options without losing the draft and returns focus on Escape', async () => {
+    mockSidecar()
+    render(<StudioApp />)
+    type('A clip')
+    const options = screen.getByRole('button', { name: 'Build options', expanded: false })
+    expect(screen.queryByRole('radiogroup', { name: 'Engine' })).toBeNull()
+    fireEvent.click(options)
+    expect(screen.getByRole('radiogroup', { name: 'Engine' })).toBeTruthy()
+    const lead = await screen.findByRole('button', { name: 'Lead: Opus 5.5' })
+    expect(screen.getByRole('button', { name: /^Helper:/ })).toBeTruthy()
+    fireEvent.click(lead)
+    const choice = screen.getByRole('menuitemradio', { name: 'Sonnet 5.5' })
+    choice.focus()
+    fireEvent.keyDown(choice, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(options.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(lead)
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(options.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(options)
+    expect(prompt().value).toBe('A clip')
+  })
+
+  it('opens the existing filter from the top bar and returns to the draft', async () => {
+    mockSidecar({}, [projectA, projectB])
+    render(<StudioApp />)
+    type('A clip')
+    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    const field = screen.getByRole('searchbox')
+    expect(document.activeElement).toBe(field)
+    fireEvent.change(field, { target: { value: 'Project B' } })
+    expect(await projectList().findByText('Project B')).toBeTruthy()
+    expect(projectList().queryByText('Project A')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    expect(screen.queryByRole('navigation', { name: 'Projects' })).toBeNull()
+    expect(prompt().value).toBe('A clip')
   })
 
   it('fills the prompt from a suggestion, and offers the newest projects with their newest render and their status', async () => {
@@ -1603,6 +1663,7 @@ describe('StudioApp', () => {
 
     // On the start screen, a pick is the model the next project starts with.
     fireEvent.click(screen.getByTestId('new-project'))
+    showBuildOptions()
     fireEvent.click(screen.getByTestId('model-picker'))
     fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByText('Sonnet 5.5'))
     await waitFor(() => expect(picked()).toBe('Sonnet 5.5'))
