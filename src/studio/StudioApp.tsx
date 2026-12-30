@@ -84,7 +84,7 @@ export default function StudioApp() {
   }, [])
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
-  const { drafts, shown, attachments, attaching, sending, sendErrors } = useDrafts(rolePicks.quit)
+  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit)
 
   const consent = useConsent(analytics)
   useEffect(() => analytics.track({ name: 'app_opened' }), [])
@@ -126,20 +126,25 @@ export default function StudioApp() {
   const selection = looking && view && !running ? panelSelection(files, selected) : undefined
   const model = selection?.fileOf('model')
   const shownPart = !items.length ? model : undefined
-  const [sentAt, setSentAt] = useState<number>()
+  const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
+  const [picking, setPicking] = useState(false)
+  const [paste, setPaste] = useState<{ project: string; before: string[]; failures: number }>()
+  const pasting = paste && paste.project === current?.id && paste.before === shown.attachments && paste.failures === drafts.failedPastes
   const last = view?.entries[view.entries.length - 1]
-  const canRequest = current && panelView === 'model' && view && !running && !waiting && view.seq !== sentAt &&
-    filesAfter === view.seq && !status[current.id]?.running && !status[current.id]?.printFiles &&
-    model && isPart(model.rel) && !selection?.prints.length &&
-    gate.ready && chosenModel && slicerFound && !sending && !attaching && !shown.text && !attachments.length &&
+  const emptyDraft = !picking && !pasting && !shown.text && !attachments.length
+  const needsPrint = current && panelView === 'model' && model && isPart(model.rel) && !selection?.prints.length &&
+    !status[current.id]?.running && !status[current.id]?.printFiles
+  const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
+    !(sentAt?.project === view.project && sentAt.seq === view.seq) &&
     !(last?.kind === 'user' && last.text === PRINT_REQUEST)
+  const canRequest = needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending
   const send = () => {
     if (running || !gate.ready || chosenModel === null) return
     rolePicks.send((pair) =>
       drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
         // A message counts once the sidecar took it.
         if (project !== undefined) {
-          setSentAt(view?.seq)
+          if (view) setSentAt({ project: view.project, seq: view.seq })
           analytics.track({ name: 'feature_used', feature: 'message_sent' })
         }
         return project
@@ -158,8 +163,15 @@ export default function StudioApp() {
       text={shown.text}
       onText={drafts.type}
       attachments={attachments}
-      onAttach={drafts.pick}
-      onPaste={drafts.paste}
+      onAttach={(selection) => {
+        setPicking(true)
+        drafts.pick(selection)
+        void selection.finally(() => setPicking(false))
+      }}
+      onPaste={(pictures) => {
+        if (current) setPaste({ project: current.id, before: shown.attachments, failures: drafts.failedPastes })
+        drafts.paste(pictures)
+      }}
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={send}
       onError={setError}

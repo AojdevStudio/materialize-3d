@@ -221,7 +221,7 @@
   border-radius: var(--radius-pill);
   font: 600 14px/1.2 var(--font-sans-b);
 }
-.print-request button:hover { background: var(--color-accent-b); }
+.print-request button:hover { background: var(--color-accent-b); border-color: var(--color-accent-b); }
 .studio-look .messages > :first-child { margin-top: 0; }
 .studio-look .msg-user { align-self: stretch; align-items: flex-start; max-width: 100%; }
 .studio-look :is(.msg-images, .msg-files) { justify-content: flex-start; }
