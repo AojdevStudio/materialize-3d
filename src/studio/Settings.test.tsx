@@ -178,6 +178,7 @@ describe('settings', () => {
     await waitFor(() => expect((screen.getByRole('radio', { name: /Sonnet 5.5/ }) as HTMLInputElement).checked).toBe(true))
     fireEvent.click(button('Close'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     expect(screen.getByRole('button', { name: /Sonnet 5.5/ })).toBeTruthy()
   }, 10_000)
 
@@ -238,6 +239,7 @@ describe('settings', () => {
   it('shows a sign-in a waiting turn was refused with as needing login', async () => {
     mockApp(ready, claudeOnly, { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix: 'Sign in to Anthropic. The message picks up where it stopped.' })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText('Cable clip'))
     expect(await screen.findByTestId('setup-needed')).toBeTruthy()
     await openSettings()
@@ -344,6 +346,7 @@ describe('settings', () => {
   it('saves a new printer through setup\'s printer step, and Settings and the sidebar show it', async () => {
     const store = mockApp()
     render(<StudioApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Designs' }))
     expect(await screen.findByTestId('printer')).toBeTruthy()
     await openSettings()
     const slicer = await show('Slicer and printer')
@@ -353,6 +356,7 @@ describe('settings', () => {
     expect(await row.findByText(A1_MINI.machine)).toBeTruthy()
     expect(store.settings.printer.machine).toBe(A1_MINI.machine)
     fireEvent.click(button('Close'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Designs' }))
     expect((await screen.findByTestId('printer')).getAttribute('title')).toBe(A1_MINI.machine)
   })
 
@@ -422,6 +426,7 @@ describe('settings', () => {
   it('Close returns to the project it was opened from', async () => {
     mockApp()
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText('Cable clip'))
     expect(await screen.findByPlaceholderText('Reply, paste a link, or attach a file')).toBeTruthy()
     await openSettings()

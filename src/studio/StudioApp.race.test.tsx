@@ -166,6 +166,7 @@ it('keeps the newest roles and runs each send on the roles shown at its click, w
       })
 
       render(<StudioApp />)
+      fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
       fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText('Project A'))
       await waitFor(() => expect(sidecarCalls('chat.open')).toHaveLength(1))
       await waitFor(() => expect(sidecarCalls('setup.check').length).toBeGreaterThan(0))

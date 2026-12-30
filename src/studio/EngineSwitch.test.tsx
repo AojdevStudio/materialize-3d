@@ -33,6 +33,7 @@ describe('the Engine switch', () => {
   it('locks the prompt box with the one fix line while Blender is picked and missing, and Manifold unlocks it', async () => {
     mockSidecar(blenderCheck(() => true))
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await waitFor(() => expect(screen.getByTestId('engine-hint').textContent).toBe('Manifold: precise fit parts'))
     expect(engine('Manifold').getAttribute('aria-checked')).toBe('true')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
@@ -55,6 +56,7 @@ describe('the Engine switch', () => {
   it('starts a chat on the picked engine, which the chat then shows locked', async () => {
     mockSidecar(blenderCheck(() => false))
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.click(engine('Blender'))
     await waitFor(() => expect(screen.getByTestId('engine-hint').textContent).toBe('Blender: organic shapes'))
@@ -80,6 +82,7 @@ describe('the Engine switch', () => {
       },
     })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
     fireEvent.click(engine('Blender'))
@@ -95,6 +98,7 @@ describe('the Engine switch', () => {
     let missing = true
     mockSidecar(blenderCheck(() => missing))
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
     fireEvent.click(engine('Blender'))
@@ -112,6 +116,7 @@ describe('the Engine switch', () => {
       'setup.check': (params) => (params.engine !== 'blender' ? Promise.resolve([]) : fail ? Promise.reject(new Error('the sidecar restarted')) : Promise.resolve([missing])),
     })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
     fireEvent.click(engine('Blender'))
@@ -130,6 +135,7 @@ describe('the Engine switch', () => {
       'setup.check': (params) => (params.engine !== 'blender' ? Promise.resolve([]) : fail ? Promise.reject(new Error('the sidecar restarted')) : Promise.resolve([])),
     })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
     fireEvent.click(engine('Blender'))
@@ -145,12 +151,14 @@ describe('the Engine switch', () => {
   it('shows a chat from before engines as Manifold, locked', async () => {
     mockSidecar(blenderCheck(() => true), [projectB])
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
   })
   it("follows the open chat's engine when a send changes it, as a start screen retry on another engine does", async () => {
     mockSidecar(blenderCheck(() => false), [projectB])
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
     emit({ type: 'project', project: { ...projectB, engine: 'blender', roles: projectB.roles + 1 } })

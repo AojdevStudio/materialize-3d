@@ -34,6 +34,7 @@ import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Wa
 import { UpdateBanner } from '../update/UpdateBanner'
 import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
 import './studio.css'
+import './start.css'
 
 export default function StudioApp() {
   const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
@@ -210,6 +211,7 @@ export default function StudioApp() {
   return (
     <div className={`studio ${current ? 'studio-work' : 'studio-start'}`}>
       <Sidebar
+        showTopBar={!current}
         projects={projects}
         current={current?.id ?? null}
         engine={engine}

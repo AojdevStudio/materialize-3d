@@ -28,6 +28,7 @@ export default function ModelPicker(props: Props) {
   const { models, chosen, role } = props
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const list = menu.current
@@ -62,7 +63,15 @@ export default function ModelPicker(props: Props) {
   return (
     <div className={`model-picker${helper ? ' helper-picker' : ''}`} ref={box}>
       {open && (
-        <div ref={menu} className="model-menu" role="menu" aria-label={`${role} models`}>
+        <div
+          ref={menu}
+          className="model-menu"
+          role="menu"
+          aria-label={`${role} models`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') trigger.current?.focus()
+          }}
+        >
           {helper && (
             <button type="button" className="menu-none" role="menuitemradio" aria-checked={chosen === null} onClick={() => pick(null)}>
               <span className="model-mark" aria-hidden="true" />
@@ -87,6 +96,7 @@ export default function ModelPicker(props: Props) {
       )}
       <span className="model-role">{role}</span>
       <button
+        ref={trigger}
         type="button"
         className={`model-button${chosen === null && helper ? ' model-none' : ''}`}
         aria-haspopup="menu"
