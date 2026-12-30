@@ -67,7 +67,9 @@ function Failure({ state, settings = false }: { state: Extract<UpdateState, { ph
       <div className={settings ? undefined : styles.text}>
         <Title>{failed === 'install' ? `Materialize 3D ${available.version} did not install.` : 'Could not check for updates.'}</Title>
         <Line className={styles.error} data-testid="update-error">{error}</Line>
-        <Line>The current version keeps running.</Line>
+        {settings && available
+          ? <p>You have {available.currentVersion}. <Checked checked={available.checked} lastSuccess={failed === 'check'} /></p>
+          : <Line>The current version keeps running.</Line>}
       </div>
       <div className={settings ? styles.actions : styles.buttons}>
         {available && (
@@ -78,6 +80,7 @@ function Failure({ state, settings = false }: { state: Extract<UpdateState, { ph
         {settings && <button type="button" onClick={checkForUpdates}>{failed === 'check' ? 'Try again' : 'Check again'}</button>}
         {!dismissed && <button type="button" onClick={dismissUpdate}>{available ? 'Later' : 'Dismiss'}</button>}
       </div>
+      {settings && available && <Notes notes={available.notes} />}
     </>
   )
 }
@@ -142,7 +145,7 @@ export function UpdateHeader({ onClose, onDesigns }: { onClose: () => void; onDe
   )
 }
 
-function Checked({ checked }: { checked: number }) {
+function Checked({ checked, lastSuccess = false }: { checked: number; lastSuccess?: boolean }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
@@ -150,7 +153,7 @@ function Checked({ checked }: { checked: number }) {
   }, [])
   const minutes = Math.floor((now - checked) / 60_000)
   const when = minutes < 1 ? 'just now' : minutes === 1 ? 'a minute ago' : `${minutes} minutes ago`
-  return <time dateTime={new Date(checked).toISOString()}>Checked {when}.</time>
+  return <time dateTime={new Date(checked).toISOString()}>{lastSuccess ? 'Last successful check' : 'Checked'} {when}.</time>
 }
 
 export function UpdateSettings() {
@@ -185,7 +188,7 @@ export function UpdateSettings() {
         <>
           <div role="status">
             <h1 data-testid="update-version">Materialize 3D {state.available.version} is available.</h1>
-            <p>You have {state.available.currentVersion}.</p>
+            <p>You have {state.available.currentVersion}. <Checked checked={state.available.checked} /></p>
           </div>
           <div className={styles.actions}>
             <button type="button" className={styles.install} onClick={installUpdate}>Update to {state.available.version}</button>

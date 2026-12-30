@@ -4,7 +4,7 @@ import { updater, type UpdateCheck, type UpdateProgress } from '../studio/api'
 import { useBuildWaits } from './buildWaits'
 import { useTauriEvent } from './useTauriEvent'
 
-type Offer = Extract<UpdateCheck, { status: 'available' }>
+type Offer = Extract<UpdateCheck, { status: 'available' }> & { checked: number }
 export type UpdateState =
   | { phase: 'idle' }
   | { phase: 'checking'; progress: UpdateProgress | null }
@@ -33,17 +33,20 @@ function runCheck(background: boolean): Promise<void> {
   const previous = 'available' in before ? before.available : null
   if (background && previous) return Promise.resolve()
   if (before.phase === 'installing') return Promise.resolve()
+  const deferred = 'dismissed' in before && before.dismissed && previous !== null
   useUpdateStore.setState({ phase: 'checking', progress: null }, true)
   inFlight = updater.check()
     .then((check) => {
       if (check.status === 'available') {
-        const dismissed = before.phase === 'available' && before.dismissed && before.available.packageId === check.packageId
-        useUpdateStore.setState({ phase: 'available', available: check, dismissed }, true)
+        const dismissed = deferred && previous.packageId === check.packageId
+        useUpdateStore.setState({ phase: 'available', available: { ...check, checked: Date.now() }, dismissed }, true)
       } else {
         useUpdateStore.setState({ phase: 'upToDate', currentVersion: check.currentVersion, checked: Date.now() }, true)
       }
     })
-    .catch((error) => useUpdateStore.setState({ phase: 'error', failed: 'check', available: previous, error: String(error), dismissed: background }, true))
+    .catch((error) => useUpdateStore.setState({
+      phase: 'error', failed: 'check', available: previous, error: String(error), dismissed: background || deferred,
+    }, true))
     .finally(() => { inFlight = null })
   return inFlight
 }
