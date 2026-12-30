@@ -7,7 +7,7 @@ description: Model-check, with TLC, what the in-app update's restart can cut off
 
 A TLA+ model describes code where a bad order of events harms a user and tests rarely reach that order. TLC (the TLA+ model checker) tries every order of steps that the model allows.
 
-`models/UpdateRestart.tla`. **Update now** waits for work, closes the build gate, installs, and restarts. The sidecar's chat work and the slices Rust runs for it race against it.
+`models/UpdateRestart.tla`. **Update now** downloads and verifies the archive, waits for work, closes the build gate, saves the open chat and drafts, installs, and restarts. The sidecar's chat work and the slices Rust runs for it race against it.
 
 `models/PhoneRequests.tla`. A paired phone starts a design, stops its work, retries it, and marks it printed. A forgotten phone, a lost answer, a repeated or late request, and a sidecar restart race against it.
 
@@ -17,6 +17,9 @@ A TLA+ model describes code where a bad order of events harms a user and tests r
 
 | Check | Property | Harm if it breaks | Recorded |
 |---|---|---|---|
+| `no-picker-cut-off` | An open Attach dialog finishes before installation. | The restart loses the selected file. | holds |
+| `no-stale-resume` | A timed-out save cannot restore a project later. | A normal launch opens the wrong chat. | holds |
+| `saved-before-install` | The window confirms the save for this attempt before installation. | The restart loses the last edit. | holds |
 | `no-build-cut-off` | The restart never kills a slice or the sidecar's chat work, nor cuts its last commit. | A half-made 3MF, or a turn's agent killed mid-job. | holds |
 | `gate-held-until-restart` | From the idle check to the restart, the gate is closed and no work runs. | Work starts that the restart then kills. | holds |
 | `failed-update-reopens` | A failed update lets work start again. | The app refuses every send until it is quit. | holds |
@@ -52,10 +55,14 @@ Exit 0 means every verdict matches the recorded one. Exit 1 means at least one d
 
 `--mutants` runs each broken variant of the code, named by `Mutant` in `UpdateRestart.tla`. Each one must fail its check. This shows that the passing checks can fail.
 
-The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, from `.github/flow-models.txt`, with everystate instead of TLC, on each PR its job runs on (forks and Dependabot are skipped, as for every build job). everystate reads each config as it is, so `models/Flow*.cfg` hold what check.sh adds at run time: the `Mutant`, the property, and `CHECK_DEADLOCK FALSE` in place of `-deadlock`. The list has two entries. In the first, `FlowHolds.cfg` checks the three invariants and must hold, and each `Fails` config sets one mutant and the invariant check.sh pairs it with. In the second, `FlowWakes.cfg` checks `UpdateGoesAhead` with the `UpdateRestartBuildsStop` bounds and must hold, and `FlowLateSubscribe.cfg` must break it. A new invariant goes in `FlowHolds.cfg`. A new mutant gets its own config and a `Fails` line under the entry for the property it breaks.
+The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, from `.github/flow-models.txt`, with everystate instead of TLC, on each PR its job runs on (forks and Dependabot are skipped, as for every build job). everystate reads each config as it is, so `models/Flow*.cfg` hold what check.sh adds at run time: the `Mutant`, the property, and `CHECK_DEADLOCK FALSE` in place of `-deadlock`. The list has two entries. In the first, `FlowHolds.cfg` checks the six invariants and must hold, and each `Fails` config sets one mutant and the invariant check.sh pairs it with. In the second, `FlowWakes.cfg` checks `UpdateGoesAhead` with the `UpdateRestartBuildsStop` bounds and must hold, and `FlowLateSubscribe.cfg` must break it. A new invariant goes in `FlowHolds.cfg`. A new mutant gets its own config and a `Fails` line under the entry for the property it breaks.
 
 | Mutant | The code change it stands for | Check it fails |
 |---|---|---|
+| `ignore-paste` | The window reports success when a pending paste fails during the save. | `saved-before-install` |
+| `skip-picker` | The window confirms its save while Attach is open. | `no-picker-cut-off` |
+| `stale-save` | A save writes the project to restore after its update timed out. | `no-stale-resume` |
+| `skip-save` | The updater installs as soon as the gate closes without waiting for the window. | `saved-before-install` |
 | `split-close` | `close_when_idle` reads `running`, then closes the gate in a second send. | `gate-held-until-restart` |
 | `late-subscribe` | `borrow_and_update` moves after the idle check, so a build that ends in between is never heard. | `update-wakes` |
 | `ungated-slice` | The sidecar's `slice` request no longer takes its own pass with `take_pass`. | `no-build-cut-off` |
@@ -91,9 +98,10 @@ Then read each covered function that changed. Also look for new code that reache
 | Model action | Code |
 |---|---|
 | `Enter`, `Leave` | `BuildGate::enter_owned` and `Drop for OwnedRunning` in `build_gate.rs`. For a slice, `take_pass` in the `slice` request (`answer` in `sidecar.rs`), held while `slice_requests::slice` runs. For the sidecar's chat work, `take_pass` in `set_busy` (`sidecar.rs`), which `sidecar/src/busy.ts` asks for before a send commits (`Busy.during` in `sidecar/src/chat.ts`) and before work a crash cut off resumes (`busy.watch` in `sidecar/src/app.ts`), and `Drop for OwnedRunning` when it gives the pass back once no task is pending or running, after its last commit. A task that waits, sleeps, or holds a sign-in wait (`Busy.parked`) is not work: it resumes after a restart. `set_busy` refuses a request from a sidecar run that ended. A slice takes a pass of its own, since it can outlive the sidecar run that asked for it. A turn a sign-in lets go waits for the pass while an update installs (`Busy.duringWhenAllowed`). |
-| `Downloaded`, `Top`, `CheckAndClose`, `CheckBusy`, `Wake` | `BuildGate::close_when_idle`. Its `subscribe`, `borrow_and_update`, one `send_if_modified`, and `changed().await`. |
+| `Top`, `CheckAndClose`, `CheckBusy`, `Wake` | `BuildGate::close_when_idle`. Its `subscribe`, `borrow_and_update`, one `send_if_modified`, and `changed().await`. |
 | `Reopen` | `Drop for Closed`, on each error return of `install_when_idle`. |
-| `Click`, `DownloadFails`, `InstallOk`, `InstallFails`, `Exit` | `update_install` and `install_when_idle` in `updater.rs`, then Tauri's `AppHandle::restart`, which ends in `process::exit(0)`. |
+| `Downloaded`, `DownloadFails`, `Saved`, `PasteFails`, `SaveFails` | `update_install` verifies the archive before waiting for builds. Attachment selection must finish before the window confirms its save. A failed paste during that save stops this attempt. After the gate closes, `save_window` waits for the reply from `useDrafts` or fails on timeout. |
+| `Click`, `InstallOk`, `InstallFails`, `Exit` | `update_install` and `install_when_idle` in `updater.rs`, then Tauri's `AppHandle::restart`, which ends in `process::exit(0)`. |
 | `ReadToken`, `Forget` | `Mobile.#device` in `mobile.ts`, and `Store.forgetDevice`. `Allowed` is the pairing check inside each commit a phone's request makes. |
 | `MakeDesign`, `SendMessage` | `Store.startProject`, then the commit in `Chats.#send`. |
 | `SaveStop`, `Abort`, `ClearStop`, `JoinedStop` | `Chats.stop`: the commit that saves the stop, the abort, and the commit that clears it. |
@@ -127,7 +135,7 @@ Keep each model action one indivisible step in the code. When the code changes o
 - Bounds: two tasks (a slice and a Studio turn), each holding at most one pass. Two update runs. `update-wakes` limits each task to two starts, so that work stops. It also assumes that each running task ends, and that the updater's wait loop keeps getting scheduled (the `Fairness` conjuncts in `UpdateRestart.tla`). The other checks have no limit on starts.
 - Bounds for `PhoneRequests.tla`: one draft and its design, one paired phone and one stranger, two requests in flight, four in all, three pieces of work, and one restart. `saved-stop-ends` uses three requests and two pieces of work.
 - Not covered in `PhoneRequests.tla`: turns an older app version left running, which `Chats.reconcile` holds before it finishes a stop, file reads, pairing codes, refusals for a retired model or an engine that cannot run, and the Keychain.
-- Not covered: the download and its signature check, writes to the sidecar's store after the install (the store survives an exit), and the UI in `src/update/store.ts`. The check of a printer setting (the `printer.check` request, `slice_requests::check`) holds no pass. A restart may cut it off, because the setting is saved only after it answers and its preset cache is written whole or not at all.
+- Not covered: the download and its signature check, writes to the sidecar's store after the install (the store survives an exit), and the presentation of update status. The model covers the save handshake in `src/update/store.ts` and `src/studio/drafts.ts`. The check of a printer setting (the `printer.check` request, `slice_requests::check`) holds no pass. A restart may cut it off, because the setting is saved only after it answers and its preset cache is written whole or not at all.
 
 ## Kani proofs of the 3MF print info helpers
 

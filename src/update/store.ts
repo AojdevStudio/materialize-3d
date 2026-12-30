@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { local } from '../storage'
 import { updater, type UpdateCheck, type UpdateProgress } from '../studio/api'
 import { useTauriEvent } from './useTauriEvent'
 
@@ -19,6 +20,7 @@ interface UpdateState {
   progress: UpdateProgress | null
   /** Running builds the downloaded update waits for before it installs. 0 when it is not waiting. */
   waitingFor: number
+  saveReply: string | null
   /** Later hides the banner for this launch only. The next launch asks again. */
   dismissed: boolean
 }
@@ -30,13 +32,14 @@ const UPDATE_DEFAULT_STATE: UpdateState = {
   failed: null,
   progress: null,
   waitingFor: 0,
+  saveReply: null,
   dismissed: false,
 }
 
 export const useUpdateStore = create<UpdateState>()(() => ({ ...UPDATE_DEFAULT_STATE }))
 
 let inFlight: Promise<void> | null = null
-let checkedAtLaunch = false
+const RESUME_PROJECT = 'update.resumeProject'
 
 /** Asks the backend for a newer release. Concurrent calls share one check. */
 export function checkForUpdates(): Promise<void> {
@@ -60,13 +63,7 @@ export function checkForUpdates(): Promise<void> {
 }
 
 export function checkForUpdatesAtLaunch(): Promise<void> {
-  if (checkedAtLaunch) return Promise.resolve()
-  checkedAtLaunch = true
-  return checkForUpdates()
-}
-
-export function waitingMessage(builds: number): string {
-  return `Waiting for ${builds === 1 ? '1 build' : `${builds} builds`} to finish. Then the update installs and the app restarts.`
+  return useUpdateStore.getState().phase === 'idle' ? checkForUpdates() : inFlight ?? Promise.resolve()
 }
 
 export function dismissUpdate(): void {
@@ -81,7 +78,8 @@ export async function installUpdate(): Promise<void> {
   try {
     await updater.install(available.version)
   } catch (error) {
-    useUpdateStore.setState({ phase: 'error', error: String(error), failed: 'install', progress: null, waitingFor: 0 })
+    local.remove(RESUME_PROJECT)
+    useUpdateStore.setState({ phase: 'error', saveReply: null, error: String(error), failed: 'install', progress: null, waitingFor: 0 })
   }
 }
 
@@ -91,5 +89,30 @@ export function useUpdateEvents() {
   })
   useTauriEvent('update:waiting', (waitingFor) => {
     useUpdateStore.setState({ waitingFor })
+  })
+}
+
+export function takeResumeProject() {
+  const id = local.get(RESUME_PROJECT)
+  if (id !== null) local.remove(RESUME_PROJECT)
+  return id
+}
+
+export function useUpdateSave(save: () => Promise<string | undefined>) {
+  useTauriEvent('update:save', async (reply) => {
+    if (useUpdateStore.getState().phase !== 'installing') return
+    useUpdateStore.setState({ waitingFor: 0, saveReply: reply })
+    try {
+      const id = await save()
+      const update = useUpdateStore.getState()
+      if (update.phase !== 'installing' || update.saveReply !== reply) return
+      if (id) {
+        local.set(RESUME_PROJECT, id)
+        if (local.get(RESUME_PROJECT) !== id) throw new Error('Could not save the open project')
+      }
+      await updater.saved(reply, true)
+    } catch {
+      await updater.saved(reply, false)
+    }
   })
 }
