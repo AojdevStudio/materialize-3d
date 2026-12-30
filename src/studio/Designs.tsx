@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import DesignTile from './DesignTile'
+import { EmptyLibrary } from './ProblemView'
 import { designCategory, designLabels, lastActivity } from './sidebarGroups'
 import { SearchIcon } from './TopBar'
 
@@ -8,11 +9,13 @@ type Props = {
   projects: Project[]
   status: Record<string, ProjectStatus>
   focusSearch: boolean
+  ready?: boolean
   onOpen: (project: Project) => void
+  onNew?: () => void
   onError: (message: string) => void
 }
 
-export default function Designs({ projects, status, focusSearch, onOpen, onError }: Props) {
+export default function Designs({ projects, status, focusSearch, ready = true, onOpen, onNew, onError }: Props) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
   const [filter, setFilter] = useState('all')
@@ -29,6 +32,10 @@ export default function Designs({ projects, status, focusSearch, onOpen, onError
   const visible = entries.filter(({ group, project }) =>
     (filter === 'all' || group === filter) && project.title.toLowerCase().includes(query),
   ).sort((a, b) => lastActivity(b.project, status[b.project.id]) - lastActivity(a.project, status[a.project.id]))
+
+  if (ready && projects.length === 0 && !focusSearch && onNew) {
+    return <EmptyLibrary onNew={onNew} />
+  }
 
   return (
     <section className="library" aria-label="Designs">

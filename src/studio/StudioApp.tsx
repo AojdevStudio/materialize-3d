@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isPart } from '../../sidecar/src/fileKinds'
 import type { Setup } from '../../sidecar/src/protocol'
-import { fileUrl, sidecar } from './api'
-import { ChatView } from './Chat'
+import { sidecar } from './api'
 import { Composer, NewDesignSheet } from './Composer'
 import { useDrafts } from './drafts'
 import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
-import RightPanel from './RightPanel'
+import ProjectScreen from './ProjectView'
+import { hasAgentFiles, resolveProjectScreen } from './projectScreen'
 import { useRolePicks } from './rolePicks'
 import SetupFlow, { SetupStep } from './Setup'
 import Settings, { type Section } from './Settings'
 import Start from './Start'
 import Designs from './Designs'
-import { formatSize, panelSelection } from './files'
-import { printerModel, printerAndNozzle, filamentName } from './presetNames'
+import { panelFiles } from './files'
+import { printerAndNozzle, filamentName } from './presetNames'
 import TopBar from './TopBar'
 import {
   afterSetup,
@@ -36,7 +36,7 @@ import { sendGate } from './sendGate'
 import { analytics, PART_BUILT } from './usage'
 import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
-import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
+import { ImportBlockedBanner, SetupBanner, SignInAsk } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
 import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
@@ -44,13 +44,12 @@ import './topBar.css'
 import './sheet.css'
 import './start.css'
 import './designs.css'
-import './look.css'
-import './follow.css'
+import './project.css'
 
 const PRINT_REQUEST = 'Make the print file.'
 
 export default function StudioApp() {
-  const { projects, current, view, files, filesAfter, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
+  const { projects, current, view, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -138,13 +137,20 @@ export default function StudioApp() {
   const slicerFound = slicer === undefined || slicer === 'failed' ? null : slicer.found === 'ready'
   const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
-  // Keep the focused rail button mounted while the new project's first file list is in flight.
-  const [wasLooking, setWasLooking] = useState(false)
-  const looking = current !== null && (running || (panelView === null ? wasLooking : panelView === 'model'))
-  if (looking !== wasLooking) setWasLooking(looking)
-  const selection = looking && view && !running ? panelSelection(files, selected) : undefined
-  const model = selection?.fileOf('model')
-  const shownPart = !items.length ? model : undefined
+  const shownFiles = panelFiles(files)
+  const activeTab = panelView ?? 'model'
+  const activity = running ? buildActivity(items) : null
+  const projectScreen = current
+    ? resolveProjectScreen({
+        tab: activeTab,
+        running,
+        files,
+        selected,
+        printed: status[current.id]?.printed === true,
+        activity,
+      })
+    : null
+  const model = projectScreen && 'model' in projectScreen ? projectScreen.model : shownFiles.model
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
   const [pickers, setPickers] = useState(0)
   const [pastes, setPastes] = useState<Record<string, { before: string[]; failures: number }>>({})
@@ -156,12 +162,12 @@ export default function StudioApp() {
   }
   const last = view?.entries[view.entries.length - 1]
   const emptyDraft = !pickers && !paste && !shown.text && !attachments.length
-  const needsPrint = current && panelView === 'model' && model && isPart(model.rel) && !selection?.prints.length &&
+  const needsPrint = current && model && isPart(model.rel) && !shownFiles.prints.length &&
     !status[current.id]?.running && !status[current.id]?.printFiles
   const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
     !(sentAt?.project === view.project && sentAt.seq === view.seq) &&
     !(last?.kind === 'user' && last.text === PRINT_REQUEST)
-  const canRequest = needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending
+  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending)
   const send = () => {
     if (running || !gate.ready || chosenModel === null) return
     rolePicks.send((pair) =>
@@ -181,9 +187,17 @@ export default function StudioApp() {
     send()
   }
   const printer = savedSettings?.printer
+  const projectPlaceholder =
+    projectScreen?.kind === 'first-response'
+      ? 'Reply, or change something above…'
+      : projectScreen?.kind === 'guide'
+        ? 'Ask about this step…'
+        : projectScreen?.kind === 'building'
+          ? 'Add something while it builds'
+          : 'Ask for a change…'
   const composer = (
     <Composer
-      {...current ? { place: looking ? 'change' as const : 'chat' as const } : {
+      {...current ? { place: 'change' as const, placeholder: projectPlaceholder } : {
         place: 'start' as const,
         sheet: {
           close: closeSheet,
@@ -298,6 +312,11 @@ export default function StudioApp() {
     )
   }
 
+  const handledInProject =
+    current !== null &&
+    gate.banner !== undefined &&
+    (gate.banner.kind === 'login' || gate.banner.kind === 'turn-login' || gate.banner.kind === 'slicer') &&
+    (projectScreen?.kind === 'first-response' || projectScreen?.kind === 'result' || projectScreen?.kind === 'print-ready')
   const notices = (
     <>
       <UpdateBanner />
@@ -305,15 +324,23 @@ export default function StudioApp() {
       {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
       {usageAsk}
       {signInAsk}
-      {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
+      {gate.banner !== undefined && !handledInProject && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
     </>
   )
   const actions = { onNew: newProject, onSettings: () => setSettings('agents') }
-  const activity = running ? buildActivity(items) : null
+  const hideProjectTabs = projectScreen?.kind === 'first-response' && filesLoaded && !hasAgentFiles(files)
   return (
-    <div inert={restarting} className={`studio ${running ? 'studio-look studio-follow' : looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
+    <div inert={restarting} className={`studio ${current ? 'studio-project' : 'studio-start'}`}>
       {current ? (
-        <TopBar mode="project" {...actions} onHome={() => navigate('start')} onDesigns={() => navigate('designs')} onSearch={() => navigate('search')} />
+        <TopBar
+          mode="project"
+          title={current.title}
+          tab={hideProjectTabs ? null : activeTab}
+          hasGuide={shownFiles.guide !== undefined}
+          onTab={setPanelView}
+          onHome={() => navigate('start')}
+          onSettings={actions.onSettings}
+        />
       ) : library ? (
         <TopBar mode="library" {...actions} onHome={() => navigate('start')} />
       ) : (
@@ -322,12 +349,11 @@ export default function StudioApp() {
           onProjects={() => setHome(panel && !panel.collapsed ? 'start' : { collapsed: false, search: panel?.search ?? '' })}
         />
       )}
-      {(current || panel) && (
+      {!current && panel && (
         <Sidebar
-          rail={looking}
-          panel={panel && [panel, setHome]}
+          panel={[panel, setHome]}
           projects={projects}
-          current={current?.id ?? null}
+          current={null}
           engine={engine}
           printer={savedSettings?.printer ?? null}
           onOpen={drafts.open}
@@ -335,70 +361,47 @@ export default function StudioApp() {
         />
       )}
 
-      <main className="chat" aria-label="Chat">
-        {running && current ? (
-          <header className="build-heading">
-            <h2>{current.title}</h2>
-            <span className="recent-detail" data-state="working">Building</span>
-          </header>
-        ) : looking && <h2>Your changes</h2>}
-        {shownPart && (
-          <div className="showing-part">
-            <span>Showing</span>
-            <strong>{shownPart.rel}</strong>
-            <small>{formatSize(shownPart.size)}</small>
-          </div>
-        )}
-        {!composing && notices}
-        {current ? (
-          <>
-            {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}
-            <ChatView
-              pictureUrl={(rel) => fileUrl(current.id, rel)}
-              items={items}
-              running={running}
-              buildTurn={view?.turn ?? null}
-              onError={setError}
-            />
-            {canRequest && (
-              <footer className="print-request">
-                {savedSettings?.printer && <p>Happy with it? Ask for a file for your {printerModel(savedSettings.printer.machine)}. This won’t start a print.</p>}
-                <button type="button" onClick={requestPrint}>Make the print file</button>
-              </footer>
-            )}
-          </>
-        ) : library ? (
-          <Designs projects={projects} status={status} focusSearch={home === 'search'} onOpen={drafts.open} onError={setError} />
-        ) : (
-          <Start
-            projects={projects}
-            status={status}
-            onDesigns={() => navigate('designs')}
-            onSuggest={idea => {
-              drafts.type(idea)
-              newProject()
-            }}
-            onOpen={drafts.open}
-            onError={setError}
-          />
-        )}
-      </main>
-
-      {!current && composing && <NewDesignSheet close={closeSheet} inert={restarting}>{notices}{composer}</NewDesignSheet>}
-      {current && <div className={looking ? 'change-prompt' : 'chat-prompt'}>{composer}</div>}
-      {current && (
-        <RightPanel
-          project={current.id}
-          title={activity?.title ?? (looking ? current.title : undefined)}
-          lastHelperStep={activity?.lastHelperStep}
+      {current && projectScreen ? (
+        <ProjectScreen
+          project={current}
+          screen={projectScreen}
+          items={items}
+          running={running}
+          turn={view?.turn ?? null}
+          waiting={waiting}
+          setupCause={gate.banner}
           files={files}
-          view={panelView ?? 'guide'}
-          selected={selected}
-          onView={setPanelView}
-          onOpen={openFile}
+          canRequestPrint={canRequest}
+          notices={notices}
+          composer={composer}
+          onTab={setPanelView}
+          onSelectFile={openFile}
+          onRequestPrint={requestPrint}
+          onFixSetup={() => openFix('check')}
           onError={setError}
         />
+      ) : (
+        <main className="chat" aria-label="Chat">
+          {!composing && notices}
+          {library ? (
+            <Designs projects={projects} status={status} focusSearch={home === 'search'} ready={setup !== null} onOpen={drafts.open} onNew={newProject} onError={setError} />
+          ) : (
+            <Start
+              projects={projects}
+              status={status}
+              onDesigns={() => navigate('designs')}
+              onSuggest={idea => {
+                drafts.type(idea)
+                newProject()
+              }}
+              onOpen={drafts.open}
+              onError={setError}
+            />
+          )}
+        </main>
       )}
+
+      {!current && composing && <NewDesignSheet close={closeSheet} inert={restarting}>{notices}{composer}</NewDesignSheet>}
     </div>
   )
 }

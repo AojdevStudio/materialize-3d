@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react'
 import { Icon } from './marks'
+import { PROJECT_TABS, type ProjectTab } from './projectScreen'
 import mark from '../../src-tauri/icons/128x128.png'
 import gear from '../assets/icons/settings.svg?raw'
+
+const TAB_LABELS: Record<ProjectTab, string> = {
+  model: 'Model',
+  conversation: 'Conversation',
+  guide: 'Guide',
+  files: 'Files',
+}
 
 type Actions = { onNew: () => void; onSettings: () => void }
 type Mode =
@@ -9,7 +17,15 @@ type Mode =
   | { mode: 'settings'; onClose: () => void; updates?: ReactNode }
   | (Actions & { mode: 'home'; onDesigns: () => void; onSearch: () => void; onProjects: () => void; expanded: boolean })
   | (Actions & { mode: 'library'; onHome: () => void })
-  | (Actions & { mode: 'project'; onHome: () => void; onDesigns: () => void; onSearch: () => void })
+  | {
+      mode: 'project'
+      title: string
+      tab: ProjectTab | null
+      hasGuide: boolean
+      onTab: (tab: ProjectTab) => void
+      onHome: () => void
+      onSettings: () => void
+    }
 
 export function SearchIcon() {
   return (
@@ -39,6 +55,34 @@ export default function TopBar(props: Mode) {
         <>
           {props.updates}
           <button type="button" className="done" onClick={props.onClose}>Close</button>
+        </>
+      )}
+      {props.mode === 'project' && (
+        <>
+          {props.tab === null ? (
+            <span className="top-title" title={props.title}>{props.title}</span>
+          ) : (
+            <nav className="top-tabs" role="tablist" aria-label="Project views">
+              {PROJECT_TABS.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={props.tab === tab}
+                  disabled={tab === 'guide' && !props.hasGuide}
+                  onClick={() => props.onTab(tab)}
+                  data-testid={`${tab}-tab`}
+                >
+                  {TAB_LABELS[tab]}
+                </button>
+              ))}
+            </nav>
+          )}
+          <div className="top-actions">
+            <button type="button" aria-label="Settings" onClick={props.onSettings} data-testid="settings-open">
+              <Icon className="side-icon" svg={gear} />
+            </button>
+          </div>
         </>
       )}
       {'onNew' in props && (

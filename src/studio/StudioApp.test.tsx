@@ -42,8 +42,22 @@ function showBuildOptions() {
   const options = screen.queryByRole('button', { name: 'Build options', expanded: false })
   if (options) fireEvent.click(options)
 }
-const openRow = () => projectList().findByRole('button', { current: true })
-const openTitle = () => projectList().getByRole('button', { current: true }).getAttribute('title')
+const openProject = async (title: string) => {
+  const home = screen.queryByRole('button', { name: 'Home' })
+  if (home) fireEvent.click(home)
+  if (!screen.queryByRole('region', { name: 'Designs' })) {
+    fireEvent.click(await screen.findByRole('button', { name: 'All designs' }))
+  }
+  const designs = within(await screen.findByRole('region', { name: 'Designs' }))
+  fireEvent.click(await designs.findByText(title))
+}
+const startNewDesign = () => {
+  const home = screen.queryByRole('button', { name: 'Home' })
+  if (home) fireEvent.click(home)
+  newDesign()
+}
+const openRow = () => screen.findByTestId('project-screen')
+const openTitle = () => screen.getByTestId('project-screen').getAttribute('data-project-title')
 const prompt = () => {
   if (!screen.queryByTestId('prompt')) newDesign()
   return screen.getByTestId('prompt') as HTMLTextAreaElement
@@ -77,11 +91,11 @@ reset()
 describe('StudioApp', () => {
   describe('Make the print file', () => {
     const part = { rel: 'clip.stl', size: 84, modifiedMs: 1 }
-    const action = () => screen.queryByRole('button', { name: 'Make the print file' })
+    const action = () => screen.queryByRole('button', { name: 'Make print file' })
     const open = async () => {
       render(<StudioApp />)
       fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
-      return screen.findByRole('button', { name: 'Make the print file' })
+      return screen.findByRole('button', { name: 'Make print file' })
     }
 
     it('sends one request through the open chat and leaves the next draft alone', async () => {
@@ -168,7 +182,7 @@ describe('StudioApp', () => {
     })
   })
 
-  it.each(['send', 'sidebar'])('keeps files, the opened guide, view, draft, and chat when reopening the project from %s', async (source) => {
+  it.each(['send', 'library'])('keeps files, the opened guide, draft, and chat across projects from %s', async (source) => {
     const title = source === 'send' ? 'A clip' : projectA.title
     const id = source === 'send' ? '2026-11-06-a-clip' : projectA.id
     mockSidecar({
@@ -180,40 +194,34 @@ describe('StudioApp', () => {
       { rel: 'guide-v2.html', size: 100, modifiedMs: 2 },
     ] })
     render(<StudioApp />)
-    const sidebar = projectList()
-    await sidebar.findByText('Project B')
     if (source === 'send') {
       type(title)
       await waitFor(() => expect(screen.getByTestId('send').hasAttribute('disabled')).toBe(false))
       fireEvent.click(screen.getByTestId('send'))
     } else {
-      fireEvent.click(sidebar.getByText(title))
+      await openProject(title)
     }
     expect((await screen.findByTestId('html-preview')).getAttribute('src')).toContain('/guide-v2.html?')
     fireEvent.click(screen.getByTestId('files-tab'))
     fireEvent.click(within(screen.getByTestId('files-list')).getByText('guide.html'))
-    type('Make it blue')
-
-    fireEvent.click(sidebar.getByText(title))
-    expect(screen.getByTestId('guide-tab').getAttribute('aria-selected')).toBe('true')
     expect(screen.getByTestId('html-preview').getAttribute('src')).toContain('/guide.html?')
-    expect(prompt().value).toBe('Make it blue')
+    fireEvent.click(screen.getByTestId('guide-tab'))
+    expect(screen.getByTestId('html-preview').getAttribute('src')).toContain('/guide.html?')
+    type('Make it blue')
+    fireEvent.click(screen.getByTestId('conversation-tab'))
     expect(screen.getByText('The clip is ready.')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('files-tab'))
-    fireEvent.click(sidebar.getByText(title))
-    expect(screen.getByTestId('files-tab').getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
+    expect(prompt().value).toBe('Make it blue')
 
-    fireEvent.click(sidebar.getByText('Project B'))
+    await openProject('Project B')
     await waitFor(() => expect(openTitle()).toBe('Project B'))
-    fireEvent.click(sidebar.getByText(title))
+    await openProject(title)
     expect((await screen.findByTestId('html-preview')).getAttribute('src')).toContain('/guide-v2.html?')
     expect(prompt().value).toBe('Make it blue')
     fireEvent.click(screen.getByTestId('files-tab'))
     expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
   }, 20_000)
 
-  it('retries a failed chat load when reopening the same project without losing files or the guide', async () => {
+  it('retries a failed chat load when opening the project again', async () => {
     let opens = 0
     mockSidecar({
       'chat.open': (params) => ++opens === 1
@@ -223,31 +231,28 @@ describe('StudioApp', () => {
         })),
     }, [projectB], {}, { [projectB.id]: [{ rel: 'guide.html', size: 334, modifiedMs: 1 }] })
     render(<StudioApp />)
-    const sidebar = projectList()
-    fireEvent.click(await sidebar.findByText('Project B'))
+    await openProject('Project B')
     expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be loaded.')
     expect((await screen.findByTestId('html-preview')).getAttribute('src')).toContain('/guide.html?')
     fireEvent.click(screen.getByTestId('files-tab'))
     expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
 
-    fireEvent.click(sidebar.getByText('Project B'))
-    expect(await screen.findByText('The clip is ready.')).toBeTruthy()
+    await openProject('Project B')
+    expect((await screen.findByTestId('html-preview')).getAttribute('src')).toContain('/guide.html?')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByTestId('files-tab').getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
-    fireEvent.click(screen.getByRole('tab', { name: 'Guide' }))
-    expect(screen.getByTestId('html-preview').getAttribute('src')).toContain('/guide.html?')
+    fireEvent.click(screen.getByTestId('conversation-tab'))
+    expect(await screen.findByText('The clip is ready.')).toBeTruthy()
   }, 10_000)
 
   it.each([
-    ['guide', 'Guide', ['guide.html', 'part.stl', 'drawing.html']],
-    ['model', 'Model', ['part.stl', 'drawing.html']],
-    ['drawing', 'Drawing', ['drawing.html', 'params.json']],
-    ['files', 'Files 2', ['params.json', 'notes.html']],
-  ])('opens a project on the %s view when that is the first view with something to show', async (_, label, rels) => {
+    ['model', 'Model', ['guide.html', 'part.stl', 'drawing.html']],
+    ['guide', 'Guide', ['guide.html', 'drawing.html']],
+    ['files', 'Files', ['drawing.html', 'params.json']],
+    ['files', 'Files', ['params.json', 'notes.html']],
+  ])('opens a project on the %s tab when that fits its files', async (_, label, rels) => {
     mockSidecar({}, [projectB], {}, { [projectB.id]: rels.map((rel, i) => ({ rel, size: 10, modifiedMs: 10 - i })) })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     await waitFor(() => expect(screen.getByRole('tab', { name: label }).getAttribute('aria-selected')).toBe('true'))
   })
 
@@ -258,18 +263,17 @@ describe('StudioApp', () => {
     })
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
-    const chat = within(screen.getByRole('main', { name: 'Chat' }))
-    expect(await chat.findByText('part.stl')).toBeTruthy()
+    expect(await screen.findByText('part.stl')).toBeTruthy()
     type('Move the slot')
     fireEvent.click(screen.getByTestId('files-tab'))
-    fireEvent.click(screen.getByText('note.txt'))
+    fireEvent.click(within(screen.getByTestId('files-list')).getByText('note.txt'))
     fireEvent.click(screen.getByTestId('model-tab'))
-    expect(chat.getByText('part.stl')).toBeTruthy()
-    fireEvent.click(projectList().getByTitle(projectB.title))
-    expect(await chat.findByText('clip.stl')).toBeTruthy()
+    expect(screen.getByText('part.stl')).toBeTruthy()
+    await openProject(projectB.title)
+    expect(await screen.findByText('clip.stl')).toBeTruthy()
     expect(prompt().value).toBe('')
-    fireEvent.click(projectList().getByTitle(projectA.title))
-    expect(await chat.findByText('part.stl')).toBeTruthy()
+    await openProject(projectA.title)
+    expect(await screen.findByText('part.stl')).toBeTruthy()
     expect(prompt().value).toBe('Move the slot')
     showBuildOptions()
     expect(screen.getByTestId('engine-fixed')).toBeTruthy()
@@ -286,6 +290,7 @@ describe('StudioApp', () => {
     await screen.findByText('original.stl')
     fireEvent.click(screen.getByTestId('files-tab'))
     fireEvent.click(within(screen.getByTestId('files-list')).getByText('original.stl'))
+    fireEvent.click(screen.getByTestId('model-tab'))
     await emit({ type: 'chat', ...view(projectA.id, { running: true, seq: 2 }) })
     write('revised.stl', 2)
     if (page === 'guide') {
@@ -295,16 +300,24 @@ describe('StudioApp', () => {
     }
     write(`${page}.html`, 3)
     await emit({ type: 'chat', ...view(projectA.id, { running: false, seq: 5 }) })
-    const tab = screen.getByTestId(`${page}-tab`)
-    await waitFor(() => expect(tab.hasAttribute('disabled')).toBe(false))
-    expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByText('revised.stl')).toBeTruthy()
-    expect(prompt().placeholder).toBe('What should change?')
-    fireEvent.click(tab)
-    expect(screen.getByTestId('html-preview').getAttribute('title')).toBe(`${page}.html`)
+    if (page === 'guide') {
+      const tab = screen.getByTestId('guide-tab')
+      await waitFor(() => expect(tab.hasAttribute('disabled')).toBe(false))
+      expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true')
+      expect(screen.getByText('revised.stl')).toBeTruthy()
+      expect(prompt().placeholder).toBe('Ask for a change…')
+      fireEvent.click(tab)
+      expect(screen.getByTestId('html-preview').getAttribute('title')).toBe('guide.html')
+    } else {
+      await waitFor(() => expect(screen.getByText('revised.stl')).toBeTruthy())
+      expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true')
+      expect(prompt().placeholder).toBe('Ask for a change…')
+      fireEvent.click(screen.getByTestId('files-tab'))
+      expect(screen.getByTestId('html-preview').getAttribute('title')).toBe('drawing.html')
+    }
   })
 
-  it('keeps keyboard focus on the project chosen in the model rail', async () => {
+  it('returns to Home from a project and opens another design', async () => {
     mockSidecar({}, [projectA, projectB], {}, {
       [projectA.id]: [{ rel: 'part.stl', size: 20, modifiedMs: 1 }],
       [projectB.id]: [{ rel: 'clip.stl', size: 10, modifiedMs: 1 }],
@@ -312,11 +325,8 @@ describe('StudioApp', () => {
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
     await screen.findByText('part.stl')
-    const next = projectList().getByTitle(projectB.title)
-    next.focus()
-    fireEvent.click(next)
-    await screen.findByText('clip.stl')
-    expect(document.activeElement === projectList().getByRole('button', { current: true })).toBe(true)
+    await openProject(projectB.title)
+    expect(await screen.findByText('clip.stl')).toBeTruthy()
   })
 
   it('counts an empty folder under Drafts when the cached status still lists a part', async () => {
@@ -339,7 +349,7 @@ describe('StudioApp', () => {
       command === 'studio_files' ? new Promise((resolve) => (list = () => resolve(real(command, args)))) : real(command, args),
     )
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     fireEvent.click(await screen.findByTestId('files-tab'))
     await act(async () => list())
     expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
@@ -351,7 +361,7 @@ describe('StudioApp', () => {
     const write = (rel: string, modifiedMs: number) => (listed[projectB.id] = [...listed[projectB.id], { rel, size: 10, modifiedMs }])
     mockSidecar({}, [projectB], {}, listed)
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     await waitFor(() => expect(screen.getByTestId('guide-tab').getAttribute('aria-selected')).toBe('true'))
 
     // Each turn's end lists the files again.
@@ -361,24 +371,23 @@ describe('StudioApp', () => {
     }
     write('print/part.3mf', 2)
     await turn(2)
-    await waitFor(() => expect(screen.getByTestId('print-files').textContent).toContain('1 print file ready'))
     expect(screen.getByTestId('guide-tab').getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByTestId('model-tab'))
+    await waitFor(() => expect(screen.getByTestId('print-files').textContent).toContain('Print file ready'))
+    fireEvent.click(screen.getByTestId('guide-tab'))
 
     write('part.stl', 3)
     await turn(4)
     await waitFor(() => expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true'))
   }, 10_000)
 
-  it('keeps the running chat visible when reopening the same project', async () => {
+  it('keeps the running chat visible while a turn runs and finishes', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), {
       entries: [{ id: 1, kind: 'assistant', model: settings.model, text: 'Making the clip.', calls: [] }], running: true,
     })) })
     render(<StudioApp />)
-    const sidebar = projectList()
-    fireEvent.click(await sidebar.findByText('Project B'))
+    await openProject('Project B')
     await screen.findByTestId('working')
-    fireEvent.click(sidebar.getByText('Project B'))
-    expect(screen.getByTestId('working')).toBeTruthy()
     expect(screen.getByText('Making the clip.')).toBeTruthy()
     await emit({ type: 'chat', ...view(projectB.id, {
       entries: [{ id: 2, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }], seq: 2,
@@ -393,7 +402,7 @@ describe('StudioApp', () => {
     const started = { id: 2, kind: 'assistant', model: settings.model, text: 'On it.', calls: [{ id: 'c1', name: 'write', args: { path: 'grid.py' } }] }
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { entries: [asked, started], running: true, turn })) })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     expect((await screen.findByTestId('working')).textContent).toMatch(/^Working for 0:(39|40)1 step$/)
     expect(screen.getByText('On it.')).toBeTruthy()
     expect(screen.getByText('Writing')).toBeTruthy()
@@ -457,7 +466,7 @@ describe('StudioApp', () => {
     mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, live)) }, [projectA])
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
-    const preview = within(await screen.findByRole('region', { name: 'Preview and files' }))
+    const preview = within(await screen.findByRole('region', { name: 'Build progress' }))
     // The sidecar sends the same progress after the write returns, until another call starts.
     await emit({ type: 'chat', ...view(projectA.id, { ...live, seq: 2 }) })
     expect(preview.getByRole('heading', { level: 1 }).textContent).toBe('Helper working')
@@ -493,7 +502,7 @@ describe('StudioApp', () => {
   it('shows Stop as the primary button with a square icon while a turn runs', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { running: true })) })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     const stop = await screen.findByRole('button', { name: 'Stop' })
     expect(stop.classList.contains('primary')).toBe(true)
     // jsdom cannot resolve the theme tokens, so the square must take the button's own text color.
@@ -501,7 +510,7 @@ describe('StudioApp', () => {
     expect(screen.queryByTestId('send')).toBeNull()
   })
 
-  it("leaves a finished turn's print file to the print files bar, with no file card in the chat", async () => {
+  it("leaves a finished turn's print file to print ready, with no file card in the chat", async () => {
     const asked = { id: 1, kind: 'user', text: 'A clip, sliced', images: [], files: [] }
     const slice = { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'c1', name: 'slice', args: { inputs: ['clip.stl'], output: 'print/clip.3mf' } }] }
     const sliced = { id: 3, kind: 'tool', callId: 'c1', name: 'slice', text: 'Wrote print/clip.3mf', failed: false }
@@ -513,14 +522,15 @@ describe('StudioApp', () => {
       { [projectB.id]: [{ rel: 'print/clip.3mf', size: 1000, modifiedMs: 1 }] },
     )
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
-    await screen.findByText('The clip is ready.')
+    await openProject('Project B')
     const fileActions = { name: /^(Preview|Open in Bambu Studio|Reveal in Finder|Show in folder)$/ }
     await waitFor(() => expect(within(screen.getByTestId('print-files')).getAllByRole('button', fileActions)).not.toHaveLength(0))
+    fireEvent.click(screen.getByTestId('conversation-tab'))
+    await screen.findByText('The clip is ready.')
     expect(within(screen.getByTestId('messages')).queryAllByRole('button', fileActions)).toHaveLength(0)
   })
 
-  it("shows no title bar or model id line, and heads each reply with its model's mark and short name, or its id when the short list lacks it", async () => {
+  it("shows no model id line, and heads each reply with its model's mark and short name, or its id when the short list lacks it", async () => {
     const older = { provider: 'anthropic', modelId: 'claude-opus-4-5' }
     const turn = { requestId: 'r2', model: settings.model, thinking: 'high', tools: [], instructions: '', app: '0.3.0', startedMs: 1 }
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), {
@@ -533,7 +543,7 @@ describe('StudioApp', () => {
       turn,
     })) })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     await screen.findByText('The 3x3 grid is ready.')
     const chat = within(screen.getByRole('main', { name: 'Chat' }))
     expect(chat.queryByText('Project B')).toBeNull()
@@ -687,20 +697,19 @@ describe('StudioApp', () => {
   it("shows a phone's cut-off start with its unsent words, keeps an edit made here, and clears words that went out", async () => {
     mockSidecar({}, [projectA])
     render(<StudioApp />)
-    const sidebar = projectList()
-    await sidebar.findByText(projectA.title)
+    await screen.findByTestId(`recent-${projectA.id}`)
     const cutOff = (id: string, title: string) => {
       emit({ type: 'project', project: { ...projectB, id, title } })
       emit({ type: 'draft', project: id, draft: { text: title, attachments: [], rev: 7 } })
     }
     const wentOut = (id: string) => emit({ type: 'chat', ...view(id, { turn: { requestId: 'draft-7' } as ChatView['turn'] }) })
     cutOff('2026-12-25-hook', 'A hook')
-    fireEvent.click(await sidebar.findByText('A hook'))
+    await openProject('A hook')
     await waitFor(() => expect(prompt().value).toBe('A hook'))
     wentOut('2026-12-25-hook')
     await waitFor(() => expect(prompt().value).toBe(''))
     cutOff('2026-12-25-tray', 'A tray')
-    fireEvent.click(await sidebar.findByText('A tray'))
+    await openProject('A tray')
     await waitFor(() => expect(prompt().value).toBe('A tray'))
     type('A deeper tray')
     wentOut('2026-12-25-tray')
@@ -710,7 +719,7 @@ describe('StudioApp', () => {
   it('clears a cut-off start read from the saved state once its words went out', async () => {
     mockSidecar({}, [projectA], { [projectA.id]: { text: 'A hook' } })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText(projectA.title))
+    await openProject(projectA.title)
     await waitFor(() => expect(prompt().value).toBe('A hook'))
     emit({ type: 'chat', ...view(projectA.id, { turn: { requestId: `draft-${draftRevs}` } as ChatView['turn'] }) })
     await waitFor(() => expect(prompt().value).toBe(''))
@@ -798,15 +807,15 @@ describe('StudioApp', () => {
     const keeping = held()
     mockSidecar({ 'drafts.picture': (params) => keeping.call(params, () => Promise.resolve('/state/pictures/1/shot.png')) }, [projectA, projectB])
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project A'))
+    await openProject('Project A')
     await openRow()
     fireEvent.paste(prompt(), { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
     await waitFor(() => expect(sidecarCalls('drafts.picture')).toHaveLength(1))
-    fireEvent.click(projectList().getByText('Project B'))
+    await openProject('Project B')
     await waitFor(() => expect(openTitle()).toBe('Project B'))
     await keeping.release()
     expect(screen.queryByTestId('attachments')).toBeNull()
-    fireEvent.click(projectList().getByText('Project A'))
+    await openProject('Project A')
     fireEvent.click(await screen.findByLabelText('Remove shot.png'))
     expect(screen.queryByTestId('attachments')).toBeNull()
     await waitFor(() => expect(last(saves(projectA.id))).toEqual({ key: projectA.id, text: '', attachments: [] }))
@@ -817,18 +826,18 @@ describe('StudioApp', () => {
     let tries = 0
     mockSidecar({ 'chat.send': (_, real) => (++tries === 1 ? new Promise((_, reject) => (failSend = reject)) : real()) }, [projectA, projectB])
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project A'))
+    await openProject('Project A')
     await openRow()
     type('A clip for my desk')
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(1))
-    fireEvent.click(projectList().getByText('Project B'))
+    await openProject('Project B')
     await waitFor(() => expect(openTitle()).toBe('Project B'))
 
     await act(async () => failSend(LOST))
     expect(screen.queryByRole('alert')).toBeNull()
 
-    fireEvent.click(projectList().getByText('Project A'))
+    await openProject('Project A')
     expect((await screen.findByRole('alert')).textContent).toContain('The engine restarted before it answered.')
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(sends()).toHaveLength(2))
@@ -858,23 +867,26 @@ describe('StudioApp', () => {
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(openTitle()).toBe('A clip'))
     await act(async () => answerRetry())
-    const sidebar = projectList()
-    expect(sidebar.getByText('A clip')).toBeTruthy()
-    expect(sidebar.getByText('Project B')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
+    const designs = within(await screen.findByRole('region', { name: 'Designs' }))
+    expect(designs.getByText('A clip')).toBeTruthy()
+    expect(designs.getByText('Project B')).toBeTruthy()
   })
 
   it('sends a turn that waits for a sign-in to setup, and comes back to the same chat once the turn goes on', async () => {
     const waiting = { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix: 'Sign in to Anthropic. The message picks up where it stopped.' }
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { waiting })) }, [projectB], { [projectB.id]: { text: 'make it red' } })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     const banner = await screen.findByTestId('setup-needed')
-    expect(banner.textContent).toContain('Claude needs a new login. Your chats are saved, and the message picks up where it stopped.')
+    expect(banner.textContent).toContain('You’re signed out of Claude')
+    expect(banner.textContent).toContain('Your chats are saved, and the message picks up where it stopped.')
     expect(prompt().placeholder).toBe('Log in to an agent to send')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByLabelText('API key or token')).toBeNull()
 
-    fireEvent.click(within(banner).getByRole('button', { name: 'Fix in setup' }))
+    fireEvent.click(within(banner).getByRole('button', { name: 'Log in to Claude' }))
     const claude = within(await screen.findByTestId('check-claude'))
     expect(await claude.findByText('Needs login')).toBeTruthy()
     fireEvent.click(claude.getByRole('button', { name: 'Use a key' }))
@@ -896,7 +908,7 @@ describe('StudioApp', () => {
   it('saves the text still waiting to be saved when the app quits, then says it is done', async () => {
     mockSidecar()
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     await openRow()
     type('half a thought')
     await act(async () => listeners.flush.forEach((listener) => listener({ payload: null })))
@@ -908,7 +920,7 @@ describe('StudioApp', () => {
     let needs: unknown[] = [{ kind: 'uv', fix: 'Install uv, then check again.' }]
     mockSidecar({ 'setup.check': () => Promise.resolve(needs) })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     expect((await screen.findByTestId('setup-needed')).textContent).toContain('uv is missing. Your chats are saved. Install it to keep working.')
     type('A clip')
     expect(prompt().placeholder).toBe('Install uv to send')
@@ -930,14 +942,15 @@ describe('StudioApp', () => {
       'models.list': () => Promise.resolve([]),
     })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
-    expect((await screen.findByTestId('setup-needed')).textContent).toContain('Claude is logged out. Your chats are saved. Log in to keep working.')
+    await openProject('Project B')
+    expect((await screen.findByTestId('setup-needed')).textContent).toContain('You’re signed out of Claude')
+    expect(screen.getByTestId('setup-needed').textContent).toContain('Your chats are saved. Log in to keep working.')
     expect(prompt().placeholder).toBe('Log in to an agent to send')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByLabelText('API key or token')).toBeNull()
     expect(screen.queryByTestId('model-picker')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fix in setup' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log in to Claude' }))
     await screen.findByRole('heading', { name: 'Sign in to an agent' })
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
@@ -947,7 +960,7 @@ describe('StudioApp', () => {
     needs = []
     await emit({ type: 'login', provider: 'anthropic', step: 'done' })
     await waitFor(() => expect(screen.queryByTestId('setup-needed')).toBeNull())
-    expect(prompt().placeholder).toBe('Reply, paste a link, or attach a file')
+    expect(prompt().placeholder).toBe('Reply, or change something above…')
   })
 
   it('says when Bambu Studio is gone but keeps Send on, keeps saying it after Back, and stops once setup went on without it', async () => {
@@ -959,10 +972,11 @@ describe('StudioApp', () => {
         ++looks === lookAfterGoingOn ? new Promise((resolve) => (answerLastLook = () => resolve({ found: 'none' }))) : Promise.resolve({ found: 'none' }),
     })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
-    expect((await screen.findByTestId('setup-needed')).textContent).toContain('No slicer found. You can still design parts, but you won’t get print-ready 3MF files.')
+    await openProject('Project B')
+    expect((await screen.findByTestId('setup-needed')).textContent).toContain('No slicer found')
+    expect(screen.getByTestId('setup-needed').textContent).toContain('You can still design parts, but you won’t get print-ready 3MF files.')
     type('A clip')
-    expect(prompt().placeholder).toBe('Reply, paste a link, or attach a file')
+    expect(prompt().placeholder).toBe('Reply, or change something above…')
     await waitFor(() => expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false))
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix in setup' }))
@@ -1039,7 +1053,7 @@ describe('StudioApp', () => {
     let restarting = true
     mockSidecar({ 'setup.check': () => (restarting ? Promise.reject('The engine restarted before it answered.') : Promise.resolve([])) })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     await openRow()
     type('A clip')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
@@ -1121,7 +1135,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect(helper().textContent).toBe('Astra'))
     expect(sidecarCalls('projects.setHelper')).toEqual([{ project: made.id, model: { provider: astra.provider, modelId: astra.modelId } }])
 
-    fireEvent.click(screen.getByTestId('new-project'))
+    startNewDesign()
     expect(helper().textContent).toBe('Astra')
   }, 10_000)
 
@@ -1177,7 +1191,7 @@ describe('StudioApp', () => {
       fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText(name))
     }
     const openA = async () => {
-      fireEvent.click(await projectList().findByText('Project A'))
+      await openProject('Project A')
       await waitFor(() => expect(openTitle()).toBe('Project A'))
     }
     const sendShown = async (text: string) => {
@@ -1192,7 +1206,7 @@ describe('StudioApp', () => {
       await openA()
       pickHelper('Sonnet 5.5')
       await sendShown('A clip')
-      fireEvent.click(projectList().getByText('Project B'))
+      await openProject('Project B')
       await waitFor(() => expect(sends()).toHaveLength(1))
       expect(sends()[0]).toMatchObject({ key: projectA.id, pair: { helper: sonnet } })
       expect(sends()[0]?.pair).toEqual({ helper: sonnet })
@@ -1278,7 +1292,7 @@ describe('StudioApp', () => {
       pickHelper('Sonnet 5.5')
       await act(async () => answerSend())
       await waitFor(() => expect(openTitle()).toBe('A clip'))
-      fireEvent.click(screen.getByTestId('new-project'))
+      startNewDesign()
       expect(helper().textContent).toBe('Sonnet 5.5')
     })
 
@@ -1607,6 +1621,7 @@ describe('StudioApp', () => {
       )
       render(<StudioApp />)
       await openA()
+      showBuildOptions()
       const helper = await screen.findByTestId('helper-picker')
       fireEvent.click(helper)
       fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText('No helper'))
@@ -1658,7 +1673,7 @@ describe('StudioApp', () => {
     fireEvent.click(screen.getByTestId('send'))
     await waitFor(() => expect(openTitle()).toBe('A clip'))
     await act(async () => answerLate())
-    fireEvent.click(screen.getByTestId('new-project'))
+    startNewDesign()
     expect(screen.queryByTestId('attachments')).toBeNull()
   })
 
@@ -1668,7 +1683,7 @@ describe('StudioApp', () => {
       [projectA, projectB],
     )
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project A'))
+    await openProject('Project A')
     await waitFor(() => expect(openTitle()).toBe('Project A'))
     // The quit tries the save again after each 3 s pause, so the clock is faked from here on.
     vi.useFakeTimers()
@@ -1687,7 +1702,7 @@ describe('StudioApp', () => {
     const save = held()
     mockSidecar({ 'drafts.set': save.call })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     await openRow()
     type('half a thought')
     await act(async () => listeners.flush.forEach((listener) => listener({ payload: null })))
@@ -1717,7 +1732,7 @@ describe('StudioApp', () => {
       },
     })
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project B'))
+    await openProject('Project B')
     await screen.findByTestId('working')
     await emit({ type: 'engine', state: 'restarting' })
     await emit({ type: 'ready', version: '1.2.3' })
@@ -1749,8 +1764,7 @@ describe('StudioApp', () => {
       },
     })
     render(<StudioApp />)
-    const sidebar = projectList()
-    fireEvent.click(await sidebar.findByText('Project B'))
+    await openProject('Project B')
     await screen.findByText('The chat is open.')
     await emit({ type: 'ready', version: '1.2.3' })
     expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be loaded.')
@@ -1761,7 +1775,6 @@ describe('StudioApp', () => {
     expect(await screen.findByText('The recovered clip is ready.')).toBeTruthy()
     if (shownError === 'load error') expect(screen.queryByRole('alert')).toBeNull()
     else expect(screen.getByRole('alert').textContent).toContain('The check failed.')
-    fireEvent.click(sidebar.getByText('Project B'))
     expect(sidecarCalls('chat.open')).toHaveLength(3)
   })
 
@@ -1996,9 +2009,11 @@ describe('StudioApp', () => {
     newDesign()
     const picked = () => screen.getByTestId('model-picker').textContent
     await waitFor(() => expect(picked()).toBe('Opus 5.5'))
+    closeDesign()
 
-    fireEvent.click(await projectList().findByText('Project A'))
+    await openProject('Project A')
     await waitFor(() => expect(openTitle()).toBe('Project A'))
+    showBuildOptions()
     fireEvent.click(screen.getByTestId('model-picker'))
     const items = within(screen.getByRole('menu', { name: 'Lead models' })).getAllByRole('menuitemradio')
     expect(items.map((item) => [item.textContent, item.getAttribute('aria-checked')])).toEqual([
@@ -2014,15 +2029,15 @@ describe('StudioApp', () => {
     // Send waits for the sign-in of the project's own model, so the check asks about this project.
     await waitFor(() => expect(last(sidecarCalls('setup.check'))).toEqual({ project: projectA.id }))
 
-    fireEvent.click(projectList().getByText('Project B'))
+    await openProject('Project B')
     await waitFor(() => expect(openTitle()).toBe('Project B'))
     expect(picked()).toBe('Opus 5.5')
-    fireEvent.click(projectList().getByText('Project A'))
+    await openProject('Project A')
     await waitFor(() => expect(openTitle()).toBe('Project A'))
     expect(picked()).toBe('GPT 6.1 Sol')
 
     // On the start screen, a pick is the model the next project starts with.
-    fireEvent.click(screen.getByTestId('new-project'))
+    startNewDesign()
     showBuildOptions()
     fireEvent.click(screen.getByTestId('model-picker'))
     fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByText('Sonnet 5.5'))
@@ -2035,7 +2050,7 @@ describe('StudioApp', () => {
     mockSidecar({}, [projectA, projectB])
     render(<StudioApp />)
     const picked = () => screen.getByTestId('model-picker').textContent
-    fireEvent.click(await projectList().findByText('Project A'))
+    await openProject('Project A')
     await waitFor(() => expect(openTitle()).toBe('Project A'))
     await waitFor(() => expect(picked()).toBe('Opus 5.5'))
 
@@ -2052,8 +2067,9 @@ describe('StudioApp', () => {
     mockSidecar({ 'projects.setHelper': (_, real) => real().then((value) => new Promise((resolve) => (answerPick = () => resolve(value)))) }, [projectA, projectB])
     render(<StudioApp />)
     const helper = () => screen.getByTestId('helper-picker')
-    fireEvent.click(await projectList().findByText('Project A'))
+    await openProject('Project A')
     await waitFor(() => expect(openTitle()).toBe('Project A'))
+    showBuildOptions()
     fireEvent.click(helper())
     fireEvent.click(within(screen.getByRole('menu', { name: 'Helper models' })).getByText('Sonnet 5.5'))
     await waitFor(() => expect(helper().textContent).toBe('Sonnet 5.5'))
@@ -2077,7 +2093,8 @@ describe('StudioApp', () => {
   it('shows a saved model the short list does not name by its id and its maker\'s mark, and offers the short list', async () => {
     mockSidecar({}, [{ ...projectA, model: { provider: 'anthropic', modelId: 'claude-opus-4-8' } }])
     render(<StudioApp />)
-    fireEvent.click(await projectList().findByText('Project A'))
+    await openProject('Project A')
+    showBuildOptions()
     const button = screen.getByTestId('model-picker')
     await waitFor(() => expect(button.textContent).toBe('claude-opus-4-8'))
     expect(button.querySelector('.model-mark svg')?.getAttribute('fill')).toBe('#D97757')

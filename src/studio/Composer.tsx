@@ -45,15 +45,17 @@ type ComposerProps = (
   running: boolean
   /** Why Send stays off until setup fixes something. The composer says it in place of the placeholder. */
   locked?: string
+  /** Optional placeholder override for a specific project screen tab. */
+  placeholder?: string
   /** The model picker, beside the send button. */
   picker: ReactNode
 }
 
-export function Composer({ place, sheet, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
+export function Composer({ place, sheet, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, placeholder: customPlaceholder, picker }: ComposerProps) {
   const compact = place === 'change'
-  const placeholder = sheet ? 'Describe what you want to make'
+  const placeholder = customPlaceholder ?? (sheet ? 'Describe what you want to make'
     : !compact ? 'Reply, paste a link, or attach a file'
-    : running ? 'Add something while it builds' : 'What should change?'
+    : running ? 'Add something while it builds' : 'Ask for a change…')
   const prompt = useRef<HTMLTextAreaElement>(null)
   const [expanded, setExpanded] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
@@ -177,11 +179,17 @@ export function Composer({ place, sheet, text, onText, attachments, onAttach, on
       {field}
       <div className="composer-bar">
         <button type="button" className="attach" aria-label="Attach" onClick={pick} data-testid="attach">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="5" width="18" height="14" rx="3" />
-            <circle cx="9" cy="10" r="1.6" />
-            <path d="M4 17l5-4 4 3 3-2 4 3" />
-          </svg>
+          {compact ? (
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8 12l7-7a4 4 0 0 1 6 6L11 21A6 6 0 0 1 3 12l10-10M17 9l-8 8a2 2 0 0 1-3-3l8-8" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="3" />
+              <circle cx="9" cy="10" r="1.6" />
+              <path d="M4 17l5-4 4 3 3-2 4 3" />
+            </svg>
+          )}
           {!compact && 'Attach'}
         </button>
         {place !== 'chat' && (

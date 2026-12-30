@@ -52,6 +52,58 @@
 .top-actions { margin-left: auto; gap: 25px; }
 .studio-top .done { margin-left: auto; padding: 0 17px; background: var(--s-stage); border-radius: 9px; font-size: 15px; }
 
+.studio-top .top-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, 100% - 460px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.studio-top .top-tabs {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--s-stage);
+}
+
+.studio-top .top-tabs button {
+  height: 30px;
+  padding: 0 17px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--s-text);
+}
+
+.studio-top .top-tabs button[aria-selected='true'] {
+  background: var(--s-bg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+:root[data-theme='dark'] .studio-top .top-tabs button[aria-selected='true'] {
+  background: #3a3a3f;
+  box-shadow: none;
+}
+
+.studio-top .top-tabs button:disabled {
+  color: var(--s-muted);
+  opacity: 0.45;
+}
+
+@media (max-width: 1120px) {
+  .studio-top .top-tabs button { padding: 0 12px; }
+  .studio-top .top-title { max-width: min(400px, 100% - 360px); }
+}
+
 .studio-top svg, .search-field svg, .ideas svg, .sheet-action svg {
   fill: none;
   stroke: currentColor;
