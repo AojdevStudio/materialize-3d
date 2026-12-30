@@ -65,9 +65,9 @@ export default function SetupReady({ next, onError, signIn }: StepProps) {
 
   return (
     <>
-      <h1>You’re set up</h1>
-      <p>Change any of this later in Settings.</p>
-      <dl className="setup-summary">
+      <h1 className="setup-step-title">You’re set up</h1>
+      <p className="setup-lead">Change any of this later in Settings.</p>
+      <dl className="setup-dl">
         {rows.map(({ id, label, text }) => (
           <div key={id} data-testid={`ready-${id}`}>
             <dt>{label}</dt>
