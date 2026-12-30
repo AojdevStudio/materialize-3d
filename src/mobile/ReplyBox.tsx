@@ -1,4 +1,5 @@
-import { useContext, useRef, type RefObject } from 'react'
+import { useContext, useLayoutEffect, useRef, type RefObject } from 'react'
+import { START } from '../../sidecar/src/protocol'
 import { extensionOf } from '../../sidecar/src/fileKinds'
 import { DemoBanner } from './DemoGuide'
 import { CheckIcon, standingIcons } from './icons'
@@ -20,7 +21,8 @@ async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
   return { name: usable ? file.name : `photo-${taken.length + 1}${ext}`, data: url.slice(url.indexOf(',') + 1) }
 }
 
-export function ReplyStatus({ replies, outbox, saved, remove, print }: {
+export function ReplyStatus({ starting, replies, outbox, saved, remove, print }: {
+  starting?: boolean
   replies: LocalReply[]
   outbox: Outbox
   saved: boolean
@@ -52,7 +54,7 @@ export function ReplyStatus({ replies, outbox, saved, remove, print }: {
           </button>
         </div>
       )}
-      {photos.length > 0 && (
+      {!starting && photos.length > 0 && (
         <div className="mobile-pictures">
           <ul>
             {photos.map((photo, index) => (
@@ -90,7 +92,14 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   send: () => void
 }) {
   const file = useRef<HTMLInputElement>(null)
-  if (outbox.kind === 'loading') return null
+  const starting = sender.project === START
+  const strip = useRef<HTMLDivElement>(null)
+  const count = starting && outbox.kind === 'draft' ? outbox.message.pictures.length : 0
+  useLayoutEffect(() => {
+    if (strip.current) strip.current.scrollLeft = strip.current.scrollWidth
+  }, [count])
+  const prompt = starting ? 'What are we making?' : 'Ask for a change'
+  if (outbox.kind === 'loading' || (starting && outbox.kind === 'sending')) return null
   if (outbox.kind === 'broken') return (
     <p className="mobile-error">
       {outbox.detail} <button type="button" className="mobile-link" onClick={sender.reload}>Try again</button>
@@ -98,8 +107,14 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   )
   if (outbox.kind === 'unconfirmed' || outbox.kind === 'checking') return (
     <div className="reply-delivery" role="status">
-      <strong>Did your reply arrive?</strong>
-      <p>Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.</p>
+      {starting ? (
+        <strong>{outbox.kind === 'checking' ? 'Checking delivery' : 'Your Mac did not answer.'}</strong>
+      ) : (
+        <>
+          <strong>Did your reply arrive?</strong>
+          <p>Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.</p>
+        </>
+      )}
       {outbox.refused && <details><summary>Details</summary>{outbox.refused}</details>}
       {link === 'connected' && (
         <button type="button" className="mobile-primary" onClick={sender.settle} disabled={outbox.kind === 'checking'}>
@@ -114,14 +129,26 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
       event.preventDefault()
       send()
     }}>
-      <textarea ref={composer} value={editable ? outbox.message.text : ''} rows={1} placeholder="Ask for a change"
-        aria-label="Ask for a change" disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
+      <textarea ref={composer} value={editable ? outbox.message.text : ''} rows={starting ? 3 : 1} placeholder={prompt}
+        aria-label={prompt} disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
+      {starting && editable && outbox.message.pictures.length > 0 && (
+        <div className="start-photos" ref={strip}>
+          {outbox.message.pictures.map((picture, index) => (
+            <button key={index} type="button" aria-label="Remove photo" aria-describedby={`start-photo-${index}`}
+              onClick={() => sender.removePicture(index)}>
+              <img id={`start-photo-${index}`} alt={picture.name}
+                src={`data:image/${extensionOf(picture.name) === 'png' ? 'png' : 'jpeg'};base64,${picture.data}`} />
+              <span aria-hidden="true">×</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="composer-bar">
         <button type="button" className="mobile-link attach" disabled={!editable} onClick={() => file.current?.click()}>
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="M11 3H3v14h14v-7M3 15l5-5 3 3 2-2 4 4M16 1v7M13 4h6" /><circle cx="7" cy="7" r="1" />
           </svg>
-          {editable && outbox.message.pictures.length ? 'Add another' : 'Add photo'}
+          {starting ? (count > 1 ? `Photo (${count})` : 'Photo') : editable && outbox.message.pictures.length ? 'Add another' : 'Add photo'}
         </button>
         <input ref={file} type="file" accept="image/*" className="mobile-picker" tabIndex={-1} aria-hidden="true"
           aria-label="Choose photo" disabled={!editable} onChange={(event) => {
@@ -129,7 +156,10 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
             event.target.value = ''
             if (picked) void sender.addPicture(readPicture(picked, outbox.message.pictures))
           }} />
-        <button type="submit" className="mobile-primary" disabled={!canSend(link, outbox, running) || writing}>Send reply</button>
+        <button type="submit" className="mobile-primary" disabled={!canSend(link, outbox, running) || writing}>
+          {starting ? <>Start<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></> : 'Send reply'}
+        </button>
       </div>
     </form>
   )

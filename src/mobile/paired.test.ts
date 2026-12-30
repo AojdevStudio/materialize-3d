@@ -35,7 +35,7 @@ const shown = (paired: PairedComputer) => {
 const laneTurn = () => new Promise((resolve) => setTimeout(resolve, 50))
 
 describe('the paired computer', () => {
-  it.each(['fails', 'succeeds'])('reports an accepted start only if the pending Forget fails (Forget %s)', async (outcome) => {
+  it.each(['fails', 'succeeds', 'succeeds before the reply'])('reports an accepted start only if Forget fails (Forget %s)', async (outcome) => {
     const sent = vi.fn()
     const forgot = vi.fn()
     const project = { id: 'bracket', title: 'Shelf bracket', createdMs: 10, model: SOL, helper: null }
@@ -58,12 +58,19 @@ describe('the paired computer', () => {
     if (outcome === 'fails') device.forgetFails = 'Keychain locked'
     const forgetting = paired.forget()
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('forget'))
+    if (outcome === 'succeeds before the reply') {
+      release()
+      await forgetting
+      expect(forgot).toHaveBeenCalledOnce()
+    }
     answer()
     await sending
     expect(sent).not.toHaveBeenCalled()
     expect(paired.view().created).toBeUndefined()
-    release()
-    await forgetting
+    if (outcome !== 'succeeds before the reply') {
+      release()
+      await forgetting
+    }
     expect(send).toHaveBeenCalledOnce()
     if (outcome === 'fails') {
       expect(paired.view()).toMatchObject({ sends: 1, created: project.id, opening: { id: project.id } })

@@ -80,7 +80,7 @@ function Privacy({ access, sharing, policy }: { access: Access; sharing: boolean
   return (
     <>
       <h2>Your designs</h2>
-      <p>Messages and photos go to your Mac over your own Tailscale network when you tap Send. Your Mac sends them to the AI you chose. This device keeps the chat list and stores the pairing in the iOS Keychain.</p>
+      <p>Messages and photos go to your Mac over your own Tailscale network when you tap {access.kind === 'paired' ? 'Start or Send reply' : 'Send'}. Your Mac sends them to the AI you chose. This device keeps the chat list and stores the pairing in the iOS Keychain.</p>
       <h2>Optional usage data</h2>
       {access.kind === 'paired' && analytics.enabled && (
         <label className="setting-switch">
@@ -136,12 +136,14 @@ function PairedMac({ mac, children }: { mac: Mac; children: ReactNode }) {
   )
 }
 
-const answers = [
+const answers = (paired: boolean) => [
   ['How do I change a model?', 'Open a design and write what to change. Add a photo if it helps.'],
   ['Where do I print?', 'Open the print file on your Mac. Check the model there before printing.'],
   ['Will I get an alert?', 'Not yet. Open Designs to see what changed.'],
-  ['What if my Mac goes offline?', 'You can browse the saved design list and write a reply. Tap Send when your Mac is back.'],
-  ['How do I start a design?', 'Start a design on your Mac for now. Open it in Designs to ask for changes here.'],
+  ['What if my Mac goes offline?', `You can browse the saved design list and write a reply. Tap ${paired ? 'Send reply' : 'Send'} when your Mac is back.`],
+  ['How do I start a design?', paired
+    ? 'Describe what you need. Your Mac builds the model and prepares a print file.'
+    : 'Start a design on your Mac for now. Open it in Designs to ask for changes here.'],
 ]
 
 export default function Settings({ access, appearance }: { access: Access; appearance?: Appearance }) {
@@ -232,6 +234,7 @@ export default function Settings({ access, appearance }: { access: Access; appea
       case 'policy':
         return (
           <>
+            {access.kind === 'paired' && <p>In this app, “Send” means Start for a new design or Send reply for an existing one.</p>}
             <Policy />
             {access.kind !== 'demo' && <PrivacyLink className="mobile-secondary setting-end" label="Open the policy online" />}
           </>
@@ -243,7 +246,7 @@ export default function Settings({ access, appearance }: { access: Access; appea
           <>
             {pairing}
             {row('privacy', shield, 'What leaves this device')}
-            {answers.map(([question, answer]) => <div key={question}><h2>{question}</h2><p>{answer}</p></div>)}
+            {answers(access.kind === 'paired').map(([question, answer]) => <div key={question}><h2>{question}</h2><p>{answer}</p></div>)}
           </>
         )
       case 'about':

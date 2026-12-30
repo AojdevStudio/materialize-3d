@@ -134,6 +134,7 @@ function fakeDevice(setup: Setup) {
       setTimeout(() => tell({ kind: 'connected' }))
       return null
     },
+    phone_requests: () => ['new/draft', 'new/send'],
     draft_load: () => {
       if (setup.draftFails) throw new Error('Could not read the draft.')
       return setup.draft
@@ -310,7 +311,12 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
         return { x: shown.left + shown.width / 2, y: delta > 0 ? bottom - 8 : top + 8, delta, reach: bottom - top - 16 }
       }, box)
       // The finger moves up to bring later content into view, so it travels the opposite way to the target.
-      const travel = -Math.sign(delta) * Math.min(reach, Math.max(Math.abs(delta), 40))
+      // A minimum swipe can move a tall card from clipped above to clipped below and back forever.
+      // Give it room to approach the top edge again in one forward swipe.
+      const minSwipe = 40
+      const travel = delta < 0 && delta > -minSwipe
+        ? reach
+        : -Math.sign(delta) * Math.min(reach, Math.max(Math.abs(delta), minSwipe))
       const end = { x, y: y + travel }
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       for (let step = 1; step <= 3; step += 1) {
@@ -349,6 +355,23 @@ test('the test screen scrolls under a finger right down to its bottom edge', asy
       <p style="margin: 0; height: 60px">first</p><p style="margin: 0; height: 60px">second</p>
     </div>`)
   await swipeToTouch(page, page.locator('#list'), page.getByText('second'))
+})
+
+test('a finger can bring a tall card that starts just above the scroller fully into view', async ({ page }) => {
+  await fold(page, sizes[2])
+  await page.setContent(`<meta name="viewport" content="width=device-width"><body style="margin: 0">
+    <div id="list" style="height: 230px; overflow: auto">
+      <div style="height: 130px"></div><div style="height: 211px">Tall card</div><div style="height: 230px"></div>
+    </div>`)
+  const list = page.locator('#list')
+  const card = page.getByText('Tall card')
+  await list.evaluate(el => el.scrollTop = 131)
+  expect((await onScreen(card)).top).toBe(-1)
+  await swipeToTouch(page, list, card)
+  const position = await onScreen(card)
+  expect(position).toMatchObject(onScreenNow)
+  expect(position.top).toBeGreaterThanOrEqual(0)
+  expect(position.bottom).toBeLessThanOrEqual(230)
 })
 
 async function openRow(page: Page, name: string) {
@@ -2974,7 +2997,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await reach(button('Privacy'))
     await tap('Help')
     await shot('help')
-    await reach(page.getByText(/Start a design on your Mac/))
+    await reach(page.getByText('Describe what you need. Your Mac builds the model and prepares a print file.'))
     await tap('Get pairing help')
     await expect(page.getByText('Can’t see a code?')).toBeVisible()
     await tap('Back')
@@ -3024,3 +3047,61 @@ test('Appearance preserves an old choice, follows iOS only on request and sets t
   await openChat(page)
   await expect(page.getByRole('textbox')).toHaveCSS('color-scheme', 'light')
 })
+
+const startSizes: Size[] = [
+  ...sizes,
+  ...[741, 761].map(height => ({ ...phone, name: `phone at ${height}px`, height, safe: { top: 44, right: 0, bottom: 34, left: 0 } })),
+  { name: 'landscape at 520px', width: 667, height: 520, tablet: false },
+]
+for (const size of startSizes) {
+  test(`${size.name}: start a design and reopen its draft`, async ({ page }) => {
+    await open(page, size, { draft: noPhoto })
+    const plus = page.getByRole('button', { name: 'New design' })
+    await expect(plus).toBeVisible({ timeout: 2000 })
+    expect(await onScreen(plus)).toMatchObject(onScreenNow)
+    await tapInPlace(page, plus)
+    const field = page.getByRole('textbox', { name: 'What are we making?' })
+    await field.fill('A cable clip')
+    for (const name of ['A mount or bracket', 'Photo', 'Start', 'Close']) {
+      expect(await onScreen(page.getByRole('button', { name, exact: true }))).toMatchObject(onScreenNow)
+    }
+    await page.getByRole('button', { name: 'Close', exact: true }).tap()
+    await expect(plus).toBeFocused()
+    await tapInPlace(page, plus)
+    await expect(field).toHaveValue('A cable clip')
+  })
+}
+
+const safePhone = { ...phone, height: 761, safe: { top: 44, right: 0, bottom: 34, left: 0 } }
+for (const [size, height, offset] of [[safePhone, 417, 0], [cutoutOnSide, 110, 0], [duo.closedOnSide, 168, 114], [duo.open, 417, 0]] as const) {
+  test(`${size.name}: typing a new design keeps Close clear of the camera and Start above the keyboard`, async ({ page }) => {
+    await installKeyboard(page)
+    await open(page, size, { draft: noPhoto })
+    await tapInPlace(page, page.getByRole('button', { name: 'New design' }))
+    const field = page.getByRole('textbox', { name: 'What are we making?' })
+    await field.fill('A clip')
+    await keyboard(page, height, offset)
+    const dialog = page.getByRole('dialog')
+    const inReach = async (target: Locator) => {
+      const box = (await target.boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(offset + (size.safe?.top ?? 0))
+      expect(box.y + box.height).toBeLessThanOrEqual(offset + height)
+      expect(await onScreen(target)).toMatchObject(onScreenNow)
+    }
+    const controls = async () => {
+      await inReach(dialog.getByRole('button', { name: 'Close' }))
+      await inReach(field)
+      await inReach(dialog.getByRole('button', { name: /^Photo/ }))
+      await inReach(dialog.getByRole('button', { name: 'Start' }))
+      await inReach(dialog.getByText(/AI service you chose/))
+    }
+    await controls()
+    for (let i = 1; i <= 3; i++) {
+      await dialog.locator('input[type=file]').setInputFiles({ name: `part-${i}.png`, mimeType: 'image/png', buffer: Buffer.from(draft.pictures[0].data, 'base64') })
+      await expect(dialog.getByRole('button', { name: 'Remove photo' })).toHaveCount(i)
+      await inReach(dialog.getByRole('button', { name: 'Remove photo' }).last())
+    }
+    await expect(dialog.getByText('Photo (3)')).toBeVisible()
+    await controls()
+  })
+}
