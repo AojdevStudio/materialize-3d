@@ -68,7 +68,7 @@ const setup: Setup = { project, model, part }
 const ask = (page: Page) => page.getByRole('region', { name: 'Your first part is built. Help improve Materialize 3D?' })
 const privacy = async (page: Page) => {
   await page.getByTestId('settings-open').click()
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Privacy' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Updates and privacy' }).click()
   return page.getByRole('switch', { name: 'Share usage data' })
 }
 
@@ -171,7 +171,7 @@ test('Share sends only the allowed fields, and Off stops new events and changes 
   await (await privacy(page)).uncheck()
   await settle(page)
   const atOff = posthog.requests
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await page.getByTitle(project.title).click()
   await page.reload()
@@ -181,7 +181,7 @@ test('Share sends only the allowed fields, and Off stops new events and changes 
   expect(posthog.requests).toBe(atOff)
 
   await (await privacy(page)).check()
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect.poll(() => posthog.requests).toBeGreaterThan(atOff)
   const after = posthog.events[posthog.events.length - 1]
   expect(ids.has(after.properties.distinct_id)).toBe(false)

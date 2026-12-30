@@ -37,8 +37,9 @@ export default function TopBar(props: Mode) {
       )}
       {props.mode === 'settings' && (
         <>
+          <b className="top-title">Settings</b>
           {props.updates}
-          <button type="button" className="done" onClick={props.onClose}>Close</button>
+          <button type="button" className="done" onClick={props.onClose}>Done</button>
         </>
       )}
       {'onNew' in props && (

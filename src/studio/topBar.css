@@ -50,7 +50,22 @@
 .studio-top .make svg { color: var(--s-text); }
 .studio-top kbd { margin-left: auto; font: 400 13px var(--font-sans-b); }
 .top-actions { margin-left: auto; gap: 25px; }
-.studio-top .done { margin-left: auto; padding: 0 17px; background: var(--s-stage); border-radius: 9px; font-size: 15px; }
+.studio-top .top-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.studio-top .done {
+  margin-left: auto;
+  padding: 0 17px;
+  background: var(--s-stage);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  border-radius: 9px;
+  font-size: 15px;
+}
 
 .studio-top svg, .search-field svg, .ideas svg, .sheet-action svg {
   fill: none;
