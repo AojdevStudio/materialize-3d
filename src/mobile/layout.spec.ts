@@ -311,7 +311,12 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
         return { x: shown.left + shown.width / 2, y: delta > 0 ? bottom - 8 : top + 8, delta, reach: bottom - top - 16 }
       }, box)
       // The finger moves up to bring later content into view, so it travels the opposite way to the target.
-      const travel = -Math.sign(delta) * Math.min(reach, Math.max(Math.abs(delta), 40))
+      // A minimum swipe can move a tall card from clipped above to clipped below and back forever.
+      // Give it room to approach the top edge again in one forward swipe.
+      const minSwipe = 40
+      const travel = delta < 0 && delta > -minSwipe
+        ? reach
+        : -Math.sign(delta) * Math.min(reach, Math.max(Math.abs(delta), minSwipe))
       const end = { x, y: y + travel }
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       for (let step = 1; step <= 3; step += 1) {
@@ -350,6 +355,23 @@ test('the test screen scrolls under a finger right down to its bottom edge', asy
       <p style="margin: 0; height: 60px">first</p><p style="margin: 0; height: 60px">second</p>
     </div>`)
   await swipeToTouch(page, page.locator('#list'), page.getByText('second'))
+})
+
+test('a finger can bring a tall card that starts just above the scroller fully into view', async ({ page }) => {
+  await fold(page, sizes[2])
+  await page.setContent(`<meta name="viewport" content="width=device-width"><body style="margin: 0">
+    <div id="list" style="height: 230px; overflow: auto">
+      <div style="height: 130px"></div><div style="height: 211px">Tall card</div><div style="height: 230px"></div>
+    </div>`)
+  const list = page.locator('#list')
+  const card = page.getByText('Tall card')
+  await list.evaluate(el => el.scrollTop = 131)
+  expect((await onScreen(card)).top).toBe(-1)
+  await swipeToTouch(page, list, card)
+  const position = await onScreen(card)
+  expect(position).toMatchObject(onScreenNow)
+  expect(position.top).toBeGreaterThanOrEqual(0)
+  expect(position.bottom).toBeLessThanOrEqual(230)
 })
 
 async function openRow(page: Page, name: string) {
