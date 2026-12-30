@@ -1947,11 +1947,13 @@ test('the viewer toggles measured sizes and requests a print file through the ch
   await expect(page.getByText('Sending to your Mac')).toBeVisible()
 })
 
-test('an open viewer waits for this connection’s file list before offering to make a print file', async ({ page }) => {
+for (const viewer of [true, false]) test(`${viewer ? 'an open viewer' : 'the chat'} waits for this connection’s file list before offering to make a print file`, async ({ page }) => {
   await open(page, phone, { files: [plate], draft: noPhoto })
   await openChat(page)
-  await tapInPlace(page, viewModel(page))
-  const print = page.getByRole('dialog').getByRole('button', { name: 'Make print file' })
+  if (viewer) await tapInPlace(page, viewModel(page))
+  const print = viewer
+    ? page.getByRole('dialog').getByRole('button', { name: 'Make print file' })
+    : page.getByRole('button', { name: 'Make the print file' })
   await expect(print).toBeVisible()
   await holdReads(page)
   await fake(page, 'holdFiles')
@@ -3272,6 +3274,21 @@ test('Designs shows a preview before export and removes it on refresh even with 
   await tapInPlace(page, page.getByRole('button', { name: /^Refresh/ }))
   await expect(list.locator('img')).toHaveCount(0)
   await expect(list.getByRole('button', { name: 'Chat 1' })).toBeVisible()
+})
+
+test('Designs keeps a current preview through refresh without another download', async ({ page }) => {
+  await open(page, phone, { chats: [{ ...made[0], previewMs: 12 }], preview: draft.pictures[0].data })
+  const image = page.getByRole('list').locator('img')
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
+  const current = await image.getAttribute('src')
+  const calls = () => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  const reads = async () => (await calls()).filter(url => url.endsWith('/chats')).length
+  const before = await reads()
+  await tapInPlace(page, page.getByRole('button', { name: /^Refresh/ }))
+  await expect.poll(reads).toBeGreaterThan(before)
+  await expect(page.getByRole('button', { name: /^Refresh,/ })).toBeVisible()
+  expect((await calls()).filter(url => url.includes('/chat-1/preview?'))).toHaveLength(1)
+  await expect(image).toHaveAttribute('src', current!)
 })
 
 test('Designs rechecks a deleted image on an older Mac without preview timestamps', async ({ page }) => {

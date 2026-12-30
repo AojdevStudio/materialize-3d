@@ -43,13 +43,14 @@ Read ==
 Reconnect ==
   /\ fresh
   /\ fresh' = FALSE
-  /\ UNCHANGED <<running, turn, made, listed, listHas>>
+  /\ made' \in {made, TRUE}
+  /\ UNCHANGED <<running, turn, listed, listHas>>
 
 Next == Start \/ End \/ Read \/ Reconnect
 Spec == Init /\ [][Next]_vars
 
-Offer == ~running /\ ~listHas /\ (Mutant = "anyList" \/ listed = turn)
+Offer == /\ ~running /\ ~listHas /\ (Mutant = "anyList" \/ listed = turn)
+         /\ (fresh \/ Mutant = "oldConnection")
 NeverAskedTwice == Offer => ~made
-ViewerOffer == Offer /\ (fresh \/ Mutant = "oldConnection")
-CurrentFiles == ViewerOffer => fresh
+CurrentFiles == Offer => fresh
 ===============================================================================

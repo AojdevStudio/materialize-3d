@@ -915,7 +915,7 @@ describe('a paired device', () => {
       expect(after.previewMs).toBeNull()
       symlinkSync(join(folder, 'notes.txt'), file)
       expect((await list()).previewMs).toBeNull()
-    })
+    }, 5_000)
 
     test('R9: image reads stay with the selected entry and project', async () => {
       const { base, projects } = await computer()

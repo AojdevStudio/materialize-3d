@@ -335,17 +335,16 @@ export default function ChatScreen({
   }, [sender, replies, missing, outbox.kind])
   const last = view?.entries[view.entries.length - 1]
   // A list read before the last turn ended can lack the print file that turn made, and offering it would ask again.
-  const print = online && !writing && view && !view.waiting && !running && !chat.status.running && !chat.status.printFiles &&
+  const print = online && !stale && !writing && view && !view.waiting && !running && !chat.status.running && !chat.status.printFiles &&
     listing?.ended === ended &&
     !filesError && files?.some((f) => isPart(f.rel)) && !files.some((f) => isPrintFile(f.rel)) &&
     !replies.length && emptyDraft(outbox) && !(last?.kind === 'user' && last.text === PRINT_REQUEST)
   const send = (request?: 'print') => {
-    if (confirmed()) void sender.send(view === null ? null : (last?.id ?? -1), request)
+    if (!confirmed()) return
+    if (request === 'print') setPresentation('preview')
+    void sender.send(view === null ? null : (last?.id ?? -1), request)
   }
-  const requestPrint = print ? () => {
-    setPresentation('preview')
-    send('print')
-  } : undefined
+  const requestPrint = print ? () => send('print') : undefined
   const saved = link === 'offline' && outbox.kind === 'draft' && outbox.reading === 0 && kept
   const pictures = outbox.kind === 'draft' ? outbox.message.pictures : []
 
@@ -401,7 +400,7 @@ export default function ChatScreen({
               </div>
             ) : load ? (
               <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={demoBanner && status.running ? undefined : ask}
-                print={!demoBanner && !stale && isPart(file.rel) ? requestPrint : undefined}
+                print={!demoBanner && isPart(file.rel) ? requestPrint : undefined}
                 panel={panel} retry={listing?.reload ?? 0} away={wait && WAIT[wait]} changed={() => setTries((n) => n + 1)} />
             ) : (
               <div className="mobile-model-note">

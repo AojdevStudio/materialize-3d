@@ -319,7 +319,11 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
   const [previewConnection, setPreviewConnection] = useState<number>()
   const hasPreviews = !demo && link === 'connected' && !!chats?.some(chat => previewVersion(chat) !== null)
   const [refreshes, setRefreshes] = useState(0)
-  // A manual refresh rechecks even older Macs that lack preview timestamps.
+  const refreshDesigns = () => {
+    // Older Macs have no preview timestamps. Recheck those images on demand.
+    if (chats?.some(chat => !('previewMs' in chat))) setRefreshes(n => n + 1)
+    refresh()
+  }
   const previews = useMemo(() => hasPreviews && previewConnection === view.reconnects
     ? new Map<string, Blob>() : undefined, [hasPreviews, previewConnection, view.reconnects, refreshes])
   useEffect(() => {
@@ -415,7 +419,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
             {(!sidebar || offline) && connection}
             {!offline && (
-              <button type="button" className="mobile-link" aria-label={!reading && elapsed ? `Refresh, Synced ${elapsed}` : undefined} onClick={() => { setRefreshes(n => n + 1); refresh() }}>
+              <button type="button" className="mobile-link" aria-label={!reading && elapsed ? `Refresh, Synced ${elapsed}` : undefined} onClick={refreshDesigns}>
                 <RefreshIcon />
                 {reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}
               </button>
