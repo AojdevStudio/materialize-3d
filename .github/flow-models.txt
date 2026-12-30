@@ -77,6 +77,8 @@ Fails: sidecar/src/flow/StartEngineCheckBeforeFirst.cfg
 Model: sidecar/src/flow/Resize.tla
 Passes: sidecar/src/flow/ResizeHolds.cfg
 Fails: sidecar/src/flow/ResizeSend.cfg
+Fails: sidecar/src/flow/ResizeRetry.cfg
+Fails: sidecar/src/flow/ResizeReconcile.cfg
 Fails: sidecar/src/flow/ResizePreparing.cfg
 Fails: sidecar/src/flow/ResizeRunning.cfg
 Fails: sidecar/src/flow/ResizeDouble.cfg
