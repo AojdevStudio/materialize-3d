@@ -1,4 +1,5 @@
 import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { START } from '../../sidecar/src/protocol'
 import { flushSync } from 'react-dom'
 import Pairing from './Pairing'
 import { useAppearance, type Appearance } from './appearance'
@@ -106,7 +107,7 @@ function Paired({ computer, demo, sidebar, appearance, onForgot, reset }: {
   const view = useSyncExternalStore(paired.subscribe, paired.view)
   const { chats, link, sends, reconnects, held, error } = view
   const [nav, setNav] = useState<Navigation>({ tab: 'designs', open: null })
-  const open = chats?.find((chat) => chat.id === nav.open?.id)
+  const open = chats?.find((chat) => chat.id === nav.open?.id) ?? (view.opening?.id === nav.open?.id ? view.opening : undefined)
   const shown: UsageScreen | null = open ? 'chat' : tabScreens[nav.tab]
   const listTitle = useRef<HTMLHeadingElement>(null)
   const consent = useConsent(analytics)
@@ -184,6 +185,8 @@ function Paired({ computer, demo, sidebar, appearance, onForgot, reset }: {
         notice={notice ? 'Sample designs reset.' : undefined}
         onOpen={(id, side = 'chat') => !paired.forgetting() && setNav({ tab: nav.tab === 'settings' ? 'designs' : nav.tab, open: { id, side } })}
         refresh={paired.retry}
+        mac={computer.name}
+        start={demo || paired.forgetting() ? undefined : () => paired.sender(START)}
       >
         {nav.tab === 'settings' && (
           <Settings
