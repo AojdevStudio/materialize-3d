@@ -58,6 +58,21 @@ function disposeModel(object: THREE.Object3D) {
   })
 }
 
+/** A display base scaled to the model. The printer's actual bed and layout are in Bambu Studio. */
+function displayPlate(span: number) {
+  const width = span * 3.6
+  const depth = width / 70
+  const plate = new THREE.Mesh(
+    new THREE.BoxGeometry(width, depth, width),
+    new THREE.MeshStandardMaterial({ color: 0x53555e, roughness: 0.9 }),
+  )
+  plate.position.y = -depth * 0.55
+  const lines = new THREE.GridHelper(width * 0.97, 16, 0x747782, 0x747782)
+  lines.position.y = depth * 0.52
+  plate.add(lines)
+  return plate
+}
+
 export type ModelCopy = 'loading' | 'failed' | { file: File; line?: string }
 
 type Props = {
@@ -152,7 +167,9 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100000)
     const controls = new OrbitControls(camera, renderer.domElement)
     controlling.current = controls
+    let plate: THREE.Mesh | undefined
     const render = () => {
+      if (plate) plate.visible = camera.position.y > 0
       sun.position.copy(camera.position)
       if (studio) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
       renderer.render(scene, camera)
@@ -163,8 +180,9 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       if (width === 0 || height === 0) return
       renderer.setSize(width, height)
       camera.aspect = width / height
-      // A view taller than it is wide, as on a phone, keeps the same width of view, so the part still fits across it.
-      camera.fov = camera.aspect >= 1 ? FOV : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / camera.aspect))
+      // Fit the narrow edge of the model, or the wider diagonal of the display plate.
+      const aspect = plate ? camera.aspect / 1.5 : camera.aspect
+      camera.fov = aspect >= 1 ? FOV : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / aspect))
       camera.updateProjectionMatrix()
       render()
     }
@@ -217,11 +235,16 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
           throw err
         }
         scene.add(object)
+        if (studio && ext === '3mf') {
+          const size = measurements.whole.box.getSize(new THREE.Vector3())
+          plate = displayPlate(Math.max(size.x, size.y, size.z))
+          scene.add(plate)
+        }
         present.current = inspect(object, measurements, camera, controls, full.current, (size, cell) => {
           span = size
           step = cell
           paint(useTheme.getState().theme)
-        }, setView)
+        }, setView, !!plate)
         resize()
         if (keepCopy) {
           // Only the File survives parsing. The share sheet uses it directly, even after a cancelled share.

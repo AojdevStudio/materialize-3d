@@ -26,6 +26,7 @@ export function inspect(
   full: boolean,
   floor: (span: number, step?: number) => void,
   publish: (view: Inspection) => void,
+  onPlate = false,
 ) {
   const origin = object.position.clone()
   const names = parts.map((item) => item.name)
@@ -88,11 +89,13 @@ export function inspect(
     const side = x / 2 + Math.max(y, z) * 1.55
     const top = y / 2 + Math.max(x, z) * 1.55
     const offsets: Record<Angle, [number, number, number]> = {
-      Turn: [span * 1.2, span * 0.9, span * 1.6],
+      Turn: onPlate ? [span * 5, span * 5.5, span * 9] : [span * 1.2, span * 0.9, span * 1.6],
       Front: [0, 0, front], Back: [0, 0, -front], Side: [side, 0, 0],
       Top: [0, top, 0], Under: [0, -top, 0],
     }
-    controls.target.set(0, y / 2, 0)
+    const showPlate = onPlate && next === 'Turn'
+    controls.target.set(0, showPlate ? 0 : y / 2, 0)
+    if (onPlate) camera.zoom = showPlate ? 2.25 : 1
     camera.position.set(...offsets[next]).add(controls.target)
     camera.near = span / 100
     camera.far = span * 100
