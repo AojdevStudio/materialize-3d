@@ -1,29 +1,29 @@
 //! In-app updates from the latest published GitHub release (issue #72).
 //!
-//! At launch the UI calls `update_check`. When the feed in `tauri.conf.json`
-//! names a newer version, the person chooses **Update now** or **Later**.
-//! Nothing installs without that click.
-//!
-//! `update_install` is the whole install, and the only way to install. It
-//! downloads the archive, which the updater refuses unless its minisign
-//! signature verifies against the public key in `tauri.conf.json` and was made
-//! for the announced version. Then it waits until no work holds the gate
-//! (issue #79): a sidecar turn or a slice. Only then does it replace the app
-//! and restart. No work starts from the end of that wait to the restart. Any
-//! failure leaves the running app as it was. The webview holds no updater
-//! plugin permission, so it cannot install around the gate.
+//! The window checks at launch, on a timer, and on demand. A check returns
+//! an offer only after the plugin verifies the archive and signed version.
+//! Only an explicit click can install it. The build gate stays closed from
+//! the final draft save through restart, and reopens on any failure.
 
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Emitter, Listener, Runtime, State};
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 
 use crate::build_gate::{BuildGate, Closed};
 
 /// The update the last check found, kept for `update_install`.
 #[derive(Default)]
-pub struct PendingUpdate(tokio::sync::Mutex<Option<Update>>);
+pub struct PendingUpdate(tokio::sync::Mutex<Option<Package>>);
+
+struct Package {
+    id: u32,
+    update: Update,
+    verified: Vec<u8>,
+}
+
+pub(crate) const SAVE_EVENT: &str = "update:save";
 
 /// What a check found, as the UI reads it.
 #[derive(Debug, PartialEq, Serialize)]
@@ -35,6 +35,7 @@ pub enum UpdateCheck {
     #[serde(rename_all = "camelCase")]
     Available {
         current_version: String,
+        package_id: u32,
         version: String,
         notes: Option<String>,
         date: Option<String>,
@@ -46,6 +47,7 @@ pub const PROGRESS_EVENT: &str = "update:progress";
 
 #[derive(Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "UpdateProgress"))]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Progress {
     downloaded: u64,
     total: Option<u64>,
@@ -73,10 +75,13 @@ fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<Updater, String> {
     builder.build().map_err(|e| format!("Could not set up the updater: {e}"))
 }
 
-pub(crate) fn describe(current_version: &str, found: Option<&Update>) -> UpdateCheck {
+fn describe(current_version: &str, found: Option<&Package>) -> UpdateCheck {
     match found {
-        None => UpdateCheck::UpToDate { current_version: current_version.to_owned() },
-        Some(update) => UpdateCheck::Available {
+        None => UpdateCheck::UpToDate {
+            current_version: current_version.to_owned(),
+        },
+        Some(Package { id, update, .. }) => UpdateCheck::Available {
+            package_id: *id,
             current_version: current_version.to_owned(),
             version: update.version.clone(),
             notes: update.body.clone().filter(|notes| !notes.trim().is_empty()),
@@ -87,16 +92,77 @@ pub(crate) fn describe(current_version: &str, found: Option<&Update>) -> UpdateC
 
 /// Asks the feed for a newer release. Only a version above the running one counts.
 #[tauri::command]
-pub async fn update_check(app: AppHandle, pending: State<'_, PendingUpdate>) -> Result<UpdateCheck, String> {
+pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, PendingUpdate>) -> Result<UpdateCheck, String> {
     let current_version = app.package_info().version.to_string();
-    let found = updater(&app)?
-        .check()
+    let mut slot = pending.0.lock().await;
+    let Some(update) = updater(&app)?.check().await.map_err(|e| {
+        log::warn!("updater: check failed: {e}");
+        "Could not check for updates. Check your connection and try again."
+    })?
+    else {
+        *slot = None;
+        return Ok(describe(&current_version, None));
+    };
+    if let Some(p) = slot.as_mut() {
+        if p.update.version == update.version && p.update.signature == update.signature && p.update.download_url == update.download_url {
+            p.update = update;
+            return Ok(describe(&current_version, Some(p)));
+        }
+    }
+    *slot = None;
+    let mut downloaded = 0u64;
+    let mut reported = 0u64;
+    let report = |downloaded, total| {
+        if let Err(e) = app.emit(PROGRESS_EVENT, Progress { downloaded, total }) {
+            log::warn!("updater: could not report download progress: {e}");
+        }
+    };
+    report(0, None);
+    let verified = update
+        .download(
+            |chunk, total| {
+                downloaded += chunk as u64;
+                if downloaded - reported >= PROGRESS_STEP || total == Some(downloaded) {
+                    reported = downloaded;
+                    report(downloaded, total);
+                }
+            },
+            || {},
+        )
         .await
-        .map_err(|e| format!("Could not check for updates: {e}"))?;
-    let check = describe(&current_version, found.as_ref());
-    log::info!("updater: checked the feed, {check:?}");
-    *pending.0.lock().await = found;
-    Ok(check)
+        .map_err(|e| {
+            log::warn!("updater: download or verification failed: {e}");
+            "Materialize 3D could not download or verify the update. Try again."
+        })?;
+    // A new signed package can replace an earlier one at the same version.
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    log::info!("updater: verified {}", update.version);
+    *slot = Some(Package {
+        id: NEXT.fetch_add(1, Ordering::Relaxed),
+        update,
+        verified,
+    });
+    Ok(describe(&current_version, slot.as_ref()))
+}
+
+/// Ask only once the gate is closed, so edits during the download and running builds count too.
+/// Each attempt has its own reply. An old or missing reply can never authorize a restart.
+async fn save_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let reply = format!("update:saved:{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let listener = app.once(reply.clone(), move |event| {
+        let _ = tx.send(event.payload() == "true");
+    });
+    let saved = app.emit(SAVE_EVENT, reply).is_ok() && matches!(tokio::time::timeout(std::time::Duration::from_secs(60), rx).await, Ok(Ok(true)));
+    app.unlisten(listener);
+    if saved {
+        Ok(())
+    } else {
+        Err("Your draft could not be saved. The app stayed open.".into())
+    }
 }
 
 #[tauri::command]
@@ -105,40 +171,27 @@ pub async fn update_install(
     gate: State<'_, Arc<BuildGate>>,
     pending: State<'_, PendingUpdate>,
     version: String,
+    package_id: u32,
 ) -> Result<(), String> {
-    // Held to the end, so a second click waits for this one instead of installing twice.
-    let slot = pending.0.lock().await;
-    let update = slot
+    let slot = pending.0.try_lock().map_err(|_| "An update is already in progress.")?;
+    let package = slot
         .as_ref()
-        .filter(|update| update.version == version)
-        .ok_or_else(|| format!("Version {version} is not ready to install. Check for updates again."))?;
-    log::info!("updater: installing {} over {}", update.version, update.current_version);
-
-    let mut downloaded = 0u64;
-    let mut reported = 0u64;
-    let bytes = update
-        .download(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                if downloaded - reported >= PROGRESS_STEP || total == Some(downloaded) {
-                    reported = downloaded;
-                    if let Err(e) = app.emit(PROGRESS_EVENT, Progress { downloaded, total }) {
-                        log::warn!("updater: could not report download progress: {e}");
-                    }
-                }
-            },
-            || {},
-        )
-        .await
-        .map_err(|e| format!("The update did not download or its signature did not verify: {e}"))?;
-
+        .filter(|p| p.id == package_id && p.update.version == version)
+        .ok_or("This update changed. Check for updates again.")?;
     let waiting = |passes: usize| {
         if let Err(e) = app.emit(WAITING_EVENT, passes) {
             log::warn!("updater: could not report the passes it waits for: {e}");
         }
     };
-    let _closed = install_when_idle(&gate, waiting, || update.install(&bytes).map_err(|e| format!("The update did not install: {e}"))).await?;
-    log::info!("updater: installed {}; restarting", update.version);
+    let _closed = install_when_idle(&gate, waiting, || async {
+        save_window(&app).await?;
+        package.update.install(&package.verified).map_err(|e| {
+            log::warn!("updater: install failed: {e}");
+            "The update could not be installed. Try again.".to_owned()
+        })
+    })
+    .await?;
+    log::info!("updater: installed {}; restarting", version);
     app.restart()
 }
 
@@ -146,13 +199,13 @@ pub async fn update_install(
 /// many passes are held at each check. Work is refused from the end of the wait
 /// until `install` fails, or until the returned guard drops. The caller holds it
 /// through the restart.
-pub(crate) async fn install_when_idle(
+pub(crate) async fn install_when_idle<F: std::future::Future<Output = Result<(), String>>>(
     gate: &BuildGate,
     waiting: impl FnMut(usize),
-    install: impl FnOnce() -> Result<(), String>,
+    install: impl FnOnce() -> F,
 ) -> Result<Closed<'_>, String> {
     let closed = gate.close_when_idle(waiting).await;
-    install()?;
+    install().await?;
     Ok(closed)
 }
 
@@ -192,10 +245,22 @@ mod tests {
 
     /// A mock app whose updater runs with the shipped `plugins.updater` config, except for the key.
     fn app(pubkey: &str) -> tauri::App<MockRuntime> {
+        configured_app(pubkey, None)
+    }
+
+    fn configured_app(pubkey: &str, endpoint: Option<url::Url>) -> tauri::App<MockRuntime> {
         let shipped: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
         let mut context = mock_context(noop_assets());
-        context.config_mut().plugins.0.insert("updater".into(), shipped["plugins"]["updater"].clone());
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".into(), shipped["plugins"]["updater"].clone());
+        if let Some(endpoint) = endpoint {
+            context.config_mut().plugins.0.get_mut("updater").unwrap()["endpoints"] = serde_json::json!([endpoint]);
+        }
         mock_builder()
+            .manage(PendingUpdate::default())
             .plugin(tauri_plugin_updater::Builder::new().target("test").pubkey(pubkey).build())
             .build(context)
             .expect("mock app")
@@ -208,6 +273,19 @@ mod tests {
 
     fn current(app: &tauri::App<MockRuntime>) -> String {
         app.package_info().version.to_string()
+    }
+
+    #[tokio::test]
+    async fn checks_offer_only_verified_downloads_and_reuse_them() {
+        use tauri::Manager;
+        let app = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        let offer = update_check(app.handle().clone(), app.state()).await.expect("check");
+        assert!(matches!(offer, UpdateCheck::Available { .. }));
+        assert_eq!(app.state::<PendingUpdate>().0.lock().await.as_ref().unwrap().verified, ARCHIVE);
+        assert_eq!(update_check(app.handle().clone(), app.state()).await.unwrap(), offer);
+        let rejected = configured_app(KEY_B, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        assert!(update_check(rejected.handle().clone(), rejected.state()).await.is_err());
+        assert!(rejected.state::<PendingUpdate>().0.lock().await.is_none());
     }
 
     #[test]
@@ -225,10 +303,15 @@ mod tests {
     #[tokio::test]
     async fn a_newer_version_is_offered_with_its_notes_and_date() {
         let app = app(KEY_A);
-        let found = check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await;
+        let package = Package {
+            id: 1,
+            update: check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await.unwrap(),
+            verified: ARCHIVE.to_vec(),
+        };
         assert_eq!(
-            describe(&current(&app), found.as_ref()),
+            describe(&current(&app), Some(&package)),
             UpdateCheck::Available {
+                package_id: package.id,
                 current_version: current(&app),
                 version: SIGNED_VERSION.into(),
                 notes: Some("What changed".into()),
@@ -243,7 +326,12 @@ mod tests {
         for version in [current(&app), "0.0.1".to_owned()] {
             let found = check(&app, feed(&version, ARCHIVE).await).await;
             assert!(found.is_none(), "{version} must not be offered over {}", current(&app));
-            assert_eq!(describe(&current(&app), None), UpdateCheck::UpToDate { current_version: current(&app) });
+            assert_eq!(
+                describe(&current(&app), None),
+                UpdateCheck::UpToDate {
+                    current_version: current(&app)
+                }
+            );
         }
     }
 
@@ -252,6 +340,28 @@ mod tests {
         let app = app(KEY_A);
         let update = check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await.expect("offered");
         assert_eq!(update.download(|_, _| {}, || {}).await.expect("verified"), ARCHIVE);
+    }
+
+    #[tokio::test]
+    async fn a_failed_save_stops_the_restart_and_reopens_the_gate() {
+        let app = app(KEY_A);
+        let handle = app.handle().clone();
+        app.once(SAVE_EVENT, move |event| {
+            let reply: String = serde_json::from_str(event.payload()).unwrap();
+            handle.emit(&reply, false).unwrap();
+        });
+        let gate = BuildGate::default();
+        let result = install_when_idle(
+            &gate,
+            |_| {},
+            || async {
+                save_window(app.handle()).await?;
+                panic!("an unsaved draft must prevent installation")
+            },
+        )
+        .await;
+        assert!(result.unwrap_err().contains("draft"));
+        assert!(BuildGate::enter_owned(&gate).is_some());
     }
 
     #[tokio::test]
@@ -297,7 +407,12 @@ mod tests {
             }),
         );
         tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
-        let updater = app.updater_builder().endpoints(vec![failing.parse().expect("url")]).expect("endpoint").build().expect("updater");
+        let updater = app
+            .updater_builder()
+            .endpoints(vec![failing.parse().expect("url")])
+            .expect("endpoint")
+            .build()
+            .expect("updater");
         assert!(updater.check().await.is_err());
         assert!(asked.load(Ordering::SeqCst), "the check never reached the feed");
     }
@@ -307,26 +422,42 @@ mod tests {
         let gate = BuildGate::default();
         let work = BuildGate::enter_owned(&gate).expect("work starts");
         let installed = AtomicBool::new(false);
-        let mut update = std::pin::pin!(install_when_idle(&gate, |_| {}, || {
-            installed.store(true, Ordering::SeqCst);
-            Ok(())
-        }));
+        let mut update = std::pin::pin!(install_when_idle(
+            &gate,
+            |_| {},
+            || async {
+                installed.store(true, Ordering::SeqCst);
+                Ok(())
+            }
+        ));
         let wait = std::time::Duration::from_millis(100);
-        assert!(tokio::time::timeout(wait, &mut update).await.is_err(), "the update waits while the work runs");
+        assert!(
+            tokio::time::timeout(wait, &mut update).await.is_err(),
+            "the update waits while the work runs"
+        );
         assert!(!installed.load(Ordering::SeqCst), "nothing installs while work runs");
         drop(work);
-        let _installed =
-            tokio::time::timeout(wait, &mut update).await.expect("the update goes ahead once the work ends").expect("installed");
+        let _installed = tokio::time::timeout(wait, &mut update)
+            .await
+            .expect("the update goes ahead once the work ends")
+            .expect("installed");
         assert!(installed.load(Ordering::SeqCst));
     }
 
     #[tokio::test]
     async fn no_work_starts_from_the_install_until_the_restart() {
         let gate = BuildGate::default();
-        let _installed = install_when_idle(&gate, |_| {}, || {
-            assert!(BuildGate::enter_owned(&gate).is_none(), "no work starts between the idle check and the install");
-            Ok(())
-        })
+        let _installed = install_when_idle(
+            &gate,
+            |_| {},
+            || async {
+                assert!(
+                    BuildGate::enter_owned(&gate).is_none(),
+                    "no work starts between the idle check and the install"
+                );
+                Ok(())
+            },
+        )
         .await
         .expect("installed");
         assert!(BuildGate::enter_owned(&gate).is_none(), "the restart would cut off work that starts now");
@@ -335,7 +466,9 @@ mod tests {
     #[tokio::test]
     async fn a_failed_install_lets_work_start_again() {
         let gate = BuildGate::default();
-        let error = install_when_idle(&gate, |_| {}, || Err("disk full".into())).await.expect_err("install fails");
+        let error = install_when_idle(&gate, |_| {}, || async { Err("disk full".into()) })
+            .await
+            .expect_err("install fails");
         assert_eq!(error, "disk full");
         assert!(BuildGate::enter_owned(&gate).is_some(), "the app runs on and work starts again");
     }

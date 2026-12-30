@@ -23,6 +23,7 @@ async function launch() {
 
 const NEWER: UpdateCheck = {
   status: 'available',
+  packageId: 1,
   currentVersion: '0.2.1',
   version: '0.3.0',
   notes: 'Auto-update arrives.',
@@ -101,7 +102,7 @@ describe('updates', () => {
     fireEvent.click(screen.getByTestId('update-now'))
     await waitFor(() => expect(screen.getByTestId('update-now').textContent).toBe('Updating…'))
     fireEvent.click(screen.getByTestId('update-now'))
-    expect(installCalls()).toEqual([['update_install', { version: '0.3.0' }]])
+    expect(installCalls()).toEqual([['update_install', { version: '0.3.0', packageId: 1 }]])
   })
 
   it('Update now says it waits for running builds', async () => {
