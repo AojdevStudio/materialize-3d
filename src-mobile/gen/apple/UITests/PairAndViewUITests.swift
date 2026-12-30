@@ -42,7 +42,7 @@ final class PairAndViewUITests: XCTestCase {
 
     /// Opens the photo picker from the pairing screen and picks the newest picture.
     private func pickNewestPicture() {
-        web.buttons["Choose a picture of the code"].tap()
+        web.buttons["Choose code from Photos"].tap()
         app.buttons["Photo Library"].tap()
         let photos = app.images.matching(identifier: "PXGGridLayout-Info")
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), "the photo picker shows the pictures")
@@ -60,43 +60,85 @@ final class PairAndViewUITests: XCTestCase {
         XCTAssertFalse(expected.isEmpty, "M3D_MODELS names no model file")
 
         app.launch()
-        XCTAssertTrue(text("Pair with your computer").waitForExistence(timeout: 60))
-        // The accessibility tree can lead the first paint.
-        sleep(1)
+        XCTAssertTrue(web.buttons["Pair your Mac"].waitForExistence(timeout: 60))
+        XCTAssertTrue(web.images["3D model bracket.stl"].waitForExistence(timeout: 20))
+        shot("01 welcome")
+        web.buttons["Try a demo"].tap()
+        XCTAssertTrue(web.buttons["Twist planter"].firstMatch.waitForExistence(timeout: 10))
+        shot("01 sample designs")
+        web.buttons["Twist planter"].firstMatch.tap()
+        XCTAssertTrue(web.images["3D model planter.3mf"].waitForExistence(timeout: 20))
+        web.buttons["View model"].tap()
+        XCTAssertTrue(web.buttons["Both parts"].waitForExistence(timeout: 10))
+        web.buttons["Saucer"].tap()
+        XCTAssertTrue(text("Saucer: 120 wide × 120 deep × 14 high, in mm").waitForExistence(timeout: 10))
+        XCTAssertFalse(web.buttons["Share the model"].exists)
+        shot("01 sample saucer")
+        web.buttons["Ask for a change"].tap()
+        let reply = web.textViews.firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 10))
+        reply.typeText("Make it thicker")
+        web.buttons["Send reply"].tap()
+        XCTAssertTrue(text("This is a demo, so no agent ran. The sample model and files are unchanged.").waitForExistence(timeout: 10))
+        shot("01 sample reply")
+        web.buttons["Leave demo"].tap()
+        XCTAssertTrue(web.buttons["Pair your Mac"].waitForExistence(timeout: 10))
+        web.buttons["Help and privacy"].tap()
+        web.buttons["Privacy"].tap()
+        XCTAssertTrue(web.buttons["Read privacy policy"].waitForExistence(timeout: 10))
+        shot("01 before pairing, privacy")
+        web.buttons["Back"].tap()
+        XCTAssertTrue(web.buttons["Get pairing help"].waitForExistence(timeout: 10))
+        web.buttons["Back"].tap()
+        web.buttons["Pair your Mac"].tap()
+        web.buttons["Get help finding the code"].tap()
+        XCTAssertTrue(web.buttons["Return to pairing"].waitForExistence(timeout: 10))
+        shot("01 pairing help")
+        web.buttons["Return to pairing"].tap()
         shot("01 pairing screen")
 
         // The simulator has no camera, so the native scanner can only say so.
-        web.buttons["Scan the code"].tap()
+        web.buttons["Scan pairing code"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         if springboard.alerts.firstMatch.waitForExistence(timeout: 5) {
             note("camera alert", springboard.alerts.firstMatch.label)
             springboard.alerts.buttons.element(boundBy: 1).tap()
         }
-        sleep(3)
+        XCTAssertTrue(text("No camera available").waitForExistence(timeout: 10), lastLine())
         shot("02 camera scan on a simulator")
         note("camera scan result", lastLine())
-        if web.buttons["Cancel"].exists { web.buttons["Cancel"].tap() }
 
         pickNewestPicture()
         XCTAssertTrue(web.buttons[chat].waitForExistence(timeout: 30), "paired with \(computer): \(lastLine())")
-        XCTAssertTrue(text(computer).exists)
-        shot("03 paired, the computer's chats")
+        XCTAssertTrue(text("Designs").exists)
+        shot("03 paired, Designs")
 
+        web.buttons["Settings"].tap()
+        XCTAssertTrue(web.buttons["Paired Mac"].waitForExistence(timeout: 10))
+        web.buttons["Paired Mac"].tap()
+        XCTAssertTrue(text(computer).waitForExistence(timeout: 10))
+        shot("03 paired Mac")
+        web.buttons["Forget this Mac"].tap()
+        XCTAssertTrue(web.buttons["Keep pairing"].waitForExistence(timeout: 10))
+        shot("03 confirm Forget")
+        web.buttons["Keep pairing"].tap()
+        XCTAssertTrue(text(computer).waitForExistence(timeout: 10))
+        web.buttons["Designs"].tap()
+        XCTAssertTrue(web.buttons[chat].waitForExistence(timeout: 10))
         web.buttons[chat].tap()
         XCTAssertTrue(text(line).waitForExistence(timeout: 30), "the chat shows its transcript")
-        // The iPhone shows the model on its Model tab. The iPad shows it beside the chat.
-        let modelTab = web.descendants(matching: .any).matching(NSPredicate(format: "label == 'Model' AND elementType IN %@", [
-            XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.tab.rawValue,
-        ])).firstMatch
-        if modelTab.waitForExistence(timeout: 10) { modelTab.tap() }
-        // The file buttons carry aria-pressed, so the web view shows them as switches.
-        XCTAssertTrue(web.switches.firstMatch.waitForExistence(timeout: 30), "the chat lists its model files")
-        for name in expected {
-            let model = web.switches[name]
-            XCTAssertTrue(model.exists, "the chat lists \(name)")
-            model.tap()
-            // ModelView names itself after the file, without its folder, once that file is drawn.
+        for (index, name) in expected.enumerated() {
+            if index > 0 { web.buttons["Close"].tap() }
+            XCTAssertTrue(web.buttons["View files"].waitForExistence(timeout: 30))
+            web.buttons["View files"].tap()
+            XCTAssertTrue(web.buttons["Back"].waitForExistence(timeout: 10))
             let file = name.split(separator: "/").last.map(String.init) ?? name
+            // Only names shared by two files include their folders.
+            let model = web.buttons[name].exists ? web.buttons[name] : web.buttons[file]
+            XCTAssertTrue(model.waitForExistence(timeout: 10), "the chat lists \(name)")
+            model.tap()
+            let load = web.buttons["Load the model"]
+            if load.waitForExistence(timeout: 2) { load.tap() }
             XCTAssertTrue(web.images["3D model \(file)"].waitForExistence(timeout: 90), "\(name) draws: \(lastLine())")
             shot("04 model \(name)")
         }
@@ -108,14 +150,14 @@ final class PairAndViewUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(web.buttons[chat].waitForExistence(timeout: 60), "a relaunch opens on the paired computer's chats")
-        XCTAssertFalse(text("Pair with your computer").exists)
+        XCTAssertFalse(web.buttons["Pair your Mac"].exists)
         shot("06 relaunched, still paired")
     }
 
     /// Runs after the proof script resets the simulator's Keychain: the pairing lived there, so it is gone.
     func testAKeychainResetForgetsThePairing() throws {
         app.launch()
-        XCTAssertTrue(text("Pair with your computer").waitForExistence(timeout: 60))
+        XCTAssertTrue(web.buttons["Pair your Mac"].waitForExistence(timeout: 60))
         shot("07 after a Keychain reset, pair again")
     }
 }

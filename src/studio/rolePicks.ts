@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { CATALOG } from '../../sidecar/src/offered'
 import { type ModelChoice, type ModelOption, type Project, type SentRoles, type Settings, START } from '../../sidecar/src/protocol'
 import { sidecar } from './api'
 import { checkReady, saveSettings, setError, takeProject, useStudio } from './store'
@@ -30,8 +29,7 @@ export function chosenRoles({ shown, startHelper }: RolePicksState, { current, p
   const picked = shown[current?.id ?? START]
   const project = current ? projects.find((p) => p.id === current.id) : undefined
   const lead: ModelChoice | null = picked?.lead?.model ?? project?.model ?? settings?.model ?? null
-  const helperFamily = CATALOG.families[CATALOG.helper]
-  const astra = models.find((m) => m.provider === helperFamily?.provider && helperFamily.versions.some((v) => v.modelId === m.modelId))
+  const astra = models.find((model) => model.defaultHelper)
   // With the Astra setting on, the default is Astra while the person is signed in to it, which only the model list says.
   const defaultHelper = settings?.astra !== true ? null : models.length === 0 ? 'default' : astra === undefined ? null : { provider: astra.provider, modelId: astra.modelId }
   const helper: ModelChoice | null | 'default' =

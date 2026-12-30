@@ -63,6 +63,11 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) -> std::io::Result<
 
 fn list(dir: &Path) -> Result<Vec<ProjectFile>, String> {
     let mut out = Vec::new();
+    // A folder the person moved or deleted holds nothing, as the sidecar's `folderSummary` counts it. One that is there
+    // and cannot be read, or whose presence cannot be checked, still fails below.
+    if matches!(dir.try_exists(), Ok(false)) {
+        return Ok(out);
+    }
     walk(dir, dir, &mut out).map_err(|e| format!("listing {}: {e}", dir.display()))?;
     out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
     Ok(out)
@@ -314,8 +319,30 @@ mod tests {
         assert!(files[1..].iter().all(|f| f.print.is_none()));
         assert_eq!(serde_json::to_value(&files[2]).expect("json"), serde_json::json!({ "rel": "notes.txt", "size": 0, "modifiedMs": 2_000_000 }));
 
-        let missing = list(&dir.path().join("gone")).expect_err("no folder");
-        assert!(missing.starts_with(&format!("listing {}: ", dir.path().join("gone").display())), "{missing}");
+    }
+
+    /// The start screen reads each recent project's folder, and shows any error from that read.
+    #[test]
+    fn a_folder_that_was_moved_or_deleted_lists_as_empty_and_is_not_made_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gone = dir.path().join("gone");
+        assert_eq!(list(&gone).expect("no error").len(), 0);
+        assert!(!gone.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_there_and_cannot_be_read_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).expect("mkdir");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+        let listed = list(&locked);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).expect("chmod back");
+        let error = listed.expect_err("a locked folder");
+        assert!(error.starts_with(&format!("listing {}: ", locked.display())), "{error}");
     }
 
     /// A project id no machine has, so each path stops at the check under test or at the missing folder.

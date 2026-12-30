@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { modelName } from '../../sidecar/src/offered'
 import type { Settings, Toolchain } from '../../sidecar/src/protocol'
 import { AGENTS } from './agents'
-import { checkSlicer, sidecar, type SlicerCheck } from './api'
+import { sidecar, type SlicerCheck } from './api'
 import { filamentName, printerAndNozzle } from './presetNames'
 import type { StepProps } from './Setup'
-import { useStudio } from './store'
+import { findSlicer, useStudio } from './store'
 
 const CHECKING = 'Checking…'
 
@@ -39,26 +39,26 @@ function toolsLine(toolchain: Toolchain): string {
 
 export default function SetupReady({ next, onError, signIn }: StepProps) {
   const saved = useStudio((s) => s.settings)
-  const [slicer, setSlicer] = useState(CHECKING)
+  const slicer = useStudio((s) => s.slicer)
   const [tools, setTools] = useState(CHECKING)
 
   useEffect(() => {
     let current = true
-    const fill = <T,>(answer: Promise<T>, line: (value: T) => string, set: (text: string) => void) =>
-      void answer.then(
-        (value) => current && set(line(value)),
-        (err: unknown) => current && onError(String(err)),
-      )
-    fill(checkSlicer(), slicerLine, setSlicer)
-    fill(sidecar('setup.tools', {}), toolsLine, setTools)
+    void sidecar('setup.tools', {}).then(
+      (value) => current && setTools(toolsLine(value)),
+      (err: unknown) => current && onError(String(err)),
+    )
     return () => {
       current = false
     }
   }, [])
 
+  // Before the screen paints, so it never shows what an earlier look found.
+  useLayoutEffect(() => findSlicer(true), [])
+
   const rows = [
     { id: 'agent', label: 'Agent', text: saved === null ? CHECKING : agentLine(saved) },
-    { id: 'slicer', label: 'Slicer', text: slicer },
+    { id: 'slicer', label: 'Slicer', text: slicer === undefined || slicer === 'failed' ? CHECKING : slicerLine(slicer) },
     { id: 'printer', label: 'Printer', text: saved === null ? CHECKING : printerLine(saved) },
     { id: 'tools', label: 'Build tools', text: tools },
   ]

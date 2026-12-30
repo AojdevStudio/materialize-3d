@@ -1,29 +1,20 @@
-# Required gates for every PR. Each job installs its own toolchain. The Linux
-# and mobile jobs run on GitHub-hosted ubuntu-latest. The macOS and site jobs
-# run on a machine we own.
+# Required gates for every PR. Each job installs its own toolchain. The Linux, mobile and site
+# jobs run on GitHub-hosted ubuntu-latest, including for untrusted PRs.
 #
-# The macOS and site jobs run on the runner set up in docs/ci-runners.md. Two
-# guards keep a pull request from a fork off it:
-#   1. The fork approval policy, all_external_contributors: no workflow run
-#      from a fork starts until a maintainer approves it, and a maintainer
-#      approves only after reading every change under .github/. Agents never
-#      approve one. A fork's pull request runs the workflow files from its own
-#      head, so this is the guard that holds when a fork edits them.
-#   2. Every self-hosted job runs only on a push to main or a pull request
-#      whose head branch is in this repository
-#      (github.event.pull_request.head.repo.full_name == github.repository),
-#      and never for Dependabot, as the actor or as a pull request's author.
-# Outside the jobs, scripts/ci/runner-guard.sh on each runner host reads the
-# policy every 5 minutes and stops that host's runner if it ever changes.
+# Only trusted branches may use the self-hosted Mac. All other heads use the
+# standard GitHub-hosted Mac (free for this public repo). The external contributor
+# approval policy and runner guard in docs/ci-runners.md remain in force.
 name: CI
 
 on:
+  schedule:
+    - cron: '23 7 * * *'
   pull_request:
   push:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -31,64 +22,84 @@ permissions:
 
 jobs:
   linux:
+    needs: mac-paths
+    if: ${{ !cancelled() }}
     name: Linux build and checks
-    if: >-
-      github.actor != 'dependabot[bot]' && (
-      github.event_name == 'push' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       NODE_OPTIONS: --max-old-space-size=2048
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Install Tauri system libraries
         run: scripts/ci/install-tauri-libs.sh
       - uses: ./.github/actions/shared-checks
+        with:
+          proved: ${{ needs.mac-paths.outputs.proved }}
       # The repo allows only GitHub-owned and listed actions, so uv comes from the runner image's pipx.
       - name: Install uv
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',py,') || !contains(needs.mac-paths.outputs.proved, ',score,') || !contains(needs.mac-paths.outputs.proved, ',smoke,') }}
         run: pipx install uv==0.13.7 && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Modeling helper tests (.m3d/m3d.py), on the oldest Python the app accepts
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',py,') }}
         run: uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py
+      - name: Install bake-off dependencies when the harness already passed
+        if: ${{ contains(needs.mac-paths.outputs.proved, ',bake,') }}
+        working-directory: bakeoff
+        run: bun install --frozen-lockfile
       - name: Bake-off harness typecheck and tests (seeds, verdicts, engine boundary, frozen rules)
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',bake,') }}
         working-directory: bakeoff
         run: bun install --frozen-lockfile && bunx tsc --noEmit && bun test
       - name: Bake-off scorer property tests (probes on meshes of known size)
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',score,') }}
         working-directory: bakeoff/py
         run: uv run --frozen pytest -q tests
       - name: Release facts match their sources
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',facts,') }}
         run: bun scripts/release/release-facts.ts && bun test scripts/release
       - name: CI guards (package installs go through scripts/ci/install-tauri-libs.sh, every Blender test runs with Blender)
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',ci,') }}
         run: bun test scripts/ci
       # Here and not in formal-verification.yml, whose own paths list decides whether it runs, so a PR that edits
       # that list could skip the check of that list.
       - name: The TLA+ workflow paths are the files the models cover
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',paths,') }}
         run: bun .agents/skills/formal-verify-materialize-3d/scripts/check-paths.ts
+      - name: The TLA+ model source hashes match the code
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',hash,') }}
+        run: bun .agents/skills/formal-verify-materialize-3d/scripts/check-hashes.ts
       - name: Frontend build
         run: bun run build
       - name: The frontend build carries no verification harness
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',scan,') }}
         run: bun scripts/release/check-no-e2e-harness.ts
       # tauri-build refuses to build the app crate, tests included, until the bundled sidecar exists.
       - name: Build the sidecar
         run: scripts/build-sidecar.sh
       - name: Rust tests
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',rust,') }}
         working-directory: src-tauri
         run: cargo test --lib --locked
       - name: Install the validated Bambu Studio
         run: scripts/ci/install-bambu-linux.sh
       - name: The agent's slice step with real Bambu Studio (P2S presets and plate, staged output)
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',slice,') }}
         working-directory: src-tauri
         run: cargo test --lib --locked studio::slice -- --ignored --nocapture
+      # Blender needs the binary even when the cube already passed locally.
+      - name: Build the bake-off slicer
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice
       - name: The bake-off slicer slices a cube through the app's slice code (real Bambu Studio)
-        run: |
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --features bakeoff --bin bakeoff-slice
-          BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',smoke,') }}
+        run: BAKEOFF_SLICER="${CARGO_TARGET_DIR:-src-tauri/target}/debug/bakeoff-slice" bun bakeoff/scripts/slicer-smoke.ts
       # The Blender engine's pinned Blender tarball and rust-blender-mcp files, keyed on their pins. Only main saves, as
       # with the Rust cache, so a pull request restores main's entry and adds no copy.
       - name: Restore the pinned Blender and rust-blender-mcp downloads
         id: blender-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cache/m3d-ci/blender
@@ -102,7 +113,7 @@ jobs:
         run: BAKEOFF_SLICER="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/src-tauri/target}/debug/bakeoff-slice" bun test test/blender-engine.test.ts test/engine.test.ts test/workflow-blender-smoke.test.ts
       - name: Save the pinned Blender and rust-blender-mcp downloads
         if: github.ref == 'refs/heads/main' && steps.blender-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cache/m3d-ci/blender
@@ -111,17 +122,17 @@ jobs:
 
   # The iPhone and iPad app's crate builds Tauri on its own, so its tests run beside the Linux job, not inside its hour.
   mobile:
+    needs: mac-paths
+    if: ${{ !cancelled() }}
     name: Mobile app checks
-    if: >-
-      github.actor != 'dependabot[bot]' && (
-      github.event_name == 'push' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Install Tauri system libraries
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',phone,') }}
         run: scripts/ci/install-tauri-libs.sh
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
@@ -130,7 +141,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.100.1
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',phone,') }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',phone,') }}
         with:
           workspaces: src-mobile
           cache-bin: false
@@ -144,42 +157,62 @@ jobs:
       - name: Google Chrome is installed on the runner
         run: /opt/google/chrome/chrome --version
       - name: Phone and tablet layouts at real screen sizes
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',layout,') }}
         run: bun run test:mobile-layout
       # The same check for the desktop window: its production build and the real posthog-js, with Rust faked in the page.
       - name: Desktop window usage data
         run: bun run test:studio-usage
       - name: Mobile Rust tests
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',phone,') }}
         working-directory: src-mobile
         run: cargo test --lib --locked
 
-  # The Mac job runs only for a pull request that touches a path in scripts/ci/mac-build-paths.ts, and
-  # for every push to main. GitHub counts a skipped required job as passed. The Mac job skips only when
+  # Trusted PRs use the Mac path filter. Untrusted PRs, main and nightly run the build. GitHub counts a skipped required job as passed. The Mac job skips only when
   # this job succeeds and says no, so a broken decision never skips the Mac build.
   mac-paths:
     name: Which changes need the macOS build
+    permissions:
+      contents: read
+      statuses: read
     runs-on: ubuntu-latest
     outputs:
       needed: ${{ steps.decide.outputs.needed }}
+      proved: ${{ steps.proof.outputs.proved }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # A pull request checks out its merge commit, so HEAD^1 is the base branch's tip.
           fetch-depth: 2
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - id: decide
         run: bun scripts/ci/mac-build-paths.ts
+      - id: proof
+        name: Read the local checks that passed on this head
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: bun scripts/ci/local-proof.ts read
 
   macos:
     name: macOS desktop build gate
     needs: mac-paths
     if: >-
-      !cancelled() && (needs.mac-paths.result != 'success' || needs.mac-paths.outputs.needed != 'false') &&
-      github.actor != 'dependabot[bot]' && (
-      github.event_name == 'push' ||
+      !cancelled() && (needs.mac-paths.result != 'success' || needs.mac-paths.outputs.needed != 'false' ||
+      github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository))
+    runs-on: >-
+      ${{ fromJSON((github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'push' || github.event_name == 'schedule' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'))
-    runs-on: [self-hosted, macOS, ARM64, m3d-mac-vz]
+      && github.event.pull_request.user.login != 'dependabot[bot]'))) &&
+      '["self-hosted","macOS","ARM64","m3d-mac-vz"]' || '["macos-latest"]') }}
     concurrency:
       group: ci-macos-desktop-build
       queue: max
@@ -189,6 +222,8 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/shared-checks
       # The Rust tests run before the release build, because tauri build can rewrite Cargo.toml and
       # Cargo.lock. Its beforeBuildCommand builds the sidecar again, which takes under a second.
@@ -210,24 +245,27 @@ jobs:
           bun scripts/release/check-no-e2e-harness.ts "${CARGO_TARGET_DIR:-src-tauri/target}/release/bundle/macos/$product.app"
 
   site:
+    needs: mac-paths
+    if: ${{ !cancelled() }}
     name: Landing site
-    if: >-
-      github.actor != 'dependabot[bot]' && (
-      github.event_name == 'push' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'))
-    # The Playwright tests launch the installed Google Chrome, which this runner has.
-    runs-on: [self-hosted, macOS, ARM64, m3d-mac-vz]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
         working-directory: site
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun
       - name: Install site dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
       - name: Google Chrome is installed on the runner
-        run: '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version'
+        run: /opt/google/chrome/chrome --version
+      # Playwright builds this same subpath before it starts the preview on the unproved path.
+      - name: Build the landing site when the browser tests passed locally
+        if: ${{ contains(needs.mac-paths.outputs.proved, ',site,') }}
+        run: SITE_BASE=/materialize-3d/ bun run build
       - name: Build and test layout, links, keyboard access, contrast, and claims
+        if: ${{ !contains(needs.mac-paths.outputs.proved, ',site,') }}
         run: bunx playwright test

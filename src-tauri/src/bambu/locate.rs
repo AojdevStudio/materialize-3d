@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{io_err, BambuError, Result};
 
-/// Bambu Studio builds whose CLI slicing has been proven end to end.
-pub const VALIDATED_VERSIONS: &[&str] = &["02.08.02.61"];
+/// Bambu Studio builds whose CLI slicing has been proven end to end, newest first.
+pub const VALIDATED_VERSIONS: &[&str] = &["02.09.02.65", "02.08.02.61"];
 
 /// Version string reported by `BambuStudio --help`, e.g. `02.08.02.61`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,7 +26,12 @@ impl BambuVersion {
     }
 
     pub fn is_validated(&self) -> bool {
-        VALIDATED_VERSIONS.contains(&self.0.as_str())
+        self.rank().is_some()
+    }
+
+    /// Its place in `VALIDATED_VERSIONS`, 0 for the newest, or none when it is not validated.
+    fn rank(&self) -> Option<usize> {
+        VALIDATED_VERSIONS.iter().position(|validated| *validated == self.0)
     }
 
     /// The version in the banner of `--help`: the text after `BambuStudio-` up to a colon or a space.
@@ -135,9 +140,9 @@ impl BambuStudio {
     /// Finds a validated Bambu Studio.
     ///
     /// `BAMBU_STUDIO_CLI` (with optional `BAMBU_STUDIO_PROFILES`) comes first and is the only
-    /// candidate when set. Otherwise the platform install locations are searched in order and
-    /// the first validated build wins over any earlier unvalidated one. There is no fallback
-    /// to an unvalidated build.
+    /// candidate when set. Otherwise the platform install locations are searched in order, the
+    /// newest validated build that has its profiles wins, and among equals the first found. There
+    /// is no fallback to an unvalidated build.
     pub fn locate() -> Result<Self> {
         Sources::new().locate(discover_candidates)
     }
@@ -224,11 +229,21 @@ fn detect_version_with_clock(
     Ok(None)
 }
 
-/// Picks the first validated candidate, or explains what was found instead.
+/// Picks the newest validated candidate that can slice, the first of equals, or explains what was found instead.
 fn select(mut probed: Vec<Probed>) -> Result<BambuStudio> {
     let chosen = probed
         .iter()
-        .position(|p| matches!(&p.version, Ok(Some(version)) if version.is_validated()));
+        .enumerate()
+        .filter_map(|(index, p)| match &p.version {
+            Ok(Some(version)) => {
+                // A build with no profiles cannot slice, so it never stands ahead of one that has them.
+                let bare = p.profiles_dir.is_none() && derive_profiles_dir(&p.exe).is_none();
+                Some((bare, version.rank()?, index))
+            }
+            _ => None,
+        })
+        .min()
+        .map(|(.., index)| index);
     let Some(index) = chosen else {
         let found = probed
             .into_iter()
@@ -352,27 +367,29 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_hung_version_probe_times_out_and_reaps_its_process() {
-        use std::time::{Duration, Instant};
-
         let root = tempfile::tempdir().expect("tempdir");
         let exe = root.path().join("BambuStudio");
-        let pid_file = root.path().join("pid");
+        let ready = exe.with_extension("ready");
+        let pid_file = exe.with_extension("pid");
         crate::write_test_script(
             &exe,
-            &format!(
-                "#!/bin/sh\necho $$ > '{}'\nexec sleep 86400\n",
-                pid_file.display()
-            ),
+            "#!/bin/sh\nset -e\necho $$ > \"$0.pid\"\n: > \"$0.ready\"\nexec sleep 86400\n",
         );
+        let (started, start) = std::sync::mpsc::channel();
         let (send, receive) = std::sync::mpsc::channel();
         let expected_exe = exe.clone();
-        let start = Instant::now();
+        // Start both limits once the script runs, so a slow start of the script counts against neither.
         let probe = std::thread::spawn(move || {
-            let result = detect_version_with_timeout(&exe, Duration::from_secs(1));
+            let result = detect_version_with_clock(&exe, Duration::from_secs(1), |start| {
+                let ready_at = crate::wait_for_test_marker(&ready);
+                started.send(ready_at).expect("probe start");
+                ready_at.unwrap_or(start)
+            });
             send.send(result).expect("probe result");
         });
+        let ready_at = start.recv().expect("probe thread").expect("the probe never started");
         let result = receive.recv_timeout(Duration::from_secs(5));
-        let elapsed = start.elapsed();
+        let elapsed = ready_at.elapsed();
         let pid = std::fs::read_to_string(&pid_file).expect("probe pid");
         if result.is_err() {
             Command::new("kill")
@@ -544,6 +561,35 @@ mod tests {
     }
 
     #[test]
+    fn takes_the_newest_validated_build_and_still_accepts_the_older_one() {
+        let profiles = Path::new("/profiles");
+        let older = || probed("/older", Some("02.08.02.61"), profiles);
+        let newer = || probed("/newer", Some("02.09.02.65"), profiles);
+        for found in [vec![older(), newer()], vec![newer(), older()]] {
+            assert_eq!(select(found).expect("validated").exe, Path::new("/newer"));
+        }
+        assert_eq!(select(vec![older()]).expect("validated").exe, Path::new("/older"));
+        let first = select(vec![newer(), probed("/second", Some("02.09.02.65"), profiles)]).expect("validated");
+        assert_eq!(first.exe, Path::new("/newer"), "the first of equals");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_newer_build_without_its_profiles_does_not_hide_a_working_one() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let whole = fake_app(root.path(), "Whole.app", "02.08.02.61");
+        let bare = fake_app(root.path(), "Bare.app", "02.09.02.65");
+        std::fs::remove_dir_all(bare.join("Contents/Resources")).expect("no profiles");
+        let found = || Sources { env_cli: None, env_profiles: None };
+        let studio = found()
+            .locate(|| [&bare, &whole].map(|app| Candidate { exe: exe_of(app), profiles_dir: None }).into())
+            .expect("the build that can slice");
+        assert_eq!(studio.exe, exe_of(&whole));
+        let error = found().locate(discovers(&bare)).expect_err("nothing else to use");
+        assert!(matches!(error, BambuError::ProfilesNotFound { .. }), "{error}");
+    }
+
+    #[test]
     fn refuses_unvalidated_builds_and_names_their_versions() {
         let profiles = Path::new("/profiles");
         let err = select(vec![
@@ -554,7 +600,7 @@ mod tests {
         let message = err.to_string();
         assert!(message.contains("/a (02.07.01.62)"), "{message}");
         assert!(message.contains("/b (unknown version)"), "{message}");
-        assert!(message.contains("02.08.02.61"), "{message}");
+        assert!(message.contains("02.09.02.65, 02.08.02.61"), "{message}");
     }
 
     /// A macOS-style bundle whose executable prints `version` the way `--help` does.

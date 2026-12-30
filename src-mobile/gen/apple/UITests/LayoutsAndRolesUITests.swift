@@ -1,7 +1,7 @@
 import XCTest
 
-/// The simulator proof of the Phase 3 phone and tablet layouts: tabs on iPhone, the model beside the chat on iPad, the
-/// Lead and Helper pickers in the composer, and the model viewer. `scripts/mobile/layout-proof.sh` runs it on a fresh
+/// The simulator proof of the phone and tablet layouts: the model and its chat together, the
+/// Lead and Helper choices in the design menu, and the model viewer. `scripts/mobile/layout-proof.sh` runs it on a fresh
 /// simulator against `sidecar/test/fixtures/scripted-computer.ts`, whose one chat holds a saved handoff from lead
 /// Astra to helper gpt-6.3-sol, with the chat's pairing code as the newest picture in Photos.
 final class LayoutsAndRolesUITests: XCTestCase {
@@ -9,10 +9,9 @@ final class LayoutsAndRolesUITests: XCTestCase {
     private var web: XCUIElement { app.webViews.firstMatch }
     private var iPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    /// The saved handoff, and the one the next message makes once the lead and then the helper change, as the chat
-    /// reads them in order: role, model, role, model.
-    private let saved = ["Lead", "Astra", "asked", "helper", "gpt-6.3-sol"]
-    private let next = ["Lead", "gpt-6.3-sol", "asked", "helper", "Astra"]
+    /// The answers before and after the lead and the helper change places. The chat shows them as they were written.
+    private let saved = "gpt-6.3-sol drew it"
+    private let next = "gpt-6.3-astra drew it"
 
     override func setUp() {
         continueAfterFailure = false
@@ -33,7 +32,7 @@ final class LayoutsAndRolesUITests: XCTestCase {
     private func control(_ label: String, at index: Int = 0) -> XCUIElement {
         web.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", label, [
             XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.tab.rawValue, XCUIElement.ElementType.menuItem.rawValue,
-            XCUIElement.ElementType.radioButton.rawValue, XCUIElement.ElementType.popUpButton.rawValue, XCUIElement.ElementType.other.rawValue,
+            XCUIElement.ElementType.disclosureTriangle.rawValue, XCUIElement.ElementType.radioButton.rawValue, XCUIElement.ElementType.popUpButton.rawValue, XCUIElement.ElementType.other.rawValue,
         ])).element(boundBy: index)
     }
 
@@ -59,15 +58,18 @@ final class LayoutsAndRolesUITests: XCTestCase {
         return (try? web.snapshot()).map(texts) ?? []
     }
 
-    /// How many times `run` appears in order, back to back, in `lines`.
-    private func count(_ run: [String], in lines: [String]) -> Int {
-        guard lines.count >= run.count else { return 0 }
-        return (0...(lines.count - run.count)).filter { Array(lines[$0..<($0 + run.count)]) == run }.count
+    private func checkHandoff(at index: Int, result: String, shot name: String) {
+        tap("See the steps", at: index)
+        XCTAssertTrue(web.staticTexts["Got help with a smaller job"].waitForExistence(timeout: 10))
+        tap("Details")
+        XCTAssertTrue(web.staticTexts[result].waitForExistence(timeout: 10))
+        shot(name)
+        tap("Return to chat")
     }
 
     private func pickNewestPicture() {
-        // Unit 5 makes this a button over a hidden file input. Its label finds it whatever role the web view gives it.
-        pickNewestPicture(from: web.buttons["Choose a picture of the code"])
+        tap("Pair your Mac")
+        pickNewestPicture(from: web.buttons["Choose code from Photos"])
     }
 
     /// Opens the photo picker from `opener` and picks the newest picture.
@@ -84,7 +86,7 @@ final class LayoutsAndRolesUITests: XCTestCase {
         let chat = control("make the project")
         XCTAssertTrue(chat.waitForExistence(timeout: 30), "the paired computer lists its chat")
         chat.tap()
-        XCTAssertTrue(web.staticTexts["parent saw: gpt-6.3-sol drew it"].waitForExistence(timeout: 30), "the chat opens")
+        XCTAssertTrue(web.staticTexts["parent saw: \(saved)"].waitForExistence(timeout: 30), "the chat opens")
     }
 
     /// Drags across the viewer, and fails unless the web view looks different after it, so a viewer that never drew or
@@ -145,51 +147,61 @@ final class LayoutsAndRolesUITests: XCTestCase {
 
     func testLayoutsRolesAndViewer() throws {
         app.launch()
-        XCTAssertTrue(web.staticTexts["Pair with your computer"].waitForExistence(timeout: 60))
+        XCTAssertTrue(web.buttons["Pair your Mac"].waitForExistence(timeout: 60))
         pickNewestPicture()
         openChat()
         sleep(4)
-        XCTAssertEqual(count(saved, in: lines()), 1, "the saved handoff names its own pair: \(lines())")
+        checkHandoff(at: 0, result: saved, shot: "01 saved steps")
 
+        modelDrawn()
+        shot("01 portrait, model above the chat")
+        tap("View files")
+        XCTAssertTrue(control("cube-p2s-petg.3mf").waitForExistence(timeout: 10))
+        XCTAssertFalse(control("Mark as printed").exists)
+        shot("01 files")
+        tap("cube-p2s-petg.3mf")
+        modelDrawn()
+        tap("Share the model")
+        XCTAssertTrue(control("Share a copy").waitForExistence(timeout: 30))
+        XCTAssertTrue(control("Choose another file").exists)
+        shot("02 share a copy")
+        tap("Close")
+        modelDrawn()
+        XCTAssertFalse(control("See the steps").exists)
+        shot("02 full screen")
+        try orbitThenReset(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.15, dy: 0.35), orbited: "03 orbited", reset: "04 view reset")
+        tap("Close")
+        XCTAssertTrue(control("See the steps").waitForExistence(timeout: 10))
         if iPad {
-            XCTAssertFalse(control("Model").exists, "the iPad shows no tabs")
-            XCTAssertTrue(web.switches["cube-p2s-petg.3mf"].exists, "the iPad shows the model beside the chat")
-            modelDrawn()
-            sleep(2)
-            shot("01 portrait, model above the chat")
-            try orbitThenReset(from: CGVector(dx: 0.5, dy: 0.2), to: CGVector(dx: 0.2, dy: 0.18), orbited: "02 portrait, orbited", reset: "02b portrait, view reset")
             XCUIDevice.shared.orientation = .landscapeLeft
             sleep(3)
-            shot("03 landscape, chat beside the model")
-            try orbitThenReset(from: CGVector(dx: 0.75, dy: 0.5), to: CGVector(dx: 0.55, dy: 0.45), orbited: "04 landscape, orbited", reset: "05 landscape, view reset")
-        } else {
-            shot("01 chat tab")
-            tap("Model")
-            XCTAssertTrue(web.switches["cube-p2s-petg.3mf"].waitForExistence(timeout: 10), "the Model tab names the file it shows")
-            modelDrawn()
-            sleep(4)
-            XCTAssertEqual(count(saved, in: lines()), 1, "the Model tab keeps the newest handoff line under the part")
-            shot("02 model tab, newest handoff under the part")
-            try orbitThenReset(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.15, dy: 0.35), orbited: "03 model tab, orbited", reset: "04 model tab, view reset")
-            tap("Chat")
+            shot("05 landscape, chat beside the model")
+            tap("View model")
+            try orbitThenReset(from: CGVector(dx: 0.75, dy: 0.5), to: CGVector(dx: 0.55, dy: 0.45), orbited: "05b landscape, orbited", reset: "05c landscape, view reset")
+            tap("Close")
         }
 
         // The lead first, then the helper, for the next message.
+        tap("Design menu")
+        XCTAssertTrue(control("View files").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("Share the model").exists)
+        tap("Who does the work")
         tap("Lead: Astra")
         tap("GPT 6.3 Sol")
+        tap("Done")
         sleep(2)
         shot("06 lead changed")
-        tap("Helper: gpt-6.3-sol")
-        XCTAssertTrue(control("No helper").waitForExistence(timeout: 10), "the helper menu offers No helper")
+        tap("Helper: GPT 6.3 Sol")
+        XCTAssertTrue(control("GPT 6.3 Astra").waitForExistence(timeout: 10))
         shot("07 helper menu")
-        tap("Astra")
-        sleep(2)
+        tap("GPT 6.3 Astra")
+        tap("Done")
         shot("08 helper changed")
+        tap("Save")
 
         if !iPad {
-            // A phone on its side leaves the role menu little room above the composer, and a draft picture makes the
-            // composer taller still. The menu's first choice must stay on screen, with the rest a scroll away.
-            pickNewestPicture(from: web.descendants(matching: .any)["Add a photo"].firstMatch)
+            // The choice sheet must still open at the top with a photo in the draft on a sideways phone.
+            pickNewestPicture(from: web.buttons["Add photo"])
             let removePicture = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove ")).firstMatch
             XCTAssertTrue(removePicture.waitForExistence(timeout: 20), "the draft holds the picture")
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -203,12 +215,15 @@ final class LayoutsAndRolesUITests: XCTestCase {
                 XCTAssertGreaterThan(reply.frame.minX, 44, "the reply starts clear of the camera cutout")
                 XCTAssertGreaterThan(web.images.matching(NSPredicate(format: "label != %@", "3D model cube-p2s-petg.3mf")).firstMatch.frame.minX, 44, "the draft picture starts clear of the camera cutout")
             }
-            tap("Helper: Astra")
-            let first = control("No helper")
+            tap("Design menu")
+            tap("Who does the work")
+            tap("Helper: GPT 6.3 Astra")
+            let first = control("Opus 5.6")
             XCTAssertTrue(first.waitForExistence(timeout: 10), "the helper menu opens on a phone on its side")
             XCTAssertTrue(first.isHittable, "the menu's first choice can be reached on a phone on its side")
             shot("08b phone on its side with a draft picture, helper menu")
-            tap("Helper: Astra")
+            tap("Back")
+            tap("Close")
             XCUIDevice.shared.orientation = .portrait
             sleep(3)
             removePicture.tap()
@@ -218,19 +233,14 @@ final class LayoutsAndRolesUITests: XCTestCase {
         let message = web.textViews.firstMatch
         message.tap()
         message.typeText("ask: Draw it as an HTML page.")
-        tap("Send")
+        tap("Send reply")
         sleep(8)
         // Opening the chat again reads it as the computer saved it.
-        tap("Chats")
+        tap("Designs")
         openChat()
-        // Read the chat again each second until the new handoff shows, for up to 30 seconds.
-        var waited = 0
-        while count(next, in: lines()) != 1 && waited < 30 {
-            sleep(1)
-            waited += 1
-        }
-        XCTAssertEqual(count(next, in: lines()), 1, "the next handoff names the new pair: \(lines())")
-        XCTAssertEqual(count(saved, in: lines()), 1, "the saved handoff keeps its own pair: \(lines())")
-        shot("09 next handoff names the new pair, the saved one keeps its own")
+        XCTAssertTrue(control("See the steps", at: 1).waitForExistence(timeout: 30))
+        XCTAssertEqual(lines().filter { $0.hasPrefix("parent saw: ") }, ["parent saw: \(saved)", "parent saw: \(next)"])
+        checkHandoff(at: 1, result: next, shot: "09 new steps after changing roles")
+        checkHandoff(at: 0, result: saved, shot: "10 saved steps after changing roles")
     }
 }

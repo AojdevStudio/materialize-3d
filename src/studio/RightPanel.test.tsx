@@ -93,6 +93,16 @@ describe('RightPanel', () => {
     expect(screen.getByTestId('files-tab').textContent).toBe('Files')
   })
 
+  it('lists the same print files on the Files tab as the print files bar counts, and the person’s own 3MF under All files', () => {
+    show(project, 'files')
+    const section = (heading: string) =>
+      within(screen.getByRole('heading', { name: heading }).nextElementSibling as HTMLElement)
+        .getAllByRole('listitem')
+        .map((row) => within(row).getByTitle('Preview').textContent)
+    expect(section('Print files')).toEqual(['print/revB.3mf', 'print/revC-adapter.3mf'])
+    expect(section('All files')).toContain('refs/theirs.3mf')
+  })
+
   it('reads one print file as its name, time, and grams, and several as the printer, filament, and layer height they share', () => {
     const p2s = { printer: 'P2S', filaments: ['PETG Basic'], layerHeightMm: 0.2 }
     const sliced = (rel: string, modifiedMs: number, print: ProjectFile['print']): ProjectFile => ({ ...file(rel, modifiedMs), print })

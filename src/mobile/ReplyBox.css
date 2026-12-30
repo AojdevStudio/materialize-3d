@@ -1,0 +1,150 @@
+.mobile-chat .composer {
+  flex: none;
+  margin: 6px var(--edge) 10px;
+  border-radius: 16px;
+  padding: 4px 8px;
+  font-size: 0.9375rem;
+}
+
+.mobile-chat .composer textarea {
+  display: block;
+  min-height: 44px;
+  max-height: 6em;
+  field-sizing: content;
+  padding: 10px 6px;
+  font-size: max(16px, 1rem);
+}
+
+.mobile-chat .composer-bar {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+
+.mobile-chat .composer button,
+.print-request button,
+.reply-delivery button {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.mobile-chat .composer .mobile-primary {
+  padding: 8px 14px;
+  font-weight: 600;
+}
+
+.mobile-chat .composer .mobile-primary:disabled {
+  background: var(--s-soft);
+  color: var(--s-muted);
+  opacity: 1;
+}
+
+.mobile-chat .attach {
+  padding: 0 4px;
+}
+
+.print-request button,
+.reply-sending,
+.reply-saved span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.print-request button,
+.reply-delivery button {
+  width: 100%;
+  margin-top: 8px;
+  justify-content: center;
+  font-weight: 600;
+}
+
+.reply-sending {
+  color: var(--s-working);
+  font-size: 0.875rem;
+}
+
+.reply-saved,
+.mobile-pictures {
+  color: var(--s-muted);
+  font-size: 0.9375rem;
+}
+
+.reply-saved span {
+  color: var(--s-ready);
+}
+
+.reply-delivery {
+  max-height: 70%;
+  overflow-y: auto;
+  margin: 4px var(--edge) 10px;
+  overflow-wrap: anywhere;
+}
+
+.reply-delivery p,
+.mobile-pictures p {
+  margin: 4px 0;
+}
+
+.mobile-pictures ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mobile-pictures li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.mobile-pictures img {
+  width: 100%;
+  height: min(24vh, 240px);
+  background: var(--s-soft);
+  object-fit: contain;
+  border-radius: 16px;
+}
+
+.mobile-pictures .mobile-link {
+  min-height: 44px;
+}
+
+@media (max-height: 700px), (orientation: landscape) {
+  .mobile-pictures li {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .mobile-pictures img {
+    width: 60px;
+    height: 60px;
+  }
+
+  .reply-delivery {
+    font-size: 0.9375rem;
+  }
+
+  .reply-delivery button {
+    padding: 6px;
+  }
+}
+
+/* A sideways keyboard can leave just 110px. Keep a line of chat above the reply. */
+[data-short] .mobile-chat .composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 3px 6px;
+}
+
+[data-short] .mobile-chat .composer textarea {
+  flex: 1;
+  width: 0;
+  height: 44px;
+}
+
+[data-short] .mobile-chat .attach {
+  display: none;
+}

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import { fileUrl, studio, type ProjectFile } from './api'
-import { isAgentFile, panelFiles } from './files'
+import { isAgentFile } from '../../sidecar/src/fileKinds'
+import { panelFiles } from './files'
 import { groupOf, lastActivity, type Group } from './sidebarGroups'
 
 /** The suggestions under the prompt box. A click puts one in the box. */

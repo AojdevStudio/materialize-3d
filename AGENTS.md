@@ -8,12 +8,19 @@ Keep `CLAUDE.md`, `.claude/CLAUDE.md`, and `CLAUDE.local.md` absent from this re
 Materialize 3D is a chat studio for agent-made 3D prints.
 
 - The window is `src/studio`. A Bun sidecar (`sidecar/`) runs the agent on Pi Durable and owns every chat. Rust (`src-tauri/src`) starts the sidecar, forwards the window's calls, keeps sign-ins in the Keychain, serves project files, and gates updates.
-- The agent's `slice` step runs in `src-tauri/src/studio/slice.rs`. It slices STL parts with only the validated Bambu Studio 02.08.02.61 build and the P2S presets that `src-tauri/src/bambu` resolves.
+- The agent's `slice` step runs in `src-tauri/src/studio/slice.rs`. It slices STL parts with only a validated Bambu Studio build (the newest is 02.09.02.65) and the P2S presets that `src-tauri/src/bambu` resolves.
 - Keep private device identifiers, addresses, and credentials outside tracked files.
 
 ## App verification
 
 For app verification, screenshots, recordings, or UI proof, use [.agents/skills/verify-materialize-3d/SKILL.md](.agents/skills/verify-materialize-3d/SKILL.md). Follow its Linux launch and feature recipes.
+
+## Push checks
+
+Run the review gate on a clean commit. It checks affected paths and runs everything for shared or unknown changes.
+After a normal Linux push, run `bun scripts/ci/local-proof.ts publish` before opening the PR.
+CI builds fresh and runs every check without matching proof, plus platform and integration tests.
+Nightly main runs everything under the [main alert](docs/ci-runners.md), including the CPU-load suites.
 
 ## PR proof policy (required)
 
@@ -46,5 +53,6 @@ Follow the shared verification skill for `m3d.sh record start`, `m3d.sh record s
 
 ## Pull requests
 
+- **Merge rule (owner, 2026-12-25).** A pull request does not wait for the owner's merge approval, whatever its risk rating. Merge it when CI is green and Pullfrog has approved, both on the final commit. It needs no explainer video. This rule does not cover releases, tags, TestFlight or App Store steps, secrets, money, or deletions. It never allows a skipped or weakened check.
 - A PR body says what changed and why, and gives the proof: the check that failed before the change and passes after it, plus the media the PR proof policy above asks for.
 - The `Flow models` CI job runs every TLA+ model in `.github/flow-models.txt` on every PR (`scripts/ci/flow-models.ts`). Each Passes config must hold and each Fails config must break. When a change touches a flow whose steps can run in another order (async work, retries, restarts, two devices, two processes), add or update its model and list entry in the same PR.

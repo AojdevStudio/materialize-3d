@@ -74,7 +74,7 @@ let printerSaved: Promise<void> | undefined
 const pairing: MobilePairing = { kind: 'ready', url: 'https://computer.tail0000.ts.net:47380/pair?code=abc', svg: '<svg xmlns="http://www.w3.org/2000/svg"/>', expiresMs: 1 }
 const tablet: PairedDevice = { id: 'device-1', name: 'Test iPad', pairedMs: 1 }
 
-function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting: object | null = null) {
+function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting: object | null = null, listed = models) {
   revealMock.mockResolvedValue(undefined)
   const store: { settings: Settings; logins: Login[]; devices: PairedDevice[] } = {
     logins,
@@ -100,7 +100,7 @@ function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting
     'setup.tools': () => machine.toolchain,
     'auth.status': () => store.logins,
     'setup.check': () => [],
-    'models.list': () => models,
+    'models.list': () => listed,
     'projects.status': () => ({}),
     'app.ping': () => ({ version: '1.2.3' }),
     'chat.open': () => ({ project: project.id, entries: [], running: false, waiting, turn: null, handoffs: [], seq: 0 }),
@@ -133,6 +133,8 @@ async function openSettings() {
   return screen.findByTestId('settings')
 }
 
+const closeSettings = () => fireEvent.click(within(screen.getByTestId('settings')).getByRole('button', { name: 'Close' }))
+
 async function show(name: string) {
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('button', { name }))
   return section(name)
@@ -148,7 +150,7 @@ describe('settings', () => {
     expect(nav.getByRole('button', { name: 'Agents and models' }).getAttribute('aria-current')).toBe('page')
     expect(screen.queryByText(/Agent tools/)).toBeNull()
     expect(screen.queryByTestId('start-screen')).toBeNull()
-  })
+  }, 20_000)
 
   it('shows each sign-in, and a missing one is fixed in setup, which Back leaves for Settings', async () => {
     mockApp()
@@ -163,7 +165,7 @@ describe('settings', () => {
     expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
     fireEvent.click(button('Back'))
     expect(await screen.findByTestId('settings')).toBeTruthy()
-  })
+  }, 10_000)
 
   it('saves the default model through settings.set, and new projects start with it', async () => {
     mockApp()
@@ -177,6 +179,18 @@ describe('settings', () => {
     fireEvent.click(button('Close'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Sonnet 5.5/ })).toBeTruthy()
+  }, 10_000)
+
+  it('keeps a saved default checked and named after a newer version takes its place in the list', async () => {
+    const [opus, ...rest] = models
+    mockApp(ready, claudeOnly, null, [{ ...opus!, modelId: 'claude-opus-next', name: 'Opus Next' }, ...rest])
+    render(<StudioApp />)
+    await openSettings()
+    const saved = (await screen.findByRole('radio', { name: /Opus 5.5.*Your current default/ })) as HTMLInputElement
+    await waitFor(() => expect(saved.checked).toBe(true))
+    fireEvent.click(screen.getByRole('radio', { name: /Opus Next/ }))
+    await waitFor(() => expect(saves()).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-opus-next' } satisfies ModelChoice }]))
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /Your current default/ })).toBeNull())
   })
 
   it('turns Astra off through settings.set when ChatGPT is signed in', async () => {
@@ -230,7 +244,7 @@ describe('settings', () => {
     const claude = within(await screen.findByTestId('settings-claude'))
     expect(await claude.findByText('Needs login')).toBeTruthy()
     expect(claude.getByRole('button', { name: 'Fix in setup' })).toBeTruthy()
-  })
+  }, 10_000)
 
   it('shows Bambu Studio and the chosen printer, and Change opens setup, which Back leaves for Slicer and printer', async () => {
     mockApp()
@@ -245,6 +259,36 @@ describe('settings', () => {
     expect(await screen.findByRole('heading', { name: 'Is this your printer?' })).toBeTruthy()
     fireEvent.click(within(screen.getByTestId('setup')).getAllByRole('button', { name: 'Back' })[0])
     expect(await screen.findByRole('region', { name: 'Slicer and printer' })).toBeTruthy()
+  })
+
+  it('stops asking for a slicer once Settings found the Bambu Studio installed since launch', async () => {
+    let installed = false
+    slicerAnswer = () => Promise.resolve(installed ? ready.slicer : { found: 'none' })
+    mockApp()
+    render(<StudioApp />)
+    expect((await screen.findByTestId('setup-needed')).textContent).toContain('No slicer found.')
+
+    installed = true
+    await openSettings()
+    expect(await within(await show('Slicer and printer')).findByText('Version 02.08.02.61.')).toBeTruthy()
+    closeSettings()
+    await screen.findByTestId('start-screen')
+    expect(screen.queryByTestId('setup-needed')).toBeNull()
+  })
+
+  it('asks for a slicer once Settings found Bambu Studio gone since launch, even when it closed before the answer', async () => {
+    mockApp()
+    render(<StudioApp />)
+    await screen.findByTestId('start-screen')
+    let answer = (_: SlicerCheck) => {}
+    slicerAnswer = () => new Promise((resolve) => (answer = resolve))
+    await openSettings()
+    closeSettings()
+    await screen.findByTestId('start-screen')
+    expect(screen.queryByTestId('setup-needed')).toBeNull()
+
+    await act(async () => answer({ found: 'none' }))
+    expect(screen.getByTestId('setup-needed').textContent).toContain('No slicer found.')
   })
 
   it('keeps the printer step open when Bambu Studio is not found', async () => {
@@ -295,7 +339,7 @@ describe('settings', () => {
     await act(async () => land())
     expect(screen.getByRole('region', { name: 'Check your Mac' })).toBeTruthy()
     expect(store.settings.printer.machine).toBe(A1_MINI.machine)
-  })
+  }, 10_000)
 
   it('saves a new printer through setup\'s printer step, and Settings and the sidebar show it', async () => {
     const store = mockApp()

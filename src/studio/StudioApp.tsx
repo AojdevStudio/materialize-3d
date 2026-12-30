@@ -25,6 +25,7 @@ import {
 import { buildChat } from './transcript'
 import Sidebar from './Sidebar'
 import { useWindowTheme } from './theme'
+import { local } from '../storage'
 import { sendGate } from './sendGate'
 import { analytics, PART_BUILT } from './usage'
 import type { Screen as UsageScreen } from '../analytics/analytics'
@@ -35,7 +36,7 @@ import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
 import './studio.css'
 
 export default function StudioApp() {
-  const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicerFound, wentOnInSetup } = useStudio()
+  const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -69,14 +70,12 @@ export default function StudioApp() {
   // A part is built once any project's folder holds a model the agent wrote, as the sidecar's status read finds it at
   // launch and after each turn, whatever chat is on screen. From then on the bar asks, in any chat, until it is answered.
   const builtNow = Object.values(status).some((project) => project.parts > 0)
-  const [partBuilt, setPartBuilt] = useState(() => localStorage.getItem(PART_BUILT) === '1')
+  const [partBuilt, setPartBuilt] = useState(() => local.get(PART_BUILT) === '1')
   useEffect(() => {
     if (!builtNow || partBuilt) return
-    try {
-      localStorage.setItem(PART_BUILT, '1')
-    } catch {
-      // Storage that refuses the save must not blank the window. The bar still asks for the rest of this launch.
-    }
+    // Storage that refuses the save does not throw, so it cannot blank the window. The bar still asks for the rest of
+    // this launch.
+    local.set(PART_BUILT, '1')
     setPartBuilt(true)
   }, [builtNow, partBuilt])
 
@@ -94,6 +93,7 @@ export default function StudioApp() {
   // A chat builds with the engine it started with. The start screen's next chat builds with the one picked there.
   const start = useStartEngine(current === null, engine, setError)
   const engineNeeds = current !== null || start.engine === 'manifold' ? [] : start.needs
+  const slicerFound = slicer === undefined || slicer === 'failed' ? null : slicer.found === 'ready'
   const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
   const composer = (

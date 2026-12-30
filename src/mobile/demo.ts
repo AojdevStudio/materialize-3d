@@ -1,5 +1,6 @@
 import { CATALOG, newest, offered } from '../../sidecar/src/offered'
 import type { ChatEntry, ChatView, MobileChat, ModelChoice, ModelFile } from '../../sidecar/src/protocol'
+import { sampleModels } from './demoModels'
 import type { Computer, Device, DeviceDraft, Picture } from './remote'
 
 /**
@@ -20,9 +21,7 @@ const LEAD = choice(CATALOG.lead)
 const HELPER = choice(CATALOG.helper)
 
 /** The words that answer a message sent in the demo. */
-export const DEMO_REPLY = 'This is a demo, so no agent ran. With your own computer paired, the agent answers here and builds the model.'
-
-const MADE = Date.UTC(2026, 11, 1)
+export const DEMO_REPLY = 'This is a demo, so no agent ran. The sample model and files are unchanged.'
 
 /** An L bracket, two boxes in millimetres, as the binary STL a chat's model file holds. */
 function bracketStl(): Uint8Array {
@@ -65,41 +64,95 @@ const BRACKET = bracketStl()
  * The bracket as a `data:` address, which the viewer reads with no request leaving the device. A fetch drops the
  * fragment, and the viewer names the model by the address's last `/` part, so the fragment gives it the file's name.
  */
-const BRACKET_URL = `data:model/stl;base64,${btoa(String.fromCharCode(...BRACKET))}#/bracket.stl`
+export const BRACKET_URL = `data:model/stl;base64,${btoa(String.fromCharCode(...BRACKET))}#/bracket.stl`
 
-const idle = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: MADE }
+let models: ReturnType<typeof sampleModels> | undefined
 
-/** The sample chats, new each time, so a demo never sees what the last one changed. */
-function sample(): { chats: MobileChat[]; views: Map<string, ChatView>; files: Map<string, ModelFile[]> } {
-  const bracket: ChatEntry[] = [
-    { id: 1, kind: 'user', text: 'Make an L bracket that holds a shelf 20 cm deep.', images: [], files: [] },
-    {
-      id: 2,
-      kind: 'assistant',
-      text: 'I will model the bracket as two arms, then check that it prints without supports.',
-      calls: [
-        { id: 'write-1', name: 'write', args: { path: 'bracket.py' } },
-        { id: 'run-1', name: 'run', args: { args: ['bracket.py'] } },
-      ],
-      model: LEAD,
-    },
-    { id: 3, kind: 'tool', callId: 'write-1', name: 'write', text: 'Wrote bracket.py', failed: false, durationMs: 40 },
-    { id: 4, kind: 'tool', callId: 'run-1', name: 'run', text: 'Wrote bracket.stl', failed: false, durationMs: 1800 },
-    { id: 5, kind: 'assistant', text: 'The bracket is ready. Open the model to turn it around.', calls: [], model: LEAD },
+type Sample = {
+  id: keyof ReturnType<typeof sampleModels>
+  title: string
+  minutesAgo: number
+  request: string
+  answer: string
+  step: string
+  stage: 'ready' | 'working' | 'made' | 'printed'
+}
+
+const samples: Sample[] = [
+  {
+    id: 'planter', title: 'Twist planter', minutesAgo: 2, stage: 'ready',
+    request: 'Make a 120 mm planter with spiral ribs and a removable saucer.',
+    answer: 'I added a drain hole. The planter is 88 mm tall and the saucer is 14 mm tall. Together they stand 92 mm high.',
+    step: 'Twisted the ribs around the pot and left a drain hole in the base.',
+  },
+  {
+    id: 'vase', title: 'Bud vase', minutesAgo: 5, stage: 'working',
+    request: 'Make a small vase for one stem, 84 mm wide and 96 mm tall.',
+    answer: 'This prepared example stays here to show the wall check. You can turn the vase to see how it narrows at the neck.',
+    step: 'Shaped the neck for a single stem. Checking the walls around the shoulder.',
+  },
+  {
+    id: 'cup', title: 'Pencil cup', minutesAgo: 24 * 60, stage: 'made',
+    request: 'Make a fluted cup for my desk, 76 mm wide and 100 mm tall.',
+    answer: 'The pencils rest on a flat base. I kept the inside smooth and added straight flutes on the outside.',
+    step: 'Left a solid floor under the pencils and beveled the bottom edge.',
+  },
+  {
+    id: 'bowl', title: 'Ripple bowl', minutesAgo: 4 * 24 * 60, stage: 'printed',
+    request: 'Make a shallow bowl for keys, 144 mm wide and 48 mm tall.',
+    answer: 'I gave the bowl a low rim with a ripple pattern and a flat foot so it sits level.',
+    step: 'Added ripples around the rim and checked that the base sits flat.',
+  },
+]
+
+function conversation({ id, request, answer, step, stage }: Sample, parts: string[]): ChatEntry[] {
+  const working = stage === 'working'
+  const entries: ChatEntry[] = [
+    { id: 1, kind: 'user', text: request, images: [], files: [] },
+    { id: 2, kind: 'assistant', model: LEAD, text: working ? answer : '',
+      calls: [{ id: 'shape', name: 'write', args: { path: id + '.py' } }] },
+    { id: 3, kind: 'tool', callId: 'shape', name: 'write', text: 'Wrote ' + id + '.py', failed: false },
+    { id: 4, kind: 'assistant', model: LEAD, text: step,
+      calls: [{ id: 'build', name: 'run', args: { args: [id + '.py'] } }] },
   ]
-  const hook: ChatEntry[] = [{ id: 1, kind: 'user', text: 'I want a hook for a backpack on the side of my desk.', images: [], files: [] }]
-  const view = (project: string, entries: ChatEntry[]): ChatView => ({ project, entries, running: false, waiting: null, turn: null, handoffs: [], seq: 1 })
-  return {
-    chats: [
-      { id: 'shelf-bracket', title: 'Shelf bracket', createdMs: MADE, lead: LEAD, helper: HELPER, status: { ...idle, printed: true, printFiles: 1, parts: 1 } },
-      { id: 'desk-hook', title: 'Desk hook', createdMs: MADE, lead: LEAD, helper: null, status: idle },
-    ],
-    views: new Map([
-      ['shelf-bracket', view('shelf-bracket', bracket)],
-      ['desk-hook', view('desk-hook', hook)],
-    ]),
-    files: new Map([['shelf-bracket', [{ rel: 'bracket.stl', size: BRACKET.length, modifiedMs: MADE }]]]),
+  if (working) return entries
+  entries.push({ id: 5, kind: 'tool', callId: 'build', name: 'run', text: 'Built ' + parts.join(' and '), failed: false })
+  if (stage === 'ready') {
+    entries.push(
+      { id: 6, kind: 'assistant', model: LEAD, text: 'The saucer lifts off. I’ll keep the two parts separate in the print file.',
+        calls: [{ id: 'print', name: 'slice', args: { inputs: parts, output: 'planter.3mf' } }] },
+      { id: 7, kind: 'tool', callId: 'print', name: 'slice', text: 'Made planter.3mf', failed: false },
+    )
   }
+  entries.push({ id: entries.length + 1, kind: 'assistant', model: LEAD, text: answer, calls: [] })
+  return entries
+}
+
+function sample() {
+  const generated = models ??= sampleModels()
+  const now = Date.now()
+  const chats: MobileChat[] = []
+  const views = new Map<string, ChatView>()
+  const files = new Map<string, ModelFile[]>()
+  const urls = new Map<string, string>()
+  for (const sample of samples) {
+    const { id, title, stage } = sample
+    const made = now - sample.minutesAgo * 60_000
+    const parts = generated[id].map((file) => file.rel).filter((rel) => rel.endsWith('.stl'))
+    const running = stage === 'working'
+    chats.push({
+      id, title, createdMs: made, lead: LEAD, helper: HELPER,
+      status: { running, printed: stage === 'printed', printFiles: generated[id].length - parts.length, parts: parts.length, lastMs: made },
+    })
+    views.set(id, {
+      project: id, entries: conversation(sample, parts), running, waiting: null, turn: null, work: running ? 'demo-work' : null, handoffs: [], seq: 1,
+    })
+    files.set(id, generated[id].map(({ rel, size, url }) => {
+      urls.set('/api/v1/chats/' + id + '/files/' + rel, url)
+      return { rel, size, modifiedMs: made }
+    }))
+  }
+  return { chats, views, files, urls }
 }
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
@@ -108,7 +161,7 @@ const isEmpty = (draft: DeviceDraft) => draft.text === '' && draft.pictures.leng
 
 /** A new demo device, holding a fresh sample. It answers the computer's service and Rust's commands as they would. */
 export function demoDevice(): Device {
-  const { chats, views, files } = sample()
+  const { chats, views, files, urls } = sample()
   const drafts = new Map<string, DeviceDraft>()
   /** The draft each chat last saved on the sample computer, which a send then sends. */
   const saved = new Map<string, { text: string; pictures: Picture[] }>()
@@ -174,9 +227,8 @@ export function demoDevice(): Device {
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null
       return chatAnswer(decodeURIComponent(chat[1]), chat[2], method, body)
     },
-    // The bracket is the one file the sample holds.
-    url: () => BRACKET_URL,
+    url: (path) => urls.get(path.split('?')[0]) ?? 'data:,',
     // The demo keeps no chat list, so nothing of it is left after it ends, even when the app quits during it.
-    storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    storage: { get: () => null, set: () => {}, remove: () => {} },
   }
 }

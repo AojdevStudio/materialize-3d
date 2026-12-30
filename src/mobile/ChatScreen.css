@@ -1,0 +1,545 @@
+/* The grid resizes the same model and transcript when the screen turns or folds. */
+.mobile:has(.mobile-chat) {
+  padding-inline: var(--left) var(--right);
+}
+
+.mobile-chat {
+  --edge: clamp(12px, 5vw, 36px);
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: 'bar' auto 'standing' auto 'model' auto 'chat' minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.mobile-chat-bar {
+  grid-area: bar;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  padding: 4px 8px;
+}
+
+.mobile .mobile-chat-bar h1 {
+  grid-column: 2;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.mobile-back,
+.mobile-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+}
+
+.mobile-back span {
+  display: none;
+}
+
+.mobile-standing {
+  grid-area: standing;
+  align-self: center;
+  padding: 4px var(--edge) 14px;
+}
+
+.mobile-standing .design-standing {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.mobile-chat [data-tone='ready'] {
+  color: var(--s-ready);
+}
+
+.mobile-chat [data-tone='working'] {
+  color: var(--s-working);
+}
+
+.mobile-chat .design-standing .mobile-icon,
+.mobile-model-pane > .preview-note .mobile-icon,
+.mobile-expand .mobile-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+.mobile-chat-pane,
+.mobile-model-pane {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-chat-pane {
+  grid-area: chat;
+}
+
+.mobile-model-pane {
+  grid-area: model;
+  margin: 0 var(--edge) 8px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--s-soft);
+  outline: 1px solid var(--s-line);
+  outline-offset: -1px;
+  overflow-wrap: anywhere;
+}
+
+.mobile-chat[data-view='preview'] .mobile-model-pane:not(:has(.mobile-viewer)) {
+  align-self: start;
+}
+
+.mobile-model-pane > .preview-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 0.9375rem;
+}
+
+.mobile-viewer {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.mobile-chat[data-view='preview'] .mobile-viewer {
+  position: relative;
+}
+
+.mobile-model-pane button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.mobile-expand {
+  position: absolute;
+  bottom: 4px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--s-bg) 88%, transparent);
+  color: var(--s-accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.mobile-model-note,
+.mobile-model-pane .model-view .preview-note {
+  flex: 1;
+  inset: 0;
+  overflow-y: auto;
+  padding: 12px 16px 52px;
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+.mobile-model-note p {
+  margin: 0;
+}
+
+.mobile-model-pane .preview-note button {
+  display: block;
+  margin: 6px auto;
+}
+
+.mobile-model-pane > .mobile-error {
+  overflow-y: auto;
+  font-size: 0.875rem;
+}
+
+@media (orientation: portrait) {
+  .mobile-chat[data-view='preview'] .mobile-model-pane:has(.mobile-viewer) {
+    height: min(30vh, 68vw);
+  }
+}
+
+@media (min-width: 600px) and (orientation: portrait) {
+  .mobile-chat[data-view='preview'] .mobile-model-pane:has(.mobile-viewer) {
+    height: calc(var(--app-height, 100vh) * 0.4);
+  }
+}
+
+/* The hinge is halfway down an upright Duo. The chat takes the lower half. */
+@media (min-width: 600px) and (max-height: 1000px) and (orientation: portrait) {
+  .mobile-chat {
+    grid-template-rows: auto auto minmax(0, 1fr) calc(50vh - var(--bottom));
+  }
+
+  .mobile-chat[data-view='preview'] .mobile-model-pane:has(.mobile-viewer) {
+    height: auto;
+  }
+}
+
+@media (orientation: landscape) {
+  .mobile-chat {
+    --edge: 14px;
+    --conversation: min(56%, 440px);
+    grid-template: 'bar standing' auto 'model chat' minmax(0, 1fr) / minmax(0, 1fr) var(--conversation);
+  }
+
+  .mobile-standing {
+    padding-block: 4px;
+  }
+}
+
+@media (orientation: landscape) and (min-height: 600px) and (max-width: 1000px) {
+  .mobile-chat {
+    --conversation: calc(50vw - var(--right));
+  }
+}
+
+@media (max-width: 599px), (max-height: 599px), (orientation: portrait) and (max-height: 1000px) {
+  [data-keyboard] .mobile-chat {
+    grid-template: 'bar' auto 'standing' auto 'chat' minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  [data-keyboard] .mobile-chat[data-view='preview'] .mobile-model-pane {
+    display: none;
+  }
+
+  /* A photo draft needs the room below the title on a short keyboard viewport. */
+  [data-keyboard] .mobile-chat:has(.mobile-pictures) {
+    grid-template: 'bar standing' auto 'chat chat' minmax(0, 1fr) / minmax(0, 1fr) 55%;
+  }
+
+  [data-keyboard] .mobile-chat:has(.mobile-pictures) .mobile-standing {
+    padding: 0 8px;
+  }
+
+  [data-keyboard] .mobile-chat:has(.mobile-pictures) .messages {
+    padding-block: 0;
+  }
+}
+
+[data-short] .mobile-standing {
+  display: none;
+}
+
+/* The canvas reaches the edges. Only the controls and messages keep the safe area. */
+.mobile-chat[data-view='full'] > [inert],
+.mobile:has(.mobile-chat[data-view='full']) > :is(.mobile-demo, .mobile-error) {
+  visibility: hidden;
+}
+
+.mobile-model-pane[role='dialog'] {
+  --file-right: var(--right);
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  margin: 0;
+  border-radius: 0;
+  background: var(--s-bg);
+  outline: none;
+}
+
+.mobile-close,
+.mobile-file {
+  position: absolute;
+  z-index: 1;
+  background: var(--s-raised);
+}
+
+.mobile-close,
+.mobile-file {
+  top: calc(var(--top) + 8px);
+}
+
+.mobile-close {
+  left: calc(var(--left) + 10px);
+  border-radius: 50%;
+  border: 1px solid var(--s-line);
+}
+
+.mobile-file {
+  left: calc(var(--left) + 62px);
+  right: calc(var(--file-right) + 10px);
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  background: none;
+  font-size: 0.875rem;
+}
+
+.mobile-file button {
+  flex: none;
+  max-width: 75%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--s-muted);
+}
+
+.mobile-file button[aria-pressed='true'] {
+  border-color: var(--s-text);
+  color: var(--s-text);
+}
+
+.mobile-model-pane[role='dialog'] .model-view .preview-note {
+  inset: calc(var(--top) + 64px) calc(var(--file-right) + 16px) calc(var(--bottom) + 64px) calc(var(--left) + 16px);
+}
+
+.mobile-model-pane[role='dialog'] .mobile-model-note,
+.mobile-model-pane[role='dialog'] > .preview-note,
+.mobile-chat .mobile-model-pane[role='dialog'] > .mobile-error {
+  margin: 0;
+  padding: calc(var(--top) + 64px) calc(var(--file-right) + 16px) 64px calc(var(--left) + 16px);
+}
+
+.mobile-model-pane[role='dialog'] .model-view .preview-note {
+  padding-block: 0;
+}
+
+/* Below a failed file read, the viewer starts under the row of files, so its own words need no room for that row. */
+.mobile-chat .mobile-model-pane[role='dialog'] > .mobile-error {
+  max-height: 60%;
+  padding-bottom: 8px;
+}
+
+.mobile-model-pane[role='dialog'] > .mobile-error + .mobile-viewer .mobile-model-note {
+  padding-block: 0 calc(var(--bottom) + 8px);
+}
+
+.mobile-model-pane[role='dialog'] > .mobile-error + .mobile-viewer .model-view .preview-note {
+  top: 0;
+}
+
+@media (orientation: landscape) and (min-height: 600px) {
+  /* File choices and actions stay on the same side of the hinge as Close. */
+  [data-strip] .mobile-model-pane[role='dialog'] {
+    --file-right: 50vw;
+  }
+
+  [data-strip] .mobile-steps[open] {
+    padding-right: 50vw;
+  }
+}
+
+.mobile-chat .messages {
+  padding: 12px var(--edge) 4px;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.mobile-chat .messages > * {
+  flex: none;
+}
+
+.mobile-chat .msg-user:not(:first-child) {
+  margin-top: 16px;
+}
+
+.mobile-chat .bubble {
+  border-radius: 16px;
+  padding: 12px 16px;
+}
+
+.mobile-chat .msg-byline {
+  margin-block: 14px 4px;
+  color: var(--s-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.mobile-chat .msg-agent {
+  font-size: 1rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.mobile-chat .see-steps {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  white-space: normal;
+  text-align: left;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.see-steps .mobile-icon {
+  flex: none;
+  width: 18px;
+}
+
+.chat-working {
+  margin: 0;
+  color: var(--s-muted);
+  font-size: 0.875rem;
+}
+
+.chat-error p {
+  margin: 4px 0;
+}
+
+.chat-error strong {
+  color: var(--s-error);
+}
+
+.mobile-chat summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--s-accent);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.mobile-steps pre,
+.chat-error pre {
+  margin: 0 0 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--s-code);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mobile-steps[open] {
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  font-size: 1rem;
+  background: var(--s-bg);
+  color: var(--s-text);
+  overflow-wrap: anywhere;
+}
+
+.mobile-steps header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  padding: 4px 8px;
+}
+
+.mobile-steps h2 {
+  margin: 0;
+  text-align: center;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.mobile-steps section {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 var(--edge);
+}
+
+.mobile-steps section > *,
+.mobile-steps .mobile-primary {
+  width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
+}
+
+.mobile-steps h3 {
+  font-size: 1.875rem;
+  line-height: 1.2;
+  margin-block: 26px 10px;
+}
+
+.mobile-steps section > .design-standing {
+  margin-block: 0 32px;
+  font-size: 0.9375rem;
+  /* Scroll anchoring moves by whole pixels when a live status gains or loses a line. */
+  line-height: round(1.35em, 1px);
+}
+
+.mobile-steps section > ol {
+  list-style: none;
+  padding: 0;
+}
+
+.mobile-steps section > ol > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 16px;
+}
+
+.mobile-steps section > ol > li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 28px;
+  bottom: 6px;
+  border-left: 2px solid var(--s-line);
+}
+
+.mobile-steps [data-state='done'] > svg {
+  color: var(--s-ready);
+}
+
+.mobile-steps [data-state='running'] > svg {
+  color: var(--s-working);
+}
+
+.mobile-steps [data-state='failed'] > svg {
+  color: var(--s-error);
+}
+
+.mobile-steps .msg-agent {
+  margin-top: 4px;
+  color: var(--s-muted);
+  font-size: 0.9375rem;
+}
+
+.mobile-steps .mobile-primary {
+  width: calc(100% - 2 * var(--edge));
+  margin-block: 8px 16px;
+  min-height: 44px;
+  font-weight: 600;
+  white-space: normal;
+}
+
+.mobile-chat .mobile-error {
+  margin: 10px 12px;
+}
+
+.mobile-chat-pane > .mobile-link {
+  align-self: flex-start;
+  padding: 0 12px 8px;
+}
+
+[data-strip] .mobile-back span {
+  display: block;
+}
+
+[data-strip] .mobile .mobile-nav-top {
+  position: absolute;
+  top: 160px;
+  z-index: 2;
+}
+
+[data-short] .mobile-demo,
+[data-short] .mobile-chat-bar {
+  display: none;
+}
+
+.mobile-linkline {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--s-muted);
+}

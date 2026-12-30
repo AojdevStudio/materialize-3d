@@ -1,0 +1,143 @@
+.mobile .mobile-demo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  margin: 0;
+  padding-inline: 16px;
+  background: color-mix(in srgb, var(--s-accent) 10%, var(--s-bg));
+  color: var(--s-text);
+  font-size: 0.875rem;
+}
+
+/* Over the lists it covers the page's own side margin, and stops at a cutout. A chat has no such margin. */
+.mobile:not(:has(.mobile-chat)) > .mobile-demo {
+  margin-inline: min(0px, var(--left) - 16px) min(0px, var(--right) - 16px);
+}
+
+.mobile-demo .mobile-link {
+  min-height: 44px;
+  flex: none;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--s-accent) 85%, var(--s-text));
+}
+
+.demo-feature {
+  display: flex;
+  width: 100%;
+  max-width: 36rem;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  border: 0;
+  font-size: 0.875rem;
+}
+
+.demo-feature > span {
+  display: grid;
+  min-width: 0;
+  color: var(--s-muted);
+}
+
+.demo-feature strong {
+  font-size: 1.375rem;
+  margin-block: 10px 4px;
+  color: var(--s-text);
+}
+
+.demo-feature .mobile-link {
+  font-weight: 600;
+  padding-bottom: 0;
+}
+
+.demo-picture {
+  display: grid;
+  place-items: center;
+  background: var(--s-soft);
+  border-radius: 20px;
+  height: clamp(130px, 24vh, 260px);
+}
+
+.sample-image {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 5px 4px rgb(32 22 12 / 24%));
+}
+
+.demo-feature .sample-image {
+  width: 44%;
+}
+
+.demo-picture .sample-image {
+  height: 100%;
+  min-height: 0;
+}
+
+.mobile-demo + .designs-shell .design-title {
+  flex-wrap: wrap;
+}
+
+.mobile-demo + .designs-shell .design-title strong {
+  white-space: normal;
+}
+
+.mobile-demo + .designs-shell .design-title > span {
+  max-width: none;
+}
+
+@media (max-height: 480px) {
+  .demo-feature {
+    padding-block: 8px;
+    line-height: 1.2;
+  }
+
+  .demo-feature .sample-image {
+    max-height: 40vh;
+  }
+
+  .demo-feature strong {
+    margin-block: 4px;
+  }
+}
+
+/* Keep the exit beside Close, including while the file loads or drawing is unavailable. */
+.mobile-model-pane[role='dialog'] > .mobile-demo {
+  margin: calc(var(--top) + 8px) calc(var(--file-right) + 10px) 0 calc(var(--left) + 62px);
+}
+
+.mobile-demo + .mobile-viewer {
+  position: relative;
+  --top: 0px;
+}
+
+.mobile-demo + .mobile-viewer .mobile-file {
+  left: calc(var(--left) + 10px);
+}
+
+.mobile-demo + .mobile-viewer:not(:has(.mobile-file)) {
+  --head: 4px;
+}
+
+.mobile-demo + .mobile-viewer .viewer-title {
+  max-height: 32vh;
+}
+
+.mobile-demo + .mobile-viewer .viewer-title h2 {
+  margin-inline: 0;
+}
+
+@media (orientation: portrait) and (max-height: 700px) {
+  .mobile-demo + .mobile-viewer:has(.mobile-file) .viewer-tools {
+    max-height: 36vh;
+  }
+}
+
+.file-sheet .mobile-demo,
+.design-filter .mobile-demo {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}

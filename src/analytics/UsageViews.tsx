@@ -14,7 +14,7 @@ export function useConsent(analytics: Analytics): Consent {
  * The privacy page link. A page that fails to open says so beside the link. Each try clears the last error, and only
  * the latest try may set one, so a slow failure never hides a later success.
  */
-export function PrivacyLink({ className }: { className: string }) {
+export function PrivacyLink({ className, label = 'Privacy page' }: { className: string; label?: string }) {
   const [error, setError] = useState<string | null>(null)
   const latest = useRef(0)
   const open = () => {
@@ -27,7 +27,7 @@ export function PrivacyLink({ className }: { className: string }) {
   return (
     <>
       <button type="button" className={className} onClick={open}>
-        Privacy page
+        {label}
       </button>
       {error !== null && (
         <span className="usage-link-error" role="alert">

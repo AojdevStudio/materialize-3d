@@ -13,7 +13,8 @@ const BRIDGE = 'bmcp_bridge.so'
 
 /** The Blender the engine starts: `blender` on the PATH, else on macOS Blender.app in an Applications folder. */
 export function findBlender(): string | null {
-  const onPath = Bun.which('blender')
+  // Passed, as `Bun.which` alone reads the PATH the process started with.
+  const onPath = Bun.which('blender', { PATH: process.env.PATH ?? '' })
   if (onPath !== null) return onPath
   if (process.platform !== 'darwin') return null
   const apps = ['/Applications', join(homedir(), 'Applications')].map((folder) => join(folder, 'Blender.app', 'Contents', 'MacOS', 'Blender'))

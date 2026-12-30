@@ -1,42 +1,42 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react'
-import type { ModelOption } from '../../sidecar/src/protocol'
-import { checkSlicer, sidecar } from './api'
+import type { ModelOption, Toolchain } from '../../sidecar/src/protocol'
+import { sidecar } from './api'
 import type { Found, Row } from './checkRows'
 import { Mark } from './marks'
-import { readLogins, useStudio } from './store'
+import { findSlicer, readLogins, useStudio } from './store'
 
 /**
  * Asks the sign-ins, the slicer, and the build tools, and fills each part as it answers. A new `round` asks all three
- * again from blank. The store reads the sign-ins again after each one that ends.
+ * again from blank. The store keeps the sign-ins and the slicer, so the chat's banner shows what this look found.
  */
 export function useFound(onError: (message: string) => void, round = 0): Found {
-  const [found, setFound] = useState<Omit<Found, 'logins'>>({})
+  const [toolchain, setToolchain] = useState<Toolchain | 'failed'>()
   const logins = useStudio((s) => s.logins)
-
-  const fill = <K extends 'toolchain' | 'slicer'>(part: K, answer: Promise<Exclude<Found[K], 'failed' | undefined>>, current: () => boolean) =>
-    void answer.then(
-      (value) => current() && setFound((now) => ({ ...now, [part]: value })),
-      (err: unknown) => {
-        if (!current()) return
-        setFound((now) => ({ ...now, [part]: 'failed' }))
-        onError(String(err))
-      },
-    )
+  const slicer = useStudio((s) => s.slicer)
 
   useEffect(() => {
     let current = true
-    setFound({})
-    fill('toolchain', sidecar('setup.tools', {}), () => current)
-    fill('slicer', checkSlicer(), () => current)
+    setToolchain(undefined)
+    void sidecar('setup.tools', {}).then(
+      (value) => current && setToolchain(value),
+      (err: unknown) => {
+        if (!current) return
+        setToolchain('failed')
+        onError(String(err))
+      },
+    )
     return () => {
       current = false
     }
   }, [round])
 
-  // Before the screen paints, so it never shows the sign-ins an earlier read found.
-  useLayoutEffect(() => readLogins(true), [round])
+  // Before the screen paints, so it never shows what an earlier read or look found.
+  useLayoutEffect(() => {
+    readLogins(true)
+    findSlicer(true)
+  }, [round])
 
-  return { ...found, logins }
+  return { toolchain, logins, slicer }
 }
 
 export function CheckGroup({ title, rows, testId, act, children }: { title: string; rows: Row[]; testId: 'check' | 'settings'; act: (row: Row) => ReactNode; children?: ReactNode }) {

@@ -15,6 +15,7 @@ import { ProjectEnv } from '../src/agent'
 import { installBlenderMcp } from '../src/blender/install'
 import { BlenderSessions } from '../src/blender/session'
 import { blenderTools } from '../src/blender/tools'
+import { eventually } from './eventually'
 
 const blender = process.env.M3D_TEST_BLENDER
 const fixtures = join(import.meta.dir, 'fixtures', 'workflow-blender-smoke')
@@ -164,7 +165,7 @@ describe.skipIf(blender === undefined)('the Blender workflow, in a real headless
       // 3. Blender is killed. The next call starts a new one, which rebuilds the same scene from build/scene.py.
       const crashed = sessions.of(project).pids!
       process.kill(crashed.blender, 'SIGKILL')
-      while (alive(crashed.blender)) await Bun.sleep(50)
+      await eventually('the killed Blender has ended', () => !alive(crashed.blender))
       const after = await ok('measure', { action: 'bounds' })
       expect(after).toContain('Blender stopped, so a new Blender was started. The scene was rebuilt with build/scene.py from params.json.')
       expect(names(after)).toEqual(['asm.base', 'asm.pin', 'base', 'pin'])

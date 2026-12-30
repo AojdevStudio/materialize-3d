@@ -1,5 +1,7 @@
 import posthog, { type CaptureResult } from 'posthog-js/dist/module.slim.no-external'
 import { version } from '../../package.json'
+import { local } from '../storage'
+import { FEATURES, SCREENS } from './fields'
 
 /**
  * Usage data, off until the person picks Share. PostHog's own library sends it, in its slim build with no extensions,
@@ -11,8 +13,6 @@ import { version } from '../../package.json'
 /** Which app sends. The iPhone and the iPad both send `ios`. */
 export type Site = 'ios' | 'desktop'
 
-export const SCREENS = ['chats', 'chat', 'settings', 'start', 'setup'] as const
-export const FEATURES = ['paired', 'message_sent'] as const
 export type Screen = (typeof SCREENS)[number]
 export type Feature = (typeof FEATURES)[number]
 
@@ -53,19 +53,6 @@ export interface Stamp {
   release: string
 }
 
-/** Every property an event may hold once it passes `gate`. */
-export const ALLOWED_PROPERTIES = [
-  'token',
-  'distinct_id',
-  '$process_person_profile',
-  '$geoip_disable',
-  'site',
-  'environment',
-  'release',
-  'screen',
-  'feature',
-] as const
-
 const isIn = <T extends string>(list: readonly T[], value: unknown): value is T => list.includes(value as T)
 
 /** The one detail an event may carry, or null for an event the apps never send. */
@@ -78,7 +65,7 @@ function detail(name: string, properties: CaptureResult['properties']): { screen
 
 /**
  * PostHog's `before_send`. Drops every event while the person has not picked Share, and every event the apps do not
- * send, such as `$opt_in`. Rebuilds the rest from `ALLOWED_PROPERTIES`, so device, browser, and page properties and
+ * send, such as `$opt_in`. Rebuilds the rest from `ALLOWED_PROPERTIES` in fields.ts, so device, browser, and page properties and
  * `$set` never leave.
  */
 export function gate(event: CaptureResult | null, optedIn: boolean, stamp: Stamp): CaptureResult | null {
@@ -162,13 +149,10 @@ export function createAnalytics(site: Site, config: PostHogConfig | null): Analy
         client.opt_in_capturing({ captureEventName: false })
       } else {
         // When storage was full at launch, posthog-js keeps the answer and the id in memory only, and a saved Share and
-        // id would come back on the next launch. Removing a key works on a full quota, so both go first.
-        try {
-          localStorage.removeItem(CONSENT_KEY)
-          localStorage.removeItem(`ph_${PERSISTENCE_NAME}`)
-        } catch {
-          // Storage that refuses the removal must not stop the off or the screen that waits on it.
-        }
+        // id would come back on the next launch. Removing a key works on a full quota, so both go first. Storage that
+        // refuses a removal does not throw here, so it cannot stop the off or the screen that waits on it.
+        local.remove(CONSENT_KEY)
+        local.remove(`ph_${PERSISTENCE_NAME}`)
         // reset() clears the consent with the id, so it goes before the off, and the off is the answer that stays.
         client.reset(true)
         client.opt_out_capturing()

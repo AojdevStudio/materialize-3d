@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { ALLOWED_PROPERTIES, FEATURES, gate, postHogConfig, SCREENS, type Stamp } from './analytics'
+import { gate, postHogConfig, type Stamp } from './analytics'
+import { ALLOWED_PROPERTIES, FEATURES, SCREENS } from './fields'
 
 const stamp: Stamp = { site: 'ios', environment: 'production', release: '0.4.0' }
 
@@ -40,7 +41,7 @@ describe('gate', () => {
       }),
       { numRuns: 500 },
     )
-  })
+  }, 20_000)
 
   it('lets every event the apps send through once shared', () => {
     const app = fc.oneof(

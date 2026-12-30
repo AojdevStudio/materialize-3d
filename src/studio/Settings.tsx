@@ -1,7 +1,7 @@
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { type ReactNode, useEffect, useState } from 'react'
 import type { Methods, Setup } from '../../sidecar/src/protocol'
-import { astraSignedIn, sameModel } from './agents'
+import { astraSignedIn, sameModel, withSaved } from './agents'
 import { projectsFolder } from './api'
 import { agentRows, buildRows, forgetRefused, type Row, slicerRow } from './checkRows'
 import { BrandRow, Icon } from './marks'
@@ -98,7 +98,7 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
             <fieldset className="settings-models" disabled={saving}>
               <legend>Default model</legend>
               {models.length === 0 && <p className="setup-detail">Sign in to pick a model.</p>}
-              {models.map((model) => (
+              {withSaved(models, saved?.model).map((model) => (
                 <ModelRow
                   key={`${model.provider}/${model.modelId}`}
                   model={model}

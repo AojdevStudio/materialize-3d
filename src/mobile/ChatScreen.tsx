@@ -1,67 +1,85 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { ChatView as SavedChat, MobileChat, ModelChoice, ModelFile, ModelOption } from '../../sidecar/src/protocol'
-import { ChatView } from '../studio/Chat'
-import ModelPicker from '../studio/ModelPicker'
-import ModelView from '../studio/ModelView'
-import { Handoff } from '../studio/Trace'
-import { merge } from '../studio/chatView'
-import { buildChat, type HandoffItem } from '../studio/transcript'
-import { linkLine, useSession } from './live'
-import { canSend, type Outbox } from './outbox'
-import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl, type Picture } from './remote'
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
+import { extensionOf, isAgentFile, isPart, isPrintFile } from '../../sidecar/src/fileKinds'
+import type { ChatView as SavedChat, MobileChat, MobileChatView, ModelChoice, ModelFile, ModelOption, NamedModel } from '../../sidecar/src/protocol'
+import { ComputerModelNames } from '../studio/ModelName'
+import { DemoBanner } from './DemoGuide'
+import DesignMenu, { type MenuPage } from './DesignMenu'
+import ModelView, { type ModelCopy } from '../studio/ModelView'
+import { AWAY, DesignFiles, FileActions, FileProblem, LoadForShare, sameFile, ShareModel } from './DesignFiles'
+import { openChat, type OpenChat } from '../studio/openChat'
+import { buildChat } from '../studio/transcript'
+import Messages from './Messages'
+import ReplyBox, { ReplyStatus } from './ReplyBox'
+import { conversation, stepWords } from './conversation'
+import ViewerTools from './ViewerTools'
+import { standingLine, standingOf } from './designs'
+import { BackIcon, CloseIcon, ModelIcon, ShareIcon, standingIcons } from './icons'
+import { useSession } from './live'
+import { emptyDraft, missingReplies, PRINT_REQUEST } from './outbox'
+import { modelReadsStopper, PREVIEW_LIMIT, remoteJson, remoteUrl } from './remote'
 
 /** The models a chat's next message runs with: its lead, and its helper or null for none. */
 export type Roles = { lead: ModelChoice; helper: ModelChoice | null }
 
+type Sheet = MenuPage | 'files' | { share: ModelFile }
+
+/** Why the viewer cannot ask for a file now, in the words said in its place. */
+const WAIT = {
+  offline: AWAY,
+  listing: 'Loading the model files',
+  unlisted: 'This model is waiting for its file list.',
+}
+
+const MB = 1024 * 1024
+const AUTO_LOAD_LIMIT = 10 * MB
+
 const chatPath = (project: string) => `/api/v1/chats/${encodeURIComponent(project)}`
-const extOf = (rel: string) => rel.slice(rel.lastIndexOf('.') + 1).toLowerCase()
 /** Whether this device can show the file: the bridge refuses an answer larger than this, so a larger one is not fetched. */
 const fits = (file: ModelFile) => file.size <= PREVIEW_LIMIT
+
+/**
+ * The model file a chat shows, from its files newest first: the one the person chose while it is listed, or else the
+ * agent's newest that this device can show, as the desktop's Model view shows the agent's (`isAgentFile`). The
+ * person's own files in `refs/` stay listed, and are shown only while the agent has made none.
+ */
+function shownModel(files: ModelFile[], chosen: string | null): ModelFile | undefined {
+  const picked = files.find((f) => f.rel === chosen)
+  if (picked !== undefined) return picked
+  const agents = files.filter((f) => isAgentFile(f.rel))
+  const from = agents.length > 0 ? agents : files
+  return from.find(fits) ?? from[0]
+}
+
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** A picture the person picked, as the computer's draft route takes it. A name the computer would refuse is replaced. */
-async function readPicture(file: File, taken: Picture[]): Promise<Picture> {
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('This device could not read the picture.'))
-    reader.readAsDataURL(file)
-  })
-  const ext = /\.[A-Za-z0-9]{1,5}$/.exec(file.name)?.[0] ?? '.jpg'
-  const usable = /^[^./][^/]*$/.test(file.name) && !taken.some((p) => p.name === file.name)
-  return { name: usable ? file.name : `photo-${taken.length + 1}${ext}`, data: url.slice(url.indexOf(',') + 1) }
-}
-
 /**
- * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Chats, or a file too large
+ * The shared viewer, with its download tied to it: when the viewer goes away (another chat, Designs, or a file too large
  * to show), Rust stops the download it started. A newer model read replaces the last one in Rust on its own.
  */
-function RemoteModelView(props: { url: string; ext: string; reset: number }) {
+function RemoteModelView({ url, file, full, title, ask, panel, retry, away, changed }: {
+  url: string
+  file: ModelFile
+  full: boolean
+  title: string
+  ask?: () => void
+  panel: (copy: ModelCopy) => ReactNode
+  retry: number
+  away?: string
+  changed: () => void
+}) {
   useEffect(() => modelReadsStopper(), [])
   // A new file gets a new viewer, which starts from its first angle, while the download stays tied to this one.
-  return <ModelView key={props.url} {...props} />
-}
-
-/** The screen size at which `mobile.css` shows the model beside or above the chat, with no tabs. */
-const TABLET = '(min-width: 600px) and (min-height: 600px)'
-const watchTablet = (changed: () => void) => {
-  const query = matchMedia(TABLET)
-  query.addEventListener('change', changed)
-  return () => query.removeEventListener('change', changed)
-}
-const isTablet = () => matchMedia(TABLET).matches
-
-const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
-  sending: 'Sending',
-  unconfirmed: 'Sent, not confirmed yet. The app asks the computer when it is back.',
-  checking: 'Asking the computer whether it got this message',
+  return (
+    <ModelView key={`${url}:${file.size}`} url={url} ext={extensionOf(file.rel)} retry reset={retry}
+      mobile={{ full, panel, away, changed, tools: (view) => <ViewerTools view={view} title={title} ask={ask} /> }} />
+  )
 }
 
 /**
- * One chat as the picked phone and tablet layout shows it. The iPhone switches between the chat and the model with two
- * tabs. The iPad shows both: the model above the chat in portrait, beside it in landscape. `mobile.css` sets which.
- * The chat is the desktop's own chat view, kept live from the computer's stream. The composer is the chat's outbox for
- * this pairing, so a draft and a send outlive the screen, and it holds the desktop's Lead and Helper pickers. The
+ * A design keeps its viewer through a fold, a turn and a full screen visit. Only its layout changes.
+ * The chat and its steps follow the same stream from the computer. The composer is the chat's outbox for
+ * this pairing, so a draft and a send outlive the screen, and the design menu edits the roles. The
  * chat's roles are its newest requested pair, and `onPick` asks for a new one. `writing` holds Send while a write to
  * the computer is out or the roles it kept are not read yet. `confirmed` says the same at the moment of a tap, from
  * `PairedComputer`'s own record rather than the last drawn screen, so a tap that lands before the screen redraws
@@ -69,59 +87,79 @@ const OUTBOX_NOTE: Partial<Record<Outbox['kind'], string>> = {
  */
 export default function ChatScreen({
   chat,
+  from = 'Designs',
+  side = 'chat',
   writing,
   confirmed,
   onPick,
   onBack,
 }: {
   chat: MobileChat
+  /** The tab the design was opened from, where Back returns. */
+  from?: 'Designs' | 'Library'
+  /** What the person asked for: a tile of the Library opens the model full screen. */
+  side?: 'chat' | 'model'
   writing: boolean
   confirmed: () => boolean
   onPick: (change: Partial<Roles>) => void
   onBack: () => void
 }) {
+  const demoBanner = useContext(DemoBanner)
   const { link, sends, reconnects, listen, sender: senderOf } = useSession()
   const sender = senderOf(chat.id)
   const outbox = useSyncExternalStore(sender.subscribe, sender.outbox)
   const kept = useSyncExternalStore(sender.subscribe, sender.saved)
   const [view, setView] = useState<SavedChat | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [files, setFiles] = useState<ModelFile[]>([])
-  const [filesError, setFilesError] = useState<string | null>(null)
-  const [models, setModels] = useState<ModelOption[]>([])
+  // Retry a failed download only after Reload files confirms which version to ask for.
+  const [reloads, setReloads] = useState(0)
+  // The list and its failure each say which connection they are of (`reconnects`): the Mac may change its files while
+  // the link is down.
+  const [listing, setListing] = useState<{ files: ModelFile[]; reload: number; on: number; ended: number | null }>()
+  const files = listing?.files ?? null
+  const [failed, setFailed] = useState<{ words: string; on: number }>()
+  const filesError = failed?.on === reconnects ? failed.words : null
+  const [names, setNames] = useState<NamedModel[]>()
+  const [models, setModels] = useState<ModelOption[]>()
   const [modelsError, setModelsError] = useState<string | null>(null)
-  const [tab, setTab] = useState<'chat' | 'model'>('chat')
-  // On a phone the viewer loads only once the person opens the Model tab, so reading or replying downloads no model.
-  // A tablet shows it at once. Once shown it stays, so its view outlives a switch back to Chat or a smaller screen.
-  const tablet = useSyncExternalStore(watchTablet, isTablet)
-  const [modelOpened, setModelOpened] = useState(false)
-  if (tablet && !modelOpened) setModelOpened(true)
-  // A role menu opens 4 px above the composer, which `studio.css` positions it from. The room it has there is measured,
-  // as the composer grows with pictures and a phone on its side is short, and `mobile.css` caps the menu to it, so the
-  // menu scrolls rather than leave the screen. A composer the Model tab hides has no box, and keeps the last room.
-  const composer = useRef<HTMLFormElement>(null)
-  const [menuRoom, setMenuRoom] = useState<number | null>(null)
-  const composerShown = outbox.kind !== 'loading' && outbox.kind !== 'broken'
+  const [presentation, setPresentation] = useState<'preview' | 'full'>(side === 'model' ? 'full' : 'preview')
+  const [menu, setMenu] = useState<Sheet | null>(null)
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const openMenu = (page: Sheet, button: HTMLButtonElement) => {
+    opener.current = button
+    setMenu(page)
+  }
   useEffect(() => {
-    const form = composer.current
-    if (form === null) return
-    const measure = () => {
-      const box = form.getBoundingClientRect()
-      if (box.height > 0) setMenuRoom(Math.max(0, Math.floor(box.top) - 4))
+    if (menu === null) opener.current?.focus({ preventScroll: true })
+  }, [menu])
+  const full = presentation === 'full'
+  const viewButton = useRef<HTMLButtonElement>(null)
+  const back = useRef<HTMLButtonElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!full) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setPresentation('preview')
     }
-    measure()
-    const watcher = new ResizeObserver(measure)
-    watcher.observe(form)
-    window.addEventListener('resize', measure)
+    document.addEventListener('keydown', escape)
     return () => {
-      watcher.disconnect()
-      window.removeEventListener('resize', measure)
+      document.removeEventListener('keydown', escape)
+      // A Library tile can open before the Mac answers with a file.
+      const target = viewButton.current ?? back.current
+      target?.focus()
     }
-  }, [composerShown])
-  /** The model file the person chose. Until then, the newest this device can show, so a sliced file takes over from its draft part. */
+  }, [full])
+
+  // Permission to load a large file belongs to that version, even if the Mac replaces it under the same name.
+  const [requested, setRequested] = useState<ModelFile>()
+  /** The model file the person chose. Until then, `shownModel` picks the agent's newest, so a sliced file takes over from its draft part. */
   const [chosenFile, setChosenFile] = useState<string | null>(null)
-  /** Bumped by Reset view, which turns the viewer back to its first angle without loading the model again. */
-  const [viewing, setViewing] = useState(0)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const ask = () => {
+    // Remove inert and restore View model before focusing the draft, still inside the tap for iOS.
+    flushSync(() => setPresentation('preview'))
+    composer.current?.focus()
+  }
 
   // A text save still waiting is written when the app leaves the screen, as before iOS suspends it.
   useEffect(() => {
@@ -133,8 +171,6 @@ export default function ChatScreen({
     }
   }, [sender])
 
-  useEffect(() => listen((change) => change.project === chat.id && setView((shown) => merge(shown, change))), [listen, chat.id])
-
   // The sender holds whether the turn runs, from the chat's events and whole reads, so Send and the send agree.
   const running = useSyncExternalStore(sender.subscribe, sender.running)
   // A turn that ends may have made a model, so the files are read again for each idle view whose last entry is new.
@@ -144,21 +180,55 @@ export default function ChatScreen({
   if (idleAt !== null && idleAt !== ended) setEnded(idleAt)
   const [tries, setTries] = useState(0)
 
-  // The chat is read whole each time the link comes up, since its changes while the link was down were not heard, and
-  // after each message the computer took from this device. The transcript and the models both roles offer load apart
-  // from the model files, so one failing leaves the others on screen.
+  // The chat is read whole each time the link comes up, since its changes while the link was down were not heard. News
+  // heard meanwhile waits for that read, as on the desktop (`openChat`), so a turn never shows without the ones before
+  // it. The last read stays on screen until then.
+  const live = useRef<OpenChat | null>(null)
+  useEffect(() => {
+    if (link !== 'connected') return
+    let landed = false
+    let read: MobileChatView | undefined
+    const opened = openChat({
+      read: async (project) => {
+        read = await remoteJson<MobileChatView>(chatPath(project)).catch((err: unknown) => {
+          // `openChat` turns a failure into a string, and the words alone read better than an Error's own.
+          throw errorText(err)
+        })
+        return read
+      },
+      show: (next) => {
+        if (!landed) setError(null)
+        landed = true
+        setNames(read?.modelNames)
+        setView(next)
+        sender.setRunning(next.running, next.seq)
+      },
+      fail: setError,
+    })
+    const unheard = listen(opened.heard)
+    opened.open(chat.id)
+    live.current = opened
+    return () => {
+      live.current = null
+      unheard()
+      opened.close()
+    }
+  }, [chat.id, link, reconnects, listen, sender])
+
+  // The link stays up through a send, so no news is missed and none waits. One more read brings the message sooner, and
+  // in the demo, which has no news, it is the only word of it. If it fails, the news still tells.
+  const readFor = useRef(sends)
+  useEffect(() => {
+    if (readFor.current === sends) return
+    readFor.current = sends
+    const opened = live.current
+    if (opened !== null) remoteJson<MobileChatView>(chatPath(chat.id)).then(opened.heard, () => {})
+  }, [chat.id, sends])
+
+  // The models both roles offer load apart from the chat and its files, so one failing leaves the others on screen.
   useEffect(() => {
     if (link !== 'connected') return
     let current = true
-    remoteJson<SavedChat>(chatPath(chat.id)).then(
-      (opened) => {
-        if (!current) return
-        setView((shown) => merge(shown, opened))
-        sender.setRunning(opened.running, opened.seq)
-        setError(null)
-      },
-      (err) => current && setError(errorText(err)),
-    )
     remoteJson<ModelOption[]>('/api/v1/models').then(
       (offered) => {
         if (!current) return
@@ -178,55 +248,136 @@ export default function ChatScreen({
     remoteJson<ModelFile[]>(`${chatPath(chat.id)}/files`).then(
       (found) => {
         if (!current) return
-        setFiles(found)
-        setFilesError(null)
+        setListing({ files: found, reload: reloads, on: reconnects, ended })
+        setFailed(undefined)
       },
-      (err) => current && setFilesError(`The model files did not load. ${errorText(err)}`),
+      (err) => current && setFailed({ words: `The model files did not load. ${errorText(err)}`, on: reconnects }),
     )
     return () => {
       current = false
     }
-  }, [chat.id, link, sends, reconnects, tries, ended])
+  }, [chat.id, link, sends, reconnects, tries, ended, reloads])
 
-  const items = useMemo(() => buildChat(view?.entries ?? [], view === null || running, view?.handoffs ?? []), [view, running])
-  const newest = [...items].reverse().find((item): item is HandoffItem => item.kind === 'handoff')
-  const file = files.find((f) => f.rel === chosenFile) ?? files.find(fits) ?? files[0]
-  const editable = outbox.kind === 'draft'
-  const message = outbox.kind === 'loading' || outbox.kind === 'broken' ? null : outbox.message
-  const shownLink = linkLine(link, kept)
+  // The screen says a turn runs or ended only as the chat it shows does. `running` can know of news that still waits.
+  const working = view === null || view.running
+  const items = useMemo(() => buildChat(view?.entries ?? [], working, view?.handoffs ?? []), [view, working])
+  const turns = useMemo(() => conversation(items), [items])
+  const online = link === 'connected'
+  const away = link === 'offline'
+  const stale = listing !== undefined && listing.on !== reconnects
+  const wait = away ? 'offline' : stale ? (filesError === null ? 'listing' : 'unlisted') : undefined
+  const status = view ? { ...chat.status, running: view.running } : chat.status
+  // The summary does not count every model, such as one a person attached, so only the file list says there is none.
+  // Until that list is known, a summary with no model says nothing.
+  const standing = standingOf(status)
+  const shown = standing === 'empty' && files?.length !== 0
+    ? files && standingLine({ ...status, parts: files.length }, online)
+    : standingLine(status, online)
+  // A turn that waits for a sign-in still runs, but nothing goes on until the person acts on the Mac.
+  const paused = online && view !== null && view.running && view.waiting !== null
+  const current = online && view?.running && !paused ? turns[turns.length - 1]?.steps.slice().reverse().find((step) => step.state === 'running') : undefined
+  // Only the file list says there is no print file yet, since it can hold one the summary has not counted.
+  const label = shown && (standing === 'made' && files && !files.some((f) => isPrintFile(f.rel)) ? shown.text : shown.label)
+  const line = shown && (
+    <div className="design-standing" data-tone={paused ? 'muted' : shown.tone}>
+      {standingIcons[paused ? 'unknown' : shown.icon]}
+      {paused ? 'Paused · your Mac needs you' : current ? `Working · ${stepWords[current.action].running.toLowerCase()}` : label}
+    </div>
+  )
+  const sharing = menu && typeof menu === 'object' ? menu.share : null
+  // A picked file that a later list no longer holds. For someone who looks at it, no other takes its place until the
+  // list has said so. In the chat, the preview goes on with the model it shows by itself.
+  const lost = files !== null && chosenFile !== null && !files.some((f) => f.rel === chosenFile)
+  const watched = full || sharing || menu === 'files'
+  if (lost && !watched) setChosenFile(null)
+  const gone = lost && watched ? chosenFile : undefined
+  const file = gone === undefined ? shownModel(files ?? [], chosenFile) : undefined
+  // The list opens by itself for that, but not over the design menu, where the person is choosing something else.
+  const listOpen = menu === 'files' || (gone !== undefined && typeof menu !== 'string')
+  // Rust refuses an answer of another size than `size`, so a file replaced by one of another size since the list
+  // is never shown. Rust stops reading it once more than the listed size has arrived.
+  const url = file && fits(file)
+    ? remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}&size=${file.size}`)
+    : undefined
+  const load = file !== undefined && url !== undefined && (file.size <= AUTO_LOAD_LIMIT || sameFile(file, requested))
+  const changed = sharing && !sameFile(sharing, file)
+  const choose = () => setMenu('files')
+  const reload = () => {
+    if (online) setFailed(undefined)
+    setReloads((n) => n + 1)
+    choose()
+  }
+  const chatAgain = () => {
+    setMenu(null)
+    setPresentation('preview')
+  }
+  const recovery = { choose, reload, chat: chatAgain }
+  const panel = (copy: ModelCopy) => {
+    if (sharing && !demoBanner && !changed) {
+      // While the new list is read, a model the link cut off is one still to load, not one that cannot be shown.
+      return <ShareModel path={`${chatPath(chat.id)}/files`} selected={sharing} files={files ?? []}
+        copy={wait === 'listing' && copy === 'failed' ? 'loading' : copy} close={() => setMenu(null)} {...recovery} />
+    }
+    // With the list not read again, the screen behind says why, and a list that failed has its own Try again.
+    if (full && !menu && copy === 'failed' && (!stale || away)) {
+      // This sheet goes by itself when the Mac is back, which would leave the focus on the page.
+      return <FileProblem {...recovery} gone={() => { if (document.activeElement === document.body) close.current?.focus() }} />
+    }
+    return null
+  }
+  const awaited = link === 'offline' ? 'Model files show when your computer is back.' : 'Loading the model files'
+  const noModel = files === null ? awaited : 'No model in this chat yet.'
+  const replies = useSyncExternalStore(sender.subscribe, sender.replies)
+  const missing = useMemo(() => missingReplies(replies, view?.entries ?? []), [replies, view])
+  useEffect(() => {
+    if (!missing.length && outbox.kind === 'draft') sender.caughtUp(replies)
+  }, [sender, replies, missing, outbox.kind])
+  const last = view?.entries[view.entries.length - 1]
+  // A list read before the last turn ended can lack the print file that turn made, and offering it would ask again.
+  const print = online && !writing && view && !view.waiting && !running && !chat.status.running && !chat.status.printFiles &&
+    listing?.ended === ended &&
+    !filesError && files?.some((f) => isPart(f.rel)) && !files.some((f) => isPrintFile(f.rel)) &&
+    !replies.length && emptyDraft(outbox) && !(last?.kind === 'user' && last.text === PRINT_REQUEST)
+  const send = (request?: 'print') => {
+    if (confirmed()) void sender.send(view === null ? null : (last?.id ?? -1), request)
+  }
+  const saved = link === 'offline' && outbox.kind === 'draft' && outbox.reading === 0 && kept
+  const pictures = outbox.kind === 'draft' ? outbox.message.pictures : []
 
-  return (
-    <section className="mobile-chat" data-tab={tab} style={menuRoom === null ? undefined : ({ '--menu-room': `${menuRoom}px` } as CSSProperties)}>
-      <header className="mobile-chat-bar">
-        <button type="button" className="mobile-back" aria-label="Chats" onClick={onBack}>
-          <svg viewBox="0 0 16 16" width={18} height={18} aria-hidden="true">
-            <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
+  const screen = (
+    <section className="mobile-chat" data-view={presentation}>
+      <header className="mobile-chat-bar" inert={full}>
+        <button ref={back} type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label={from} onClick={onBack}>
+          <BackIcon />
+          <span>{from}</span>
+        </button>
+        <h1>{chat.title}</h1>
+        <button type="button" className="design-more mobile-nav-top" aria-label="Design menu" aria-haspopup="dialog"
+          onClick={(event) => openMenu('menu', event.currentTarget)}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
           </svg>
         </button>
-        <div className="mobile-chat-title">
-          <h1>{chat.title}</h1>
-          <p className={`mobile-linkline mobile-linkline-${shownLink.tone}`}>{shownLink.text}</p>
-        </div>
-        <div className="mobile-tabs" role="tablist">
-          {(['chat', 'model'] as const).map((name) => (
-            <button
-              type="button"
-              role="tab"
-              key={name}
-              aria-selected={tab === name}
-              onClick={() => {
-                setTab(name)
-                if (name === 'model') setModelOpened(true)
-              }}
-            >
-              {name === 'chat' ? 'Chat' : 'Model'}
-            </button>
-          ))}
-        </div>
       </header>
-      <div className="mobile-model-pane">
-        {/* A reread that fails leaves the model already shown in place, with the error and Try again above it. */}
-        {filesError !== null && (
+      <div className="mobile-standing" inert={full}>
+        {line}
+        {file && <button type="button" className="mobile-link" aria-haspopup="dialog"
+          onClick={(event) => openMenu('files', event.currentTarget)}>View files</button>}
+        {!online && <p className="mobile-linkline">{link === 'offline' ? 'Computer not reachable' : 'Connecting'}</p>}
+      </div>
+      <div className="mobile-model-pane" role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? chat.title : undefined}>
+        {full && (
+          <button ref={close} type="button" className="mobile-close" aria-label="Close" autoFocus onClick={() => setPresentation('preview')}>
+            <CloseIcon />
+          </button>
+        )}
+        {full && demoBanner}
+        {full && file && !demoBanner && (
+          <button type="button" className="viewer-share" aria-label="Share the model" aria-haspopup="dialog"
+            onClick={(event) => openMenu({ share: file }, event.currentTarget)}><ShareIcon /></button>
+        )}
+        {/* A reread that fails leaves the model already shown in place. */}
+        {filesError !== null && online && (
           <p className="mobile-error">
             {filesError}{' '}
             <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>
@@ -235,116 +386,105 @@ export default function ChatScreen({
           </p>
         )}
         {file === undefined ? (
-          filesError === null && <p className="preview-note">No model in this chat yet.</p>
+          gone === undefined && (filesError === null || !online) && <p className="preview-note"><ModelIcon /> {noModel}</p>
         ) : (
           <div className="mobile-viewer">
-            {fits(file) ? (
-              modelOpened && <RemoteModelView
-                // The version loads a model again when the agent rebuilt it in place, as the desktop's fileUrl does.
-                url={remoteUrl(`${chatPath(chat.id)}/files/${file.rel.split('/').map(encodeURIComponent).join('/')}?v=${file.modifiedMs}`)} ext={extOf(file.rel)} reset={viewing} />
+            {url === undefined ? (
+              <div className="mobile-model-note">
+                <p className="mobile-error">{file.rel} is too large to show on this device (over {PREVIEW_LIMIT / MB} MB).</p>
+                {!away && <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>Try again</button>}
+              </div>
+            ) : load ? (
+              <RemoteModelView url={url} file={file} full={full} title={chat.title} ask={demoBanner && status.running ? undefined : ask} panel={panel} retry={listing?.reload ?? 0} away={wait && WAIT[wait]} changed={() => setTries((n) => n + 1)} />
             ) : (
-              <p className="mobile-error mobile-too-large">
-                {file.rel} is too large to show on this device (over {PREVIEW_LIMIT / (1024 * 1024)} MB).
-              </p>
+              <div className="mobile-model-note">
+                <p>{file.rel} · {Math.ceil((file.size / MB) * 10) / 10} MB</p>
+                {wait ? <p role="status">{WAIT[wait]}</p> : <button type="button" className="mobile-link" onClick={() => {
+                  setRequested(file)
+                  // This button goes away, so the focus moves to one that stays.
+                  const target = close.current ?? viewButton.current
+                  target?.focus()
+                }}>Load the model</button>}
+              </div>
             )}
-            <div className="mobile-file">
-              {files.map((f) => (
-                <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
-                  {f.rel}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="mobile-reset" onClick={() => setViewing(viewing + 1)}>
-              Reset view
-            </button>
-          </div>
-        )}
-        {newest !== undefined && (
-          <div className="mobile-newest">
-            <Handoff handoff={newest} />
+            {full && files && files.length > 1 && (
+              <div className="mobile-file">
+                {files.map((f) => (
+                  <button type="button" key={f.rel} aria-pressed={f.rel === file.rel} onClick={() => setChosenFile(f.rel)}>
+                    {f.rel}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!full && (
+              <button ref={viewButton} type="button" className="mobile-expand" onClick={() => setPresentation('full')}>
+                <ModelIcon /> View model
+              </button>
+            )}
           </div>
         )}
       </div>
-      <div className="mobile-chat-pane">
+      <div className="mobile-chat-pane" inert={full}>
         {error && <p className="mobile-error">{error}</p>}
-        {modelsError && <p className="mobile-error">{modelsError}</p>}
-        {(error || modelsError) && (
-          <button type="button" className="mobile-link" onClick={() => setTries((n) => n + 1)}>
+        {error && (
+          <button type="button" className="mobile-link" onClick={() => {
+            setError(null)
+            live.current?.reopen()
+            setTries((n) => n + 1)
+          }}>
             Try again
           </button>
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
-        <ChatView items={items} running={view !== null && running} startedMs={view?.turn?.startedMs} hidden={!tablet && tab === 'model'} onError={setError} />
-        {outbox.kind === 'broken' && (
-          <p className="mobile-error">
-            {outbox.detail}{' '}
-            <button type="button" className="mobile-link" onClick={sender.reload}>
-              Try again
-            </button>
-          </p>
-        )}
-        {message && (
-          <form
-            ref={composer}
-            className="composer"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (confirmed()) void sender.send()
-            }}
-          >
-            {message.pictures.length > 0 && (
-              <ul className="mobile-pictures">
-                {message.pictures.map((picture, at) => (
-                  <li key={`${at}-${picture.name}`}>
-                    <img src={`data:image/${extOf(picture.name) === 'png' ? 'png' : 'jpeg'};base64,${picture.data}`} alt={picture.name} />
-                    {editable && (
-                      <button type="button" className="mobile-link" aria-label={`Remove ${picture.name}`} onClick={() => sender.removePicture(at)}>
-                        Remove
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <textarea value={message.text} rows={1} placeholder="Reply or attach a photo" aria-label="Message" disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
-            <div className="composer-bar">
-              <label className="attach" aria-disabled={!editable}>
-                Add a photo
-                <input
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  disabled={!editable}
-                  onChange={(event) => {
-                    const picked = event.target.files?.[0]
-                    event.target.value = ''
-                    if (picked !== undefined) void sender.addPicture(readPicture(picked, message.pictures))
-                  }}
-                />
-              </label>
-              <span className="spacer" />
-              <span className="model-roles">
-                <ModelPicker role="Lead" models={models} chosen={chat.lead} onPick={(lead) => onPick({ lead })} />
-                <ModelPicker role="Helper" models={models} chosen={chat.helper} onPick={(helper) => onPick({ helper })} />
-              </span>
-              <button type="submit" className="primary" disabled={!canSend(link, outbox, running) || writing}>
-                Send
-              </button>
-            </div>
-            {(OUTBOX_NOTE[outbox.kind] || outbox.kind === 'unconfirmed') && (
-              <p className="mobile-outbox">
-                {OUTBOX_NOTE[outbox.kind] && <span className="preview-note">{OUTBOX_NOTE[outbox.kind]}</span>}
-                {outbox.kind === 'unconfirmed' && (
-                  <button type="button" className="mobile-link" onClick={sender.settle}>
-                    Check again
-                  </button>
-                )}
-              </p>
-            )}
-            {'refused' in outbox && outbox.refused && <p className="mobile-error">{outbox.refused}</p>}
-          </form>
-        )}
+        <Messages
+          title={chat.title}
+          standing={line}
+          items={items}
+          turns={turns}
+          running={view !== null && working}
+          online={online}
+          waiting={view?.waiting ?? null}
+          hidden={full}
+          onError={setError}
+          onChoose={openMenu}
+          notice={`${missing.length}:${pictures.length}:${saved}:${!!print}:${outbox.kind}`}
+        >
+          <ReplyStatus
+            replies={missing}
+            outbox={outbox}
+            saved={saved}
+            remove={(index) => sender.removePicture(index)}
+            print={print ? () => send('print') : undefined}
+          />
+        </Messages>
+        <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />
       </div>
+      {listOpen && (
+        <DesignFiles title={chat.title} standing={line} banner={demoBanner} files={files ?? []} error={filesError}
+          loading={online && !filesError && listing?.reload !== reloads} gone={gone}
+          reload={reload} close={() => {
+            setMenu(null)
+            // Told that the pick is gone, the person goes back to the model the chat shows by itself.
+            if (gone !== undefined) setChosenFile(null)
+          }} open={(next) => {
+            setChosenFile(next.rel)
+            setMenu(null)
+            setPresentation('full')
+            opener.current = close.current
+          }} />
+      )}
+      {changed && !listOpen && <FileProblem {...recovery} />}
+      {!changed && file && !url && (sharing || (full && !menu)) && <FileProblem large {...recovery} />}
+      {sharing && !changed && url && !load && (
+        <LoadForShare file={sharing} files={files ?? []} wait={wait && WAIT[wait]} load={() => setRequested(sharing)} close={() => setMenu(null)} choose={choose} />
+      )}
+      {typeof menu === 'string' && menu !== 'files' && (
+        <DesignMenu start={menu} chat={chat} models={modelsError ? [] : models ?? []} loading={!models && !modelsError} online={online} error={modelsError}
+          retry={() => setTries((n) => n + 1)} onPick={onPick} close={() => setMenu(null)}>
+          {files && <FileActions files={files} browse={choose} share={file && !demoBanner ? () => setMenu({ share: file }) : undefined} />}
+        </DesignMenu>
+      )}
     </section>
   )
+  return <ComputerModelNames.Provider value={names ?? models ?? []}>{screen}</ComputerModelNames.Provider>
 }

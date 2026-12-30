@@ -162,16 +162,26 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_login_shell_that_leaves_a_program_holding_its_output_still_gives_its_path_at_once() {
+        use std::time::{Duration, Instant};
+
         let dir = tempfile::tempdir().unwrap();
         let shell = dir.path().join("agent-shell");
+        let ready = shell.with_extension("ready");
         // Startup files that start an agent, which keeps the shell's stdout open after the shell ends.
         crate::write_test_script(&shell, "#!/bin/sh
 sleep 30 &
 printf '__M3D_PATH__/opt/tools/bin__M3D_PATH__'
+: > \"$0.ready\"
 ");
-        let started = std::time::Instant::now();
-        assert_eq!(shell_path(shell.to_str().unwrap(), std::time::Duration::from_secs(5)).as_deref(), Some("/opt/tools/bin"));
-        assert!(started.elapsed() < std::time::Duration::from_secs(2), "took {:?}", started.elapsed());
+        // Start the test clock once the shell has printed its PATH, so a slow start of the shell does not count. Another
+        // thread waits for that, so the lookup reads the shell's output from the start, as it does in the app.
+        let ready_at = std::thread::spawn(move || crate::wait_for_test_marker(&ready));
+        let path = shell_path(shell.to_str().unwrap(), Duration::from_secs(20));
+        let ended_at = Instant::now();
+        let ready_at = ready_at.join().unwrap().expect("the shell never started");
+        let elapsed = ended_at.saturating_duration_since(ready_at);
+        assert_eq!(path.as_deref(), Some("/opt/tools/bin"));
+        assert!(elapsed < Duration::from_secs(2), "took {elapsed:?}");
     }
 
     #[cfg(unix)]

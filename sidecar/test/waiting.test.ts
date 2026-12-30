@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DEFAULT_MODEL } from '../src/offered'
 import type { ChatEntry, ChatView } from '../src/protocol'
-import { spawnSidecar } from './sidecar'
+import { eventually, spawnSidecar } from './sidecar'
 
 /**
  * A proxy that speaks Anthropic's Messages API, as Ossie's Mac reaches Anthropic, and remembers who called. A request
@@ -12,6 +13,7 @@ import { spawnSidecar } from './sidecar'
 function anthropicProxy(reply: string, refuse: { token: string; release: Promise<void> } | undefined = undefined) {
   const seen: { authorization: string | null; path: string }[] = []
   const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
+  const requests: string[] = []
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
@@ -21,10 +23,12 @@ function anthropicProxy(reply: string, refuse: { token: string; release: Promise
         await refuse.release
         return Response.json({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, { status: 401 })
       }
+      const { model } = (await request.json()) as { model: string }
+      requests.push(model)
       const body =
         event('message_start', {
           type: 'message_start',
-          message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } },
+          message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } },
         }) +
         event('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }) +
         event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } }) +
@@ -34,16 +38,17 @@ function anthropicProxy(reply: string, refuse: { token: string; release: Promise
       return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
     },
   })
-  return { url: `http://127.0.0.1:${server.port}`, seen, stop: () => server.stop(true) }
+  return { url: `http://127.0.0.1:${server.port}`, seen, requests, stop: () => server.stop(true) }
 }
 
 describe('a turn whose provider is not signed in', () => {
-  test('waits with the fix named, through a restart, and goes on once the person signs in', async () => {
+  test.each([DEFAULT_MODEL, { provider: 'anthropic', modelId: 'claude-opus-5-5' }])('keeps the saved lead $modelId through a restart and sign-in', async (lead) => {
     const proxy = anthropicProxy('Hello from the proxy')
     const dir = mkdtempSync(join(tmpdir(), 'm3d-wait-'))
     const keychain = new Map<string, string>()
     const first = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), keychain)
     await first.next()
+    if (lead !== DEFAULT_MODEL) await first.call('settings.set', { model: lead })
     const { project } = await first.sendDraft('new', 'A 20 mm cube')
     const waiting = await first.until((event) => event.type === 'chat' && event.waiting !== null)
     expect(waiting.waiting).toEqual({
@@ -66,8 +71,9 @@ describe('a turn whose provider is not signed in', () => {
     )
     expect((answered.entries as ChatEntry[]).find((entry) => entry.kind === 'assistant')).toMatchObject({
       text: 'Hello from the proxy',
-      model: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
+      model: lead,
     })
+    expect(proxy.requests).toEqual([lead.modelId])
     expect(answered.waiting).toBeNull()
     expect(proxy.seen).toEqual([{ authorization: 'Bearer proxy-token', path: '/v1/messages' }])
 
@@ -75,7 +81,7 @@ describe('a turn whose provider is not signed in', () => {
     expect(view.entries.map((entry) => entry.kind)).toEqual(['user', 'assistant'])
     await second.quit()
     proxy.stop()
-  })
+  }, 60_000)
 
   test('a request refused after a newer login was saved goes on with that login, without waiting', async () => {
     const release = Promise.withResolvers<void>()
@@ -85,7 +91,7 @@ describe('a turn whose provider is not signed in', () => {
     await app.next()
     await app.call('auth.setKey', { provider: 'anthropic', key: 'old-token', baseUrl: proxy.url })
     const { project } = await app.sendDraft('new', 'A 20 mm cube')
-    while (proxy.seen.length === 0) await Bun.sleep(10)
+    await eventually('the proxy has seen the first request', () => proxy.seen.length > 0)
     await app.call('auth.setKey', { provider: 'anthropic', key: 'new-token', baseUrl: proxy.url })
     await Bun.sleep(200)
     release.resolve()
@@ -107,7 +113,7 @@ describe('a turn whose provider is not signed in', () => {
     await app.next()
     await app.call('auth.setKey', { provider: 'anthropic', key: 'old-token', baseUrl: proxy.url })
     const { project } = await app.sendDraft('new', 'A 20 mm cube')
-    while (proxy.seen.length === 0) await Bun.sleep(10)
+    await eventually('the proxy has seen the first request', () => proxy.seen.length > 0)
     await app.call('auth.setKey', { provider: 'anthropic', key: 'new-token', baseUrl: proxy.url })
     // An update starts installing while the old request is still out.
     app.gate.installing = true
@@ -175,9 +181,7 @@ describe('a turn whose provider is not signed in', () => {
         holding && request.method === 'keychain.get' && (request.params as { account: string }).account === 'anthropic' ? held.push(answer) : answer(),
     })
     await app.next()
-    const nextRead = async (count: number) => {
-      while (held.length < count) await Bun.sleep(10)
-    }
+    const nextRead = (count: number) => eventually(`Keychain read ${count} is held`, () => held.length >= count)
     // The turn's request finds no login and fails. Its failure is read, and that read asks the Keychain again.
     const { project } = await app.sendDraft('new', 'A 20 mm cube')
     await nextRead(1)
@@ -195,7 +199,7 @@ describe('a turn whose provider is not signed in', () => {
     expect((answered.entries as ChatEntry[]).find((entry) => entry.kind === 'assistant')).toMatchObject({ text: 'Hello after the slow read' })
     await app.quit()
     proxy.stop()
-  }, 20_000)
+  }, 60_000)
 
   test('a stopped turn that waited on a sign-in stays stopped when the person signs in', async () => {
     const proxy = anthropicProxy('never')

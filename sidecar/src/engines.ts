@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { ToolRegistration } from '@earendil-works/pi-durable'
-import { outputOf, toolchain, versionIn } from './agent'
+import { probe, toolchain, versionIn } from './agent'
 import { atLeast, bundledMcp, findBlender } from './blender/found'
 import { BLENDER_MCP_VERSION, MIN_BLENDER } from './blender/pins'
 import type { Engine, Need } from './protocol'
@@ -38,20 +38,27 @@ export const workflowFor = (engine: Engine): Workflow => WORKFLOWS[engine]
 
 const NOT_STARTED: Need = { kind: 'blender-server', fix: "The app's Blender server did not start. Quit Materialize 3D and open it again." }
 
+/**
+ * How long Blender may take to print its version. It is a whole application, so its first start on a machine can take
+ * far longer than a command line tool's. It stays under the 30 s a phone waits for its send's answer.
+ */
+const BLENDER_START_MS = 20_000
+
 export class Engines {
   /** The manifold engine lacks nothing beyond the `run` tool, which the window checks, so its kit is always at hand. */
   readonly manifold: Kit
-  readonly #blender: { folder: string; tools: readonly ToolRegistration[] | null }
+  readonly #blender: { folder: string; tools: readonly ToolRegistration[] | null; startMs: number }
 
   /**
    * `tools` is every tool the app made, in the order the model is offered them, as the bake-off may have wrapped them.
    * The manifold engine's come first, then the Blender engine's own, named by `blender.own`. `blender.folder` holds
-   * the app's pinned server and bridge, and `blender.own` is null when that server listed no tools.
+   * the app's pinned server and bridge, and `blender.own` is null when that server listed no tools. `blender.startMs`
+   * is how long Blender may take to start, for a test that cannot wait `BLENDER_START_MS`.
    */
-  constructor(tools: readonly ToolRegistration[], blender: { folder: string; own: readonly string[] | null }) {
+  constructor(tools: readonly ToolRegistration[], blender: { folder: string; own: readonly string[] | null; startMs?: number }) {
     const own = blender.own ?? []
     this.manifold = { tools: tools.filter((tool) => !own.includes(tool.name)), workflow: WORKFLOWS.manifold }
-    this.#blender = { folder: blender.folder, tools: blender.own === null ? null : tools }
+    this.#blender = { folder: blender.folder, tools: blender.own === null ? null : tools, startMs: blender.startMs ?? BLENDER_START_MS }
   }
 
   /** What a chat on `engine` lacks, the `run` tool's needs first, and the one thing that gives each. */
@@ -74,12 +81,14 @@ export class Engines {
   async #own(engine: Engine): Promise<Need[]> {
     if (engine === 'manifold') return []
     const path = findBlender()
-    const version = path === null ? null : await outputOf([path, '--version'])
-    const found = version === null ? null : versionIn(version)
+    const { startMs } = this.#blender
+    const ran = path === null ? { output: null, timedOut: false } : await probe([path, '--version'], startMs)
     const install = `Install Blender ${MIN_BLENDER} or newer from blender.org, then check again.`
     const needs: Need[] = []
-    if (found === null) needs.push({ kind: 'blender', fix: `Blender not found. ${install}` })
-    else if (!atLeast(found, MIN_BLENDER)) needs.push({ kind: 'blender', fix: `Blender ${found} is too old. ${install}` })
+    if (ran.output === null) {
+      const fix = ran.timedOut ? `Blender did not start within ${startMs / 1000} seconds. Open Blender once, then check again.` : `Blender not found. ${install}`
+      needs.push({ kind: 'blender', fix })
+    } else if (!atLeast(versionIn(ran.output), MIN_BLENDER)) needs.push({ kind: 'blender', fix: `Blender ${versionIn(ran.output)} is too old. ${install}` })
     const { server, bridge } = await bundledMcp(this.#blender.folder)
     const reinstall = 'Install Materialize 3D again, then check again.'
     if (server === null) needs.push({ kind: 'blender-server', fix: `The app's Blender server (rust-blender-mcp ${BLENDER_MCP_VERSION}) is missing or changed. ${reinstall}` })

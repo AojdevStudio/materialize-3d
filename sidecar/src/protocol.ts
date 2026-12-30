@@ -25,8 +25,10 @@ export type SentRoles = { lead?: ModelChoice; helper?: ModelChoice | null }
  */
 export type Retired = { role: Role; model: ModelChoice; replacement: ModelChoice | null }
 
+export type NamedModel = ModelChoice & { name: string }
+
 /** A model the picker offers, with the short name the app shows and one line on what it suits. */
-export type ModelOption = ModelChoice & { name: string; description: string }
+export type ModelOption = NamedModel & { description: string; defaultHelper?: boolean }
 
 export const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Thinking = (typeof THINKING)[number]
@@ -86,8 +88,8 @@ export type Project = {
 }
 
 /**
- * What the sidebar groups a project by. `printFiles` counts the `.3mf` files in its folder, outside `refs/`. `parts`
- * counts the model files there, STL, 3MF, GLB, and glTF, so the desktop asks about usage data once any project holds
+ * What the sidebar groups a project by. `printFiles` counts the print files in its folder (`isPrintFile` in
+ * `fileKinds.ts`). `parts` counts its parts (`isPart`), so the desktop asks about usage data once any project holds
  * one, such as one the agent built. `lastMs` is its last activity: when it was made, when its last turn started, or
  * when a file in its folder last changed.
  */
@@ -178,6 +180,8 @@ export type Waiting =
  */
 export type Turn = {
   requestId: string
+  /** Identifies one run, including a retry. Earlier versions saved only the message's requestId. */
+  work?: string
   model: ModelChoice
   helper?: ModelChoice | null
   engine?: Engine
@@ -199,6 +203,7 @@ export type ChatView = {
   running: boolean
   waiting: Waiting | null
   turn: Turn | null
+  work: string | null
   /** The turn's helper calls that still run. */
   handoffs: HandoffProgress[]
   seq: number
@@ -291,7 +296,15 @@ export const MOBILE_PORT = 47380
 export type PairedDevice = { id: string; name: string; pairedMs: number }
 
 /** This computer as a paired device knows it. */
-export type Computer = { id: string; name: string; version: string }
+export type Computer = { id: string; name: string; version: string; requests?: string[] }
+
+const REQUESTS = ['new/draft', 'new/send', 'stop', 'retry', 'printed', 'preview', 'photos'] as const
+export type PhoneRequest = (typeof REQUESTS)[number]
+
+/** Older computers omit requests. A newer one can offer more than this phone knows. */
+export function readRequests({ requests }: { requests?: unknown }): PhoneRequest[] {
+  return Array.isArray(requests) ? requests.filter((name): name is PhoneRequest => REQUESTS.includes(name)) : []
+}
 
 /**
  * Where pairing a phone stands. `ready` shows a QR image of `url`, whose code works once until `expiresMs`. `setup`
@@ -302,6 +315,8 @@ export type MobilePairing =
   | { kind: 'ready'; url: string; svg: string; expiresMs: number }
   | { kind: 'setup'; command: string; reason?: string }
   | { kind: 'off'; detail: string }
+
+export type MobileChatView = ChatView & { modelNames?: NamedModel[] }
 
 /** A chat as the phone lists it: its pair and its status. */
 export type MobileChat = { id: string; title: string; createdMs: number; lead: ModelChoice; helper: ModelChoice | null; status: ProjectStatus }
@@ -416,8 +431,10 @@ export type SidecarEvent =
   | { type: 'ready'; version: string }
   | LoginEvent
   | ({ type: 'chat' } & ChatView)
-  /** A project whose roles changed, from the window or a paired device, as it is now. */
+  /** A project that started, or whose roles or printed mark changed, from the window or a paired device, as it is now. */
   | { type: 'project'; project: Project }
+  /** The message a paired device's cut-off start left unsent in the project it made. Only the window hears it, as it names files here. */
+  | { type: 'draft'; project: string; draft: SavedDraft }
   /** A device redeemed the pairing code, which is spent now, and the devices paired after it. */
   | { type: 'paired'; device: PairedDevice; devices: PairedDevice[] }
   | { type: 'engine'; state: (typeof ENGINE_STATES)[number]; detail: string }
@@ -465,6 +482,12 @@ export const KEPT_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'TMPDIR'] as const
 
 /** The app's own folder in each project. The preview and the file list never show it. */
 export const META_DIR = '.m3d'
+
+/**
+ * The folder in each project where a send copies the person's attachments. Every other file in a project is the agent's
+ * (`isAgentFile` in `fileKinds.ts`).
+ */
+export const REFS_DIR = 'refs'
 
 /** Names the file list skips at any depth, beside every name that starts with a dot. */
 export const SKIPPED = ['__pycache__', 'node_modules', 'venv'] as const

@@ -1,37 +1,48 @@
-# Self-hosted CI runners
+# CI checks and runners
 
-The macOS jobs run on a Mac Ossie owns. Every other job runs on a GitHub-hosted runner, which is free because the repository is public. The Linux jobs need no local hardware or state, so they moved off `dev-substrate` on 2026-12-02. The hosted jobs keep the same fork and Dependabot conditions, so a fork's pull request still never gets the repository's secrets.
+On Linux, run the ordinary review gate on a clean commit. Push normally, then run
+`bun scripts/ci/local-proof.ts publish` in the same checkout before opening the PR.
+For an existing PR, publish immediately after pushing. If CI gets there first, it runs the checks itself.
+
+The gate records the commands it finished under Git's private directory. The publisher checks the shared receipt
+and posts the SHA and check names as one `m3d/local-v1` commit status. Only the newest status in that context
+counts. CI requires success from the repository owner on the PR head and checks that the merge tree has the same
+contents. Missing, unreadable or mismatched proof gives no credit. Fork and Dependabot PRs always run without credit.
+No receipt, logs or credentials go in the status.
+
+CI always builds from a fresh checkout and runs the real Blender integration, desktop usage test and Flow models.
+It runs every unproved Linux check, including both ordinary unit suites. Mac tests and the release build have their
+own platform requirements. The [overlap table](ci-overlap.md) records the baseline.
+
+All five workflows run on main at 07:23 UTC every night. Only that run puts the web and sidecar tests under CPU load.
+The main alert tracks pushes and schedules independently, so a passing push cannot clear a failing nightly run.
+The repository is public and uses standard free GitHub-hosted runners for Linux and untrusted Mac builds.
 
 | Job (check-run name) | Runner | Host | Labels |
 |---|---|---|---|
 | `Linux build and checks` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `Mobile app checks` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `macOS desktop build gate` | `mac-mini-m4-materialize-3d-cad` | the Mac mini (Apple M4, macOS 26) | `self-hosted`, `macOS`, `ARM64`, `m3d-mac-vz` |
-| `Landing site` | `mac-mini-m4-materialize-3d-cad` | the Mac mini | `self-hosted`, `macOS`, `ARM64`, `m3d-mac-vz` |
+| `macOS desktop build gate` for forks and Dependabot | a GitHub-hosted runner | GitHub | `macos-latest` |
+| `Landing site` and `Tests under CPU load` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `TLA+ models match the code`, `Flow models`, and Pullfrog | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 | `Kani proofs of the print info helpers` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
+| `Main branch alert` | a GitHub-hosted runner | GitHub | `ubuntu-latest` |
 
-The `macOS desktop build gate` runs on every push to main, and on a pull request only when it touches a path in `scripts/ci/mac-build-paths.ts`: Rust, build and CI scripts, workflows, package files, `vite.config.ts`, and the window and sidecar code that checks the platform or names the e2e harness. The `Which changes need the macOS build` job decides on a hosted runner, so a pull request the Linux job fully covers never waits for the Mac mini. GitHub counts the skipped job as passed. Because a Mac file system ignores case, the Linux job refuses any two tracked paths, folders, or module names that differ only in case (`scripts/ci/mac-build-paths.test.ts`).
+The `Main branch alert` checks each workflow after a push or nightly run on `main` finishes and every six hours. If a check fails, the alert opens one issue and assigns it to the repository owner. It lists the failed runs and closes the issue when no failures remain.
+
+The `macOS desktop build gate` runs nightly, on main pushes, forks and Dependabot, and on other PRs when they touch a path in `scripts/ci/mac-build-paths.ts`: Rust, build and CI scripts, workflows, package files, `vite.config.ts`, and the window and sidecar code that checks the platform or names the e2e harness. The `Which changes need the macOS build` job decides on a hosted runner, so a pull request the Linux job fully covers never waits for the Mac mini. GitHub counts the skipped job as passed. Because a Mac file system ignores case, the Linux job refuses any two tracked paths, folders, or module names that differ only in case (`scripts/ci/mac-build-paths.test.ts`).
 - 2026-12-14, Ossie: "yes, open the PR for the Mac path filter" ([Arch sweep 2026-12-12](t3-thread://v2/362b80a8-9948-4e42-90f5-a5e8393b1719/mcp:launch:05f86bab408e1ac706ffaf2c3d12e47c951c6adc96b6a34a30c1a7144ae86898)).
 
-The `Landing site` job runs on the Mac mini, and its tests launch the Google Chrome installed there. The runner names and the `m3d-linux-kvm` and `m3d-mac-vz` labels date from the CAD runtime jobs, which are gone. They stay so that no runner has to be registered again.
+2026-12-29 — “CI should be fast as possible and checking things we didn't check locally.” [Owner direction relayed by Forge](t3-thread://v2/362b80a8-9948-4e42-90f5-a5e8393b1719/mcp:launch:98e8a85353391c2c724f806a5938a6d4b0333a0865ef9b605a27cd09d7eb8ddc).
 
 ## Keeping fork pull requests off these machines
 
 The repository is public, so a pull request from a fork could try to run code on these runners. A user-owned repository has no runner groups to limit which workflows may use a runner, and a fork's pull request runs the workflow files from its own head, so a fork can delete an `if:` or add its own self-hosted workflow. Three guards stand in the way:
 
 1. **The fork approval policy.** No workflow run from a fork starts until a maintainer approves it. A maintainer approves a fork's run only after reading every change under `.github/`; agents never approve one. This is the guard that holds against a fork that edits the workflows.
-2. **The same-repo condition.** Build jobs run only on a push to `main` or a pull request whose head branch is in this repository. Pullfrog's app can dispatch fork PR reviews on the default branch, so `workflow_dispatch` alone is not a trust check. Before checkout or the Pullfrog action, `actions/github-script@v8` parses the prompt from an environment variable. It requires a JSON envelope with `~pullfrog: true`, `event.is_pr: true`, a safe positive integer `event.issue_number`, and `event.authorPermission` of `admin`, `maintain`, or `write`. It rejects Dependabot as either the dispatch actor or the original triggerer. It then reads the actual PR through GitHub's API and requires a head in this repository and an author other than `dependabot[bot]`. A malformed or unsupported prompt or a failed API call fails the job before checkout. Provider credentials remain scoped to the Pullfrog action step. The build condition is:
+2. **The same-repo condition.** The self-hosted Mac only runs trusted main or same-repository code. Pullfrog's app can dispatch fork PR reviews on the default branch, so `workflow_dispatch` alone is not a trust check. Before checkout or the Pullfrog action, `actions/github-script@v8` parses the prompt from an environment variable. It requires a JSON envelope with `~pullfrog: true`, `event.is_pr: true`, a safe positive integer `event.issue_number`, and `event.authorPermission` of `admin`, `maintain`, or `write`. It rejects Dependabot as either the dispatch actor or the original triggerer. It then reads the actual PR through GitHub's API and requires a head in this repository and an author other than `dependabot[bot]`. A malformed or unsupported prompt or a failed API call fails the job before checkout. Provider credentials remain scoped to the Pullfrog action step. The runner selector in `ci.yml` sends fork and Dependabot builds to hosted macOS, including when Dependabot is the actor or PR author. Keep this guard on all self-hosted jobs.
 
-   ```yaml
-   if: >-
-     github.actor != 'dependabot[bot]' && (
-     github.event_name == 'push' ||
-     (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-     && github.event.pull_request.user.login != 'dependabot[bot]'))
-   ```
-
-   An approved fork run that leaves the workflow alone still skips every self-hosted job. The same `if:` also refuses Dependabot, both as the event's actor and as the pull request's author (`github.actor != 'dependabot[bot]'` and `github.event.pull_request.user.login != 'dependabot[bot]'`). The runners run as a host user whose `gh` login the runner guard reads, so code from a dependency update must not run there. A Dependabot pull request therefore never gets these check-runs. A person takes such a change onto their own branch and opens that pull request, where they all run. A new self-hosted job must carry the same condition.
 3. **The runner guard.** `scripts/ci/runner-guard.sh` runs on each runner host every 5 minutes and stops that host's runner when the policy is not `all_external_contributors`. Its header comment says how it reads the policy, retries a failed read, and why a CI job cannot do this check. The retries exist because on 2026-10-03 two single failed reads, at 21:57 and 22:04 UTC, stopped dev-substrate's runner under the first version of the guard. The guard never starts a runner. After it trips, read the policy, then restart the runner by hand (`sudo systemctl start <unit>` on dev-substrate, `launchctl bootstrap gui/$(id -u) <plist>` on the mini). Remaining limits:
    - A runner is unguarded for up to 5 minutes after the policy changes, about 6.5 minutes when that check's reads also fail, and for 30 seconds after dev-substrate boots.
    - A GitHub outage longer than the retries still stops the runner until a person restarts it.
@@ -44,7 +55,7 @@ gh api repos/AojdevStudio/materialize-3d/actions/permissions/fork-pr-contributor
 # {"approval_policy":"all_external_contributors"}
 ```
 
-Read it again before trusting these notes; nothing in CI changes it. Same-repository pull requests from people with write access do run on these machines; Dependabot's do not.
+Read it again before trusting these notes; nothing in CI changes it. Same-repository pull requests from people with write access can run on the self-hosted Mac, but Dependabot's do not.
 
 ## Host setup
 

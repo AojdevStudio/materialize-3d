@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { local, type SafeStorage } from '../storage'
 
 /** The paired computer as Rust shows it to the window. The device token stays in Rust. */
 export interface Computer {
@@ -27,8 +28,8 @@ export interface Device {
   request: (path: string, init?: RequestInit) => Promise<Response>
   /** The address the model viewer loads the computer's file at `path` from. */
   url: (path: string) => string
-  /** Where the chat list waits between launches. */
-  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+  /** Where the chat list waits between launches. Its calls never throw. */
+  storage: SafeStorage
 }
 
 /**
@@ -45,11 +46,7 @@ const phone: Device = {
   stopModelReads: () => invoke<void>('stop_model_reads'),
   request: (path, init) => fetch(`m3dremote://localhost${path}`, init),
   url: (path) => `m3dremote://localhost${path}`,
-  storage: {
-    getItem: (key) => localStorage.getItem(key),
-    setItem: (key, value) => localStorage.setItem(key, value),
-    removeItem: (key) => localStorage.removeItem(key),
-  },
+  storage: local,
 }
 
 let device = phone
@@ -59,16 +56,21 @@ export function runOn(next: Device | null) {
   device = next ?? phone
 }
 
+/** What Cancel found: the computer if the save had already won, and whether the code had left this device. */
+type Cancelled = { computer: Computer | null; codeSent: boolean }
+
 export const pairing = {
   current: () => invoke<Computer | null>('paired_computer'),
-  pair: (link: string, name: string) => invoke<Computer>('pair', { link, device: name }),
+  attempt: () => invoke<number>('pairing_attempt'),
+  pair: (link: string, device: string, attempt: number) => invoke<Computer>('pair', { link, device, attempt }),
+  cancel: (attempt: number) => invoke<Cancelled>('cancel_pair', { attempt }),
   forget: () => device.forget(),
 }
 
 /** Where the chat list waits between launches, on the device the screens run on. */
 export const storage = () => device.storage
 
-/** A rejection's words. Rust commands reject with a string, and a native plugin with an object that holds a message. */
+/** A rejection's words. Pairing and native plugins give a message, other commands a string. */
 export function errorText(err: unknown): string {
   if (typeof err === 'string') return err
   if (err instanceof Error) return err.message
@@ -92,11 +94,20 @@ export interface Picture {
   data: string
 }
 
-/** A draft as this device keeps it (`src-mobile/src/drafts.rs`). `sent` is a send that went out but was not confirmed. */
-export interface DeviceDraft {
+/**
+ * Only the sending pairing can settle a revision. A new pairing can only warn that the message may have arrived, until
+ * the person edits it or a new send of it arrives.
+ */
+export type Delivery = {
+  /** `after` is the last chat entry on screen at the tap (`LocalReply`), absent when the chat was not read yet. */
+  sent: { rev: number; after?: number } | null
+  mayHaveArrived?: true
+}
+
+/** A draft as this device keeps it (`src-mobile/src/drafts.rs`). */
+export type DeviceDraft = Delivery & {
   text: string
   pictures: Picture[]
-  sent: { rev: number } | null
 }
 
 export const deviceDrafts = {
@@ -117,6 +128,8 @@ export const watchLink = (heard: (message: LinkMessage) => void) => device.watch
 export const PREVIEW_LIMIT = 64 * 1024 * 1024
 
 export const remoteUrl = (path: string) => device.url(path)
+
+export const NO_ANSWER = 'Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.'
 
 /** The computer did not answer, so whether the request reached it is not known. Rust answers 502 for this. */
 export class Unreachable extends Error {}
@@ -150,7 +163,7 @@ export async function remoteJson<T>(path: string, write?: { method: 'PUT' | 'POS
   } catch (err) {
     throw new Unreachable(`The computer did not answer. ${err instanceof Error ? err.message : String(err)}`)
   }
-  if (response.status === 502) throw new Unreachable((await response.text()) || 'The computer did not answer.')
+  if (response.status === 502) throw new Unreachable((await response.text()) || NO_ANSWER)
   if (!response.ok) {
     const body = await response.text()
     const words = errorWords(body)

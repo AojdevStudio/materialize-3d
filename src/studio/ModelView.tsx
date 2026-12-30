@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js'
+import { inspect, type Inspection } from './modelInspection'
+import { measureModel } from './modelMeasurements'
+import { readPrintModel } from './printModel'
 import { useTheme, type Theme } from './theme'
 
 /**
@@ -18,11 +21,10 @@ const SCENE: Record<Theme, { background: number; axis: number; line: number }> =
 /** The camera's vertical view, in degrees, in a view at least as wide as it is tall. */
 const FOV = 40
 
-async function loadModel(url: string, ext: string): Promise<THREE.Object3D> {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(await response.text())
-  const data = await response.arrayBuffer()
-  const material = new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.65, metalness: 0.05 })
+const clay = () => new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.65, metalness: 0.05 })
+
+async function parseModel(url: string, ext: string, data: ArrayBuffer): Promise<THREE.Object3D> {
+  const material = clay()
   if (ext === 'stl') {
     const geometry = new STLLoader().parse(data)
     geometry.computeVertexNormals()
@@ -45,6 +47,32 @@ async function loadModel(url: string, ext: string): Promise<THREE.Object3D> {
   return gltf.scene
 }
 
+function disposeModel(object: THREE.Object3D) {
+  object.traverse((node) => {
+    if (node instanceof THREE.Mesh || node instanceof THREE.Line || node instanceof THREE.Points) {
+      node.geometry.dispose()
+      const materials = Array.isArray(node.material) ? node.material : [node.material]
+      materials.forEach((m: THREE.Material) => m.dispose())
+    }
+  })
+}
+
+export type ModelCopy = 'loading' | 'failed' | { file: File; line?: string }
+
+type Props = {
+  url: string
+  ext: string
+  reset?: number
+  retry?: boolean
+  /**
+   * `away` is why the model's file cannot be asked for now: the phone's computer is out of reach, or its file list is not
+   * read again yet. No file is asked for then, no retry is offered, and these words stand in for a failure's.
+   *
+   * `changed` is told that the computer holds another file than the listed one, which is not shown.
+   */
+  mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string; changed?: () => void }
+}
+
 /** The file a model URL names, for the view's label. */
 const fileName = (url: string) => decodeURIComponent(url.split('?')[0].split('/').pop() ?? '')
 
@@ -58,25 +86,59 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0 }: { url: string; ext: string; reset?: number }) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile }: Props) {
   const host = useRef<HTMLDivElement>(null)
   /** The viewer's controls, so a reset turns the same view back without loading the model again. */
   const controlling = useRef<OrbitControls | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const away = mobile?.away
+  /** Why no model shows. A viewer opened while its file cannot be asked for starts with that, so it loads once it can. */
+  const [error, setError] = useState<string | null>(away ?? null)
   /** Bumped when a reset finds the model never loaded, which loads it again. */
   const [attempt, setAttempt] = useState(0)
+  // A model that failed while it could not be asked for loads again by itself once it can. That is decided while
+  // drawing, so no frame says it could not be shown.
+  const [wasAway, setWasAway] = useState(away)
+  if (wasAway !== away) {
+    setWasAway(away)
+    if (!away && error !== null) {
+      setError(null)
+      setAttempt((n) => n + 1)
+    }
+  }
+  // Whether the file stopped being askable at some point since the newest download began, and whether it still is not.
+  const interrupted = useRef(false)
+  const unreachable = useRef(away)
+  useLayoutEffect(() => {
+    unreachable.current = away
+    if (away) interrupted.current = true
+  }, [away])
   const [loaded, setLoaded] = useState(false)
+  const [copy, setCopy] = useState<ModelCopy>('loading')
+  const keepCopy = !!mobile?.panel
+  const [view, setView] = useState<Inspection>()
+  const phone = mobile !== undefined
+  const full = useRef(false)
+  const present = useRef<((full: boolean) => void) | null>(null)
+  useLayoutEffect(() => {
+    full.current = mobile?.full ?? false
+    present.current?.(full.current)
+  }, [mobile?.full])
 
   useEffect(() => {
     const element = host.current
     if (!element) return
-    setError(null)
+    setError(away ?? null)
     setLoaded(false)
+    setCopy('loading')
+    setView(undefined)
+    // The computer sends the file as it is now, which need not be what an old list says.
+    if (away) return
+    interrupted.current = false
     let renderer: THREE.WebGLRenderer
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true })
     } catch (err) {
-      setError(`This Mac could not start 3D drawing. ${err instanceof Error ? err.message : String(err)}`)
+      setError(`This ${phone ? 'device' : 'Mac'} could not start 3D drawing. ${err instanceof Error ? err.message : String(err)}`)
       return
     }
     renderer.setPixelRatio(window.devicePixelRatio)
@@ -107,16 +169,20 @@ export default function ModelView({ url, ext, reset = 0 }: { url: string; ext: s
     observer.observe(element)
 
     // The grid is sized to the model, so it comes once the model loads.
-    let gridSize = 0
+    let span = 0
+    let step: number | undefined
     let grid: THREE.GridHelper | undefined
     const paint = (theme: Theme) => {
       const colors = SCENE[theme]
-      scene.background = new THREE.Color(colors.background)
+      scene.background = new THREE.Color(phone && theme === 'light' ? 0xf0eee9 : colors.background)
       if (grid) {
         scene.remove(grid)
         grid.dispose()
       }
-      grid = gridSize > 0 ? new THREE.GridHelper(gridSize, 20, colors.axis, colors.line) : undefined
+      const cell = full.current ? step : undefined
+      const gridSize = cell ? span * 2.5 : Math.ceil((span * 2.5) / 10) * 10
+      const divisions = cell ? Math.min(200, Math.ceil(gridSize / (2 * cell)) * 2) : 20
+      grid = gridSize > 0 ? new THREE.GridHelper(cell ? cell * divisions : gridSize, divisions, colors.axis, colors.line) : undefined
       if (grid) scene.add(grid)
       render()
     }
@@ -124,31 +190,67 @@ export default function ModelView({ url, ext, reset = 0 }: { url: string; ext: s
     const unsubscribe = useTheme.subscribe(({ theme }) => paint(theme))
 
     let disposed = false
-    loadModel(url, ext)
-      .then((object) => {
-        if (disposed) return
-        const box = new THREE.Box3().setFromObject(object)
-        const center = box.getCenter(new THREE.Vector3())
-        const size = box.getSize(new THREE.Vector3())
-        object.position.sub(new THREE.Vector3(center.x, box.min.y, center.z))
+    const load = async () => {
+      const response = await fetch(url)
+      if (disposed) return
+      if (!response.ok) {
+        // The phone's answer for a file that is not the listed size (`src-mobile/src/remote.rs`).
+        if (response.status === 412) mobile?.changed?.()
+        throw new Error((await response.text()) || 'There was no answer.')
+      }
+      const data = await response.arrayBuffer()
+      if (disposed) return
+      // The phone reads a 3MF itself: it gives sizes to print by, so it must know what is printed and how large.
+      const print = phone && ext === '3mf' ? readPrintModel(data, clay()) : undefined
+      const object = print ? zUp(print.object) : await parseModel(url, ext, data)
+      if (disposed) return disposeModel(object)
+      if (phone) {
+        let measurements: ReturnType<typeof measureModel>
+        try {
+          measurements = measureModel(object, ext, print)
+        } catch (err) {
+          disposeModel(object)
+          throw err
+        }
         scene.add(object)
-        const radius = Math.max(size.x, size.y, size.z)
-        gridSize = Math.ceil((radius * 2.5) / 10) * 10
-        paint(useTheme.getState().theme)
-        controls.target.set(0, size.y / 2, 0)
-        camera.position.set(radius * 1.2, radius * 0.9 + size.y / 2, radius * 1.6)
-        camera.near = radius / 100
-        camera.far = radius * 100
-        camera.updateProjectionMatrix()
-        controls.update()
-        // The first angle, which a reset goes back to.
-        controls.saveState()
+        present.current = inspect(object, measurements, camera, controls, full.current, (size, cell) => {
+          span = size
+          step = cell
+          paint(useTheme.getState().theme)
+        }, setView)
         resize()
+        if (keepCopy) {
+          // Only the File survives parsing. The share sheet uses it directly, even after a cancelled share.
+          const type = ext === 'glb' ? 'model/gltf-binary' : ext === 'gltf' ? 'model/gltf+json' : `model/${ext}`
+          setCopy({ file: new File([data], fileName(url), { type }), line: measurements.whole.line })
+        }
         setLoaded(true)
-      })
-      .catch((err: unknown) => {
-        if (!disposed) setError(err instanceof Error ? err.message : String(err))
-      })
+        return
+      }
+      scene.add(object)
+      const box = new THREE.Box3().setFromObject(object)
+      const center = box.getCenter(new THREE.Vector3())
+      const size = box.getSize(new THREE.Vector3())
+      object.position.sub(new THREE.Vector3(center.x, box.min.y, center.z))
+      span = Math.max(size.x, size.y, size.z)
+      paint(useTheme.getState().theme)
+      controls.target.set(0, size.y / 2, 0)
+      camera.position.set(span * 1.2, span * 0.9 + size.y / 2, span * 1.6)
+      camera.near = span / 100
+      camera.far = span * 100
+      camera.updateProjectionMatrix()
+      controls.update()
+      // The first angle, which a reset goes back to.
+      controls.saveState()
+      resize()
+      setLoaded(true)
+    }
+    load().catch((err: unknown) => {
+      if (disposed) return
+      // A download the link cut can give up only after the link is back, so nothing else would ask for it again.
+      if (interrupted.current && !unreachable.current) setAttempt((n) => n + 1)
+      else setError(err instanceof Error ? err.message : String(err))
+    })
 
     return () => {
       disposed = true
@@ -156,17 +258,12 @@ export default function ModelView({ url, ext, reset = 0 }: { url: string; ext: s
       observer.disconnect()
       grid?.dispose()
       controls.dispose()
-      scene.traverse((node) => {
-        if (node instanceof THREE.Mesh) {
-          node.geometry.dispose()
-          const materials = Array.isArray(node.material) ? node.material : [node.material]
-          materials.forEach((m: THREE.Material) => m.dispose())
-        }
-      })
+      present.current = null
+      disposeModel(scene)
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt])
+  }, [url, ext, attempt, phone, keepCopy])
 
   // Each new `reset` turns the view back to its first angle, and the model stays loaded. A model that failed to load
   // is loaded again.
@@ -177,10 +274,21 @@ export default function ModelView({ url, ext, reset = 0 }: { url: string; ext: s
   }, [reset])
 
   return (
-    // Once the model shows, the view is one image to assistive tech, so a test on a device can tell a drawn model from a
-    // load still running or failed. Before that, it is a group, so its label and its note stay readable.
-    <div className="model-view" ref={host} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
-      {error && <p className="preview-note">Could not show this model. {error}</p>}
-    </div>
+    <>
+      <div className="model-view" ref={host} tabIndex={retry ? -1 : undefined} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
+        {error && (
+          <p className="preview-note">
+            {away ?? `Could not show this model. ${error}`}
+            {retry && !away && <button type="button" onClick={() => {
+              // This button goes away, so the focus moves to the view around it.
+              host.current?.focus()
+              setAttempt((n) => n + 1)
+            }}>Try again</button>}
+          </p>
+        )}
+      </div>
+      {loaded && view && mobile?.full && mobile.tools(view)}
+      {mobile?.panel?.(error ? 'failed' : copy)}
+    </>
   )
 }

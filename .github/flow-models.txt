@@ -14,13 +14,18 @@ Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/FlowWakes.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowLateSubscribe.cfg
 
-# The open chat: a project switch, an engine restart, or a window close can overtake a chat read (src/studio/openChat.ts).
+# The open chat, on the Mac and on a phone: a project switch, an engine restart or a link that comes back, or a close can overtake a chat read (src/studio/openChat.ts).
 Model: src/studio/flow/OpenChat.tla
 Passes: src/studio/flow/OpenChatHolds.cfg
 Fails: src/studio/flow/OpenChatStaleAnswer.cfg
 Fails: src/studio/flow/OpenChatCloseKeepsLoad.cfg
 Fails: src/studio/flow/OpenChatEarlyDropped.cfg
 Fails: src/studio/flow/OpenChatReloadMergesStale.cfg
+
+# The open chat on a phone whose link drops and returns before the screen redraws (src/mobile/paired.ts, ChatScreen.tsx).
+Model: src/mobile/flow/ChatLink.tla
+Passes: src/mobile/flow/ChatLinkHolds.cfg
+Fails: src/mobile/flow/ChatLinkKeepsListening.cfg
 
 # The open project's file list: overlapping lists, failures, and project switches can land in any order (src/studio/projectFiles.ts).
 Model: src/studio/flow/ProjectFiles.tla
@@ -64,11 +69,37 @@ Model: bakeoff/flow/ObserverAppend.tla
 Passes: bakeoff/flow/ObserverAppendHolds.cfg
 Fails: bakeoff/flow/ObserverAppendPartialLine.cfg
 
-# Forget on the iPhone and iPad app: iOS can stop it at any step, and the next launch finishes what the Keychain says is forgotten (src/mobile/paired.ts, src/mobile/MobileApp.tsx).
+# Reset, Leave demo and Pair your Mac while a photo or a reply of the demo is still on its way (src/mobile/MobileApp.tsx, paired.ts, outbox.ts, remote.ts).
+Model: src/mobile/flow/DemoEnds.tla
+Passes: src/mobile/flow/DemoEndsHolds.cfg
+Fails: src/mobile/flow/DemoEndsSwapFirst.cfg
+Fails: src/mobile/flow/DemoEndsNoClose.cfg
+Fails: src/mobile/flow/DemoEndsFirstTap.cfg
+
+# Pairing, draft moves and Forget on iOS, including a stop between any two disk steps (src-mobile/src/paired.rs, drafts.rs, src/mobile/paired.ts).
 Model: src/mobile/flow/Forget.tla
 Passes: src/mobile/flow/ForgetHolds.cfg
 Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
 Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
+Fails: src/mobile/flow/ForgetMoveFirst.cfg
+Fails: src/mobile/flow/ForgetSweepFirst.cfg
+Fails: src/mobile/flow/ForgetReplaceFirst.cfg
+Fails: src/mobile/flow/ForgetMixMacs.cfg
+Fails: src/mobile/flow/ForgetReuseForgotten.cfg
+Fails: src/mobile/flow/ForgetLatePair.cfg
+Fails: src/mobile/flow/ForgetSettleOld.cfg
+Fails: src/mobile/flow/ForgetLoseSender.cfg
+Fails: src/mobile/flow/ForgetSkipConfirmation.cfg
+
+# A design's row on the phone: a turn's event can overtake a list read asked for before it, and reads can fail (src/mobile/paired.ts).
+Model: src/mobile/flow/DesignRow.tla
+Passes: src/mobile/flow/DesignRowHolds.cfg
+Fails: src/mobile/flow/DesignRowTrustAnswer.cfg
+Fails: src/mobile/flow/DesignRowEventOnly.cfg
+Fails: src/mobile/flow/DesignRowForgetFailure.cfg
+Fails: src/mobile/flow/DesignRowSkipUnlisted.cfg
+Fails: src/mobile/flow/DesignRowAnyOrder.cfg
+Fails: src/mobile/flow/DesignRowDropLate.cfg
 
 # The usage data answer across launches: a full storage quota makes posthog-js keep it in memory, and Don't share must hold through every later launch until Share (src/analytics/analytics.ts).
 Model: src/analytics/flow/ConsentRestart.tla
@@ -86,3 +117,90 @@ Model: src/studio/flow/FirstPart.tla
 Passes: src/studio/flow/FirstPartHolds.cfg
 Fails: src/studio/flow/FirstPartView.cfg
 Fails: src/studio/flow/FirstPartUnsaved.cfg
+
+# The looks for Bambu Studio: launch, setup, and Settings each start one, and the banner shows the newest answer (src/studio/store.ts findSlicer).
+Model: src/studio/flow/SlicerLook.tla
+Passes: src/studio/flow/SlicerLookHolds.cfg
+Fails: src/studio/flow/SlicerLookOwnAnswer.cfg
+Fails: src/studio/flow/SlicerLookStaleAnswer.cfg
+
+# The model above a design's chat on the phone: a retry, another file, a file replaced on the computer, a download that ends late, and a link that drops (src/mobile/ChatScreen.tsx, src/studio/ModelView.tsx, src-mobile/src/remote.rs).
+Model: src/mobile/flow/ModelPreview.tla
+Passes: src/mobile/flow/ModelPreviewHolds.cfg
+Fails: src/mobile/flow/ModelPreviewLate.cfg
+Fails: src/mobile/flow/ModelPreviewAnyFile.cfg
+Fails: src/mobile/flow/ModelPreviewNoReturn.cfg
+Fails: src/mobile/flow/ModelPreviewEarly.cfg
+Fails: src/mobile/flow/ModelPreviewLateFailure.cfg
+Fails: src/mobile/flow/ModelPreviewAnySize.cfg
+Fails: src/mobile/flow/ModelPreviewSilentCut.cfg
+
+# A reply and its Mac copy can reach the phone in either order (src/mobile/outbox.ts and ChatScreen.tsx).
+Model: src/mobile/flow/Reply.tla
+Passes: src/mobile/flow/ReplyHolds.cfg
+Fails: src/mobile/flow/ReplyDrop.cfg
+Fails: src/mobile/flow/ReplyBoth.cfg
+Fails: src/mobile/flow/ReplyOld.cfg
+Fails: src/mobile/flow/ReplyOverwrite.cfg
+Fails: src/mobile/flow/ReplyDouble.cfg
+Fails: src/mobile/flow/ReplyResend.cfg
+Fails: src/mobile/flow/ReplyForget.cfg
+
+# The phone offers a print file while its file list can be older than the turn that made one (src/mobile/ChatScreen.tsx).
+Model: src/mobile/flow/PrintOffer.tla
+Passes: src/mobile/flow/PrintOfferHolds.cfg
+Fails: src/mobile/flow/PrintOfferAnyList.cfg
+
+# Share only the file selected and checked on the phone (src/mobile/DesignFiles.tsx, ChatScreen.tsx, src/studio/ModelView.tsx).
+Model: src/mobile/flow/ShareModel.tla
+Passes: src/mobile/flow/ShareModelHolds.cfg
+Fails: src/mobile/flow/ShareModelUnchecked.cfg
+Fails: src/mobile/flow/ShareModelSwitched.cfg
+Fails: src/mobile/flow/ShareModelStale.cfg
+Fails: src/mobile/flow/ShareModelDouble.cfg
+Fails: src/mobile/flow/ShareModelKept.cfg
+
+# A second scan or photo, and Cancel from its tap to its landing, before and while the Mac answers (src/mobile/Pairing.tsx, src-mobile/src/paired.rs).
+Model: src/mobile/flow/Pairing.tla
+Passes: src/mobile/flow/PairingHolds.cfg
+Fails: src/mobile/flow/PairingLateRead.cfg
+Fails: src/mobile/flow/PairingLateSave.cfg
+Fails: src/mobile/flow/PairingLateScreen.cfg
+Fails: src/mobile/flow/PairingSilentCancel.cfg
+Fails: src/mobile/flow/PairingOpenScan.cfg
+Fails: src/mobile/flow/PairingOpenRetry.cfg
+Fails: src/mobile/flow/PairingOpenNote.cfg
+
+# The main branch alert reads current results even if an older run finishes last, and keeps a failure reported while the next run or a retry is going (scripts/ci/main-health.ts).
+Model: scripts/ci/flow/MainAlert.tla
+Passes: scripts/ci/flow/MainAlertHolds.cfg
+Fails: scripts/ci/flow/MainAlertCancelled.cfg
+Fails: scripts/ci/flow/MainAlertEvent.cfg
+Fails: scripts/ci/flow/MainAlertTimeout.cfg
+Fails: scripts/ci/flow/MainAlertRetry.cfg
+Fails: scripts/ci/flow/MainAlertNight.cfg
+
+# Phone requests: a revoke, a lost answer, a repeat, or a restart can land between any two steps of a start, a stop, or a retry.
+Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneHolds.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneTokenOnce.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMadeUnrecorded.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMessageAgain.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneWordsTwice.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneAnyTurnCounts.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnnamed.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnsaved.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopTwice.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetryUnnamed.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetrySplit.cfg
+
+# Liveness: a saved stop is always carried out, also across a restart, so it never leaves a chat blocked.
+Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneStopEnds.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopForgotten.cfg
+
+# A PR may race publication of the local gate result or move to a new head or merge tree.
+Model: scripts/ci/flow/LocalProof.tla
+Passes: scripts/ci/flow/LocalProofHolds.cfg
+Fails: scripts/ci/flow/LocalProofStale.cfg
+Fails: scripts/ci/flow/LocalProofBase.cfg

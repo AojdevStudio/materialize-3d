@@ -1,5 +1,9 @@
 name: App toolchain and shared checks
 description: Sets up Node, Bun, and Rust, then runs the checks the Linux and macOS jobs share.
+inputs:
+  proved:
+    description: Linux checks proved locally. The macOS job always runs its own tests.
+    default: ''
 runs:
   using: composite
   steps:
@@ -19,12 +23,20 @@ runs:
       shell: bash
       run: bun install --frozen-lockfile
     - name: Typecheck
+      if: ${{ !contains(inputs.proved, ',types,') }}
       shell: bash
       run: bunx tsc --noEmit
     - name: Frontend tests
+      if: ${{ !contains(inputs.proved, ',web,') }}
       shell: bash
       run: bun run test
+    - name: Install sidecar dependencies for the bake-off and bundle
+      if: ${{ contains(inputs.proved, ',sidecar,') }}
+      shell: bash
+      working-directory: sidecar
+      run: bun install --frozen-lockfile
     - name: Sidecar typecheck and tests
+      if: ${{ !contains(inputs.proved, ',sidecar,') }}
       shell: bash
       working-directory: sidecar
       run: bun install --frozen-lockfile && bunx tsc --noEmit && bun test

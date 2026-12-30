@@ -1,4 +1,22 @@
-/* The iPhone and iPad window. A chat follows the Phase 3 pick: tabs on iPhone, the model beside the chat on iPad. */
+@import './ChatScreen.css';
+@import './Pairing.css';
+@import './Settings.css';
+
+/*
+ * The iPhone and iPad window. A design has its own layout in `ChatScreen.css`.
+ *
+ * An iPhone Duo is both, by size alone. Closed, it is a wide, short phone. Open, it is a small tablet whose two panes
+ * meet at the hinge, which is the middle of the screen. Closed, and open on its side, its clock and camera take a strip
+ * on one side (`data-strip`, set by `screen.ts`), and the app's own controls go in that strip under them. The strip stays
+ * by the camera, so a closed Duo turned the other way has it on the left.
+ */
+
+/* iPhone Safari enlarges the text of a wide page, some paragraphs more than others. Sizes here are the ones meant. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html,
 body,
 #root {
@@ -8,11 +26,20 @@ body,
   color: var(--s-text);
 }
 
+/* The part of the page the keyboard leaves free (`screen.ts`), so a message box at its foot is never under the keys. */
 .mobile {
-  height: 100%;
+  --top: env(safe-area-inset-top);
+  --right: env(safe-area-inset-right);
+  --bottom: env(safe-area-inset-bottom);
+  --left: env(safe-area-inset-left);
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+  padding: var(--top) max(16px, var(--right)) var(--bottom) max(16px, var(--left));
   box-sizing: border-box;
   font: 16px/1.4 -apple-system, system-ui, sans-serif;
 }
@@ -20,16 +47,6 @@ body,
 .mobile h1 {
   font-size: 20px;
   margin: 12px 0;
-}
-
-.mobile-pair {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 15vh;
-  /* The page never scrolls, so on a phone on its side the screen scrolls inside itself to its last button. */
-  min-height: 0;
-  overflow-y: auto;
 }
 
 .mobile-primary,
@@ -67,19 +84,6 @@ body,
   pointer-events: none;
 }
 
-.mobile-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.mobile-bar h1 {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .mobile-link {
   border: 0;
   background: none;
@@ -88,11 +92,177 @@ body,
   padding: 8px 0;
 }
 
-/* The page itself never scrolls (studio.css clips it), so the chat list scrolls inside the screen. */
-.mobile-chats {
+/* The browser's tap tint drops the selected tab below 4.5:1. Underline the press without tinting the text. */
+.mobile-link,
+.mobile-nav {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-link:active,
+.mobile-nav:active {
+  text-decoration: underline;
+}
+
+/* The destinations stay outside each tab's scroll box. */
+.designs-shell {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-wrap: anywhere;
+}
+
+.designs-shell .mobile-icon {
+  display: block;
+  flex: none;
+}
+
+.designs-shell button {
+  white-space: normal;
+}
+
+.mobile-actions {
+  flex: none;
+  display: flex;
+  /* The line runs to the screen's edges, past the page's own margin. */
+  margin: 0 calc(-1 * max(16px, var(--right))) 0 calc(-1 * max(16px, var(--left)));
+  border-top: 1px solid var(--s-line);
+  padding: 4px max(16px, var(--right)) 4px max(16px, var(--left));
+}
+
+.mobile-actions .mobile-nav,
+.design-row {
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mobile-actions .mobile-nav {
+  flex: 1;
+  min-height: 48px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  color: var(--s-muted);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+.mobile .mobile-actions .mobile-nav[aria-current] {
+  font-weight: 600;
+  color: var(--s-accent);
+}
+
+[data-keyboard] .designs-shell:not(.with-sidebar) .mobile-actions {
+  display: none;
+}
+
+.mobile-chats,
+.mobile-settings {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
+  padding: 18px 6px;
+}
+
+.designs-shell h1 {
+  margin: 0;
+  font-size: 2rem;
+  letter-spacing: -0.045em;
+  line-height: 1.2;
+}
+
+.mobile-chats h2 {
+  margin: 24px 0 10px;
+  font-size: 1.1875rem;
+  letter-spacing: -0.025em;
+}
+
+.design-sync,
+.design-link,
+.designs-shell .mobile-link,
+.design-standing,
+.design-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.design-sync {
+  min-height: 44px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.875rem;
+}
+
+.designs-shell .mobile-link {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.design-sync button,
+.design-link,
+.design-standing,
+.design-row > .mobile-icon,
+.design-tile,
+.design-title > span {
+  color: var(--s-muted);
+}
+
+/* On a tinted ground, the light theme's tones need more ink to read well. */
+.with-sidebar .mobile-actions,
+.design-card,
+.design-chip {
+  --ready: color-mix(in srgb, var(--s-ready) 85%, var(--s-text));
+  --working: color-mix(in srgb, var(--s-working) 85%, var(--s-text));
+  --accent: color-mix(in srgb, var(--s-accent) 85%, var(--s-text));
+}
+
+.designs-shell .design-card .mobile-link {
+  color: var(--accent);
+}
+
+.designs-shell [data-tone='connected'],
+.designs-shell [data-tone='ready'] {
+  color: var(--ready, var(--s-ready));
+}
+
+.designs-shell [data-tone='working'] {
+  color: var(--working, var(--s-working));
+}
+
+.designs-shell [data-tone='offline'] {
+  color: var(--s-error);
+}
+
+.designs-shell :is(.design-link, .mobile-link, .design-standing, .design-row) .mobile-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.design-card {
+  margin: 14px 0 28px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  background: var(--s-soft);
+}
+
+.design-card h2 {
+  margin: 0 0 12px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.design-card p {
+  font-size: 0.9375rem;
+  margin: 0;
+}
+
+.design-card button {
+  margin: 8px 0 -8px;
 }
 
 .mobile-chats ul {
@@ -101,218 +271,606 @@ body,
   padding: 0;
 }
 
-.mobile-chats li button {
-  width: 100%;
+.design-row {
   text-align: left;
-  padding: 14px 0;
-  border: 0;
-  border-bottom: 1px solid var(--s-line);
-  background: none;
-  color: inherit;
-  font: inherit;
+  padding: 9px 0;
+  width: 100%;
+  border-radius: 10px;
 }
 
-/*
- * A chat. On iPhone, one pane at a time under the title, picked by the tabs. On iPad (both sides at least 600 px),
- * both panes and no tabs: the model takes the top 40% in portrait, and the chat a 440 px column on the left in landscape.
- * The chat runs to the screen's sides, except where a phone on its side has its camera cutout.
- */
-.mobile:has(.mobile-chat) {
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+.design-row:active,
+.mobile-actions button:not([aria-current]):active {
+  background: var(--s-soft);
 }
 
-.mobile-chat {
-  flex: 1;
-  min-height: 0;
+.design-tile {
+  flex: none;
   display: grid;
-  grid-template: 'bar' auto 'pane' minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--s-soft);
 }
 
-.mobile-chat-bar {
-  grid-area: bar;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 12px 4px 4px;
-  border-bottom: 1px solid var(--s-line);
+.designs-shell .design-tile .mobile-icon {
+  width: 54%;
+  height: 54%;
+  stroke-width: 1.1;
 }
 
-.mobile-chat-title {
+.design-copy {
   flex: 1;
   min-width: 0;
 }
 
-.mobile .mobile-chat-bar h1 {
-  margin: 0;
-  font-size: 16px;
+.design-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.design-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1rem;
   font-weight: 600;
+}
+
+.design-title > span {
+  max-width: 48%;
+  flex: none;
+  font-size: 0.8125rem;
+}
+
+.design-standing {
+  margin-top: 4px;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.design-state {
+  margin: 10vh auto 0;
+  text-align: center;
+  max-width: 22rem;
+}
+
+.design-state > .mobile-icon {
+  margin: auto;
+  color: var(--s-accent);
+  width: 52px;
+  height: 52px;
+}
+
+.design-state h2 {
+  font-size: 1.5rem;
+}
+
+.design-state button {
+  margin: 32px auto 0;
+  width: 100%;
+}
+
+.design-heading,
+.design-field,
+.design-heading .design-chip,
+.design-filter label,
+.design-filter .mobile-primary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.design-heading {
+  flex-wrap: wrap;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+
+.design-heading h2 {
+  margin: 0;
+}
+
+.design-heading span,
+.design-field,
+.design-filter label > .mobile-icon:last-child {
+  color: var(--s-muted);
+}
+
+.design-heading button,
+.design-bar button,
+.design-field button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.design-heading button:last-child,
+.design-filter label > .mobile-icon:last-child {
+  margin-left: auto;
+}
+
+/* A filter, its count and the button stay on one line in any font. The count gives way first, then the filter's name. */
+.design-heading:has(.design-chip) {
+  flex-wrap: nowrap;
+}
+
+.design-heading > span,
+.design-chip > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mobile-back {
-  display: grid;
-  padding: 8px;
-  border: 0;
-  background: none;
+.design-heading > span {
+  flex: 0 1 auto;
+}
+
+.design-heading .design-chip {
+  flex: none;
+  max-width: calc(100% - 100px);
+}
+
+.design-heading .design-chip > span {
   color: inherit;
 }
 
-.mobile-tabs {
+.design-heading .design-filter-open {
+  flex: none;
   display: flex;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
+  color: var(--s-accent);
 }
 
-.mobile-tabs button {
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+.design-heading .design-chip {
+  padding: 8px 14px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--s-accent) 10%, var(--s-bg));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.designs-shell .design-all {
+  justify-content: center;
+  width: 100%;
+  border-top: 1px solid var(--s-line);
+  border-radius: 0;
+  padding: 24px 0;
+  font-weight: 600;
+}
+
+.design-bar {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+}
+
+.design-bar :is(h1, h2) {
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: normal;
+  margin: 0;
+}
+
+.design-field {
+  margin-top: 28px;
+  padding: 4px 4px 4px 14px;
+  background: var(--s-soft);
+  border-radius: 12px;
+}
+
+.design-field input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border: 0;
   background: none;
-  color: var(--s-text);
   font: inherit;
-  font-size: 14px;
+  color: var(--s-text);
+  appearance: none;
+  outline: none;
 }
 
-.mobile-tabs button[aria-selected='true'] {
-  border-color: var(--s-line);
+.design-field:focus-within {
+  outline: 2px solid var(--s-accent);
+  outline-offset: -2px;
+}
+
+.design-field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.design-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.design-miss > .mobile-icon {
+  color: var(--s-muted);
+}
+
+.design-miss button {
+  width: min(100%, 12rem);
+  font-weight: 600;
+}
+
+/* At the foot of the screen, clear of a side strip and the status bar. */
+.mobile-sheet.design-filter {
+  position: fixed;
+  inset: auto var(--right) 0 var(--left);
+  width: min(560px, 100% - var(--left) - var(--right));
+  max-height: calc(100% - var(--top));
+  margin: 0 auto;
+  padding: 8px 22px calc(16px + var(--bottom));
+  border-width: 1px 0 0;
+  color: inherit;
+}
+
+.design-filter::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.design-filter h3 {
+  margin: 18px 0;
+  font-size: 1.5rem;
+}
+
+.design-filter label {
+  position: relative;
+  min-height: 60px;
+  border-bottom: 1px solid var(--s-line);
+  font-weight: 600;
+}
+
+.library-views input,
+.design-filter input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.design-filter label:has(:checked),
+.design-filter label:has(:checked) > .mobile-icon:last-child {
+  color: var(--s-accent);
+}
+
+.library-views label:has(:focus-visible),
+.design-filter label:has(:focus-visible) {
+  outline: 2px solid var(--s-accent);
+}
+
+.design-filter .mobile-primary {
+  justify-content: center;
+  width: 100%;
+  margin-top: 28px;
+  font-weight: 600;
+}
+
+/* A phone on its side can have just 110 px above the keys. Keep Back and the field on one line. */
+[data-short] .mobile-chats:has(.design-search) {
+  padding-block: 0;
+}
+
+[data-short] .design-search {
+  display: flex;
+  align-items: center;
+}
+
+[data-short] .design-search .design-bar {
+  display: block;
+}
+
+[data-short] .design-field {
+  flex: 1;
+  min-width: 0;
+  padding-block: 0;
+  margin: 0;
+}
+
+[data-short] .design-search h1,
+[data-short] .design-search ~ h2 {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+[data-short] .mobile-chats:has(.design-search) .design-row {
+  padding-block: 3px;
+}
+
+.design-loading {
+  display: grid;
+  gap: 22px;
+  margin-top: 38px;
+}
+
+.design-loading span {
+  height: 64px;
+  width: 64px;
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  background: var(--s-soft);
+  border-radius: 12px;
+}
+
+.design-loading span::before,
+.design-loading span::after {
+  content: '';
+  margin-left: 80px;
+  width: min(45vw, 280px);
+  height: 14px;
+  border-radius: 6px;
+  background: var(--s-soft);
+}
+
+.design-loading span::after {
+  width: min(30vw, 180px);
+}
+
+.library-intro {
+  color: var(--s-muted);
+  margin: 10px 0 24px;
+}
+
+.library-views {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 26rem;
+  margin-bottom: 28px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--s-soft);
+}
+
+.library-views label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 4px;
+  border-radius: 10px;
+  color: var(--s-muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.library-views label:has(:checked) {
   background: var(--s-raised);
+  color: var(--s-text);
+  box-shadow: inset 0 0 0 1px var(--s-line);
 }
 
-.mobile-model-pane,
-.mobile-chat-pane {
-  grid-area: pane;
-  min-height: 0;
+[data-theme='dark'] .library-views label:has(:checked) {
+  background: color-mix(in srgb, var(--s-text) 20%, var(--s-soft));
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(158px, 45%), 1fr));
+  gap: 30px 14px;
+}
+
+.library-grid button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+.library-grid .design-tile {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 20px;
+  margin-bottom: 12px;
+}
+
+.library-grid button:active .design-tile {
+  background: var(--s-line);
+}
+
+.mobile-library .design-state > .mobile-icon {
+  color: var(--s-muted);
+}
+
+.mobile-library .design-state button {
+  margin-top: min(12vh, 100px);
+  font-weight: 600;
+}
+
+.library-grid strong {
+  font-weight: 600;
+  font-size: 1.0625rem;
+}
+
+.with-sidebar {
+  flex-direction: row;
+  gap: 24px;
+}
+
+.with-sidebar .mobile-actions {
+  flex-direction: column;
+  overflow-y: auto;
+  width: clamp(212px, 28vw, 300px);
+  /* Its ground runs to the screen's edges, and its words keep the safe area. */
+  margin: calc(-1 * var(--top)) 0 calc(-1 * var(--bottom)) calc(-1 * max(16px, var(--left)));
+  padding: calc(var(--top) + 24px) 14px calc(var(--bottom) + 8px) max(14px, var(--left));
+  gap: 6px;
+  background: var(--s-soft);
+  border: 0;
+}
+
+/* The demo's line is above the sidebar, so there the sidebar starts under it. */
+.mobile-demo + .with-sidebar .mobile-actions {
+  margin-top: 8px;
+  padding-top: 24px;
+}
+
+.design-brand {
+  letter-spacing: -0.025em;
+  margin: 0 8px 24px;
+}
+
+.with-sidebar .mobile-nav {
+  flex: none;
+  flex-direction: row;
+  justify-content: start;
+  gap: 14px;
+  color: inherit;
+  font-size: 1rem;
+  border-radius: 10px;
+}
+
+.with-sidebar .mobile-nav[aria-current] {
+  background: var(--s-bg);
+}
+
+.design-recent {
+  border-top: 1px solid var(--s-line);
+  margin-top: 18px;
+}
+
+.design-recent h2 {
+  color: var(--s-muted);
+}
+
+.design-recent h2,
+.mobile-actions .design-link {
+  font-size: 0.875rem;
+  font-weight: 400;
+  margin: 22px 6px 12px;
+}
+
+.design-recent .design-tile {
+  width: 36px;
+  height: 36px;
+  background: var(--s-bg);
+}
+
+.design-recent .design-title strong {
+  font-size: 0.9375rem;
+}
+
+.design-recent .design-standing {
+  font-size: 0.8125rem;
+}
+
+.mobile-actions .design-link {
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+/*
+ * The strip of an iPhone Duo. The system's clock and camera end at most 156 px down, and the app's controls go under
+ * them: Back first, and the list's actions at the foot, as Apple places a bar's items there. They keep the
+ * same height closed and open.
+ */
+[data-strip] .mobile {
+  --top: max(14px, env(safe-area-inset-top));
+  --rail: calc((max(var(--left), var(--right)) - 64px) / 2);
+}
+
+[data-strip] .mobile .mobile-nav {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 64px;
+  height: 52px;
+  padding: 0;
+  border-radius: 14px;
+  color: var(--s-text);
+  font-size: 11px;
+  line-height: 1.2;
 }
 
-.mobile-chat[data-tab='chat'] .mobile-model-pane,
-.mobile-chat[data-tab='model'] .mobile-chat-pane {
-  display: none;
-}
-
-.mobile-viewer {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  position: relative;
-}
-
-/* The chat's model files, one row over the viewer that scrolls sideways when they do not fit. */
-.mobile-file {
+[data-strip] .mobile-actions {
   position: absolute;
-  top: 8px;
-  left: 10px;
-  right: 10px;
-  display: flex;
+  bottom: calc(var(--bottom) + 4px);
+  z-index: 2;
+  flex-direction: column;
   gap: 4px;
-  overflow-x: auto;
-  color: var(--s-muted);
-  font-size: 12px;
 }
 
-.mobile-file button {
-  flex: none;
-  max-width: 70%;
-  padding: 2px 8px;
-  border: 1px solid var(--s-line);
-  border-radius: 6px;
-  background: var(--s-raised);
-  color: var(--s-muted);
-  font: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+[data-strip='right'] :is(.mobile-nav-top, .mobile-actions) {
+  right: var(--rail);
 }
 
-.mobile-file button[aria-pressed='true'] {
-  border-color: var(--s-text);
-  color: var(--s-text);
+[data-strip='left'] :is(.mobile-nav-top, .mobile-actions) {
+  left: var(--rail);
 }
 
-/* A file too large to fetch is named in the viewer's place, below the file buttons. */
-.mobile-too-large {
-  margin: 48px 16px 0;
+[data-strip] .mobile-actions {
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
 }
 
-.mobile-reset {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  padding: 4px 8px;
-  border: 1px solid var(--s-line);
-  border-radius: 6px;
-  background: var(--s-raised);
-  color: var(--s-text);
-  font: inherit;
-  font-size: 12px;
-}
-
-/* On the Model tab, the newest handoff's own line stays in view under the part. */
-.mobile-newest {
-  padding: 8px 12px;
-  border-top: 1px solid var(--s-line);
-}
-
-.mobile-newest .handoff-body {
-  display: none;
-}
-
-.mobile-chat .messages {
-  padding: 12px;
-}
-
-.mobile-chat .handoff-who {
-  flex-wrap: wrap;
-}
-
-.mobile-chat .composer {
-  margin: 0 10px 10px;
-  font-size: 14px;
-}
-
-/* Safari zooms the page into a text box whose type is smaller than 16 px. */
-.mobile-chat .composer textarea {
-  font-size: 16px;
-}
-
-@media (min-width: 600px) and (min-height: 600px) {
-  .mobile-tabs,
-  .mobile-newest {
-    display: none;
-  }
-
-  .mobile-chat[data-tab] .mobile-model-pane {
-    grid-area: model;
+/* On an upright Duo the grid scrolls below the fold. Keep room for the bar and the grid's edge padding. */
+@media (min-width: 600px) and (max-width: 743px) and (min-height: 600px) and (max-height: 1000px) and (orientation: portrait) {
+  .mobile-library:not([hidden]):has(.library-views) {
     display: flex;
+    flex-direction: column;
   }
 
-  .mobile-chat[data-tab] .mobile-chat-pane {
-    grid-area: chat;
-    display: flex;
+  .mobile-library .library-views {
+    margin-top: auto;
+  }
+
+  .mobile-library .library-views + :is(.library-grid, .design-state) {
+    margin-block: 0;
+    flex: 0 1 calc(50vh - var(--bottom) - 57px - 36px);
+    overflow-y: auto;
+    align-content: start;
   }
 }
 
-@media (min-width: 600px) and (min-height: 600px) and (orientation: portrait) {
-  .mobile-chat {
-    grid-template: 'bar' auto 'model' 40% 'chat' minmax(0, 1fr) / minmax(0, 1fr);
+/* A Duo on its side keeps each row on one side of the hinge. */
+@media (min-width: 900px) and (min-height: 600px) {
+  [data-strip] .mobile-chats ul {
+    display: grid;
+    grid-template-columns: calc(50vw - max(16px, var(--left)) - 22px) minmax(0, 1fr);
+    column-gap: 32px;
+    align-content: start;
   }
 
-  .mobile-model-pane {
-    border-bottom: 1px solid var(--s-line);
+  /* Leave the width of the clock strip on both sides so the middle gap sits on the fold. */
+  [data-strip] .mobile-chats .library-grid {
+    margin-left: max(0px, var(--right) - 16px);
+    margin-right: max(0px, var(--left) - 16px);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+
+  [data-strip] .design-state,
+  [data-strip] .library-views {
+    margin-inline: 0;
+    max-width: calc(50vw - var(--left) - 40px);
   }
 }
 
-@media (min-width: 600px) and (min-height: 600px) and (orientation: landscape) {
-  .mobile-chat {
-    grid-template: 'bar bar' auto 'chat model' minmax(0, 1fr) / 440px minmax(0, 1fr);
-  }
-
-  .mobile-chat-pane {
-    border-right: 1px solid var(--s-line);
-  }
+/* With the keyboard up, the home indicator is under it. */
+[data-keyboard] .mobile {
+  --bottom: 0px;
 }
 
 .mobile-error {
@@ -323,113 +881,6 @@ body,
 .mobile-demo {
   margin: 8px 0 0;
   font-size: 14px;
-}
-
-.mobile:has(.mobile-chat) .mobile-demo {
-  padding: 0 16px;
-}
-
-/* While the native camera scans, the window is see-through over it, with only Cancel on top. */
-html:has(.mobile-scanning),
-html:has(.mobile-scanning) body,
-html:has(.mobile-scanning) #root,
-.mobile-scanning {
-  background: transparent;
-}
-
-.mobile-scan {
-  margin-top: auto;
-  margin-bottom: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  color: #fff;
-  text-align: center;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
-}
-
-/* Under the chat title: whether the computer can be reached, and what that means for the draft. */
-.mobile-linkline {
-  margin: 0;
-  font-size: 12px;
-}
-
-.mobile-linkline-ok {
-  color: var(--s-ready);
-}
-
-.mobile-linkline-off {
-  color: var(--s-error);
-}
-
-.mobile-linkline-wait {
-  color: var(--s-muted);
-}
-
-.mobile-outbox {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0;
-  font-size: 13px;
-}
-
-.mobile-outbox .preview-note {
-  padding: 0;
-}
-
-.mobile-pictures {
-  display: flex;
-  margin-bottom: 6px;
-  gap: 8px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-x: auto;
-}
-
-.mobile-pictures li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.mobile-pictures img {
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
-  border-radius: 8px;
-}
-
-/* A role menu takes at most the room measured above its picker, less the top safe area, and scrolls past that. */
-.mobile .model-menu {
-  max-height: calc(var(--menu-room, 50dvh) - env(safe-area-inset-top));
-  overflow-y: auto;
-}
-
-/* Settings: the usage data switch, then the paired computer with Forget. */
-.mobile-settings {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.mobile-settings h2 {
-  font-size: 13px;
-  font-weight: 600;
-  margin: 20px 0 4px;
-}
-
-.mobile-settings .setup-switch {
-  margin-top: 8px;
-}
-
-.mobile-setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid var(--s-line);
 }
 
 /* The usage data ask: a sheet over the foot of the chat list, which stays until it is answered. */
@@ -456,7 +907,8 @@ html:has(.mobile-scanning) #root,
 }
 
 .mobile-sheet:focus,
-.mobile-chats h1:focus {
+.mobile-chats h1:focus,
+dialog h2:focus {
   outline: none;
 }
 

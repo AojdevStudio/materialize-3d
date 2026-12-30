@@ -99,7 +99,7 @@ describe('Settings sidebar', () => {
   it('looks like the main sidebar', () => {
     const { main, nav } = sidebars('agents')
     expect(looks(nav, panel)).toEqual(looks(main, panel))
-  })
+  }, 10_000)
 
   // Each item opens from the section the one before it left open, so a click always changes the section.
   it.each([

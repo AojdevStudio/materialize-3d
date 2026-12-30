@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import type { ModelChoice } from '../../sidecar/src/protocol'
-import { AGENTS, astraSignedIn, sameModel } from './agents'
+import { AGENTS, astraSignedIn, sameModel, withSaved } from './agents'
 import type { StepProps } from './Setup'
 import { AstraSwitch, ModelRow } from './setupRows'
 import { loadModels, readLogins, saveSettings, useStudio } from './store'
@@ -26,7 +26,7 @@ export default function SetupModel({ next, back, onError, signIn }: StepProps) {
   }, [])
 
   const known = Array.isArray(logins) && saved !== null
-  const models = known ? listed.filter((model) => AGENTS.some((agent) => agent.provider === model.provider)) : []
+  const models = known ? withSaved(listed, saved.model).filter((model) => AGENTS.some((agent) => agent.provider === model.provider)) : []
   const offered = (wanted: ModelChoice | null | undefined) => wanted && models.find((row) => sameModel(row, wanted))
   const model = offered(picked) ?? offered(saved?.model) ?? models[0]
   const chatgptSignedIn = known && astraSignedIn(logins)

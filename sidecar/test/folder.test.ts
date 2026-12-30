@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { chatFolder, folderSummary, modelFiles, openModelFile, PART_EXTENSIONS } from '../src/folder'
+import { isPart, isPrintFile } from '../src/fileKinds'
+import { chatFolder, folderSummary, modelFiles, openModelFile, openPhoto } from '../src/folder'
 import EXTENSIONS from '../../src/studio/extensions.json'
 
 let dir: string
@@ -23,8 +24,21 @@ function put(project: string, rel: string, seconds: number) {
   utimesSync(path, seconds, seconds)
 }
 
-test('a part is any model file the desktop shows', () => {
-  expect(PART_EXTENSIONS).toEqual(EXTENSIONS.model.map((ext) => `.${ext}`))
+test('a part is any model file the desktop shows, outside refs/', () => {
+  for (const ext of EXTENSIONS.model) {
+    expect(isPart(`parts/arm.${ext.toUpperCase()}`)).toBe(true)
+    expect(isPart(`refs/theirs.${ext}`)).toBe(false)
+    expect(isPart(ext)).toBe(false)
+  }
+})
+
+test('a print file is a 3MF outside the top refs/ folder only', () => {
+  expect(isPrintFile('print/A.3MF')).toBe(true)
+  expect(isPrintFile('refs-2/a.3mf')).toBe(true)
+  expect(isPrintFile('build/refs/a.3mf')).toBe(true)
+  expect(isPrintFile('refs/a.3mf')).toBe(false)
+  expect(isPrintFile('.3mf')).toBe(false)
+  expect(isPrintFile('a.3mf.bak')).toBe(false)
 })
 
 describe('folderSummary', () => {
@@ -103,4 +117,19 @@ describe('model files', () => {
     symlinkSync(join(root, 'moved'), folder)
     expect(chatFolder(projects, id)).toBe('link')
   })
+})
+
+test('a photo of any raster kind a chat can list is served, and a drawing that can hold a script is not', () => {
+  const root = join(dir, 'photos')
+  mkdirSync(join(root, '2026-12-25-photos'), { recursive: true })
+  const folder = chatFolder(root, '2026-12-25-photos')
+  if (typeof folder === 'string') throw new Error(folder)
+  const served = (name: string) => {
+    writeFileSync(join(folder.real, name), 'x')
+    const photo = openPhoto(folder, name)
+    void photo?.bytes.cancel()
+    return photo?.type
+  }
+  expect(['a.png', 'a.JPG', 'a.webp', 'a.heic', 'a.bmp', 'a.tif', 'a.tiff'].map(served)).toEqual(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/bmp', 'image/tiff', 'image/tiff'])
+  expect(served('a.svg')).toBeUndefined()
 })

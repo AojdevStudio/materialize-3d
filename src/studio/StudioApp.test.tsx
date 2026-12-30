@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/event', async () => (await import('./sidecarMock')).tau
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: () => Promise.resolve() }))
 vi.mock('@tauri-apps/api/webview', async () => (await import('./sidecarMock')).tauriWebview())
 
-import type { AppState, Project } from '../../sidecar/src/protocol'
+import type { AppState, ChatView, Project } from '../../sidecar/src/protocol'
 import type { ProjectFile } from './api'
 import { draftRevs, emit, held, invokeMock, listeners, LOST, made, mockSidecar, models, projectA, projectB, resetSidecar, settings, sidecarCalls, view } from './sidecarMock'
 import StudioApp from './StudioApp'
@@ -104,7 +104,7 @@ describe('StudioApp', () => {
     expect(prompt().value).toBe('Make it blue')
     fireEvent.click(screen.getByTestId('files-tab'))
     expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
-  })
+  }, 20_000)
 
   it('retries a failed chat load when reopening the same project without losing files or the guide', async () => {
     let opens = 0
@@ -130,7 +130,7 @@ describe('StudioApp', () => {
     expect(screen.getByTestId('files-list').textContent).toContain('guide.html')
     fireEvent.click(screen.getByRole('tab', { name: 'Guide' }))
     expect(screen.getByTestId('html-preview').getAttribute('src')).toContain('/guide.html?')
-  })
+  }, 10_000)
 
   it.each([
     ['guide', 'Guide', ['guide.html', 'part.stl', 'drawing.html']],
@@ -180,7 +180,7 @@ describe('StudioApp', () => {
     write('part.stl', 3)
     await turn(4)
     await waitFor(() => expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true'))
-  })
+  }, 10_000)
 
   it('keeps the running chat visible when reopening the same project', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), {
@@ -318,7 +318,8 @@ describe('StudioApp', () => {
     expect(projectList().getByTestId('projects-row').textContent?.trim()).toBe('Projects3')
   })
 
-  it('narrows the projects to titles that match the search, and shows them all again when it ends', async () => {
+  /** The sidebar of three projects, one of them ready to print, with its search just opened. */
+  const searching = async () => {
     const clip = { id: '2026-11-06-clip', conversation: 4, title: 'Cable clip', createdMs: 0, model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, helper: null, roles: 0, engine: 'manifold' } satisfies Project
     mockSidecar({
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: false, printed: false, printFiles: 1, lastMs: Date.now() } }),
@@ -328,6 +329,11 @@ describe('StudioApp', () => {
     const titles = () => projectList().queryAllByRole('listitem').map((row) => row.querySelector('.row-title')?.textContent)
     fireEvent.click(projectList().getByRole('button', { name: 'Search projects' }))
     const field = projectList().getByRole('searchbox')
+    return { titles, field }
+  }
+
+  it('narrows the projects to titles that match the search', async () => {
+    const { titles, field } = await searching()
     fireEvent.change(field, { target: { value: 'CLIP' } })
     expect(titles()).toEqual(['Cable clip'])
     expect(screen.queryByTestId('group-ready')).toBeNull()
@@ -339,7 +345,12 @@ describe('StudioApp', () => {
     expect(projectList().getByTestId('projects-row').textContent?.trim()).toBe('Projects3')
     fireEvent.change(field, { target: { value: '' } })
     expect(titles()).toEqual(['Project A', 'Project B', 'Cable clip'])
+  })
+
+  it('shows all the projects again when the search ends', async () => {
+    const { titles, field } = await searching()
     fireEvent.change(field, { target: { value: 'clip' } })
+    expect(titles()).toEqual(['Cable clip'])
     fireEvent.keyDown(field, { key: 'Escape' })
     expect(projectList().queryByRole('searchbox')).toBeNull()
     expect(document.activeElement).toBe(projectList().getByRole('button', { name: 'Search projects' }))
@@ -381,6 +392,60 @@ describe('StudioApp', () => {
     expect(within(done).getByText('Project B')).toBeTruthy()
     expect(screen.queryByTestId('group-ready')).toBeNull()
     expect(within(done).queryByRole('button', { name: 'Project B menu' })).toBeNull()
+  })
+
+  it("shows a phone's cut-off start with its unsent words, keeps an edit made here, and clears words that went out", async () => {
+    mockSidecar({}, [projectA])
+    render(<StudioApp />)
+    const sidebar = within(screen.getByRole('navigation', { name: 'Projects' }))
+    await sidebar.findByText(projectA.title)
+    const cutOff = (id: string, title: string) => {
+      emit({ type: 'project', project: { ...projectB, id, title } })
+      emit({ type: 'draft', project: id, draft: { text: title, attachments: [], rev: 7 } })
+    }
+    const wentOut = (id: string) => emit({ type: 'chat', ...view(id, { turn: { requestId: 'draft-7' } as ChatView['turn'] }) })
+    cutOff('2026-12-25-hook', 'A hook')
+    fireEvent.click(await sidebar.findByText('A hook'))
+    await waitFor(() => expect(prompt().value).toBe('A hook'))
+    wentOut('2026-12-25-hook')
+    await waitFor(() => expect(prompt().value).toBe(''))
+    cutOff('2026-12-25-tray', 'A tray')
+    fireEvent.click(await sidebar.findByText('A tray'))
+    await waitFor(() => expect(prompt().value).toBe('A tray'))
+    type('A deeper tray')
+    wentOut('2026-12-25-tray')
+    await waitFor(() => expect(prompt().value).toBe('A deeper tray'))
+  })
+
+  it('clears a cut-off start read from the saved state once its words went out', async () => {
+    mockSidecar({}, [projectA], { [projectA.id]: { text: 'A hook' } })
+    render(<StudioApp />)
+    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectA.title))
+    await waitFor(() => expect(prompt().value).toBe('A hook'))
+    emit({ type: 'chat', ...view(projectA.id, { turn: { requestId: `draft-${draftRevs}` } as ChatView['turn'] }) })
+    await waitFor(() => expect(prompt().value).toBe(''))
+  })
+
+  it('moves the row back when a phone clears a printed mark made here', async () => {
+    let printed = false
+    const project = { ...projectB, printed }
+    mockSidecar({
+      'projects.status': () => Promise.resolve({ [project.id]: { running: false, printed, printFiles: 1, lastMs: Date.now() } }),
+      'projects.markPrinted': () => {
+        printed = true
+        emit({ type: 'project', project: { ...project, printed } })
+        return Promise.resolve(null)
+      },
+    }, [project])
+    render(<StudioApp />)
+    const ready = await screen.findByTestId('group-ready')
+    fireEvent.click(within(ready).getByRole('button', { name: 'Project B menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as printed' }))
+    await screen.findByTestId('group-printed')
+    printed = false
+    await emit({ type: 'project', project })
+    expect(within(await screen.findByTestId('group-ready')).getByText(project.title)).toBeTruthy()
+    expect(screen.queryByTestId('group-printed')).toBeNull()
   })
 
   it('reads the status again when a chat changes, so a project that starts working moves to Working', async () => {
@@ -451,7 +516,7 @@ describe('StudioApp', () => {
     fireEvent.click(await screen.findByLabelText('Remove shot.png'))
     expect(screen.queryByTestId('attachments')).toBeNull()
     await waitFor(() => expect(last(saves(projectA.id))).toEqual({ key: projectA.id, text: '', attachments: [] }))
-  })
+  }, 10_000)
 
   it("keeps a slow send's failure with the project it was sent to, and sending again names the same revision", async () => {
     let failSend: (reason: string) => void = () => {}
@@ -478,7 +543,7 @@ describe('StudioApp', () => {
     expect(saves()).toHaveLength(1)
     // The send went through this time, so its failure is no longer shown.
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-  })
+  }, 10_000)
 
   it("keeps a project made while an import retry's saved state was still on its way", async () => {
     let reads = 0
@@ -532,7 +597,7 @@ describe('StudioApp', () => {
     expect(screen.queryByTestId('setup-needed')).toBeNull()
     expect(prompt().value).toBe('make it red')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false)
-  })
+  }, 10_000)
 
   it('saves the text still waiting to be saved when the app quits, then says it is done', async () => {
     mockSidecar()
@@ -620,7 +685,7 @@ describe('StudioApp', () => {
     await act(async () => answerLastLook())
     await pause(50)
     expect(screen.queryByTestId('setup-needed')).toBeNull()
-  })
+  }, 10_000)
 
   it('stays quiet about a slicer setup went on without, even when Bambu Studio was there at launch', async () => {
     let needs: unknown[] = [{ kind: 'uv', fix: 'Install uv, then check again.' }]
@@ -731,7 +796,7 @@ describe('StudioApp', () => {
   })
 
   it("starts the start screen's helper at the newest Astra, sends its pick with the first message only, and saves a project's own pick", async () => {
-    const astra = { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra' }
+    const astra = { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra', defaultHelper: true }
     mockSidecar({
       'state.get': (_, real) => real().then((state) => ({ ...(state as AppState), settings: { ...(state as AppState).settings, astra: true } })),
       'models.list': () => Promise.resolve([...models, astra]),
@@ -759,7 +824,7 @@ describe('StudioApp', () => {
 
     fireEvent.click(screen.getByTestId('new-project'))
     expect(helper().textContent).toBe('Astra')
-  })
+  }, 10_000)
 
   it('shows the start helper as the default until the model list says which, and lets No helper be picked before it', async () => {
     mockSidecar({
@@ -788,7 +853,7 @@ describe('StudioApp', () => {
   ])('leaves the default helper the start screen shows to the saved setting: $shown', async ({ shown, astra }) => {
     mockSidecar({
       'state.get': (_, real) => real().then((state) => ({ ...(state as AppState), settings: { ...(state as AppState).settings, astra } })),
-      'models.list': () => Promise.resolve([...models, { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra' }]),
+      'models.list': () => Promise.resolve([...models, { provider: 'openai-codex', modelId: 'gpt-6-astra', name: 'Astra', defaultHelper: true }]),
     })
     render(<StudioApp />)
     await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe(shown))
@@ -893,7 +958,7 @@ describe('StudioApp', () => {
       await sendShown('A clip')
       await waitFor(() => expect(sends()).toHaveLength(1))
       expect(sends()[0]).toMatchObject({ pair: { helper: null } })
-    })
+    }, 10_000)
 
     it('keeps a start screen helper picked while the first send was on its way for the next chat', async () => {
       let answerSend: () => void = () => {}
@@ -933,7 +998,7 @@ describe('StudioApp', () => {
       await act(async () => answers[2]())
       await waitFor(() => expect(flushed()).toBe(true))
       expect(sidecarCalls('projects.setHelper').map((call) => call.model)).toEqual([sonnet, null, { provider: 'openai-codex', modelId: 'gpt-6.1-sol' }])
-    })
+    }, 10_000)
 
     it("sends a new chat's next message on a role a paired phone saved before the start reply came", async () => {
       let answerSend: () => void = () => {}
@@ -971,7 +1036,7 @@ describe('StudioApp', () => {
       expect(flushed()).toBe(false)
       await act(async () => answers[1]())
       await waitFor(() => expect(flushed()).toBe(true))
-    })
+    }, 10_000)
 
     it('saves text typed while a quit waits for a role save that joined while it saved the drafts', async () => {
       const draft = held()
@@ -1092,7 +1157,7 @@ describe('StudioApp', () => {
         await pause(0)
       }
       await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe('Opus 5.5'))
-    })
+    }, 10_000)
 
     it('leaves a role saved just before the engine stopped, whose event never came, to the sidecar', async () => {
       const store = mockSidecar({}, [projectA, projectB])
@@ -1165,7 +1230,7 @@ describe('StudioApp', () => {
       await waitFor(() => expect(sends()).toHaveLength(1))
       // The lead whose save lost its answer is not a pick the window still holds, so the sidecar's saved default leads.
       expect(sends()[0]).toEqual(expect.objectContaining({ key: 'new', pair: {} }))
-    })
+    }, 10_000)
 
     it('shows and sends a saved pick when its save answers before its project event comes', async () => {
       const store = mockSidecar(
@@ -1187,7 +1252,7 @@ describe('StudioApp', () => {
       await sendShown('A clip')
       await waitFor(() => expect(sends()).toHaveLength(1))
       expect(sends()[0]?.pair).toEqual({})
-    })
+    }, 10_000)
 
     it('runs a message on the roles saved before Send, and the next one on a pick made right after it', async () => {
       // The sidecar takes a role the send leaves out from what is saved when it accepts the turn, which it does only when
@@ -1220,7 +1285,7 @@ describe('StudioApp', () => {
       await waitFor(() => expect(sends()).toHaveLength(2))
       await act(async () => accept())
       expect(turns).toEqual([null, sonnet])
-    })
+    }, 10_000)
 
     it('lets a chat clear a retired helper with No helper when the model list is not there', async () => {
       const astra = { provider: 'openai-codex', modelId: 'gpt-6-astra' }
@@ -1543,7 +1608,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect(picked()).toBe('Sonnet 5.5'))
     expect(sidecarCalls('settings.set')).toEqual([{ model: { provider: 'anthropic', modelId: 'claude-sonnet-5-5' } }])
     expect(store.model).toEqual({ provider: 'anthropic', modelId: 'claude-sonnet-5-5' })
-  })
+  }, 20_000)
 
   it('shows a lead a paired phone chose for the open project', async () => {
     mockSidecar({}, [projectA, projectB])

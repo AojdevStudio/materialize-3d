@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
+import fc from 'fast-check'
+import { version } from '../../package.json'
+import type { ChatEntry, MobileChatView } from '../../sidecar/src/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const { qrText, scanner, viewer } = vi.hoisted(() => ({
   /** The URL the model viewer loaded, each time it loaded one. */
   viewer: { loads: [] as string[] },
-  qrText: { value: null as string | Error | null },
-  scanner: { checkPermissions: vi.fn(), requestPermissions: vi.fn(), scan: vi.fn(), cancel: vi.fn() },
+  qrText: { value: null as string | Error | Promise<string> | null },
+  scanner: { checkPermissions: vi.fn(), requestPermissions: vi.fn(), scan: vi.fn(), cancel: vi.fn(), openAppSettings: vi.fn() },
 }))
 vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
 // jsdom has no WebGL. The viewer loads its model each time its URL changes, so this one records those URLs.
@@ -21,6 +24,7 @@ vi.mock('../studio/ModelView', async () => {
 })
 vi.mock('@tauri-apps/plugin-barcode-scanner', () => ({ Format: { QRCode: 'QR_CODE' }, ...scanner }))
 // jsdom draws no pictures, so the picture's QR text is set by each test.
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => Promise.reject(new Error('No app opens this link.')) }))
 vi.mock('./qr', () => ({
   readQrPicture: async () => {
     if (qrText.value instanceof Error) throw qrText.value
@@ -28,30 +32,34 @@ vi.mock('./qr', () => ({
   },
 }))
 Element.prototype.scrollIntoView = () => {}
+// jsdom has no modal dialogs. `layout.spec.ts` checks Escape, the focus and what is behind the sheet in a real browser.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true
+}
 
 import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, kept, linkIs, SOL, stream } from './computerMock'
+import { pickRole, shownPair } from './roleTest'
 import MobileApp from './MobileApp'
-import { PREVIEW_LIMIT } from './remote'
+import Pairing from './Pairing'
+import { PREVIEW_LIMIT, type DeviceDraft } from './remote'
 import remoteRs from '../../src-mobile/src/remote.rs?raw'
 
 const link = 'https://studio.tail1234.ts.net:47380/pair?code=K7Q2'
 
 function answer(commands: Record<string, unknown>) {
-  invoke.mockImplementation(async (command: string) => commands[command])
+  invoke.mockImplementation(async (command: string) => command === 'pairing_attempt' ? 7 : commands[command])
 }
 
-/** One chat, in the shape the phone service lists it. */
-const chats = () =>
-  Response.json([
-    {
-      id: 'desk-clip',
-      title: 'Desk cable clip',
-      createdMs: 0,
-      lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
-      helper: null,
-      status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
-    },
-  ])
+/** A chat, in the shape the phone service lists it. */
+const listedChat = (id: string, title: string) => ({
+  id,
+  title,
+  createdMs: 0,
+  lead: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
+  helper: null,
+  status: { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 },
+})
+const chats = () => Response.json([listedChat('desk-clip', 'Desk cable clip')])
 const deskClip = {
   project: 'desk-clip',
   entries: [{ id: 1, kind: 'user', text: 'Make a clip that holds a cable on the edge of my desk.', images: [], files: [] }],
@@ -62,7 +70,7 @@ const deskClip = {
   seq: 1,
 }
 /** The computer's answers by path. A path it does not list answers 404. */
-const computerAnswers = (answer: () => Response, routes: Record<string, () => Response> = {}) =>
+const computerAnswers = (answer: () => Response, routes: Record<string, () => Response | Promise<Response>> = {}) =>
   vi.stubGlobal('fetch', async (url: string) => {
     const path = url.replace('m3dremote://localhost', '')
     if (path === '/api/v1/chats') return answer()
@@ -70,24 +78,10 @@ const computerAnswers = (answer: () => Response, routes: Record<string, () => Re
   })
 computerAnswers(chats)
 
-/** jsdom has no media queries. A screen is a tablet, which shows the model beside the chat, unless a test says phone. */
-const screenSize = {
-  tablet: true,
-  heard: new Set<() => void>(),
-  resize(tablet: boolean) {
-    this.tablet = tablet
-    for (const changed of this.heard) changed()
-  },
-}
-vi.stubGlobal('matchMedia', () => ({
-  matches: screenSize.tablet,
-  addEventListener: (_: string, changed: () => void) => screenSize.heard.add(changed),
-  removeEventListener: (_: string, changed: () => void) => screenSize.heard.delete(changed),
-}))
-
 afterEach(async () => {
+  localStorage.clear()
+  vi.useRealTimers()
   computerAnswers(chats)
-  screenSize.tablet = true
   Object.values(scanner).forEach((mock) => mock.mockReset())
   cleanup()
   // A chat screen writes its draft as it closes, a tick later, so that write lands before the next test.
@@ -101,36 +95,361 @@ afterEach(async () => {
 const choosePicture = () =>
   fireEvent.change(screen.getByTestId('picture-input'), { target: { files: [new File(['png'], 'code.png', { type: 'image/png' })] } })
 
+const button = (name: string) => screen.getByRole('button', { name })
+const startPairing = async () => fireEvent.click(await screen.findByRole('button', { name: 'Pair your Mac' }))
+
+describe('first run', () => {
+  it('shows the local model, requirements and Mac labels, and restores focus from help and pairing', async () => {
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    await screen.findByText('Design a 3D print from your phone.')
+    expect(screen.getByText(/ask for changes here/i)).toBeTruthy()
+    expect(screen.getByText('Needs your Mac and the Tailscale app.')).toBeTruthy()
+    expect(viewer.loads[viewer.loads.length - 1]).toMatch(/^data:model\/stl;.*#\/bracket.stl$/)
+    await startPairing()
+    expect(document.activeElement).toBe(screen.getByText('Show the pairing code'))
+    expect(screen.getByRole('list').textContent).toMatch(/Tailscale.*Settings.*Phone and tablet.*Pair a device.*5 minutes.*New code/)
+    fireEvent.click(button('Get help finding the code'))
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.getByRole('list').textContent).toMatch(/Terminal.*Return.*Tailscale.*Check again/)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.activeElement).toBe(button('Get help finding the code'))
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Pair your Mac'))
+  })
+
+  it('keeps the saved pairing error and lets the same Mac pair again', async () => {
+    invoke.mockRejectedValueOnce({ kind: 'keychain', message: 'The Keychain refused the pairing. Locked.' })
+    answer({ pair: computer })
+    render(<MobileApp />)
+    expect((await screen.findByRole('alert')).textContent).toBe('The Keychain refused the pairing. Locked.')
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    await screen.findByText('Desk cable clip')
+  })
+
+  it('offers Settings when access is off and Photos when no camera is available', async () => {
+    answer({ paired_computer: null })
+    scanner.checkPermissions.mockResolvedValueOnce('prompt').mockResolvedValueOnce('granted')
+    scanner.requestPermissions.mockResolvedValue('denied')
+    scanner.scan.mockRejectedValue({ message: 'No camera available on this device (e.g., iOS Simulator)' })
+    scanner.openAppSettings.mockResolvedValue(undefined)
+    render(<MobileApp />)
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+    await screen.findByText('Camera access is off')
+    fireEvent.click(button('Open device settings'))
+    expect(scanner.openAppSettings).toHaveBeenCalledOnce()
+    fireEvent.click(button('Back'))
+    fireEvent.click(button('Scan pairing code'))
+    await screen.findByText('No camera available')
+    expect(button('Choose code from Photos')).toBeTruthy()
+    expect(screen.queryByText('Open device settings')).toBeNull()
+  })
+
+  it.each([
+    ['invalid', 'This isn’t a pairing code', 'Scan pairing code'],
+    ['codeRefused', 'This code didn’t work', 'Scan new code'],
+    ['unreachable', 'Can’t reach your Mac', 'Get pairing help'],
+    ['keychain', 'Couldn’t save the pairing', 'Return to pairing'],
+    ['other', 'The computer refused to pair (500).', 'Return to pairing'],
+  ])('recovers from %s using the kind, even with the same words', async (kind, heading, action) => {
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pair') throw { kind, message: 'The computer refused to pair (500).' }
+      return command === 'pairing_attempt' ? 7 : null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    await screen.findByText(heading)
+    expect(button(action)).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.activeElement).toBe(button('Choose code from Photos'))
+  })
+
+  it('returns from offline help to the code instructions', async () => {
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    invoke.mockResolvedValueOnce(0).mockRejectedValueOnce({ kind: 'unreachable', message: 'No answer' })
+    choosePicture()
+    fireEvent.click(await screen.findByText('Get pairing help'))
+    fireEvent.click(button('Return to pairing'))
+    expect(screen.getByText('Show the pairing code')).toBeTruthy()
+  })
+
+  it('ignores a late scan after choosing Photos and a late photo after Cancel', async () => {
+    answer({ paired_computer: null, pair: computer })
+    let scanned!: (code: { content: string }) => void
+    let read!: (code: string) => void
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockReturnValue(new Promise((resolve) => (scanned = resolve)))
+    scanner.cancel.mockResolvedValue(undefined)
+    render(<MobileApp />)
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+    await waitFor(() => expect(scanner.scan).toHaveBeenCalledOnce())
+    fireEvent.click(button('Choose code from Photos'))
+    qrText.value = new Promise<string>((resolve) => (read = resolve))
+    choosePicture()
+    fireEvent.click(button('Cancel'))
+    await act(async () => { scanned({ content: link }); read(link) })
+    expect(scanner.cancel).toHaveBeenCalledOnce()
+    expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
+    expect(button('Scan pairing code')).toBeTruthy()
+  })
+
+  const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+
+  // The tap lands while `pair` is being called, before "Connecting to your Mac" is drawn.
+  it.each([
+    ['Close on the camera', 'camera', () => button('Close').click()],
+    ['Escape on the camera', 'camera', escape],
+    ['Choose code from Photos on the camera', 'camera', () => button('Choose code from Photos').click()],
+    ['Cancel under a picture', 'picture', () => button('Cancel').click()],
+    ['Escape under a picture', 'picture', escape],
+  ])('cancels a code sent in the same instant as %s', async (_, source, tap) => {
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_attempt') return 7
+      if (command === 'cancel_pair') return { computer: null, codeSent: false }
+      if (command !== 'pair') return null
+      tap()
+      return new Promise(() => {})
+    })
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockResolvedValue({ content: link })
+    render(<MobileApp />)
+    await startPairing()
+    if (source === 'camera') fireEvent.click(button('Scan pairing code'))
+    else {
+      qrText.value = link
+      choosePicture()
+    }
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('cancel_pair', { attempt: 7 }))
+    expect(await screen.findByText('Show the pairing code')).toBeTruthy()
+    expect(screen.queryByText('Connecting to your Mac')).toBeNull()
+  })
+
+  it('shows a pairing that was saved before Cancel reached it, even after a second tap', async () => {
+    let answerCancel!: (cancelled: unknown) => void
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_attempt') return 7
+      if (command === 'cancel_pair') return new Promise((resolve) => (answerCancel = resolve))
+      if (command === 'pair') return new Promise(() => {})
+      return null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await act(async () => answerCancel({ computer, codeSent: true }))
+
+    expect(await screen.findByText('Desk cable clip')).toBeTruthy()
+  })
+
+  const codesSent = () => invoke.mock.calls.filter(([command]) => command === 'pair')
+
+  /** A device whose code goes out and gets no answer, and whose Cancel Rust answers only when the test says. */
+  function slowToCancel(whenSent = () => {}) {
+    let answerCancel!: (cancelled: unknown) => void
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_attempt') return 7
+      if (command === 'cancel_pair') return new Promise((resolve) => (answerCancel = resolve))
+      if (command !== 'pair') return null
+      if (codesSent().length === 1) whenSent()
+      return new Promise(() => {})
+    })
+    return (cancelled: unknown) => act(async () => answerCancel(cancelled))
+  }
+
+  it('says it is stopping, offers nothing, and ignores a second Cancel, Back or Escape until Cancel has ended', async () => {
+    const answerCancel = slowToCancel()
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+
+    for (const again of screen.queryAllByRole('button')) fireEvent.click(again)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('heading', { name: 'Stopping the pairing' })).toBeTruthy()
+    expect(screen.queryAllByRole('button')).toEqual([])
+
+    await answerCancel({ computer: null, codeSent: true })
+    expect(screen.getByText('Show the pairing code')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toMatch(/may list this iPhone/)
+    expect(invoke.mock.calls.filter(([command]) => command === 'cancel_pair')).toHaveLength(1)
+  })
+
+  it.each([
+    ['reads it once the pairing has stopped', null, 2, 'Connecting to your Mac'],
+    ['drops it when the phone turned out to be paired', computer, 1, 'Desk cable clip'],
+  ])('holds a picture chosen while Cancel is on its way, then %s', async (_, saved, codes, shown) => {
+    const answerCancel = slowToCancel()
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+
+    choosePicture()
+    expect(codesSent()).toHaveLength(1)
+    await answerCancel({ computer: saved, codeSent: true })
+
+    expect(await screen.findByText(shown)).toBeTruthy()
+    expect(codesSent()).toHaveLength(codes)
+  })
+
+  it('reads a picture chosen in the same instant as a scanned code went out, once that pairing has stopped', async () => {
+    const answerCancel = slowToCancel(() => button('Choose code from Photos').click())
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockResolvedValue({ content: link })
+    render(<MobileApp />)
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+    await screen.findByText(/Stopping the pairing|Connecting to your Mac/)
+
+    qrText.value = link
+    choosePicture()
+    await answerCancel({ computer: null, codeSent: false })
+
+    await waitFor(() => expect(codesSent()).toHaveLength(2))
+  })
+
+  const pairingScreen = () => render(<Pairing savedError={null} onDemo={() => {}} onPaired={() => {}} />)
+
+  it('closes the scanner when the pairing screen goes away', async () => {
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockReturnValue(new Promise(() => {}))
+    scanner.cancel.mockResolvedValue(undefined)
+    const view = pairingScreen()
+    fireEvent.click(button('Pair your Mac'))
+    fireEvent.click(button('Scan pairing code'))
+    await waitFor(() => expect(scanner.scan).toHaveBeenCalledOnce())
+
+    view.unmount()
+
+    expect(scanner.cancel).toHaveBeenCalledOnce()
+  })
+
+  it('opens no camera for a pairing screen that went away while iOS asked for it', async () => {
+    let allow!: (state: string) => void
+    scanner.checkPermissions.mockReturnValue(new Promise((resolve) => (allow = resolve)))
+    const view = pairingScreen()
+    fireEvent.click(button('Pair your Mac'))
+    fireEvent.click(button('Scan pairing code'))
+
+    view.unmount()
+    await act(async () => allow('granted'))
+
+    expect(scanner.scan).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['went out', true],
+    ['never left this device', false],
+  ])('after Cancel, says what to do on the Mac only when the code %s', async (_, codeSent) => {
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_attempt') return 7
+      if (command === 'cancel_pair') return { computer: null, codeSent }
+      if (command === 'pair') return new Promise(() => {})
+      return null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+    await screen.findByText('Show the pairing code')
+
+    expect(screen.queryByRole('alert')?.textContent ?? null).toBe(
+      codeSent ? 'Your Mac may list this iPhone. In Settings on your Mac, select Phone and tablet, choose Forget beside it, then New code.' : null,
+    )
+  })
+
+  it('calls a code with nothing in it a wrong code, and pairs with nothing', async () => {
+    answer({ paired_computer: null })
+    scanner.checkPermissions.mockResolvedValue('granted')
+    scanner.scan.mockResolvedValue({})
+    render(<MobileApp />)
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+
+    expect(await screen.findByText('This isn’t a pairing code')).toBeTruthy()
+    expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
+  })
+
+  it('cancels the attempt being redeemed and ignores its late answer during a retry', async () => {
+    let finish!: (computer: unknown) => void
+    const first = new Promise((resolve) => (finish = resolve))
+    let attempts = 0
+    invoke.mockImplementation(async (command) => {
+      if (command === 'pairing_attempt') return ++attempts
+      if (command === 'pair') return attempts === 1 ? first : computer
+      return command === 'cancel_pair' ? { computer: null, codeSent: false } : null
+    })
+    render(<MobileApp />)
+    await startPairing()
+    qrText.value = link
+    choosePicture()
+    fireEvent.click(await screen.findByText('Cancel'))
+    await screen.findByText('Show the pairing code')
+    expect(invoke).toHaveBeenCalledWith('cancel_pair', { attempt: 1 })
+    await act(async () => finish(computer))
+    expect(button('Scan pairing code')).toBeTruthy()
+    choosePicture()
+    await screen.findByText('Desk cable clip')
+  })
+})
+
 describe('MobileApp', () => {
   it('drops a chat list that an unfinished Forget left when the launch finds no pairing', async () => {
     localStorage.setItem('m3d.chats', JSON.stringify({ pairing: 'a70bf50e531ce1a8', chats: [] }))
     answer({ paired_computer: null })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     expect(localStorage.getItem('m3d.chats')).toBeNull()
   })
 
   it('pairs with the computer in a picture of its code, then lists that computer’s chats', async () => {
     answer({ paired_computer: null, pair: computer })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     qrText.value = link
     choosePicture()
 
     expect(await screen.findByText('Desk cable clip')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Studio Mac' })).toBeTruthy()
-    expect(invoke).toHaveBeenCalledWith('pair', { link, device: 'iPhone' })
-  })
+    expect(screen.getByRole('heading', { name: 'Designs' })).toBeTruthy()
+    expect(invoke).toHaveBeenCalledWith('pair', { link, device: 'iPhone', attempt: 7 })
+    const nav = screen.getByRole('navigation')
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual(['Designs', 'Library', 'Settings'])
+    expect(within(nav).getByText('Designs').closest('button')?.getAttribute('aria-current')).toBe('page')
+    expect(screen.getByText('Start new designs on your Mac')).toBeTruthy()
+    expect(screen.getByText('For now, designs start on your Mac. They show up here, and you can reply from this iPhone.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /New design/i })).toBeNull()
+    fireEvent.click(within(nav).getByText('Settings'))
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
+    expect(button('Paired Mac')).toBeTruthy()
+    expect(screen.getByText('Studio Mac')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+  }, 10_000)
 
   it('says so when a picture holds no code, and pairs with nothing', async () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     choosePicture()
 
-    expect((await screen.findByRole('alert')).textContent).toBe('No pairing code was found in that picture.')
+    await screen.findByText('No code in this picture')
+    expect(button('Choose another picture')).toBeTruthy()
     expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
   })
 
@@ -139,18 +458,18 @@ describe('MobileApp', () => {
     render(<MobileApp />)
 
     expect(await screen.findByText('Desk cable clip')).toBeTruthy()
-    expect(screen.queryByText('Pair with your computer')).toBeNull()
+    expect(screen.queryByText('Pair your Mac')).toBeNull()
   })
 
   it('redeems one code at a time, so a second picture during pairing pairs nothing more', async () => {
     let paired: (computer: unknown) => void = () => {}
     invoke.mockImplementation(async (command: string) => (command === 'pair' ? new Promise((resolve) => (paired = resolve)) : null))
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     qrText.value = link
     choosePicture()
-    await screen.findByText('Pairing')
+    await screen.findByText('Connecting to your Mac')
     choosePicture()
     paired(computer)
 
@@ -158,21 +477,21 @@ describe('MobileApp', () => {
     expect(invoke.mock.calls.filter(([command]) => command === 'pair')).toHaveLength(1)
   })
 
-  it('offers Try again when the computer answers an error with no words', async () => {
+  it('offers Load again when the computer answers an error with no words', async () => {
     answer({ paired_computer: computer })
     computerAnswers(() => new Response('', { status: 503 }))
     render(<MobileApp />)
     expect(await screen.findByText(/The computer answered 503\./)).toBeTruthy()
 
     computerAnswers(chats)
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
     expect(await screen.findByText('Desk cable clip')).toBeTruthy()
   })
 
   it('shows why a picture could not be read, instead of saying it holds no code', async () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
 
     qrText.value = new Error('This device could not read the picture.')
     choosePicture()
@@ -186,11 +505,12 @@ describe('MobileApp', () => {
     scanner.checkPermissions.mockReturnValue(new Promise((resolve) => (allow = resolve)))
     render(<MobileApp />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Scan the code' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await startPairing()
+    fireEvent.click(button('Scan pairing code'))
+    fireEvent.click(button('Close'))
     allow('prompt')
 
-    expect(await screen.findByRole('button', { name: 'Scan the code' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Scan pairing code' })).toBeTruthy()
     expect(scanner.scan).not.toHaveBeenCalled()
     expect(scanner.requestPermissions).not.toHaveBeenCalled()
     expect(invoke).not.toHaveBeenCalledWith('pair', expect.anything())
@@ -216,11 +536,12 @@ describe('MobileApp', () => {
 
     broken = false
     fireEvent.click(within(note).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('button', { name: 'clip.stl' })).toBeTruthy()
-  })
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toContain('/files/clip.stl?v=1'))
+    expect(screen.queryByRole('button', { name: 'clip.stl' })).toBeNull()
+  }, 10_000)
 
-  it('downloads no model on a phone until the Model tab opens, and keeps the viewer after a switch back to Chat', async () => {
-    screenSize.tablet = false
+  it('keeps one viewer through a full screen visit', async () => {
     answerWithDrafts({ paired_computer: computer })
     computerAnswers(chats, {
       '/api/v1/chats/desk-clip': () => Response.json(deskClip),
@@ -230,30 +551,11 @@ describe('MobileApp', () => {
     const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
     await linkIs({ kind: 'connected' })
     fireEvent.click(opens)
-    expect(await screen.findByText('Make a clip that holds a cable on the edge of my desk.')).toBeTruthy()
-    await screen.findByRole('button', { name: 'clip.stl' })
-    expect(screen.queryByTestId('model-view')).toBeNull()
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }))
-    expect(await screen.findByTestId('model-view')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
-    expect(screen.getByTestId('model-view')).toBeTruthy()
-  })
-
-  it('keeps the viewer a tablet showed when the screen shrinks to a phone’s, before Model was ever tapped', async () => {
-    answerWithDrafts({ paired_computer: computer })
-    computerAnswers(chats, {
-      '/api/v1/chats/desk-clip': () => Response.json(deskClip),
-      '/api/v1/chats/desk-clip/files': () => Response.json([{ rel: 'clip.stl', size: 1000, modifiedMs: 1 }]),
-    })
-    render(<MobileApp />)
-    const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
-    await linkIs({ kind: 'connected' })
-    fireEvent.click(opens)
-    expect(await screen.findByTestId('model-view')).toBeTruthy()
-
-    act(() => screenSize.resize(false))
-    expect(screen.getByTestId('model-view')).toBeTruthy()
+    const preview = await screen.findByTestId('model-view')
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
+    expect(screen.getByTestId('model-view')).toBe(preview)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByTestId('model-view')).toBe(preview)
   })
 
   it('keeps the model on screen when a reread of the files fails, with the error above it', async () => {
@@ -300,6 +602,7 @@ describe('MobileApp', () => {
     await linkIs({ kind: 'connected' })
     fireEvent.click(opens)
 
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     expect(await screen.findByRole('button', { name: 'clip.stl', pressed: true })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'huge.stl' }))
 
@@ -317,11 +620,39 @@ describe('MobileApp', () => {
     expect(screen.queryByTestId('model-view')).toBeNull()
   })
 
+  it('opens the agent’s newest model, not a newer one the person attached, as the desktop’s Model view does', async () => {
+    answerWithDrafts({ paired_computer: computer })
+    let files = [
+      { rel: 'refs/draft-5/theirs.stl', size: 1000, modifiedMs: 3 },
+      { rel: 'clip.stl', size: 1000, modifiedMs: 2 },
+      { rel: 'refs/draft-4/huge.stl', size: PREVIEW_LIMIT + 1, modifiedMs: 1 },
+    ]
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => Response.json(deskClip),
+      '/api/v1/chats/desk-clip/files': () => Response.json(files),
+    })
+    render(<MobileApp />)
+    const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(opens)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    expect(await screen.findByRole('button', { name: 'clip.stl', pressed: true })).toBeTruthy()
+    // The person’s own file stays in the list to pick.
+    expect(screen.getByRole('button', { name: 'refs/draft-5/theirs.stl', pressed: false })).toBeTruthy()
+
+    // With no model of the agent’s, the person’s newest file that fits is shown, so the list and viewer stay.
+    files = files.filter((f) => f.rel !== 'clip.stl')
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    await linkIs({ kind: 'connected' })
+    expect(await screen.findByRole('button', { name: 'refs/draft-5/theirs.stl', pressed: true })).toBeTruthy()
+  })
+
   it('refuses the same answer size in Rust as the window does', () => {
     expect(remoteRs).toContain(`const ANSWER_LIMIT: usize = ${PREVIEW_LIMIT / (1024 * 1024)} * 1024 * 1024;`)
   })
 
-  it('shows a chat list read that fails while the link is up, and reads it again on Try again', async () => {
+  it('shows a chat list read that fails while the link is up, and reads it again on Load again', async () => {
     answer({ paired_computer: computer })
     computerAnswers(() => new Response('The computer did not answer. connection reset', { status: 502 }))
     render(<MobileApp />)
@@ -329,19 +660,20 @@ describe('MobileApp', () => {
     expect(await screen.findByText(/connection reset/)).toBeTruthy()
 
     computerAnswers(chats)
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
     expect(await screen.findByText('Desk cable clip')).toBeTruthy()
   })
 
-  it('shows a chat list read that fails with an empty answer while the link is up, with Try again', async () => {
+  it('shows a chat list read that fails with an empty answer while the link is up, with Load again', async () => {
     answer({ paired_computer: computer })
+    // Tailscale answers this way for a Mac with the app closed.
     computerAnswers(() => new Response('', { status: 502 }))
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
-    expect(await screen.findByText(/The computer did not answer/)).toBeTruthy()
+    expect(await screen.findByText('Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.')).toBeTruthy()
 
     computerAnswers(chats)
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
     expect(await screen.findByText('Desk cable clip')).toBeTruthy()
   })
 
@@ -381,6 +713,7 @@ describe('MobileApp', () => {
     fireEvent.click(opens)
     expect(await screen.findByTestId('model-view')).toBeTruthy()
     expect(stops()).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'View model' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'huge.stl' }))
     await screen.findByText('huge.stl is too large to show on this device (over 64 MB).')
@@ -388,7 +721,8 @@ describe('MobileApp', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'clip.stl' }))
     expect(await screen.findByTestId('model-view')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     expect(await screen.findByRole('button', { name: 'Desk cable clip' })).toBeTruthy()
     expect(stops()).toBe(2)
   })
@@ -409,6 +743,7 @@ describe('MobileApp', () => {
     fireEvent.click(opens)
     expect(await screen.findByTestId('model-view')).toBeTruthy()
 
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     fireEvent.click(screen.getByRole('button', { name: 'clip-v2.stl' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'clip-v2.stl' }).getAttribute('aria-pressed')).toBe('true'))
     expect(invoke.mock.calls.filter(([command]) => command === 'stop_model_reads')).toEqual([])
@@ -416,7 +751,7 @@ describe('MobileApp', () => {
 
   it('shows a chat made on the computer meanwhile, after a chat and after Refresh', async () => {
     answerWithDrafts({ paired_computer: computer })
-    let listed = [{ id: 'desk-clip', title: 'Desk cable clip' }]
+    let listed = [listedChat('desk-clip', 'Desk cable clip')]
     computerAnswers(() => Response.json(listed.map(asListed)), { '/api/v1/chats/desk-clip': () => Response.json(deskClip) })
     render(<MobileApp />)
     const opens = await screen.findByRole('button', { name: 'Desk cable clip' })
@@ -425,13 +760,723 @@ describe('MobileApp', () => {
     fireEvent.click(opens)
     await screen.findByText('Make a clip that holds a cable on the edge of my desk.')
 
-    listed = [{ id: 'hook', title: 'Wall hook' }, ...listed]
-    fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
+    listed = [listedChat('hook', 'Wall hook'), ...listed]
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
     expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
 
-    listed = [{ id: 'stand', title: 'Phone stand' }, ...listed]
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    listed = [listedChat('stand', 'Phone stand'), ...listed]
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }))
     expect(await screen.findByRole('button', { name: 'Phone stand' })).toBeTruthy()
+  })
+
+  it('describes each design using the Mac’s status and local calendar day', async () => {
+    const now = new Date(2026, 6, 8, 12).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    const minute = 60_000
+    const day = 1440 * minute
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: now }
+    const listed = [
+      { ...listedChat('hook', 'Wall hook'), status: { ...status, running: true, printed: true, parts: 1 } },
+      { ...listedChat('tray', 'Tray'), status: { ...status, lastMs: now - 5 * minute } },
+      { ...listedChat('stand', 'Phone stand'), status: { ...status, printed: true, printFiles: 1, parts: 2, lastMs: now - 180 * minute } },
+      { ...listedChat('cup', 'Pen cup'), status: { ...status, printFiles: 2, lastMs: now - 13 * 60 * minute } },
+      { ...listedChat('clip', 'Desk clip'), status: { ...status, printFiles: 1, lastMs: now - 2 * day } },
+      { ...listedChat('box', 'Box'), status: { ...status, parts: 2, lastMs: now - 7 * day } },
+    ]
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json(listed))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    const list = within(await screen.findByRole('list'))
+    expect(list.getAllByRole('button')).toEqual(listed.map(({ title }) => list.getByRole('button', { name: title })))
+    for (const [name, description] of [
+      ['Wall hook', 'Working Just now'],
+      ['Tray', 'No model yet 5 min ago'],
+      ['Phone stand', 'Printed · you marked it 3 hr ago'],
+      ['Pen cup', 'Ready to print · 2 print files Yesterday'],
+      ['Desk clip', 'Ready to print · print file made Mon'],
+      ['Box', 'Model made · no print file yet Jul 1'],
+    ]) expect(list.getByRole('button', { name, description })).toBeTruthy()
+    expect(screen.queryByText(/draft/i)).toBeNull()
+    expect(screen.getByText('Mac connected')).toBeTruthy()
+    expect(screen.getByText('Recent designs')).toBeTruthy()
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    expect(list.getByRole('button', { name: 'Wall hook', description: 'Was working when last seen Just now' })).toBeTruthy()
+    expect(screen.getByText('As your Mac left them')).toBeTruthy()
+  })
+
+  describe('finding a design', () => {
+    const button = (name: string) => screen.getByRole('button', { name })
+    const tap = (name: string) => fireEvent.click(button(name))
+    const choose = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+    const filter = (name: string) => {
+      tap('Filter designs')
+      choose(name)
+      tap('Show results')
+    }
+
+    it('searches only names, newest first, announces the count and clears either way', async () => {
+      const clip = listedChat('clip', 'Café clip')
+      const stand = listedChat('stand', 'Cafe stand')
+      stand.status.lastMs = Date.now()
+      answer({ paired_computer: computer })
+      computerAnswers(() => Response.json([stand, clip, listedChat('cafe', 'Tray')]))
+      render(<MobileApp />)
+      await screen.findByText('Cafe stand')
+      tap('Search designs')
+      const field = screen.getByRole('searchbox', { name: 'Search designs' })
+      expect(screen.getByRole('heading', { name: 'Search designs' })).toBeTruthy()
+      expect(document.activeElement).toBe(field)
+      expect(field.getAttribute('enterkeyhint')).toBe('search')
+      expect(field.getAttribute('autocorrect')).toBe('off')
+      expect(screen.queryByRole('button', { name: /clear/i })).toBeNull()
+      expect(screen.getAllByRole('listitem')).toHaveLength(3)
+      const type = (value: string) => fireEvent.change(field, { target: { value } })
+      type('CAFE')
+      expect(screen.getByRole('status').textContent).toBe('2 designs')
+      expect(within(screen.getByRole('list')).getAllByRole('button')).toEqual([button('Cafe stand'), button('Café clip')])
+      fireEvent.click(screen.getByRole('button', { name: /clear/i }))
+      expect(screen.getAllByRole('listitem')).toHaveLength(3)
+      type('clip.stl')
+      expect(screen.getByRole('heading', { name: 'No matches' })).toBeTruthy()
+      expect(screen.getByText('Check the spelling or try part of a design name.')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe('0 designs')
+      tap('Clear search')
+      expect(document.activeElement).toBe(field)
+      expect(screen.getAllByRole('listitem')).toHaveLength(3)
+      tap('Back')
+      expect(button('Search designs')).toBeTruthy()
+    })
+
+    /** A list of one design that is ready to print and one with no model, with its filter still closed. */
+    const twoStandings = async () => {
+      const clip = listedChat('clip', 'Desk clip')
+      clip.status.printFiles = 1
+      answer({ paired_computer: computer })
+      computerAnswers(() => Response.json([clip, listedChat('stand', 'Phone stand')]))
+      render(<MobileApp />)
+      await screen.findByText('Desk clip')
+    }
+
+    it('offers every standing, and changes nothing until one is confirmed', async () => {
+      await twoStandings()
+      tap('Filter designs')
+      expect(screen.getByRole('dialog', { name: 'Filter designs' })).toBeTruthy()
+      const options = within(screen.getByRole('radiogroup')).getAllByRole('radio')
+      expect(options).toEqual(['All designs', 'Working', 'Model made', 'Ready to print', 'Printed', 'No model yet'].map((name) => screen.getByRole('radio', { name })))
+      expect(screen.getByRole('radio', { checked: true })).toBe(options[0])
+      choose('Printed')
+      tap('Close')
+      expect(document.activeElement).toBe(button('Filter designs'))
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    })
+
+    it('shows only the designs of the confirmed standing', async () => {
+      await twoStandings()
+      filter('Ready to print')
+      expect(document.activeElement).toBe(button('Filter designs'))
+      expect(screen.getByText('1 design')).toBeTruthy()
+      expect(button('Desk clip')).toBeTruthy()
+      expect(screen.queryByText('Phone stand')).toBeNull()
+    })
+
+    it('keeps the standing across the tabs, and can change or clear it directly', async () => {
+      await twoStandings()
+      filter('Ready to print')
+      tap('Settings')
+      tap('Designs')
+      tap('Filter designs')
+      expect(screen.getByRole('radio', { checked: true, name: 'Ready to print' })).toBeTruthy()
+      choose('No model yet')
+      tap('Close')
+      expect(document.activeElement).toBe(button('Filter designs'))
+      tap('Remove the filter Ready to print')
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+      filter('Ready to print')
+      filter('No model yet')
+      expect(button('Phone stand')).toBeTruthy()
+      expect(screen.queryByText('Desk clip')).toBeNull()
+      tap('Show all designs')
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    }, 10_000)
+
+    it('follows a live turn into and out of the chosen standing', async () => {
+      const { answers, listed, turn, land } = await heldReads(false)
+      await land(answers.length - 1, listed({}))
+      filter('Working')
+      expect(screen.getByText('No designs are working right now.')).toBeTruthy()
+      await turn(true, 1)
+      expect(button('Wall hook')).toBeTruthy()
+      await turn(false, 2)
+      expect(screen.queryByText('Wall hook')).toBeNull()
+      tap('Show all designs')
+      expect(button('Wall hook')).toBeTruthy()
+    })
+
+    it('finds a kept design offline by its name or last standing', async () => {
+      const hook = listedChat('hook', 'Wall hook')
+      hook.status.running = true
+      localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [hook, listedChat('clip', 'Cable clip')] }))
+      answer({ paired_computer: computer })
+      computerAnswers(() => new Response('Unreachable', { status: 502 }))
+      render(<MobileApp />)
+      await linkIs({ kind: 'offline', detail: 'Disconnected' })
+      tap('Search designs')
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'hoo' } })
+      expect(screen.getAllByRole('listitem')).toHaveLength(1)
+      expect(button('Wall hook')).toBeTruthy()
+      tap('Back')
+      filter('Working')
+      expect(screen.getAllByRole('listitem')).toHaveLength(1)
+      expect(within(button('Wall hook')).getByText('Was working when last seen')).toBeTruthy()
+      filter('All designs')
+      expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    })
+  })
+
+  it('says a design stopped working, and what it made, when the Mac’s chat event ends its turn', async () => {
+    const now = new Date(2026, 6, 8, 12).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    const status = { running: true, printed: false, printFiles: 0, parts: 0, lastMs: now }
+    let listed = [{ ...listedChat('hook', 'Wall hook'), status }]
+    let reads = 0
+    answer({ paired_computer: computer })
+    computerAnswers(() => {
+      reads += 1
+      return Response.json(listed)
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Wall hook', description: 'Working Just now' })
+    const before = reads
+
+    // Every step of a running turn is an event. None but the last changes the row, so none reads the list.
+    const turn = { type: 'chat', project: 'hook', entries: [], waiting: null, turn: null, handoffs: [] }
+    await linkIs({ kind: 'event', event: { ...turn, running: true, seq: 2 } })
+    await linkIs({ kind: 'event', event: { ...turn, running: true, seq: 3 } })
+    expect(reads).toBe(before)
+
+    listed = [{ ...listedChat('hook', 'Wall hook'), status: { ...status, running: false, parts: 1 } }]
+    await linkIs({ kind: 'event', event: { ...turn, running: false, seq: 4 } })
+    await screen.findByRole('button', { name: 'Wall hook', description: 'Model made · no print file yet Just now' })
+    expect(reads).toBe(before + 1)
+  })
+
+  it('keeps what a turn event said when an older list answer lands after it, and then shows what the turn made', async () => {
+    const now = new Date(2026, 6, 8, 12).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: now }
+    const listed = (change: object) => Response.json([{ ...listedChat('hook', 'Wall hook'), status: { ...status, ...change } }])
+    const answers: ((response: Response) => void)[] = []
+    answer({ paired_computer: computer })
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
+    localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [{ ...listedChat('hook', 'Wall hook'), status }] }))
+    render(<MobileApp />)
+    await screen.findByRole('button', { name: 'Wall hook' })
+    await linkIs({ kind: 'connected' })
+    const asked = answers.length
+    // The Mac answered while the turn ran. That answer is still on its way when the turn's end is heard.
+    await linkIs({ kind: 'event', event: { type: 'chat', project: 'hook', entries: [], waiting: null, turn: null, handoffs: [], running: false, seq: 4 } })
+    await act(async () => answers[asked - 1](listed({ running: true })))
+    expect(screen.queryByRole('button', { name: 'Wall hook', description: /Working/ })).toBeNull()
+    await waitFor(() => expect(answers.length).toBe(asked + 1))
+    await act(async () => answers[asked](listed({ parts: 1 })))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: 'Model made · no print file yet Just now' })).toBeTruthy()
+  })
+
+  /** The list with one design, whose reads the test answers one by one, in any order. */
+  async function heldReads(keptList: boolean) {
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date(2026, 6, 8, 12))
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: Date.now() }
+    const listed = (change: object) => Response.json([{ ...listedChat('hook', 'Wall hook'), status: { ...status, ...change } }])
+    const answers: ((response: Response) => void)[] = []
+    answer({ paired_computer: computer })
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
+    if (keptList) localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [{ ...listedChat('hook', 'Wall hook'), status: { ...status, running: true } }] }))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    const turn = (running: boolean, seq: number) =>
+      linkIs({ kind: 'event', event: { type: 'chat', project: 'hook', entries: [], waiting: null, turn: null, handoffs: [], running, seq } })
+    const land = (read: number, response: Response) => act(async () => answers[read](response))
+    return { answers, listed, turn, land }
+  }
+
+  it('reads again when an older answer lands after the read for a finished turn failed', async () => {
+    const { answers, listed, turn, land } = await heldReads(true)
+    const older = answers.length - 1
+    await turn(false, 4)
+    await land(older + 1, new Response('List unavailable', { status: 500 }))
+    await land(older, listed({ running: true }))
+    await waitFor(() => expect(answers.length).toBe(older + 3))
+    await land(older + 2, listed({ parts: 1 }))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Model made/ })).toBeTruthy()
+  })
+
+  it('reads again when that failure and the older answer settle in the same moment', async () => {
+    const { answers, listed, turn, land } = await heldReads(true)
+    const older = answers.length - 1
+    await turn(false, 4)
+    await act(async () => {
+      answers[older + 1](Response.json({ error: 'List unavailable' }, { status: 500 }))
+      answers[older](listed({ running: true }))
+    })
+    await waitFor(() => expect(answers.length).toBe(older + 3))
+    await land(older + 2, listed({ parts: 1 }))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Model made/ })).toBeTruthy()
+  })
+
+  it('shows what a turn made on a design that was not listed when the turn ran', async () => {
+    const { answers, listed, turn, land } = await heldReads(false)
+    const older = answers.length - 1
+    await turn(true, 2)
+    await turn(false, 3)
+    await land(older, listed({}))
+    const newest = answers.length - 1
+    expect(newest).toBeGreaterThan(older)
+    await land(newest, listed({ parts: 1 }))
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Model made/ })).toBeTruthy()
+  })
+
+  it('leaves a design as the newest list has it when another design’s turn ends', async () => {
+    const status = { running: false, printed: false, printFiles: 0, parts: 0, lastMs: 0 }
+    const hook = { ...listedChat('hook', 'Wall hook'), status }
+    const cup = { ...listedChat('cup', 'Pen cup'), status: { ...status, running: true } }
+    let list = [hook, cup]
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json(list))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Pen cup' })
+    const ended = (project: string) => ({ kind: 'event' as const, event: { type: 'chat', project, entries: [], waiting: null, turn: null, handoffs: [], running: false, seq: 4 } })
+    await linkIs(ended('hook'))
+    // The hook works again, which a list read learns before the turn's own event comes.
+    list = [{ ...hook, status: { ...status, running: true } }, cup]
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }))
+    await screen.findByRole('button', { name: 'Wall hook', description: /^Working/ })
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    await linkIs(ended('cup'))
+    expect(screen.getByRole('button', { name: 'Pen cup', description: /^No model yet/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeTruthy()
+  })
+
+  it('keeps Search and Filter in place while the list on screen is read again, and after that read fails', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Desk cable clip' })
+    let fail!: () => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (fail = () => resolve(new Response('List unavailable', { status: 500 })))))
+    const filter = await screen.findByRole('button', { name: 'Filter designs' })
+    filter.focus()
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }))
+    await screen.findByText('Refreshing')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter designs' }))
+    expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
+    await act(async () => fail())
+    await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: 'Filter designs' }).textContent).toContain('Filter designs')
+    expect(screen.getByRole('button', { name: 'Search designs' })).toBeTruthy()
+  })
+
+  it('says in a search that the list was not read, and reads it again from there', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
+    computerAnswers(() => new Response('List unavailable', { status: 500 }))
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    expect((await screen.findByRole('alert')).textContent).toContain('List unavailable')
+    computerAnswers(chats)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+  })
+
+  it('starts from every design again once the Mac had none', async () => {
+    answer({ paired_computer: computer })
+    let listed = [listedChat('clip', 'Desk clip')]
+    computerAnswers(() => Response.json(listed))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'clip' } })
+    const reread = async () => {
+      await linkIs({ kind: 'offline', detail: 'Disconnected' })
+      await linkIs({ kind: 'connected' })
+    }
+    listed = []
+    await reread()
+    await screen.findByText('Your first design')
+    listed = [listedChat('hook', 'Wall hook')]
+    await reread()
+    expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  it('opens a design found in the Library’s search on its chat, and a tile on its model, and Back returns to the Library', async () => {
+    answerWithDrafts({ paired_computer: computer })
+    const cup = listedChat('cup', 'Pen cup')
+    cup.status.parts = 1
+    computerAnswers(() => Response.json([cup, listedChat('hook', 'Wall hook')]))
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Wall hook' })
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    const library = () => within(screen.getByRole('region', { name: 'Library' }))
+    fireEvent.click(library().getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(library().getByRole('button', { name: 'Wall hook' }))
+    await screen.findByRole('heading', { name: 'Wall hook' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    fireEvent.click(library().getByRole('button', { name: 'Back' }))
+    fireEvent.click(library().getByRole('button', { name: 'Pen cup' }))
+    expect(await screen.findByRole('dialog', { name: 'Pen cup' })).toBeTruthy()
+  })
+
+  it('says in the Library too that a Forget failed, once', async () => {
+    answerWithDrafts({ paired_computer: computer })
+    device.forgetFails = 'The Keychain refused to forget the pairing.'
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    await screen.findByRole('button', { name: 'Desk cable clip' })
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    await forget()
+    await screen.findByText('The Keychain refused to forget the pairing.')
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    expect(screen.getAllByText('The Keychain refused to forget the pairing.')).toHaveLength(1)
+    device.forgetFails = null
+  })
+
+  it('keeps the newest turn event of a design when an older one comes after it', async () => {
+    const { listed, turn, land, answers } = await heldReads(true)
+    await land(answers.length - 1, listed({ running: true }))
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    await turn(false, 42)
+    expect(screen.queryByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeNull()
+    const asked = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', asked)
+    await turn(true, 41)
+    expect(screen.queryByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeNull()
+    // The late event tells of a turn, so the list is read for what it made.
+    expect(asked).toHaveBeenCalledOnce()
+    await turn(true, 43)
+    expect(screen.getByRole('button', { name: 'Wall hook', description: /^Working/ })).toBeTruthy()
+  })
+
+  it('names Refresh by the words on it, so a person can say them', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    const refresh = await screen.findByRole('button', { name: 'Refresh, Synced just now' })
+    expect(refresh.textContent).toContain('Synced just now')
+  })
+
+  it('says why the designs did not load when the Mac refuses this device and no list was kept', async () => {
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json({ error: 'This device is not paired with this computer.' }, { status: 401 }))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer refused this device.' })
+    expect(await screen.findByText('This device is not paired with this computer.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Load again' })).toBeTruthy()
+    expect(screen.queryByText('Your first design')).toBeNull()
+  })
+
+  it('ages the times when the app comes back from the background', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }).setSystemTime(new Date(2026, 6, 8, 12))
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await screen.findByText('Desk cable clip')
+    // iOS stops the page's timers in the background, so only the clock moved.
+    vi.setSystemTime(new Date(2026, 6, 8, 12, 30))
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    expect(screen.getByRole('button', { name: /^Refresh/ }).textContent).toBe('Synced 30 min ago')
+  })
+
+  it('counts minutes across midnight before it says Yesterday', async () => {
+    const now = new Date(2026, 6, 8, 0, 3).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    const at = (minutes: number) => ({ running: false, printed: false, printFiles: 0, parts: 0, lastMs: now - minutes * 60_000 })
+    answer({ paired_computer: computer })
+    computerAnswers(() => Response.json([{ ...listedChat('hook', 'Wall hook'), status: at(5) }, { ...listedChat('cup', 'Pen cup'), status: at(120) }]))
+    render(<MobileApp />)
+    expect(await screen.findByRole('button', { name: 'Wall hook', description: 'No model yet 5 min ago' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pen cup', description: 'No model yet Yesterday' })).toBeTruthy()
+  })
+
+  it('announces a pending read once, and shows a first design only after a successful empty read', async () => {
+    answer({ paired_computer: computer })
+    let finish!: (response: Response) => void
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (finish = resolve)))
+    render(<MobileApp />)
+    expect((await screen.findByRole('status')).textContent).toBe('Loading designs from your Mac')
+    expect(screen.getByText('Connecting')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Refresh/ }).textContent).toBe('Refreshing')
+    expect(screen.queryByRole('button', { name: /^(Search|Filter) designs$/ })).toBeNull()
+    expect(screen.queryByText('Your first design')).toBeNull()
+    finish(Response.json([]))
+    await screen.findByText('Your first design')
+    expect(screen.queryByRole('button', { name: /^(Search|Filter) designs$/ })).toBeNull()
+    expect(screen.getByText(/start.*on your Mac/i)).toBeTruthy()
+    expect(screen.queryByText('Loading designs from your Mac')).toBeNull()
+  })
+
+  it('waits for the Mac before treating a saved empty list as current', async () => {
+    localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [] }))
+    answer({ paired_computer: computer })
+    computerAnswers(() => new Response('Unreachable', { status: 502 }))
+    render(<MobileApp />)
+    await screen.findByText('Connecting')
+    expect(screen.queryByText('Your first design')).toBeNull()
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    expect(screen.getByText('Mac offline')).toBeTruthy()
+    expect(screen.queryByText('Your first design')).toBeNull()
+  })
+
+  it('offers a retry after a failed read and keeps visible designs if a refresh fails', async () => {
+    answer({ paired_computer: computer })
+    const fail = () => new Response('List unavailable', { status: 500 })
+    computerAnswers(fail)
+    render(<MobileApp />)
+    await screen.findByText("Designs didn't load")
+    expect(screen.queryByRole('button', { name: /^(Search|Filter) designs$/ })).toBeNull()
+    expect(screen.queryByText('Your first design')).toBeNull()
+    computerAnswers(chats)
+    fireEvent.click(screen.getByRole('button', { name: 'Load again' }))
+    await screen.findByText('Desk cable clip')
+    computerAnswers(fail)
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }))
+    expect((await screen.findByRole('alert')).textContent).toContain('List unavailable')
+    expect(screen.getByText('Desk cable clip')).toBeTruthy()
+    computerAnswers(() => Response.json([]))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByText('Your first design')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('ages the sync time while the screen stays open, then shows a refresh in progress', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }).setSystemTime(new Date(2026, 6, 8, 12))
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await screen.findByText('Desk cable clip')
+    act(() => {
+      vi.advanceTimersByTime(300_000)
+    })
+    const refresh = screen.getByRole('button', { name: /^Refresh/ })
+    expect(refresh.textContent).toBe('Synced 5 min ago')
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    fireEvent.click(refresh)
+    expect(refresh.textContent).toBe('Refreshing')
+    expect(screen.getByText('Desk cable clip')).toBeTruthy()
+  })
+
+  it('keeps the last successful read time across a relaunch, then drops it with the pairing', async () => {
+    const now = new Date(2026, 6, 8, 12).getTime()
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await screen.findByText('Desk cable clip')
+    expect(JSON.parse(localStorage.getItem('m3d.chats')!)).toMatchObject({ pairing: computer.id, readMs: now })
+    expect(screen.getByRole('button', { name: /^Refresh/ }).textContent).toBe('Synced just now')
+    cleanup()
+    stream.heard = null
+    vi.setSystemTime(now + 600_000)
+    computerAnswers(() => new Response('Unreachable', { status: 502 }))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await screen.findByText('Mac offline · Last seen 10 min ago')
+    expect(screen.getByText('Desk cable clip')).toBeTruthy()
+    await forget()
+    await screen.findByText('Pair your Mac')
+    expect(localStorage.getItem('m3d.chats')).toBeNull()
+  })
+
+  it.each([true, false])('offers Check again offline without guessing a sync time (old list %s)', async (saved) => {
+    if (saved) localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: [listedChat('tray', 'Tray')] }))
+    answer({ paired_computer: computer })
+    computerAnswers(() => new Response('Unreachable', { status: 502 }))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    expect(screen.getByText('Mac offline')).toBeTruthy()
+    expect(screen.getByText('Wake your Mac and open Materialize 3D. You can still write replies here.')).toBeTruthy()
+    expect(screen.queryByText(/Last seen|Synced|Your first design|Loading designs/)).toBeNull()
+    expect(!!screen.queryByText('Tray')).toBe(saved)
+    computerAnswers(chats)
+    fireEvent.click(screen.getByRole('button', { name: /^Check/ }))
+    await screen.findByText('Desk cable clip')
+  })
+
+  it('shows the Mac link and last sync without an address, and checks again only offline', async () => {
+    const now = new Date(2026, 6, 8, 12)
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now)
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(button('Settings'))
+    expect(button('Paired Mac').textContent).toContain(computer.name + ' · Connected')
+    fireEvent.click(button('Paired Mac'))
+    expect(screen.getByText(/Last heard from/).textContent).toContain(now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
+    expect(screen.queryByText('Check connection')).toBeNull()
+    expect(document.body.textContent).not.toContain(new URL(computer.origin).hostname)
+    await linkIs({ kind: 'offline', detail: computer.origin })
+    expect(screen.getByText('Offline')).toBeTruthy()
+    const later = new Date(2026, 6, 8, 14)
+    vi.setSystemTime(later)
+    fireEvent.click(button('Check connection'))
+    await waitFor(() => expect(screen.getByText(/Last heard from/).textContent).toContain(later.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })))
+    fireEvent.click(button('Get pairing help'))
+    expect(screen.getByText('Can’t see a code?')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.activeElement).toBe(button('Get pairing help'))
+  })
+
+  it('says what Check connection found while the link stays down', async () => {
+    let up = false
+    answer({ paired_computer: computer })
+    computerAnswers(() => (up ? chats() : new Response('The computer did not answer.', { status: 502 })))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    fireEvent.click(button('Settings'))
+    fireEvent.click(button('Paired Mac'))
+    expect(screen.queryByText(/did not answer|refused|answered/)).toBeNull()
+    fireEvent.click(button('Check connection'))
+    expect(await screen.findByText('Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.')).toBeTruthy()
+    up = true
+    fireEvent.click(button('Check connection'))
+    expect(await screen.findByText('Your Mac answered. This device is connecting again.')).toBeTruthy()
+    expect(screen.queryByText(/did not answer/)).toBeNull()
+    computerAnswers(() => Response.json({ error: 'This device is not paired.' }, { status: 401 }))
+    fireEvent.click(button('Check connection'))
+    expect((await screen.findByRole('alert')).textContent).toContain('This device is not paired.')
+    await linkIs({ kind: 'connected' })
+    expect(screen.queryByText(/did not answer|answered/)).toBeNull()
+  })
+
+  it('says nothing about the Mac answering when it goes away again before a new check', async () => {
+    let up = false
+    answer({ paired_computer: computer })
+    computerAnswers(() => (up ? chats() : new Response('The computer did not answer.', { status: 502 })))
+    render(<MobileApp />)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    fireEvent.click(button('Settings'))
+    fireEvent.click(button('Paired Mac'))
+    fireEvent.click(button('Check connection'))
+    await screen.findByText(/^Your Mac did not answer/)
+    up = true
+    await linkIs({ kind: 'connected' })
+    await screen.findByText(/Last heard from/)
+    await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
+    expect(button('Check connection')).toBeTruthy()
+    expect(screen.queryByText(/^Your Mac (did not answer|answered)/)).toBeNull()
+    up = false
+    fireEvent.click(button('Check connection'))
+    await screen.findByText(/^Your Mac did not answer/)
+    // The link comes and goes before React draws either, and the read it starts gets an answer.
+    up = true
+    await act(async () => {
+      stream.heard?.({ kind: 'connected' })
+      stream.heard?.({ kind: 'offline', detail: 'The computer did not answer.' })
+    })
+    expect(button('Check connection')).toBeTruthy()
+    expect(screen.queryByText(/^Your Mac (did not answer|answered)/)).toBeNull()
+  })
+
+  it('stays on the Forget page until Forget has ended', async () => {
+    let refuse = (_: unknown) => {}
+    answer({ paired_computer: computer, forget: new Promise((_, reject) => { refuse = reject }) })
+    computerAnswers(chats)
+    render(<MobileApp />)
+    await forget()
+    expect(await screen.findByRole('button', { name: 'Forgetting…' })).toBeTruthy()
+    fireEvent.click(button('Back'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('heading', { name: 'Forget this Mac?' })).toBeTruthy()
+    refuse('The Keychain is locked.')
+    expect((await screen.findByRole('alert')).textContent).toContain('The Keychain is locked.')
+    fireEvent.click(button('Back'))
+    expect(screen.queryByRole('heading', { name: 'Forget this Mac?' })).toBeNull()
+  })
+
+  it('explains Forget, keeps a draft on cancel or failure and retries only on confirmation', async () => {
+    answerWithDrafts({ paired_computer: computer })
+    kept.set('desk-clip', { text: 'Keep this', pictures: [], sent: null })
+    render(<MobileApp />)
+    await confirmForget()
+    expect(screen.getByRole('heading', { name: 'Forget this Mac?' })).toBeTruthy()
+    expect(screen.getByText(/unsent messages/).textContent).toMatch(/Mac keeps its chats.*Settings.*Phone and tablet/)
+    fireEvent.click(button('Keep pairing'))
+    expect(document.activeElement).toBe(button('Forget this Mac'))
+    expect(kept.get('desk-clip')?.text).toBe('Keep this')
+    expect(invoke).not.toHaveBeenCalledWith('forget')
+    fireEvent.click(button('Forget this Mac'))
+    device.forgetFails = 'The Keychain is locked.'
+    fireEvent.click(button('Forget this Mac'))
+    expect((await screen.findByRole('alert')).textContent).toContain('The Keychain is locked.')
+    expect(kept.get('desk-clip')?.text).toBe('Keep this')
+    device.forgetFails = null
+    fireEvent.click(button('Forget this Mac'))
+    await screen.findByText('Pair your Mac')
+    expect(kept.size).toBe(0)
+  })
+
+  it('shows the app version, help for current capabilities and the privacy policy when usage sharing is unavailable', async () => {
+    answer({ paired_computer: computer })
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    expect(button('About Materialize 3D').textContent).toContain('Version ' + version)
+    fireEvent.click(button('About Materialize 3D'))
+    expect(screen.getByText('Version ' + version)).toBeTruthy()
+    fireEvent.click(button('Help'))
+    expect(screen.getByText(/Open a design and write/)).toBeTruthy()
+    expect(screen.getByText(/Open the print file on your Mac/)).toBeTruthy()
+    expect(screen.getByText(/Not yet/)).toBeTruthy()
+    expect(screen.getByText(/write a reply/)).toBeTruthy()
+    expect(screen.getByText(/Start a design on your Mac/)).toBeTruthy()
+    fireEvent.click(button('Privacy'))
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByText(/Tailscale/).textContent).toContain('Your Mac sends them to the AI you chose')
+    fireEvent.click(button('Read privacy policy'))
+    expect(screen.getByRole('article').textContent).toContain('Like any internet service')
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Read privacy policy'))
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Privacy'))
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Help'))
+  })
+
+  it('offers pairing help and privacy before pairing, without a usage question or switch', async () => {
+    answer({ paired_computer: null })
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Help and privacy' }))
+    fireEvent.click(button('Get pairing help'))
+    expect(screen.getByText('Can’t see a code?')).toBeTruthy()
+    fireEvent.click(button('Back'))
+    fireEvent.click(button('Privacy'))
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByText(/Tailscale/)).toBeTruthy()
+    fireEvent.click(button('Read privacy policy'))
+    expect(screen.getByRole('article').textContent).toContain('Like any internet service')
+    fireEvent.click(button('Back'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(button('Back'))
+    expect(document.activeElement).toBe(button('Help and privacy'))
+  })
+
+  it('turns dark from Settings and keeps the choice', async () => {
+    answer({ paired_computer: computer })
+    computerAnswers(chats)
+    render(<MobileApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    fireEvent.click(button('Appearance'))
+    const dark = screen.getByRole('radio', { name: 'Dark' })
+    expect(screen.getByRole('radio', { name: 'Light', checked: true })).toBeTruthy()
+    expect(document.documentElement.dataset.theme).toBe('light')
+    fireEvent.click(dark)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(localStorage.getItem('materialize-3d.theme')).toBe('dark')
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    expect(document.documentElement.dataset.theme).toBe('light')
   })
 
   it('keeps the refreshed list when an earlier, slower read answers last', async () => {
@@ -442,24 +1487,29 @@ describe('MobileApp', () => {
       if (!url.endsWith('/api/v1/chats')) return Promise.resolve(new Response('Not found', { status: 404 }))
       reads += 1
       if (reads === 1) return new Promise<Response>((resolve) => (first = resolve))
-      return Promise.resolve(Response.json([{ id: 'hook', title: 'Wall hook' }]))
+      return Promise.resolve(Response.json([listedChat('hook', 'Wall hook')]))
     })
     render(<MobileApp />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Refresh/ }))
     expect(await screen.findByRole('button', { name: 'Wall hook' })).toBeTruthy()
 
-    first(Response.json([{ id: 'desk-clip', title: 'Desk cable clip' }]))
+    const readMs = JSON.parse(localStorage.getItem('m3d.chats')!).readMs
+    expect(readMs).toEqual(expect.any(Number))
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(readMs + 60_000)
+    first(Response.json([listedChat('desk-clip', 'Desk cable clip')]))
     await new Promise((settle) => setTimeout(settle, 50))
     expect(screen.getByRole('button', { name: 'Wall hook' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Desk cable clip' })).toBeNull()
+    expect(JSON.parse(localStorage.getItem('m3d.chats')!).readMs).toBe(readMs)
   })
 
-  it('opens the photo chooser from a real button, which pairing in progress disables', async () => {
+  it('opens the photo chooser from a real button, which gives way to Cancel during pairing', async () => {
     answer({ paired_computer: null })
     const opened = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
     render(<MobileApp />)
 
-    const button = await screen.findByRole('button', { name: 'Choose a picture of the code' })
+    await startPairing()
+    const button = await screen.findByRole('button', { name: 'Choose code from Photos' })
     button.focus()
     expect(document.activeElement).toBe(button)
     fireEvent.click(button)
@@ -469,8 +1519,9 @@ describe('MobileApp', () => {
     invoke.mockImplementation(async (command: string) => (command === 'pair' ? new Promise(() => {}) : null))
     qrText.value = link
     choosePicture()
-    await screen.findByText('Pairing')
-    expect((screen.getByRole('button', { name: 'Choose a picture of the code' }) as HTMLButtonElement).disabled).toBe(true)
+    await screen.findByText('Connecting to your Mac')
+    expect(screen.queryByRole('button', { name: 'Choose code from Photos' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
   })
 
   describe('role picks', () => {
@@ -480,25 +1531,32 @@ describe('MobileApp', () => {
       render(<MobileApp />)
       await linkIs({ kind: 'connected' })
       fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
-      await waitFor(() => expect(screen.getByTestId('model-picker').hasAttribute('disabled')).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol')
+      await screen.findByText('No model in this chat yet.')
+      expect(shownPair().lead).toBe('GPT 6.1 Sol')
     }
 
-    const pickLead = (name: string) => {
-      fireEvent.click(screen.getByTestId('model-picker'))
-      fireEvent.click(within(screen.getByRole('menu', { name: 'Lead models' })).getByRole('menuitemradio', { name }))
-    }
+    const pickLead = (name: string) => pickRole('lead', name)
+
+    // A send can find a model retired while the chat on the phone says nothing of it, so choosing it again is what clears it.
+    it.each(['lead', 'helper'] as const)('saves the same %s when the person chooses it again', async (role) => {
+      const { saves } = computerWithRoles()
+      await openBracket()
+
+      pickRole(role, role === 'lead' ? 'GPT 6.1 Sol' : 'Astra')
+
+      await waitFor(() => expect(saves).toEqual([{ [role]: role === 'lead' ? SOL : ASTRA }]))
+    })
 
     it('saves a picked lead through the computer, and a chat opened again shows it', async () => {
       const { saves } = computerWithRoles()
       await openBracket({ forget: null })
 
-      pickLead('GPT 6 Astra')
-      await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Astra'))
-      fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
+      pickLead('Astra')
+      await waitFor(() => expect(shownPair().lead).toBe('Astra'))
+      fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Shelf bracket' }))
 
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
+      expect(shownPair().lead).toBe('Astra')
       expect(saves).toEqual([{ lead: ASTRA }])
     })
 
@@ -510,19 +1568,19 @@ describe('MobileApp', () => {
       const desktop = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: ASTRA, helper: null }
       await linkIs({ kind: 'event', event: { type: 'project', project: desktop } })
 
-      await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Astra'))
-      expect(screen.getByTestId('helper-picker').textContent).toBe('None')
+      await waitFor(() => expect(shownPair().lead).toBe('Astra'))
+      expect(shownPair().helper).toBe('None')
     })
 
     it('holds Send after a pick that the computer took until a list read shows the pair, as when the desktop changed it meanwhile', async () => {
       const failLists = { next: 0 }
       const { answerNext, desktopSets } = computerWithRoles(['/chats/bracket/roles'], () => false, failLists)
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       // The desktop clears the helper while the pick is out, so this device does not apply its event.
       desktopSets({ helper: null })
       const desktop = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: SOL, helper: null }
@@ -530,10 +1588,10 @@ describe('MobileApp', () => {
       failLists.next = 1
       answerNext()
 
-      expect(await screen.findByText('The chat list could not be read.')).toBeTruthy()
+      expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
       expect(send().disabled).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-      await waitFor(() => expect(screen.getByTestId('helper-picker').textContent).toBe('None'))
+      await waitFor(() => expect(shownPair().helper).toBe('None'))
       expect(send().disabled).toBe(false)
     })
 
@@ -541,34 +1599,34 @@ describe('MobileApp', () => {
       const failLists = { next: 0 }
       computerWithRoles([], () => false, failLists)
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
 
       // The phone saves Astra, and the list read after it confirms Astra.
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       await waitFor(() => expect(send().disabled).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
+      expect(shownPair().lead).toBe('Astra')
 
       // Then the stream delivers an event from before that save, naming the old lead, and the reread fails.
       failLists.next = 1
       const older = { id: 'bracket', title: 'Shelf bracket', conversation: 1, createdMs: 0, model: SOL, helper: ASTRA }
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
-      expect(await screen.findByText('The chat list could not be read.')).toBeTruthy()
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
+      expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
+      expect(shownPair().lead).toBe('Astra')
       expect(send().disabled).toBe(true)
 
       // The next event's reread works: it shows the pair the computer holds, lets Send go, and takes the error away.
       await linkIs({ kind: 'event', event: { type: 'project', project: older } })
       await waitFor(() => expect(send().disabled).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('Astra')
-      expect(screen.queryByText('The chat list could not be read.')).toBeNull()
-    })
+      expect(shownPair().lead).toBe('Astra')
+      expect(screen.queryByRole('alert')).toBeNull()
+    }, 10_000)
 
     it('keeps Send off through a reconnect until the list read it brings, never on in between', async () => {
       computerWithRoles()
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
       await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
       expect(send().disabled).toBe(true)
@@ -595,8 +1653,8 @@ describe('MobileApp', () => {
     it('sends nothing for a tap that lands after a drop and reconnect, before the screen redraws or the list is read', async () => {
       const { log } = computerWithRoles()
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
       const sent = () => log.filter((write) => write.startsWith('PUT /chats/bracket/draft') || write.startsWith('POST /chats/bracket/send'))
@@ -619,8 +1677,8 @@ describe('MobileApp', () => {
     it('sends nothing for a tap that lands after the link drops, before the screen redraws', async () => {
       const { log } = computerWithRoles()
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
       stream.heard?.({ kind: 'offline', detail: 'The computer did not answer.' })
@@ -633,7 +1691,7 @@ describe('MobileApp', () => {
     it('reads nothing on opening a chat, so no extra read drops a reconnect’s', async () => {
       computerWithRoles()
       await openBracket()
-      fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
       await screen.findByRole('button', { name: 'Shelf bracket' })
       const reads: string[] = []
       const answer = globalThis.fetch
@@ -642,7 +1700,7 @@ describe('MobileApp', () => {
         return answer(url, init)
       })
       fireEvent.click(screen.getByRole('button', { name: 'Shelf bracket' }))
-      await screen.findByTestId('model-picker')
+      await screen.findByLabelText('Design menu')
       await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
       expect(reads).toEqual([])
     })
@@ -668,8 +1726,8 @@ describe('MobileApp', () => {
       const failLists = { next: 0 }
       const { answerNext } = computerWithRoles(held, () => false, failLists)
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
       // The link drops and comes back with the chat open, and its list read waits. The person goes back to the list,
@@ -677,7 +1735,7 @@ describe('MobileApp', () => {
       held.push('/chats')
       await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
       await linkIs({ kind: 'connected' })
-      fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
       await act(async () => answerNext())
       held.length = 0
       failLists.next = 1
@@ -704,7 +1762,7 @@ describe('MobileApp', () => {
       // The computer no longer lists the open chat, so the next list read takes it away and the list shows.
       gone = true
       await linkIs({ kind: 'event', event: { type: 'project', project: { id: 'bracket' } } })
-      const refresh = await screen.findByRole('button', { name: 'Refresh' })
+      const refresh = await screen.findByRole('button', { name: /^Refresh/ })
       reads.length = 0
       fireEvent.click(refresh)
       await waitFor(() => expect(reads).toHaveLength(1))
@@ -713,8 +1771,8 @@ describe('MobileApp', () => {
     it('turns Send off within the event itself, so a tap queued right behind it sends nothing', async () => {
       computerWithRoles()
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
       // Delivered outside act, as the native channel does, with nothing rendered in between.
@@ -727,13 +1785,13 @@ describe('MobileApp', () => {
     it('lets Send go after a refused pick once the read after it shows the pair the computer kept', async () => {
       computerWithRoles([], (change) => 'lead' in change)
       await openBracket()
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Make it thicker' } })
-      const send = () => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+      fireEvent.change(screen.getByLabelText('Ask for a change'), { target: { value: 'Make it thicker' } })
+      const send = () => screen.getByRole('button', { name: 'Send reply' }) as HTMLButtonElement
       await waitFor(() => expect(send().disabled).toBe(false))
 
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       expect(await screen.findByRole('alert')).toBeTruthy()
-      await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol'))
+      await waitFor(() => expect(shownPair().lead).toBe('GPT 6.1 Sol'))
       await waitFor(() => expect(send().disabled).toBe(false))
     })
 
@@ -741,27 +1799,27 @@ describe('MobileApp', () => {
       const failLists = { next: 0 }
       computerWithRoles([], (change) => 'lead' in change, failLists)
       await openBracket()
-      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
+      fireEvent.change(screen.getByRole('textbox', { name: 'Ask for a change' }), { target: { value: 'Make it thicker' } })
 
       failLists.next = 1
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       expect((await screen.findByRole('alert')).textContent).toContain('The chat list could not be read.')
-      expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+      expect(screen.getByRole('button', { name: 'Send reply' }).hasAttribute('disabled')).toBe(true)
 
       fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false))
-      expect(screen.getByTestId('model-picker').textContent).toBe('GPT 6.1 Sol')
-      expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe('Make it thicker')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send reply' }).hasAttribute('disabled')).toBe(false))
+      expect(shownPair().lead).toBe('GPT 6.1 Sol')
+      expect((screen.getByRole('textbox', { name: 'Ask for a change' }) as HTMLTextAreaElement).value).toBe('Make it thicker')
     })
 
     it('sends a pick made after Send with the next message, not the one already sent', async () => {
       const { log, answerNext } = computerWithRoles(['/chats/bracket/draft'])
       await openBracket({ forget: null })
 
-      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Make it thicker' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Ask for a change' }), { target: { value: 'Make it thicker' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
       await waitFor(() => expect(log).toEqual(['PUT /chats/bracket/draft']))
-      pickLead('GPT 6 Astra')
+      pickLead('Astra')
       answerNext()
 
       await waitFor(() => expect(log).toEqual(['PUT /chats/bracket/draft', 'POST /chats/bracket/send', 'PUT /chats/bracket/roles']))
@@ -798,7 +1856,7 @@ const computerSide = {
   accepted: new Set<number>(),
   /** The revisions a settle took away, which the computer then refuses to send. */
   retired: new Set<number>(),
-  list: [{ id: 'desk-clip', title: 'Desk cable clip' }],
+  list: [listedChat('desk-clip', 'Desk cable clip')],
   chat: { project: 'desk-clip', entries: [] as unknown[], running: false, waiting: null, turn: null as unknown, seq: 1 },
   files: [] as unknown[],
   /** Requests, as `METHOD /path`, the computer answers only once the test lets them go. */
@@ -861,32 +1919,42 @@ const routeComputer = async (url: string, init?: { method?: string; body?: strin
   return new Response('Not found', { status: 404 })
 }
 
-const sendButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
-const messageBox = () => screen.getByLabelText<HTMLTextAreaElement>('Message')
+const sendButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send reply' })
+const messageBox = () => screen.getByLabelText<HTMLTextAreaElement>('Ask for a change')
 const settles = () => computerSide.requests.filter((r) => r === 'POST /chats/desk-clip/sends/41/settle').length
 /** Longer than any wait a send could take before it asks the computer again by itself. */
 const quietSpell = () => new Promise((resolve) => setTimeout(resolve, 2_100))
 const writes = () => computerSide.requests.filter((r) => r.startsWith('PUT') || r.startsWith('POST'))
 const puts = () => writes().filter((r) => r.startsWith('PUT'))
-const backToChats = () => fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
-/** Forget is in Settings, which the chat list's bar opens. Back leaves Settings for the chat list. */
-const forget = async () => {
+const backToChats = () => fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+/** Forget is in Settings. Designs returns to the list. */
+const confirmForget = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Forget' }))
+  fireEvent.click(button('Paired Mac'))
+  fireEvent.click(button('Forget this Mac'))
+  return button('Forget this Mac')
 }
-const backFromSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+const forget = async () => fireEvent.click(await confirmForget())
+const backFromSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
 const reopen = async () => {
   fireEvent.click(await screen.findByText('Desk cable clip'))
-  return screen.findByLabelText<HTMLTextAreaElement>('Message')
+  return screen.findByLabelText<HTMLTextAreaElement>('Ask for a change')
 }
 
-/** Opens the chat on a paired device. The chat list from an earlier launch lets it open while the computer is away. */
-async function openChat() {
+/**
+ * Opens the chat on a paired device, whether or not its message box shows. The chat list from an earlier launch lets it
+ * open while the computer is away.
+ */
+async function tapChat() {
   answerWithDrafts({ paired_computer: computer })
   localStorage.setItem('m3d.chats', JSON.stringify({ pairing: computer.id, chats: computerSide.list.map(asListed) }))
   render(<MobileApp />)
   fireEvent.click(await screen.findByText('Desk cable clip'))
-  return screen.findByLabelText<HTMLTextAreaElement>('Message')
+}
+
+async function openChat() {
+  await tapChat()
+  return screen.findByLabelText<HTMLTextAreaElement>('Ask for a change')
 }
 
 /** Opens the chat with this draft kept on the device and the link up, ready to send. */
@@ -915,11 +1983,245 @@ describe('a draft and the link to the computer', () => {
       settleAnswer: null,
       accepted: new Set(),
       retired: new Set(),
-      list: [{ id: 'desk-clip', title: 'Desk cable clip' }],
+      list: [listedChat('desk-clip', 'Desk cable clip')],
       chat: view,
       files: [],
       waits: new Map(),
     })
+  })
+
+  it('adds and removes individual photos without changing the words', async () => {
+    await readyToSend('Use this shape')
+    const add = async (name: string) => {
+      fireEvent.change(screen.getByLabelText('Choose photo'), { target: { files: [new File(['jpg'], name, { type: 'image/jpeg' })] } })
+      await screen.findByAltText(name)
+    }
+    expect(screen.getByRole('button', { name: 'Add photo' })).toBeTruthy()
+    await add('front.jpg')
+    expect(screen.getByText('1 photo attached')).toBeTruthy()
+    expect(screen.getByText('Your photo goes to your Mac when you send the reply.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add another' })).toBeTruthy()
+    await add('side.jpg')
+    expect(screen.getByText('2 photos attached')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove photo' })[0])
+    expect(screen.queryByAltText('front.jpg')).toBeNull()
+    expect(screen.getByAltText('side.jpg')).toBeTruthy()
+    expect(messageBox().value).toBe('Use this shape')
+    await waitFor(() => expect(kept.get('desk-clip')?.pictures.map((photo) => photo.name)).toEqual(['side.jpg']))
+    expect(writes()).toEqual([])
+  })
+
+  it.each([true, false])('shows exactly one new copy of repeated words, event first %s', async (eventFirst) => {
+    const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
+    computerSide.chat = { ...view, entries: [previous] }
+    await readyToSend(previous.text)
+    const send = hold('POST /chats/desk-clip/send')
+    const messages = within(screen.getByTestId('messages'))
+    expect(messages.getAllByText(previous.text)).toHaveLength(1)
+    fireEvent.click(sendButton())
+    expect(messageBox().value).toBe('')
+    expect(messages.getAllByText(previous.text)).toHaveLength(2)
+    expect(messages.getByText('Sending to your Mac')).toBeTruthy()
+    await waitFor(() => expect(writes()).toContain('POST /chats/desk-clip/send'))
+    const event = () => linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 3, entries: [{ ...previous, id: 3 }] } })
+    if (eventFirst) {
+      await event()
+      expect(messages.queryByText('Sending to your Mac')).toBeNull()
+      expect(messages.getAllByText(previous.text)).toHaveLength(2)
+    }
+    send()
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    expect(messages.getAllByText(previous.text)).toHaveLength(2)
+    if (!eventFirst) {
+      expect(messages.getByText('Sending to your Mac')).toBeTruthy()
+      await event()
+    }
+    await event()
+    expect(messages.queryByText('Sending to your Mac')).toBeNull()
+    expect(messages.getAllByText(previous.text)).toHaveLength(2)
+    expect(computerSide.sent).toEqual([41])
+  })
+
+  it('keeps an unconfirmed reply in the chat after a relaunch, though an older one has the same words', async () => {
+    const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
+    computerSide.chat = { ...view, entries: [previous] }
+    computerSide.settleAnswer = () => new Response('Upstream failed', { status: 500 })
+    kept.set('desk-clip', { text: 'Once more', pictures: [], sent: { rev: 41 } })
+    answerWithDrafts({ paired_computer: computer })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByText('Did your reply arrive?')
+    const messages = within(screen.getByTestId('messages'))
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+
+    // The Mac says it has the message, and its own copy then stands in the chat once.
+    computerSide.settleAnswer = null
+    computerSide.accepted.add(41)
+    computerSide.chat = { ...view, seq: 5, entries: [previous, { ...previous, id: 3 }] }
+    fireEvent.click(screen.getByRole('button', { name: 'Check delivery' }))
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+    expect(messages.queryByText('Sending to your Mac')).toBeNull()
+  })
+
+  it('shows a reply sent before a relaunch once, when the Mac’s copy is in the chat and delivery is unchecked', async () => {
+    const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
+    computerSide.chat = { ...view, entries: [previous] }
+    computerSide.settleAnswer = () => new Response('Upstream failed', { status: 500 })
+    computerSide.nextSend = { commits: true, answer: () => new Response('Upstream failed', { status: 500 }) }
+    await readyToSend(previous.text)
+    fireEvent.click(sendButton())
+    await screen.findByText('Did your reply arrive?')
+
+    cleanup()
+    // An unchecked reply takes the message box's place, so the row is opened without waiting for the box.
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByText('Did your reply arrive?')
+    const copies = () => within(screen.getByTestId('messages')).getAllByText(previous.text)
+    // The older message with the same words must not stand in for this one.
+    await waitFor(() => expect(copies()).toHaveLength(2))
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 3, entries: [{ ...previous, id: 3 }] } })
+    expect(screen.getByText('Did your reply arrive?')).toBeTruthy()
+    expect(copies()).toHaveLength(2)
+
+    computerSide.settleAnswer = null
+    computerSide.chat = { ...view, seq: 3, entries: [previous, { ...previous, id: 3 }] }
+    fireEvent.click(screen.getByRole('button', { name: 'Check delivery' }))
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    expect(copies()).toHaveLength(2)
+  })
+
+  it('keeps a reply sent before the chat was read, though an older one has the same words', async () => {
+    const previous = { id: 1, kind: 'user', text: 'Once more', images: [], files: [] }
+    computerSide.chat = { ...view, entries: [previous] }
+    kept.set('desk-clip', { text: 'Once more', pictures: [], sent: null })
+    const read = hold('GET /chats/desk-clip')
+    const send = hold('POST /chats/desk-clip/send')
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    fireEvent.click(sendButton())
+    read()
+    const messages = within(screen.getByTestId('messages'))
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+    expect(messages.getByText('Sending to your Mac')).toBeTruthy()
+    computerSide.chat = { ...view, seq: 5, entries: [previous, { ...previous, id: 3 }] }
+    send()
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    await waitFor(() => expect(messages.queryByText('Sending to your Mac')).toBeNull())
+    await waitFor(() => expect(messages.getAllByText('Once more')).toHaveLength(2))
+    expect(computerSide.sent).toEqual([41])
+  })
+
+  it.each([
+    ['a sign-in', { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix: 'Sign in to Anthropic.' }],
+    ['another AI', { kind: 'error', detail: 'Astra was retired.', fix: 'Try again', retired: { role: 'lead', model: ASTRA, replacement: SOL } }],
+  ])('offers no print file while the Mac waits for %s', async (_, waiting) => {
+    computerSide.files = [{ rel: 'clip.stl', size: 1000, modifiedMs: 1 }]
+    computerSide.list[0].status.parts = 1
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    expect(await screen.findByText('Happy with it?')).toBeTruthy()
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 2, waiting } })
+    expect(screen.queryByText('Happy with it?')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Make the print file' })).toBeNull()
+  })
+
+  it('keeps the earlier reply marked as sending when only the latest lacks confirmation', async () => {
+    await readyToSend('First reply')
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    fireEvent.change(messageBox(), { target: { value: 'Second reply' } })
+    computerSide.nextSend = { commits: true, answer: lost }
+    fireEvent.click(sendButton())
+    await screen.findByText('Did your reply arrive?')
+    expect(screen.getByText('First reply')).toBeTruthy()
+    expect(screen.getByText('Second reply')).toBeTruthy()
+    expect(screen.getAllByText('Sending to your Mac')).toHaveLength(1)
+    await linkIs({ kind: 'offline', detail: 'The link dropped.' })
+    computerSide.reach = true
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+  })
+
+  it('replaces a photo-only reply when the Mac lists the renamed file for this revision', async () => {
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    fireEvent.change(screen.getByLabelText('Choose photo'), { target: { files: [new File(['jpg'], 'photo.jpg')] } })
+    await screen.findByAltText('photo.jpg')
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    expect(screen.getByText('photo.jpg')).toBeTruthy()
+    const entry = { id: 5, kind: 'user', text: '', images: [], files: ['refs/draft-41/front.jpg'] }
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 3, entries: [entry] } })
+    expect(screen.queryByText('photo.jpg')).toBeNull()
+    expect(screen.getByText('front.jpg')).toBeTruthy()
+    expect(screen.queryByText('Sending to your Mac')).toBeNull()
+  })
+
+  it('sends one print request through the outbox, only with a model, an empty reply and an idle Mac', async () => {
+    const part = { rel: 'clip.stl', size: 1000, modifiedMs: 1 }
+    computerSide.files = [part]
+    computerSide.list[0].status.parts = 1
+    const box = await openChat()
+    const action = () => screen.queryByRole('button', { name: 'Make the print file' })
+    expect(action()).toBeNull()
+    await linkIs({ kind: 'connected' })
+    await screen.findByText('Happy with it?')
+    fireEvent.change(box, { target: { value: ' ' } })
+    expect(action()).toBeNull()
+    fireEvent.change(box, { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Choose photo'), { target: { files: [new File(['jpg'], 'part.jpg')] } })
+    expect(action()).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove photo' }))
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: true, seq: 2 } })
+    expect(action()).toBeNull()
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 3 } })
+    const print = await screen.findByRole('button', { name: 'Make the print file' })
+    const finish = hold('POST /chats/desk-clip/send')
+    act(() => { print.click(); print.click() })
+    expect(screen.getByText('Make the print file.')).toBeTruthy()
+    await waitFor(() => expect(kept.get('desk-clip')).toEqual({ text: 'Make the print file.', pictures: [], sent: { rev: 41, after: -1 } }))
+    expect(action()).toBeNull()
+    finish()
+    await waitFor(() => expect(computerSide.sent).toEqual([41]))
+    expect(action()).toBeNull()
+    expect(writes()).toEqual(['PUT /chats/desk-clip/draft', 'POST /chats/desk-clip/send'])
+  })
+
+  it.each([
+    ['holds the print file', [{ rel: 'done.3mf', size: 2000, modifiedMs: 2 }], false],
+    ['still has none', [], true],
+  ])('offers no print file after a turn until the list read after it, which %s', async (_, made, offered) => {
+    const part = { rel: 'clip.stl', size: 1000, modifiedMs: 1 }
+    computerSide.files = [part]
+    computerSide.list[0].status.parts = 1
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    const action = () => screen.queryByRole('button', { name: 'Make the print file' })
+    await waitFor(() => expect(action()).not.toBeNull())
+    const asked = { id: 2, kind: 'user', text: 'Finish it.', images: [], files: [] }
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 2, running: true, entries: [asked] } })
+    const read = hold('GET /chats/desk-clip/files')
+    computerSide.files = [part, ...made]
+    const answer = { id: 3, kind: 'assistant', text: 'Done.', calls: [], model: SOL }
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, seq: 3, entries: [answer] } })
+    expect(screen.getByText('Done.')).toBeTruthy()
+    // The phone still holds the list from before the turn.
+    expect(action()).toBeNull()
+    await act(async () => read())
+    await waitFor(() => expect(action() !== null).toBe(offered))
+  })
+
+  it.each([['refs/part.stl'], ['model.stl', 'plate.3mf'], []])('does not ask to print when the Mac lists %s', async (...names) => {
+    computerSide.files = names.map((rel) => ({ rel, size: 1000, modifiedMs: 1 }))
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    await screen.findByText(names.length ? 'View model' : 'No model in this chat yet.')
+    expect(screen.queryByText('Make the print file')).toBeNull()
   })
 
   it('keeps a photo and message written while the computer is away across a relaunch, with Send off', async () => {
@@ -927,9 +2229,10 @@ describe('a draft and the link to the computer', () => {
     const message = await openChat()
     await linkIs({ kind: 'offline', detail: 'The computer did not answer.' })
     fireEvent.change(message, { target: { value: 'Make the clip 2 mm thicker' } })
-    fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [new File(['jpg'], 'clip.jpg', { type: 'image/jpeg' })] } })
+    fireEvent.change(screen.getByLabelText('Choose photo'), { target: { files: [new File(['jpg'], 'clip.jpg', { type: 'image/jpeg' })] } })
     await screen.findByAltText('clip.jpg')
-    expect(screen.getByText('Computer not reachable. Draft saved on this iPhone')).toBeTruthy()
+    expect(await screen.findByText('Reply saved on this iPhone')).toBeTruthy()
+    expect(screen.getByText('Send it when your Mac is back.')).toBeTruthy()
     expect(sendButton().disabled).toBe(true)
 
     // The app is closed and opened again, still away from the computer.
@@ -942,6 +2245,64 @@ describe('a draft and the link to the computer', () => {
     expect(writes()).toEqual([])
   })
 
+  it('warns about a send before pairing again across a relaunch and never settles or sends it on reconnect', async () => {
+    const warning = 'This may have reached your Mac before you paired again. Check the chat before you send it.'
+    const saved: DeviceDraft = { text: 'Make the clip thicker', pictures: [{ name: 'clip.jpg', data: 'anBn' }], sent: null, mayHaveArrived: true }
+    kept.set('desk-clip', saved)
+    const box = await openChat()
+    expect(await screen.findByText(warning)).toBeTruthy()
+    expect(box.value).toBe(saved.text)
+    expect(screen.getByAltText('clip.jpg')).toBeTruthy()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    backToChats()
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('draft_save', { project: 'desk-clip', draft: saved }))
+    cleanup()
+
+    const restored = await openChat()
+    await linkIs({ kind: 'connected' })
+    await linkIs({ kind: 'offline', detail: 'Offline' })
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    expect(screen.getByText(warning)).toBeTruthy()
+    expect(writes()).toEqual([])
+    fireEvent.change(restored, { target: { value: 'A different clip' } })
+    expect(screen.queryByText(warning)).toBeNull()
+    backToChats()
+    await waitFor(() => expect(kept.get('desk-clip')).toEqual({ text: 'A different clip', pictures: saved.pictures, sent: null }))
+    expect(writes()).toEqual([])
+  })
+
+  it('sends a reply from before pairing again once when the person taps Send', async () => {
+    kept.set('desk-clip', { text: 'Thicker', pictures: [], sent: null, mayHaveArrived: true })
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    expect(screen.getByText(/This may have reached your Mac/)).toBeTruthy()
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
+    expect(screen.queryByText(/This may have reached your Mac/)).toBeNull()
+    expect(writes()).toEqual(['PUT /chats/desk-clip/draft', 'POST /chats/desk-clip/send'])
+  })
+
+  it.each([
+    ['the computer refuses it', () => Response.json({ error: 'The agent is still working.' }, { status: 409 })],
+    ['its answer is lost and the computer never took it', lost],
+  ])('keeps the warning about an earlier send when a new send fails: %s', async (_, answer) => {
+    kept.set('desk-clip', { text: 'Thicker', pictures: [], sent: null, mayHaveArrived: true })
+    await openChat()
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    computerSide.nextSend = { commits: false, answer }
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(writes()).toContain('POST /chats/desk-clip/send'))
+    await linkIs({ kind: 'offline', detail: 'Offline' })
+    computerSide.reach = true
+    await linkIs({ kind: 'connected' })
+    expect(await screen.findByText(/This may have reached your Mac/)).toBeTruthy()
+    await waitFor(() => expect(kept.get('desk-clip')).toEqual({ text: 'Thicker', pictures: [], sent: null, mayHaveArrived: true }))
+  })
+
   it('turns Send on when the computer is back, and sends nothing until the person taps it', async () => {
     kept.set('desk-clip', { text: 'Make the clip 2 mm thicker', pictures: [{ name: 'clip.jpg', data: 'anBn' }], sent: null })
     await openChat()
@@ -949,7 +2310,7 @@ describe('a draft and the link to the computer', () => {
     expect(sendButton().disabled).toBe(true)
 
     await linkIs({ kind: 'connected' })
-    expect(await screen.findByText('Connected')).toBeTruthy()
+    expect(screen.queryByText(/Computer not reachable|Connecting|^Connected$/)).toBeNull()
     await waitFor(() => expect(sendButton().disabled).toBe(false))
     expect(writes()).toEqual([])
 
@@ -962,14 +2323,16 @@ describe('a draft and the link to the computer', () => {
     await readyToSend()
     computerSide.nextSend = { commits: true, answer: lost }
     fireEvent.click(sendButton())
-    await screen.findByText('Sent, not confirmed yet. The app asks the computer when it is back.')
-    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41 })
+    await screen.findByText('Did your reply arrive?')
+    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41, after: -1 })
     // The settle the send asked for at once found no computer, so it waits for the link.
     await waitFor(() => expect(settles()).toBe(1))
     await quietSpell()
     expect(settles()).toBe(1)
     await linkIs({ kind: 'offline', detail: 'The link dropped.' })
-    expect(sendButton().disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Check delivery' })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByText('Make the clip 2 mm thicker')).toBeTruthy()
 
     computerSide.reach = true
     await linkIs({ kind: 'connected' })
@@ -1039,12 +2402,15 @@ describe('a draft and the link to the computer', () => {
     computerSide.settleAnswer = () => Response.json({ error: 'The store is busy.' }, { status: 503 })
     fireEvent.click(sendButton())
     expect(await screen.findByText('The store is busy.')).toBeTruthy()
+    expect(screen.getByText("Your Mac didn't confirm the reply. The app checks when it reconnects, and won't send it twice.")).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Check delivery' })).toBeTruthy()
     await quietSpell()
     expect(settles()).toBe(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Check/ }))
     await waitFor(() => expect(settles()).toBe(2))
-    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41 })
+    expect(kept.get('desk-clip')?.sent).toEqual({ rev: 41, after: -1 })
 
     computerSide.settleAnswer = null
     await linkIs({ kind: 'offline', detail: 'The link dropped.' })
@@ -1096,14 +2462,15 @@ describe('a draft and the link to the computer', () => {
     computerSide.nextSend = { commits: false, answer: lost }
     computerSide.settleAnswer = () => Response.json({ accepted: 'yes' })
     fireEvent.click(sendButton())
-    await screen.findByText('Sent, not confirmed yet. The app asks the computer when it is back.')
+    await screen.findByText('Did your reply arrive?')
     await linkIs({ kind: 'offline', detail: 'The link dropped.' })
     computerSide.reach = true
     await linkIs({ kind: 'connected' })
     await waitFor(() => expect(settles()).toBe(2))
     expect(await screen.findByText(/cannot read/)).toBeTruthy()
-    expect(kept.get('desk-clip')).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [], sent: { rev: 41 } })
-    expect(messageBox().value).toBe('Make the clip 2 mm thicker')
+    expect(kept.get('desk-clip')).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [], sent: { rev: 41, after: -1 } })
+    expect(screen.getByText('Make the clip 2 mm thicker')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 
   it('writes the latest words to this device before the computer gets them', async () => {
@@ -1121,10 +2488,10 @@ describe('a draft and the link to the computer', () => {
     await readyToSend()
     const release = hold('PUT /chats/desk-clip/draft')
     fireEvent.click(sendButton())
-    await screen.findByText('Sending')
+    await screen.findByText('Sending to your Mac')
     backToChats()
     await reopen()
-    expect(screen.getByText('Sending')).toBeTruthy()
+    expect(screen.getByText('Sending to your Mac')).toBeTruthy()
     expect(sendButton().disabled).toBe(true)
     release()
     await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
@@ -1143,7 +2510,7 @@ describe('a draft and the link to the computer', () => {
     // Only a draft takes edits, so nothing typed during a send can be lost under it.
     const release = hold('PUT /chats/desk-clip/draft')
     fireEvent.click(sendButton())
-    await screen.findByText('Sending')
+    await screen.findByText('Sending to your Mac')
     expect(messageBox().disabled).toBe(true)
     release()
     await waitFor(() => expect(messageBox().disabled).toBe(false))
@@ -1153,9 +2520,9 @@ describe('a draft and the link to the computer', () => {
   it('shows a draft this device could not read, never writes over it, and reads it again on Try again', async () => {
     kept.set('desk-clip', { text: 'Make the clip 2 mm thicker', pictures: [], sent: null })
     device.loadFails = 'The saved draft is damaged. expected value at line 1 column 1'
-    await openChat().catch(() => null)
+    await tapChat()
     expect(await screen.findByText(/The saved draft is damaged/)).toBeTruthy()
-    expect(screen.queryByLabelText('Message')).toBeNull()
+    expect(screen.queryByLabelText('Ask for a change')).toBeNull()
     backToChats()
     fireEvent.click(await screen.findByText('Desk cable clip'))
     expect(await screen.findByText(/The saved draft is damaged/)).toBeTruthy()
@@ -1170,10 +2537,10 @@ describe('a draft and the link to the computer', () => {
     await readyToSend()
     const release = hold('PUT /chats/desk-clip/draft')
     fireEvent.click(sendButton())
-    await screen.findByText('Sending')
+    await screen.findByText('Sending to your Mac')
     backToChats()
     await forget()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     release()
     await waitFor(() => expect(computerSide.requests).toContain('PUT /chats/desk-clip/draft'))
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1186,7 +2553,7 @@ describe('a draft and the link to the computer', () => {
     const release = hold('GET /chats')
     render(<MobileApp />)
     await forget()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     release()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(localStorage.getItem('m3d.chats')).toBeNull()
@@ -1199,31 +2566,33 @@ describe('a draft and the link to the computer', () => {
     fireEvent.change(message, { target: { value: 'Make the clip 2 mm thicker' } })
     // The text save waits 400 ms after the last key.
     expect(screen.getByText('Computer not reachable')).toBeTruthy()
-    expect(await screen.findByText('Computer not reachable. Draft saved on this iPhone')).toBeTruthy()
+    expect(await screen.findByText('Reply saved on this iPhone')).toBeTruthy()
 
     device.saveFails = 'This device could not keep the draft. No space left on device'
     fireEvent.change(message, { target: { value: 'Make the clip 3 mm thicker' } })
     expect(screen.getByText('Computer not reachable')).toBeTruthy()
+    expect(screen.queryByText(/Reply saved/)).toBeNull()
     expect(await screen.findByText(/No space left on device/)).toBeTruthy()
+    expect(screen.queryByText(/Reply saved/)).toBeNull()
     expect(screen.getByText('Computer not reachable')).toBeTruthy()
-  })
+  }, 10_000)
 
   it('forgets the computer while a send waits on this device’s write, and sends nothing after it', async () => {
     await readyToSend()
     const release = holdSave()
     fireEvent.click(sendButton())
-    await screen.findByText('Sending')
+    await screen.findByText('Sending to your Mac')
     backToChats()
     await forget()
     release()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(writes()).toEqual([])
     expect(kept.has('desk-clip')).toBe(false)
   })
 
   it('opens no chat and writes no draft for it while Forget waits on a write', async () => {
-    computerSide.list = [...computerSide.list, { id: 'desk-drawer', title: 'Desk drawer' }]
+    computerSide.list = [...computerSide.list, listedChat('desk-drawer', 'Desk drawer')]
     const message = await openChat()
     await linkIs({ kind: 'connected' })
     fireEvent.change(message, { target: { value: 'Make the clip' } })
@@ -1232,9 +2601,11 @@ describe('a draft and the link to the computer', () => {
     await forget()
     backFromSettings()
     fireEvent.click(screen.getByText('Desk drawer'))
-    expect(screen.queryByLabelText('Message')).toBeNull()
+    expect(screen.queryByLabelText('Ask for a change')).toBeNull()
+    fireEvent.click(button('Settings'))
+    expect(button('Forgetting…')).toBeTruthy()
     release()
-    await screen.findByText('Pair with your computer')
+    await screen.findByText('Pair your Mac')
     await new Promise((resolve) => setTimeout(resolve, 50))
     const drawer = invoke.mock.calls.filter(([command, args]) => command.startsWith('draft_') && args.project === 'desk-drawer')
     expect(drawer).toEqual([])
@@ -1259,8 +2630,7 @@ describe('a draft and the link to the computer', () => {
     const release = holdSave()
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
-    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
-    const forgetButton = await screen.findByRole('button', { name: 'Forget' })
+    const forgetButton = await confirmForget()
     fireEvent.click(forgetButton)
     fireEvent.click(forgetButton)
     release()
@@ -1298,7 +2668,7 @@ describe('a draft and the link to the computer', () => {
     backToChats()
     device.forgetFails = 'The Keychain refused the pairing. User interaction is not allowed.'
     await forget()
-    computerSide.list = [...computerSide.list, { id: 'desk-drawer', title: 'Desk drawer' }]
+    computerSide.list = [...computerSide.list, listedChat('desk-drawer', 'Desk drawer')]
     // The computer answers while Forget waits, and that list is dropped.
     listed()
     await linkIs({ kind: 'connected' })
@@ -1307,7 +2677,7 @@ describe('a draft and the link to the computer', () => {
     // The list also reads again each time it shows, so the new chat can appear before or after the failure.
     expect((await screen.findByRole('alert')).textContent).toContain('The Keychain refused the pairing')
     backFromSettings()
-    // The chat list says so too, so Back never hides that the device is still paired.
+    // The chat list says so too, so leaving Settings never hides that the device is still paired.
     expect(screen.getByRole('alert').textContent).toContain('The Keychain refused the pairing')
     expect(await screen.findByText('Desk drawer')).toBeTruthy()
   })
@@ -1326,7 +2696,7 @@ describe('a draft and the link to the computer', () => {
     expect(await screen.findByText(/The Keychain refused the pairing/)).toBeTruthy()
     backFromSettings()
     await reopen()
-    expect(screen.getByText('Connected')).toBeTruthy()
+    expect(screen.queryByText(/Computer not reachable|Connecting|^Connected$/)).toBeNull()
     await waitFor(() => expect(sendButton().disabled).toBe(false))
   })
 
@@ -1340,22 +2710,24 @@ describe('a draft and the link to the computer', () => {
     answerWithDrafts({ paired_computer: null, pair: { id: '49e2bb7eab54cf09', name: 'Workshop PC', origin: 'https://workshop.tail1234.ts.net/' } })
     const release = hold('GET /chats')
     render(<MobileApp />)
-    await screen.findByText('Pair with your computer')
+    await startPairing()
     qrText.value = link
     choosePicture()
-    expect(await screen.findByRole('heading', { name: 'Workshop PC' })).toBeTruthy()
-    expect(screen.getByText('Loading chats')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Designs' })).toBeTruthy()
+    expect(screen.getByText('Loading designs from your Mac')).toBeTruthy()
     expect(screen.queryByText('Desk cable clip')).toBeNull()
 
-    computerSide.list = [{ id: 'desk-clip', title: 'Shelf bracket' }]
+    computerSide.list = [listedChat('desk-clip', 'Shelf bracket')]
     release()
     expect(await screen.findByText('Shelf bracket')).toBeTruthy()
     expect(screen.queryByText('Desk cable clip')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByText('Workshop PC')).toBeTruthy()
   })
 
   it('keeps Send off while a picked photo is read, then sends the words and the photo together', async () => {
     await readyToSend()
-    fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [new File(['jpg'], 'clip.jpg', { type: 'image/jpeg' })] } })
+    fireEvent.change(screen.getByLabelText('Choose photo'), { target: { files: [new File(['jpg'], 'clip.jpg', { type: 'image/jpeg' })] } })
     expect(sendButton().disabled).toBe(true)
     fireEvent.click(sendButton())
     expect(writes()).toEqual([])
@@ -1365,7 +2737,7 @@ describe('a draft and the link to the computer', () => {
     fireEvent.click(sendButton())
     await waitFor(() => expect(kept.has('desk-clip')).toBe(false))
     const sentAs = invoke.mock.calls.find(([command, args]) => command === 'draft_save' && args.draft.sent?.rev === 41)?.[1]
-    expect(sentAs?.draft).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [{ name: 'clip.jpg', data: btoa('jpg') }], sent: { rev: 41 } })
+    expect(sentAs?.draft).toEqual({ text: 'Make the clip 2 mm thicker', pictures: [{ name: 'clip.jpg', data: btoa('jpg') }], sent: { rev: 41, after: -1 } })
     expect(computerSide.sent).toEqual([41])
   })
 
@@ -1399,7 +2771,8 @@ describe('a draft and the link to the computer', () => {
 
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 6 } })
-    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2&size=1000`))
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
@@ -1500,11 +2873,12 @@ describe('a draft and the link to the computer', () => {
     computerSide.files = [{ rel: 'new.stl', size: 1000, modifiedMs: 2 }]
     const answer = { id: 2, kind: 'assistant', text: 'Here is the clip.', calls: [], model: { provider: 'faux', modelId: 'faux-a' } }
     await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 6 } })
-    expect(await screen.findByRole('button', { name: 'new.stl' })).toBeTruthy()
-    await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
     // The held read answers with the chat as it was before the turn ended.
     release()
     expect(await screen.findByText('Draw it')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/new.stl?v=2&size=1000`))
+    await linkIs({ kind: 'event', event: { type: 'chat', ...view, entries: [answer], running: false, seq: 7 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(fileReads()).toBe(2)
   })
@@ -1518,8 +2892,9 @@ describe('a draft and the link to the computer', () => {
     ]
     await openChat()
     await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     fireEvent.click(await screen.findByRole('button', { name: 'base.stl' }))
-    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=1`))
+    await waitFor(() => expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=1&size=1000`))
 
     const fileReads = () => computerSide.requests.filter((r) => r === 'GET /chats/desk-clip/files').length
     const ended = async (id: number, seq: number) => {
@@ -1533,11 +2908,403 @@ describe('a draft and the link to the computer', () => {
       { rel: 'base.stl', size: 1000, modifiedMs: 2 },
     ]
     await ended(2, 6)
-    expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=2`)
+    expect(viewer.loads[viewer.loads.length - 1]).toBe(`${CHAT}/files/base.stl?v=2&size=1000`)
     expect(screen.getByRole('button', { name: 'base.stl', pressed: true })).toBeTruthy()
 
     const loads = viewer.loads.length
     await ended(3, 7)
     expect(viewer.loads).toHaveLength(loads)
+  })
+})
+
+describe('live news and the read of a chat', () => {
+  const said = (id: number, kind: 'user' | 'assistant', text: string): ChatEntry =>
+    kind === 'user' ? { id, kind, text, images: [], files: [] } : { id, kind, text, calls: [], model: SOL }
+  let answer = (_: Response) => {}
+  const start = async () => {
+    answerWithDrafts({ paired_computer: computer })
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => new Promise<Response>((resolve) => (answer = resolve)),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByTestId('messages')
+  }
+  const read = (seq: number, entries: ChatEntry[]) => act(async () => answer(Response.json({ ...deskClip, seq, entries })))
+  const news = (seq: number, entries: ChatEntry[]) => linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq, entries } })
+  const shown = () => ['First ask', 'First answer', 'Missed ask', 'Missed answer', 'Newest answer'].filter((text) => screen.queryByText(text))
+
+  it('shows the chat whole before what is said after it, at first and after the link was down', async () => {
+    await start()
+    const first = [said(1, 'user', 'First ask'), said(2, 'assistant', 'First answer')]
+    await news(5, [said(2, 'assistant', 'First answer')])
+    expect(shown()).toEqual([])
+    await read(4, first.slice(0, 1))
+    expect(shown()).toEqual(['First ask', 'First answer'])
+
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    const missed = [said(3, 'user', 'Missed ask'), said(4, 'assistant', 'Missed answer')]
+    await news(9, [said(5, 'assistant', 'Newest answer')])
+    expect(shown()).toEqual(['First ask', 'First answer'])
+    await read(8, [...first, ...missed])
+    expect(shown()).toEqual(['First ask', 'First answer', 'Missed ask', 'Missed answer', 'Newest answer'])
+    await news(10, [said(6, 'assistant', 'And one more')])
+    expect(screen.getByText('And one more')).toBeTruthy()
+  })
+
+  it('waits for the whole chat when the drop, the return and the first news come together', async () => {
+    await start()
+    const first = [said(1, 'user', 'First ask'), said(2, 'assistant', 'First answer')]
+    await read(4, first)
+    // One batch outside act, as the native channel delivers it, so the screen redraws only after the news.
+    stream.heard?.({ kind: 'offline', detail: 'Disconnected' })
+    stream.heard?.({ kind: 'connected' })
+    stream.heard?.({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 9, entries: [said(4, 'assistant', 'Missed answer')] } })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(shown()).toEqual(['First ask', 'First answer'])
+    await read(10, [...first, said(3, 'user', 'Missed ask'), said(4, 'assistant', 'Missed answer')])
+    expect(shown()).toEqual(['First ask', 'First answer', 'Missed ask', 'Missed answer'])
+  })
+
+  it('keeps the model names of the newest read when an older one answers last', async () => {
+    await start()
+    const named = (name: string) => Response.json({ ...deskClip, seq: 4, entries: [said(2, 'assistant', 'First answer')], modelNames: [{ provider: 'anthropic', modelId: 'claude-opus-5-5', name }] })
+    const older = answer
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    await act(async () => answer(named('New name')))
+    fireEvent.click(screen.getByRole('button', { name: 'Design menu' }))
+    fireEvent.click(screen.getByRole('button', { name: /Who does the work/ }))
+    expect(await screen.findByRole('button', { name: 'Lead: New name' })).toBeTruthy()
+    await act(async () => older(named('Old name')))
+    expect(screen.getByRole('button', { name: 'Lead: New name' })).toBeTruthy()
+  })
+
+  it('keeps what it shows when the read fails, and shows all of it after Try again', async () => {
+    await start()
+    await read(1, [said(1, 'user', 'First ask')])
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    await news(5, [said(5, 'assistant', 'Newest answer')])
+    await act(async () => answer(Response.json({ error: 'The store could not be read.' }, { status: 500 })))
+    expect(await screen.findByText('The store could not be read.')).toBeTruthy()
+    expect(shown()).toEqual(['First ask'])
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await read(6, [said(1, 'user', 'First ask'), said(3, 'user', 'Missed ask'), said(5, 'assistant', 'Newest answer')])
+    expect(shown()).toEqual(['First ask', 'Missed ask', 'Newest answer'])
+    expect(screen.queryByText('The store could not be read.')).toBeNull()
+  })
+
+  it('goes on with live news when the read after a send fails and the link never dropped', async () => {
+    let reads = 0
+    answerWithDrafts({ paired_computer: computer })
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string }) => {
+      const path = url.replace('m3dremote://localhost/api/v1', '')
+      if (path === '/chats') return chats()
+      if (path === '/chats/desk-clip' && ++reads > 1) return Response.json({ error: 'The store could not be read.' }, { status: 500 })
+      if (path === '/chats/desk-clip') return Response.json({ ...deskClip, seq: 1, entries: [said(1, 'user', 'First ask'), said(2, 'assistant', 'First answer')] })
+      if (path === '/chats/desk-clip/draft') return Response.json({ rev: 7 })
+      if (path === '/chats/desk-clip/send') return Response.json({ project: { id: 'desk-clip' } })
+      return init?.method === undefined ? Response.json([]) : new Response('Not found', { status: 404 })
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByText('First answer')
+    fireEvent.change(messageBox(), { target: { value: 'Newest ask' } })
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    fireEvent.click(sendButton())
+    await waitFor(() => expect(reads).toBe(2))
+    await news(5, [said(3, 'user', 'Missed ask'), said(4, 'assistant', 'Newest answer')])
+    expect(shown()).toEqual(['First ask', 'First answer', 'Missed ask', 'Newest answer'])
+    expect(screen.queryByText('The store could not be read.')).toBeNull()
+  })
+
+  it('never calls a step stopped because its turn ended while the chat is read again', async () => {
+    const step: ChatEntry = { id: 2, kind: 'assistant', text: '', calls: [{ id: 'a', name: 'run', args: { args: ['clip.py'] } }], model: SOL }
+    const done: ChatEntry = { id: 3, kind: 'tool', name: 'run', callId: 'a', text: 'Built.', failed: false }
+    await start()
+    const working = { ...deskClip, running: true, entries: [said(1, 'user', 'First ask'), step] }
+    await act(async () => answer(Response.json({ ...working, seq: 1 })))
+    await screen.findByText('First ask')
+    fireEvent.click(screen.getByRole('button', { name: 'See the steps so far' }))
+    const steps = screen.getByRole('dialog')
+    expect(steps.textContent).toContain('Building and checking')
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    await news(5, [done, said(4, 'assistant', 'Newest answer')])
+    expect(screen.queryByText(/stopped/i)).toBeNull()
+    // The line under the title says the same as the chat below it.
+    const design = within(screen.getByTestId('messages').closest('section')!)
+    expect(design.getAllByText('Working · building and checking').length).toBeGreaterThan(0)
+    expect(design.queryByText('No model yet')).toBeNull()
+    expect(steps.textContent).toContain('Building and checking')
+    await read(4, [...working.entries, done])
+    expect(steps.textContent).toContain('Built and checked')
+    expect(shown()).toEqual(['First ask', 'Newest answer'])
+    expect(screen.queryByText(/stopped/i)).toBeNull()
+  })
+
+  it('takes an error about a link away with Try again', async () => {
+    await start()
+    await read(1, [said(1, 'assistant', '[The guide](https://example.com)')])
+    fireEvent.click(screen.getByRole('link', { name: 'The guide' }))
+    expect(await screen.findByText(/No app opens this link/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.queryByText(/No app opens this link/)).toBeNull()
+  })
+})
+
+describe('the phone conversation', () => {
+  const request: ChatEntry = { id: 1, kind: 'user', text: 'Make a clip.', images: ['refs/top.jpg'], files: ['refs/part.stl'] }
+  const reply = (id: number, text: string, calls: { id: string; name: string; args: unknown }[] = []) =>
+    ({ id, kind: 'assistant' as const, text, calls, model: SOL })
+  const write = { id: 'a', name: 'write', args: { path: 'clip.py' } }
+  const run = { id: 'b', name: 'run', args: { args: ['clip.py'] } }
+  const result: ChatEntry = { id: 3, kind: 'tool', name: 'write', callId: 'a', text: 'Saved clip.py', failed: false }
+  const start = async (change: Partial<MobileChatView>) => {
+    answerWithDrafts({ paired_computer: computer })
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => Response.json({ ...deskClip, ...change }),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    const messages = await screen.findByTestId('messages')
+    await waitFor(() => expect(messages.textContent).not.toBe(''))
+    return messages
+  }
+
+  it('names no AI in its own words, and shows what a person, the agent and a tool wrote as they wrote it', async () => {
+    const asked = 'Engrave Opus 5.5 on the clip.'
+    const messages = await start({
+      modelNames: [{ ...SOL, name: 'Remote model' }],
+      entries: [
+        { id: 0, kind: 'imported', role: 'assistant', text: 'Earlier answer.' },
+        { ...request, text: asked, files: ['refs/gpt-6.1-sol-badge.stl'] },
+        reply(2, 'I will **check**.', [write]),
+        result,
+        reply(4, 'I found the edge.', [{ id: 'c', name: 'helper', args: { task: 'Check the clip' } }]),
+        { id: 5, kind: 'tool', name: 'helper', callId: 'c', text: 'It holds.', failed: false, handoff: { helper: ASTRA, startedMs: 0, conversation: 2, task: 't' } },
+        reply(6, 'The badge says Remote model.'),
+      ],
+    })
+    const chat = within(messages)
+    expect(chat.getByText(asked)).toBeTruthy()
+    expect(chat.getByText('gpt-6.1-sol-badge.stl')).toBeTruthy()
+    expect(chat.getByText('The badge says Remote model.')).toBeTruthy()
+    expect(messages.textContent).not.toMatch(/Astra|gpt-6-astra/)
+    expect(chat.getAllByText('Materialize 3D')).toHaveLength(2)
+    expect(chat.getByText('check').tagName).toBe('STRONG')
+    expect(chat.getByText('top.jpg')).toBeTruthy()
+    expect(messages.textContent).not.toMatch(/clip\.py|found the edge|Check the clip/)
+    fireEvent.click(chat.getByRole('button', { name: 'See the steps' }))
+    const steps = screen.getByRole('dialog', { name: 'Steps' })
+    expect(steps.textContent).toContain('Got help with a smaller job')
+    expect(within(steps).getByText(/found the edge/).closest('li')?.textContent).toContain('Worked on the model')
+    expect(steps.textContent).not.toMatch(/Astra|gpt-6/)
+    for (const summary of within(steps).getAllByText('Details')) {
+      expect(summary.closest('details')?.open).toBe(false)
+      fireEvent.click(summary)
+    }
+    expect(steps.textContent).toContain('Saved clip.py')
+    expect(steps.textContent).toContain('Check the clip')
+  })
+
+  it('follows the newest running step while an older turn keeps its own steps', async () => {
+    const messages = await start({
+      running: true,
+      entries: [request, reply(2, '', [write]), result, reply(4, 'Here it is.'), { ...request, id: 5, text: 'Change it.' }],
+    })
+    const design = within(messages.closest('section')!)
+    expect(design.getByText('Working')).toBeTruthy()
+    expect(design.getByText('You can write while your Mac works, or close the app. The work goes on.')).toBeTruthy()
+    const event = (seq: number, entries: ChatEntry[], running = true) =>
+      linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq, entries, running } })
+    const newest = [reply(6, '', [run, write]), reply(7, 'Checking the print file.', [{ id: 's', name: 'slice', args: { output: 'clip.3mf' } }])]
+    await event(2, newest.slice(0, 1))
+    expect(design.getByText('Working · working on the model')).toBeTruthy()
+    fireEvent.click(design.getByRole('button', { name: 'See the steps' }))
+    expect(screen.getByRole('dialog').textContent).not.toContain('Building and checking')
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    const opener = design.getByRole('button', { name: 'See the steps so far' })
+    fireEvent.click(opener)
+    const dialog = screen.getByRole('dialog', { name: 'Steps so far' })
+    expect(within(dialog).getByText('Desk cable clip')).toBeTruthy()
+    await event(3, newest.slice(1))
+    expect(within(dialog).getByText('Making the print file').closest('[aria-live="polite"]')).toBeTruthy()
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    expect(within(dialog).getByText('Was working when last seen')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Return to chat' }))
+    expect(document.activeElement).toBe(opener)
+    expect(design.getByText('Was working when last seen')).toBeTruthy()
+    expect(design.queryByText(/The work goes on/)).toBeNull()
+    await linkIs({ kind: 'connected' })
+    await event(4, newest, false)
+    expect(design.getAllByRole('button', { name: 'See the steps' })).toHaveLength(2)
+  })
+
+  it('keeps the steps a person opened on their turn, at first and after a gap in the link', async () => {
+    let answer = (_: Response) => {}
+    answerWithDrafts({ paired_computer: computer })
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => new Promise<Response>((resolve) => (answer = resolve)),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    const whole = async (seq: number, entries: ChatEntry[]) => act(async () => answer(Response.json({ ...deskClip, seq, running: true, entries })))
+    const event = (seq: number, entries: ChatEntry[]) => linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq, running: true, entries } })
+    const openers = () => screen.queryAllByRole('button', { name: /^See the steps/ }).map((button) => button.textContent)
+    // Some AI services number their calls from the start again in each turn, so every call here has the same id.
+    const ask = (id: number, text: string): ChatEntry => ({ ...request, id, text })
+    const first = [request, reply(2, 'First.', [write]), result]
+    const second = [ask(5, 'Change it.'), reply(6, '', [{ ...run, id: write.id }])]
+
+    // The newest step arrives before the chat, without the message that began its turn.
+    await event(2, second.slice(1))
+    expect(await screen.findByTestId('messages')).toBeTruthy()
+    expect(openers()).toEqual([])
+    await whole(3, [...first, ...second])
+    await waitFor(() => expect(openers()).toEqual(['See the steps', 'See the steps so far']))
+    fireEvent.click(screen.getByRole('button', { name: 'See the steps so far' }))
+    const dialog = screen.getByRole('dialog', { name: 'Steps so far' })
+    expect(dialog.textContent).toContain('Building and checking')
+
+    // The link drops, a whole turn goes by, and the next one is heard before the chat is read again.
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    const missed = [{ ...result, id: 7, name: 'run' }, reply(8, 'Second.'), ask(9, 'Once more.'), reply(10, 'Third.', [{ ...write, name: 'read', args: { path: 'a.stl' } }]), { ...result, id: 11, name: 'read' }]
+    const fourth = [ask(12, 'And again.'), reply(13, '', [{ id: write.id, name: 'slice', args: { output: 'clip.3mf' } }])]
+    await event(9, fourth)
+    expect(dialog.textContent).toContain('Building and checking')
+    expect(dialog.textContent).not.toContain('Making the print file')
+    await whole(10, [...first, ...second, ...missed, ...fourth])
+    await waitFor(() => expect(openers()).toHaveLength(4))
+    expect(dialog.textContent).toContain('Built and checked')
+    expect(dialog.textContent).not.toMatch(/Looked at|Making the print file/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Return to chat' }))
+    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: /^See the steps/ })[1])
+  })
+
+  it('keeps a finished turn finished while the news of the next one waits for a read', async () => {
+    let answer = (_: Response) => {}
+    let reads = 0
+    answerWithDrafts({ paired_computer: computer })
+    const finished = [request, reply(2, 'First.', [write]), result]
+    computerAnswers(chats, {
+      '/api/v1/chats/desk-clip': () => (++reads === 1 ? Response.json({ ...deskClip, entries: finished }) : new Promise<Response>((resolve) => (answer = resolve))),
+      '/api/v1/chats/desk-clip/files': () => Response.json([]),
+      '/api/v1/models': () => Response.json([]),
+    })
+    render(<MobileApp />)
+    await linkIs({ kind: 'connected' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Desk cable clip' }))
+    await screen.findByRole('button', { name: 'See the steps' })
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    await linkIs({ kind: 'connected' })
+    const next = [{ ...request, id: 5, text: 'Change it.' }, reply(6, '', [run])]
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 5, running: true, entries: next } })
+    expect(screen.getAllByRole('button', { name: /^See the steps/ }).map((button) => button.textContent)).toEqual(['See the steps'])
+    expect(screen.queryByText(/The work goes on/)).toBeNull()
+    await act(async () => answer(Response.json({ ...deskClip, seq: 6, running: true, entries: [...finished, ...next] })))
+    expect(await screen.findByText('Working · building and checking')).toBeTruthy()
+  })
+
+  it('keeps Details open on the step a person opened when the step before it joins an older one', async () => {
+    const steps = (end: ChatEntry[]) => [
+      request, reply(2, '', [write]), result, reply(4, '', [{ ...write, id: 'b' }, { ...run, id: 'c' }]), ...end,
+    ]
+    const messages = await start({ running: true, entries: steps([]) })
+    fireEvent.click(within(messages).getByRole('button', { name: 'See the steps so far' }))
+    const dialog = screen.getByRole('dialog')
+    const details = () => within(dialog).getAllByRole('listitem').map((row) => [row.querySelector('strong')?.textContent, row.querySelector('details')?.open])
+    within(dialog).getAllByRole('listitem')[2].querySelector('details')!.open = true
+    expect(details()).toEqual([['Worked on the model', false], ['Working on the model', false], ['Building and checking', true]])
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 2, running: true, entries: [{ ...result, id: 5, callId: 'b' }] } })
+    expect(details()).toEqual([['Worked on the model (2)', false], ['Building and checking', true]])
+  })
+
+  it('keeps Details open on a running step that ends and joins the one before it', async () => {
+    const steps = [request, reply(2, '', [write]), result, reply(4, '', [{ ...write, id: 'b' }])]
+    const messages = await start({ running: true, entries: steps })
+    fireEvent.click(within(messages).getByRole('button', { name: 'See the steps so far' }))
+    const dialog = screen.getByRole('dialog')
+    const details = () => within(dialog).getAllByRole('listitem').map((row) => [row.querySelector('strong')?.textContent, row.querySelector('details')?.open])
+    await act(async () => {
+      within(dialog).getAllByRole('listitem')[1].querySelector('details')!.open = true
+    })
+    expect(details()).toEqual([['Worked on the model', false], ['Working on the model', true]])
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 2, running: true, entries: [{ ...result, id: 5, callId: 'b' }] } })
+    expect(details()).toEqual([['Worked on the model (2)', true]])
+    await act(async () => {
+      within(dialog).getByRole('listitem').querySelector('details')!.open = false
+    })
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, seq: 3, running: true, entries: [reply(6, '', [{ ...run, id: 'c' }])] } })
+    expect(details()).toEqual([['Worked on the model (2)', false], ['Building and checking', false]])
+  })
+
+  it('counts adjacent checks, keeps their results in order and distinguishes a failed step from a failed turn', async () => {
+    await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 12 }), async (count) => {
+      const checks = Array.from({ length: count }, (_, i) => ({ ...run, id: String(i) }))
+      const messages = await start({ entries: [
+        request, reply(2, '', [...checks, write, { name: 'read', id: 'd', args: { path: 'base.stl' } }]),
+        ...checks.map(({ id }, i) => ({ ...result, id: i + 3, callId: id, name: 'run', text: `Result ${i}` })),
+        { ...result, id: count + 3, failed: true, text: 'Permission denied' },
+      ] })
+      expect(messages.textContent).not.toContain('That did not work.')
+      fireEvent.click(within(messages).getByRole('button', { name: 'See the steps' }))
+      const steps = within(screen.getByRole('dialog')).getAllByRole('listitem')
+      expect(steps).toHaveLength(3)
+      expect(steps[0].textContent).toContain(`Built and checked (${count})`)
+      expect(steps[0].textContent).toContain('uv clip.py')
+      expect(steps[0].textContent?.match(/Result \d+/g)).toEqual(checks.map(({ id }) => `Result ${id}`))
+      expect(steps[1].textContent).toContain('Could not work on the model')
+      expect(steps[2].textContent).toContain('Stopped looking at your files')
+    }).afterEach(cleanup), { numRuns: 5 })
+  }, 10_000)
+
+  it('explains a failed turn in place and keeps the error behind Details', async () => {
+    const messages = await start({ waiting: { kind: 'error', detail: 'Error 500 from Astra', fix: 'Try again' } })
+    expect(within(messages).getByText('That did not work.')).toBeTruthy()
+    expect(messages.textContent).toContain('Try again on your Mac or ask for the change again here.')
+    expect(within(messages).getByText('Error 500 from Astra').closest('details')?.open).toBe(false)
+    expect(within(messages).queryByRole('button')).toBeNull()
+  })
+
+  it('shows what the Mac needs even before the first message arrives', async () => {
+    const messages = await start({ entries: [], waiting: { kind: 'error', detail: 'Materialize 3D was updated.', fix: 'Go on' } })
+    expect(messages.textContent).toContain('Choose Go on in this chat on your Mac.')
+  })
+
+  it('explains a sign-in even during a running helper, then lets the person replace a retired lead', async () => {
+    const fix = 'Sign in to Anthropic. The helper picks up where it stopped.'
+    const helping = reply(2, '', [{ id: 'c', name: 'helper', args: { task: 'Check the clip' } }])
+    const messages = await start({ running: true, entries: [request, helping], waiting: { kind: 'login', provider: 'anthropic', name: 'Anthropic', fix } })
+    const design = within(messages.closest('section')!)
+    expect(design.getByText('Paused · your Mac needs you')).toBeTruthy()
+    expect(design.queryByText(/^Working/)).toBeNull()
+    fireEvent.click(design.getByRole('button', { name: 'See the steps so far' }))
+    expect(screen.getByRole('dialog').textContent).toContain('Paused · your Mac needs you')
+    fireEvent.click(screen.getByRole('button', { name: 'Return to chat' }))
+    expect(messages.textContent).toContain('On your Mac')
+    expect(messages.textContent).toContain(fix)
+    expect(messages.textContent).not.toContain('The work goes on')
+    await linkIs({ kind: 'event', event: { type: 'chat', ...deskClip, entries: [], seq: 2, waiting: {
+      kind: 'error', detail: 'Astra was retired.', fix: 'Try again', retired: { role: 'lead', model: ASTRA, replacement: SOL },
+    } } })
+    expect(messages.textContent).toContain('Your next message')
+    fireEvent.click(within(messages).getByRole('button', { name: 'Choose another AI' }))
+    expect(screen.getByRole('dialog', { name: 'Choose an AI' })).toBeTruthy()
+    expect(messages.textContent).not.toContain('Sign in')
+    expect(within(messages).getByText('Astra was retired.').closest('details')?.open).toBe(false)
   })
 })

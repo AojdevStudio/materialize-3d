@@ -21,7 +21,7 @@ const models = [
   { provider: 'anthropic', modelId: 'claude-opus-5-5', name: 'Opus 5.5', description: '' },
   { ...sonnet, name: 'Sonnet 5.5', description: '' },
 ]
-const astraOption = { ...astra, name: 'Astra', description: '' }
+const astraOption = { ...astra, name: 'Astra', description: '', defaultHelper: true }
 const withAstra = (astra: boolean): Settings => ({ ...settings, thinking: 'high', astra })
 
 /** Lets the saves and answers already settled run on. */

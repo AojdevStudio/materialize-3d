@@ -7,7 +7,7 @@ import { constants, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync,
 import { copyFile, rename } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { leaves } from './agent'
-import type { Draft } from './protocol'
+import { type Draft, REFS_DIR } from './protocol'
 import { sendName } from './store'
 
 /** Saves a pasted picture as `name` in a new folder of its own in `pictures`, and answers its path. */
@@ -45,11 +45,11 @@ export function sweepPictures(pictures: string, kept: readonly Draft[]): void {
  */
 export async function copyAttachments(folder: string, rev: number, sources: string[]): Promise<string[]> {
   if (sources.length === 0) return []
-  const rel = join('refs', sendName(rev))
+  const rel = join(REFS_DIR, sendName(rev))
   const dir = join(folder, rel)
   // The agent could have made either folder a link. Files land inside the project or nowhere, so each folder is
   // checked before anything is made in it.
-  for (const path of [join(folder, 'refs'), dir]) {
+  for (const path of [join(folder, REFS_DIR), dir]) {
     mkdirSync(path, { recursive: true })
     if (leaves(relative(realpathSync.native(folder), realpathSync.native(path)))) throw new Error('refs/ leads outside the project folder')
   }
