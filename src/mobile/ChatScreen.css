@@ -460,7 +460,10 @@
 }
 
 .mobile-steps section > .design-standing {
-  margin-block: 0 32px;
+  /* Near the top there's too little scroll room to compensate if the status
+     shrinks. Reserve a second line using the gap above the steps. */
+  min-block-size: 2lh;
+  margin-block: 0 max(8px, 32px - 1lh);
   font-size: 0.9375rem;
   /* Scroll anchoring moves by whole pixels when a live status gains or loses a line. */
   line-height: round(1.35em, 1px);

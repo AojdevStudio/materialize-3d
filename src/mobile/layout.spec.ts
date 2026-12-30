@@ -1822,6 +1822,29 @@ for (const [what, list] of [['a design with a model', made], ['a design with onl
   })
 }
 
+test('small phone: changing the live status keeps Details still at the top of Steps', async ({ page }) => {
+  const chat = { ...chats[0], status: { ...chats[0].status, running: true } }
+  const step = (id: number, name: string): ChatEntry => ({
+    id, kind: 'assistant', model: lead, text: '', calls: [{ id: String(id), name, args: { path: 'part.py' } }],
+  })
+  await open(page, sizes[0], { chats: [chat], draft: noPhoto, entries: [
+    { id: 1, kind: 'user', text: 'Make it thicker.', images: [], files: [] }, step(2, 'write'),
+  ] })
+  await page.addStyleTag({ content: 'html { font-size: 150% }' })
+  await openChat(page)
+  await page.getByRole('button', { name: 'See the steps so far' }).tap()
+  const dialog = page.getByRole('dialog', { name: 'Steps so far' })
+  const details = dialog.getByText('Details', { exact: true }).first()
+  await details.tap()
+  await expect(dialog.getByText('part.py')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const reading = await onScreen(details)
+  expect(reading).toMatchObject(onScreenNow)
+  await page.evaluate(([project, step]) => (window as unknown as { m3dStep(p: string, s: ChatEntry): void }).m3dStep(project, step), [chat.id, step(3, 'slice')] as const)
+  await expect(dialog.getByText('Making the print file', { exact: true })).toBeVisible()
+  expect(await onScreen(details)).toEqual(reading)
+})
+
 for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
   test(`${size.name}: live steps keep the reader's place and return focus to the chat`, async ({ page }) => {
     const chat = { ...chats[0], status: { ...chats[0].status, running: true } }
