@@ -281,12 +281,14 @@ if (audit) {
 
 const mobilePort = process.env.M3D_MOBILE_PORT
 const pairingTtl = process.env.M3D_PAIRING_TTL_MS
+const connectedWindow = process.env.M3D_CONNECTED_WINDOW_MS
 
 await runSidecar({
   argv: process.argv.slice(2),
   catalog,
   ...(mobilePort === undefined ? {} : { mobilePort: Number(mobilePort) }),
   ...(pairingTtl === undefined ? {} : { pairingTtlMs: Number(pairingTtl) }),
+  ...(connectedWindow === undefined ? {} : { connectedWindowMs: Number(connectedWindow) }),
   addProviders: (models) => {
     const faux = fauxProvider({ provider: 'faux', models: [{ id: 'faux-a' }, { id: 'faux-b' }] })
     faux.setResponses(Array.from({ length: 200 }, () => (context, _options, _state, model) => answer(context, model)))

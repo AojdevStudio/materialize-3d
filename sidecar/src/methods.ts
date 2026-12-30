@@ -152,7 +152,7 @@ export function handlers(services: Services) {
     },
     'agent.tools': { params: compile(obj({ project: str() })), run: ({ project }) => chats.tools(project) },
     'mobile.pair': { params: compile(obj({})), run: () => mobile.pair() },
-    'mobile.devices': { params: compile(obj({})), run: () => store.devices() },
+    'mobile.devices': { params: compile(obj({})), run: () => mobile.devices() },
     'mobile.forget': { params: compile(obj({ device: str() })), run: ({ device }) => mobile.forget(device) },
   } satisfies Handlers
 }

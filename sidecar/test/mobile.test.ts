@@ -1224,4 +1224,35 @@ describe('a paired device', () => {
     expect([listed?.lead, listed?.helper]).toEqual([{ provider: 'faux', modelId: 'faux-a' }, null])
     await app.quit()
   }, 60_000)
+
+  test('marks a paired device connected only while its stream is open or it made a recent request', async () => {
+    const { app, base } = await start(forwarding, { M3D_CONNECTED_WINDOW_MS: '150' })
+    const { token, device } = await pair(app, base)
+    const call = as(base, token)
+
+    // Before any authenticated request or open stream, connected is omitted.
+    expect(await devices(app)).toEqual([device])
+
+    // An authenticated request marks it connected for the window, then clears.
+    expect((await call('/computer')).status).toBe(200)
+    expect(await devices(app)).toEqual([{ ...device, connected: true }])
+    await Bun.sleep(220)
+    expect(await devices(app)).toEqual([device])
+
+    // An open event stream keeps it connected past the request window, and closing the stream clears it.
+    const stream = eventStream(await call('/events'))
+    await Bun.sleep(220)
+    expect(await devices(app)).toEqual([{ ...device, connected: true }])
+    await stream.close()
+    await eventually(
+      'the closed stream clears connected',
+      async () => {
+        const [shown] = await devices(app)
+        return shown !== undefined && shown.connected === undefined
+      },
+      5_000,
+    )
+    expect(await devices(app)).toEqual([device])
+    await app.quit()
+  }, 60_000)
 })
