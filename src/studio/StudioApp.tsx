@@ -291,7 +291,7 @@ export default function StudioApp() {
               pictureUrl={(rel) => fileUrl(current.id, rel)}
               items={items}
               running={running}
-              startedMs={view?.turn?.startedMs}
+              buildTurn={view?.turn ?? null}
               onError={setError}
             />
           </>

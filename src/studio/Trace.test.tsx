@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Turn } from '../../sidecar/src/protocol'
 import { ChatView } from './Chat'
 import Trace, { clock } from './Trace'
 import { type HandoffItem, STOPPED, type ToolItem, type TraceItem } from './transcript'
@@ -27,6 +28,22 @@ afterEach(() => {
 })
 
 describe('Trace', () => {
+  it('follows a new tool step inside the transcript without scrolling the draft controls away', ({ onTestFinished }) => {
+    const turn: Turn = { requestId: 'r1', model: { provider: 'anthropic', modelId: 'claude-opus-5-5' }, thinking: 'high', tools: [], instructions: '', app: '0.2.2', startedMs: NOW }
+    const chat = (lines: TraceItem['lines']) => (
+      <ChatView items={[trace(lines, true)]} running buildTurn={turn} onError={() => {}} />
+    )
+    const previous = Element.prototype.scrollIntoView
+    onTestFinished(() => { Element.prototype.scrollIntoView = previous })
+    Element.prototype.scrollIntoView = vi.fn()
+    const { rerender } = render(chat([write('grid')]))
+    const messages = screen.getByTestId('messages')
+    Object.defineProperty(messages, 'scrollHeight', { value: 320 })
+    rerender(chat([write('grid', { state: 'done' }), slice]))
+    expect(messages.scrollTop).toBe(messages.scrollHeight - messages.clientHeight)
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  })
+
   it('starts open, folds to one summary line, and opens again', () => {
     render(<Trace trace={trace([write('grid', { state: 'done', result: 'ok' }), slice], true)} startedMs={NOW - 39_000} onError={() => {}} />)
     expect(text(head())).toBe('Working for 0:392 steps')

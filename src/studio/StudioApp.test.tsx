@@ -370,6 +370,26 @@ describe('StudioApp', () => {
     expect(preview.queryByText('Writing shelf.py')).toBeNull()
   })
 
+  it('shows elapsed time and the running turn’s settings until the build ends', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const turn = { requestId: 'r1', model: settings.model, helper: models[1], engine: 'blender', thinking: 'high', tools: [], instructions: '', app: '0.2.2', startedMs: Date.now() - 59_000 }
+    mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, { running: true, turn })) }, [projectA])
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    const summary = await screen.findByText('Show technical details')
+    expect(screen.getByText('59 s so far.')).toBeTruthy()
+    fireEvent.click(summary)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(screen.getByText('1 min 0 s so far.')).toBeTruthy()
+    const details = within(summary.closest('details')!)
+    expect(details.getByText('Blender')).toBeTruthy()
+    expect(details.getByText('Opus 5.5')).toBeTruthy()
+    expect(details.getByText('Sonnet 5.5')).toBeTruthy()
+    await emit({ type: 'chat', ...view(projectA.id, { seq: 2, turn }) })
+    expect(screen.queryByText('Show technical details')).toBeNull()
+    expect(screen.queryByText(/so far\./)).toBeNull()
+  })
+
   it('shows Stop as the primary button with a square icon while a turn runs', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { running: true })) })
     render(<StudioApp />)

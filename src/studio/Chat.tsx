@@ -1,3 +1,5 @@
+import type { Turn } from '../../sidecar/src/protocol'
+import { BuildDetails } from './BuildDetails'
 import { useModelName } from './ModelName'
 import { fileName } from './files'
 import { useChatScroll } from './useChatScroll'
@@ -12,20 +14,22 @@ interface ChatViewProps {
   items: ChatItem[]
   running: boolean
   /** When the running turn started, for how long it has worked. */
-  startedMs: number | undefined
+  startedMs?: number
   /** Whether the chat is out of sight, as on a phone's Model tab. Off by default. */
   hidden?: boolean
   /** Whether the reader keeps their place when the view changes size, as when a phone folds. Off by default. */
   keepPlace?: boolean
+  buildTurn?: Turn | null
   onError: (message: string) => void
 }
 
-export function ChatView({ pictureUrl, items, running, startedMs, hidden = false, keepPlace = false, onError }: ChatViewProps) {
+export function ChatView({ pictureUrl, items, running, buildTurn, startedMs = buildTurn?.startedMs, hidden = false, keepPlace = false, onError }: ChatViewProps) {
   const modelName = useModelName()
-  const { list, end } = useChatScroll(items, running, { hidden, keepPlace })
+  const build = running ? buildTurn : null
+  const { list, end } = useChatScroll(items, running, { hidden, keepPlace, scrollWithinList: running && buildTurn !== undefined })
   // A running trace or handoff says the turn works, so the separate line would say it twice.
   const shownWorking = items.some((item) => (item.kind === 'trace' && item.running) || (item.kind === 'handoff' && item.state === 'running'))
-  return (
+  const messages = (
     <div ref={list} className="messages" data-testid="messages">
       {items.map((item, i) => {
         switch (item.kind) {
@@ -63,8 +67,18 @@ export function ChatView({ pictureUrl, items, running, startedMs, hidden = false
             return <Handoff key={`${i}:${item.id}`} handoff={item} />
         }
       })}
-      {running && !shownWorking && <Working startedMs={startedMs} />}
+      {running && !shownWorking && !build && <Working startedMs={startedMs} />}
       <div ref={end} />
     </div>
+  )
+  return (
+    <>
+      {messages}
+      {build && (
+        <footer className="build-details" data-testid={shownWorking ? undefined : 'working'}>
+          <BuildDetails key={build.work ?? build.requestId} turn={build} />
+        </footer>
+      )}
+    </>
   )
 }
