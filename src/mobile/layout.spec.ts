@@ -1930,8 +1930,12 @@ for (const stop of [true, false]) {
     }
     await keyboard(page, cutoutOnSide.height, 0)
     await fold(page, sizes[0])
+    // The simulated visual viewport keeps its landscape height across a turn.
+    await keyboard(page, sizes[0].height, 0)
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-keyboard'))).toBe(false)
     if (stop) {
       type Device = { stoppedWork: string; refuseStop(): void; m3dNextWork(project: string, work: string): void }
+      expect(await onScreen(button)).toMatchObject(onScreenNow)
       await tapInPlace(page, button)
       await expect.poll(() => page.evaluate(() => (window as unknown as Device).stoppedWork)).toBe('first')
       await expect(button).toBeDisabled()
