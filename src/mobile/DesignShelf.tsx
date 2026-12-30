@@ -19,7 +19,7 @@ export function ShelfSettingsIcon() {
 
 export function StartBar({ open }: { open: Start }) {
   return (
-    <button type="button" className="shelf-start" aria-label="New design" aria-haspopup="dialog" onClick={event => open(event.currentTarget)}>
+    <button type="button" className="shelf-start" aria-label="What should we make? New design" aria-haspopup="dialog" onClick={event => open(event.currentTarget)}>
       <Icon><rect x="2" y="3" width="16" height="14" rx="3" /><circle cx="7" cy="8" r="1.5" /><path d="m3 15 5-4 3 2 3-3 4 4" /></Icon>
       What should we make?
       <span><Icon><path d="M10 17V3m-6 6 6-6 6 6" /></Icon></span>
@@ -27,7 +27,15 @@ export function StartBar({ open }: { open: Start }) {
   )
 }
 
-function Preview({ path }: { path: string }) {
+// Older Macs only report exports. A newer Mac sends null when there is no PNG.
+export function previewVersion({ previewMs, status }: MobileChat & { previewMs?: number | null }) {
+  if (previewMs !== undefined) return previewMs
+  return status.parts || status.printFiles ? status.lastMs : null
+}
+
+type Cache = Map<string, Blob>
+
+function Preview({ path, cache }: { path: string; cache: Cache }) {
   const tile = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(false)
   const [src, setSrc] = useState<string>()
@@ -43,10 +51,17 @@ function Preview({ path }: { path: string }) {
     let url: string | undefined
     const load = async () => {
       try {
-        const response = await fetch(remoteUrl(path), { signal })
-        if (!response.ok) return
-        const image = await response.blob()
-        if (signal.aborted || image.type !== 'image/png') return
+        let image = cache.get(path)
+        if (!image) {
+          const response = await fetch(remoteUrl(path), { signal })
+          if (!response.ok) return
+          image = await response.blob()
+          if (signal.aborted || image.type !== 'image/png') return
+        }
+        // Keep the last eight tiles (at most 32 MiB of PNGs) for a scroll back.
+        cache.delete(path)
+        cache.set(path, image)
+        if (cache.size > 8) cache.delete(cache.keys().next().value!)
         url = URL.createObjectURL(image)
         setSrc(url)
       } catch {
@@ -59,13 +74,14 @@ function Preview({ path }: { path: string }) {
       if (url) URL.revokeObjectURL(url)
       setSrc(undefined)
     }
-  }, [visible, path])
-  return <span ref={tile}>{src ? <img src={src} alt="" onError={() => setSrc(undefined)} /> : <ModelIcon />}</span>
+  }, [visible, path, cache])
+  return <span ref={tile}>{src ? <img src={src} alt="" onError={() => { cache.delete(path); setSrc(undefined) }} /> : <ModelIcon />}</span>
 }
 
 function Tile({ chat, now, online, previews, onOpen }: Omit<Props, 'chats' | 'start'> & { chat: MobileChat }) {
   const id = useId()
   const { status } = chat
+  const version = previewVersion(chat)
   const line = standingLine(status, online)
   const category = designCategory(status)
   const title = category === 'model' || (category === 'working' && online) ? designLabels[category] : line.label
@@ -73,7 +89,7 @@ function Tile({ chat, now, online, previews, onOpen }: Omit<Props, 'chats' | 'st
   return (
     <button type="button" className="shelf-tile" aria-labelledby={id} aria-describedby={`${id}-state ${id}-time`} onClick={() => onOpen(chat.id)}>
       <span className="shelf-part" role="img" aria-label={chat.title}>
-        {previews && (status.parts || status.printFiles) ? <Preview key={status.lastMs} path={`/api/v1/chats/${encodeURIComponent(chat.id)}/preview?v=${status.lastMs}`} /> : <ModelIcon />}
+        {previews && version !== null ? <Preview key={version} cache={previews} path={`/api/v1/chats/${encodeURIComponent(chat.id)}/preview?v=${version}`} /> : <ModelIcon />}
       </span>
       <strong id={id}>{chat.title}</strong>
       {visible !== line.text && <span id={`${id}-state`} className="design-unseen">{line.text}</span>}
@@ -86,7 +102,7 @@ function Tile({ chat, now, online, previews, onOpen }: Omit<Props, 'chats' | 'st
 type Props = {
   chats: MobileChat[]
   online: boolean
-  previews: boolean
+  previews?: Cache
   now: number
   onOpen: (id: string) => void
   start?: Start

@@ -77,7 +77,7 @@ type Setup = {
   /** The camera sees no code, so a scan lasts until Cancel. */
   scanWaits?: boolean
   scanResults?: string[]
-  chats: MobileChat[]
+  chats: (MobileChat & { previewMs?: number | null })[]
   entries: ChatEntry[]
   models: ModelOption[]
   draft: DeviceDraft
@@ -173,6 +173,7 @@ function fakeDevice(setup: Setup) {
   const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, work: null, handoffs: [], seq })
   /** The link is cut: the window has heard so, and each read of the computer fails. */
   let cut = false
+  let previewDeleted = false
   const answers: [RegExp, (path: string) => unknown][] = [
     [/^\/api\/v1\/chats$/, () => setup.chats],
     [/^\/api\/v1\/models$/, () => setup.models],
@@ -181,6 +182,10 @@ function fakeDevice(setup: Setup) {
   ]
   const held = new Promise<Response>((resolve) => {
     Object.assign(window, {
+      m3dDeletePreview: () => {
+        previewDeleted = true
+        if ('previewMs' in setup.chats[0]) setup.chats[0].previewMs = null
+      },
       m3dFailList: () => {
         setup.holdList = false
         resolve(new Response('{"error":"The computer closed the connection."}', { status: 500 }))
@@ -210,7 +215,7 @@ function fakeDevice(setup: Setup) {
     if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
     if (setup.preview && path.includes('/preview?')) {
-      if (!path.includes('/chat-1/')) return new Response('No preview in this chat.', { status: 404 })
+      if (previewDeleted || !path.includes('/chat-1/')) return new Response('No preview in this chat.', { status: 404 })
       if (setup.holdPreview) {
         setup.holdPreview = false
         await new Promise<void>(resolve => Object.assign(window, { releasePreview: resolve }))
@@ -3257,6 +3262,40 @@ test('Designs loads visible previews from a capable Mac and keeps the other desi
   await expect(third.locator('img')).toHaveCount(0)
   await tapInPlace(page, third)
   await expect(page.getByRole('heading', { name: 'Chat 3', exact: true })).toBeVisible()
+})
+
+test('Designs shows a preview before export and removes it on refresh even with unchanged activity', async ({ page }) => {
+  await open(page, phone, { chats: [{ ...chats[0], previewMs: 12 }], preview: draft.pictures[0].data })
+  const list = page.getByRole('list')
+  await expect(list.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  await page.evaluate(() => (window as unknown as { m3dDeletePreview(): void }).m3dDeletePreview())
+  await tapInPlace(page, page.getByRole('button', { name: /^Refresh/ }))
+  await expect(list.locator('img')).toHaveCount(0)
+  await expect(list.getByRole('button', { name: 'Chat 1' })).toBeVisible()
+})
+
+test('Designs rechecks a deleted image on an older Mac without preview timestamps', async ({ page }) => {
+  await open(page, phone, { chats: [made[0]], preview: draft.pictures[0].data })
+  const list = page.getByRole('list')
+  await expect(list.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  await page.evaluate(() => (window as unknown as { m3dDeletePreview(): void }).m3dDeletePreview())
+  await tapInPlace(page, page.getByRole('button', { name: /^Refresh/ }))
+  await expect(list.locator('img')).toHaveCount(0)
+  const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  expect(calls.filter(url => url.includes('/chat-1/preview?'))).toHaveLength(2)
+})
+
+test('Designs reuses the same preview when scrolling back', async ({ page }) => {
+  await open(page, phone, { chats: made, preview: draft.pictures[0].data })
+  const list = page.locator('.mobile-chats:visible')
+  const first = list.getByRole('button', { name: 'Chat 1', exact: true })
+  await expect(first.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  await swipeToTouch(page, list, list.getByRole('button', { name: 'Chat 14' }))
+  await expect(first.locator('img')).toHaveCount(0)
+  await swipeToTouch(page, list, first)
+  await expect(first.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  expect(calls.filter(url => url.includes('/chat-1/preview?'))).toHaveLength(1)
 })
 
 test('Designs ignores late permission when the next Mac has no previews', async ({ page }) => {

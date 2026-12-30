@@ -1,9 +1,9 @@
-import { useContext, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import type { MobileChat } from '../../sidecar/src/protocol'
 import { standingLine, standings, when, type Standing } from './designs'
 import { libraryViews, matches, shown, type LibraryView } from './find'
 import { DemoBanner, DesignPicture, FeaturedDesign } from './DemoGuide'
-import DesignShelf, { ShelfSettingsIcon, StartBar } from './DesignShelf'
+import DesignShelf, { previewVersion, ShelfSettingsIcon, StartBar } from './DesignShelf'
 import { canPreview } from './remote'
 import LibraryScreen from './LibraryScreen'
 import {
@@ -264,7 +264,7 @@ function DesignRead({ view, refresh, children }: Pick<Props, 'view' | 'refresh' 
 
 function DesignList({ chats, online, now, onOpen, standing, filter, showAll, offline, start, previews }: Rows & {
   start?: (button: HTMLButtonElement) => void
-  previews: boolean
+  previews?: Map<string, Blob>
   standing: Standing | null
   filter: ReactNode
   showAll: () => void
@@ -317,16 +317,20 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
   if (tab === 'library' && !libraryOpened) setLibraryOpened(true)
   const [starting, setStarting] = useState<HTMLButtonElement | null>(null)
   const [previewConnection, setPreviewConnection] = useState<number>()
-  const hasModels = !demo && link === 'connected' && !!chats?.some(({ status }) => status.parts || status.printFiles)
+  const hasPreviews = !demo && link === 'connected' && !!chats?.some(chat => previewVersion(chat) !== null)
+  const [refreshes, setRefreshes] = useState(0)
+  // A manual refresh rechecks even older Macs that lack preview timestamps.
+  const previews = useMemo(() => hasPreviews && previewConnection === view.reconnects
+    ? new Map<string, Blob>() : undefined, [hasPreviews, previewConnection, view.reconnects, refreshes])
   useEffect(() => {
     setPreviewConnection(undefined)
-    if (!hasModels || typeof IntersectionObserver === 'undefined') return
+    if (!hasPreviews || typeof IntersectionObserver === 'undefined') return
     let current = true
     canPreview().then(allowed => {
       if (current && allowed) setPreviewConnection(view.reconnects)
     }, () => {})
     return () => { current = false }
-  }, [hasModels, view.reconnects])
+  }, [hasPreviews, view.reconnects])
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(Date.now)
@@ -411,7 +415,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
             {(!sidebar || offline) && connection}
             {!offline && (
-              <button type="button" className="mobile-link" aria-label={!reading && elapsed ? `Refresh, Synced ${elapsed}` : undefined} onClick={refresh}>
+              <button type="button" className="mobile-link" aria-label={!reading && elapsed ? `Refresh, Synced ${elapsed}` : undefined} onClick={() => { setRefreshes(n => n + 1); refresh() }}>
                 <RefreshIcon />
                 {reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}
               </button>
@@ -425,7 +429,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
               {...rows}
               offline={offline}
               start={start && setStarting}
-              previews={hasModels && previewConnection === view.reconnects}
+              previews={previews}
               standing={standing}
               showAll={showAll}
               filter={(demo || standing) && filter}
