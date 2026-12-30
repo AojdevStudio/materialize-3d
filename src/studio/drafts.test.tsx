@@ -870,6 +870,23 @@ it('saves text before the quit deadline while Attach is open, then saves the cho
   expect(quitting.done).toBe(true)
 })
 
+it('saves a completed paste before the quit deadline even when Attach is still open', async () => {
+  const keeping = held('drafts.picture')
+  const { drafts, paste, type, quit } = open({ 'drafts.picture': keeping.answer })
+  await type('Keep both edits')
+  await paste(shot())
+  let cancel!: () => void
+  drafts.pick(new Promise((resolve) => { cancel = () => resolve(null) }))
+  const quitting = quit()
+  await pass(59_800)
+  await keeping.release()
+  await pass(199) // Still inside the 400 ms autosave pause, just before Rust's 60 second deadline.
+  expect(last(saves())).toEqual({ key: START, text: 'Keep both edits', attachments: ['/state/pictures/1/shot.png'] })
+  expect(quitting.done).toBe(false)
+  await step(cancel)
+  expect(quitting.done).toBe(true)
+})
+
 it('waits for a pasted picture still being kept before it says a quit may go on, and saves it with the draft', async () => {
   const keeping = held('drafts.picture')
   const { go, paste, quit } = open({ 'drafts.picture': keeping.answer })

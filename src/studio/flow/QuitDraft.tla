@@ -1,32 +1,46 @@
 ----------------------------- MODULE QuitDraft -----------------------------
-\* drafts.ts, quit.rs: a normal quit begins with unsaved text and Attach open.
-\* Assume writes succeed. The picker can outlast Rust's 60-second hold.
+\* drafts.ts, quit.rs: quit with unsaved text, an open picker and an optional paste.
+\* Assume writes succeed. The deadline can arrive while either operation is pending.
 CONSTANT Mutant
-VARIABLES phase, picker, saved
-vars == <<phase, picker, saved>>
+VARIABLES phase, picker, paste, saved
+vars == <<phase, picker, paste, saved>>
 
-Init == phase = "flush" /\ picker = "open" /\ saved = "none"
+Init == phase = "flush" /\ picker = "open" /\ paste \in {"none", "pending"} /\ saved = {}
+
+Draft == {"text"} \cup (IF picker = "chosen" THEN {"file"} ELSE {})
+                  \cup (IF paste = "ready" THEN {"picture"} ELSE {})
 
 Flush ==
   /\ phase = "flush"
-  /\ saved' = IF picker = "open" /\ Mutant = "wait-first" THEN saved
-              ELSE IF picker = "chosen" THEN "text+file" ELSE "text"
-  /\ phase' = IF picker = "open" THEN "wait" ELSE "done"
-  /\ UNCHANGED picker
+  /\ saved' = IF picker = "open" /\ Mutant = "wait-first" THEN saved ELSE Draft
+  /\ phase' = IF picker = "open" \/ paste = "pending" THEN "wait" ELSE "done"
+  /\ UNCHANGED <<picker, paste>>
+
+Wake(otherPending) ==
+  IF phase = "wait" /\ Mutant = "skip-second" THEN "done"
+  ELSE IF phase = "wait" /\ Mutant = "wait-all" /\ otherPending THEN "wait"
+  ELSE "flush"
 
 Finish(result) ==
   /\ picker = "open" /\ phase \in {"flush", "wait"}
   /\ picker' = result
-  /\ phase' = IF phase = "wait" /\ Mutant = "skip-second" THEN "done" ELSE "flush"
-  /\ UNCHANGED saved
+  /\ phase' = Wake(paste = "pending")
+  /\ UNCHANGED <<paste, saved>>
+
+PasteLands ==
+  /\ paste = "pending" /\ phase \in {"flush", "wait"}
+  /\ paste' = "ready"
+  /\ phase' = Wake(picker = "open")
+  /\ UNCHANGED <<picker, saved>>
 
 Timeout ==
   /\ phase = "wait" /\ phase' = "exit"
-  /\ UNCHANGED <<picker, saved>>
+  /\ UNCHANGED <<picker, paste, saved>>
 
-Next == Flush \/ Finish("chosen") \/ Finish("cancelled") \/ Timeout
+Next == Flush \/ PasteLands \/ Finish("chosen") \/ Finish("cancelled") \/ Timeout
 Spec == Init /\ [][Next]_vars
 
-TextSurvivesTimeout == phase = "exit" => saved = "text"
-SelectionSaved == phase = "done" /\ picker = "chosen" => saved = "text+file"
+TextSurvivesTimeout == phase = "exit" => "text" \in saved
+SelectionSaved == phase \in {"done", "exit"} /\ picker = "chosen" => "file" \in saved
+PasteSaved == phase \in {"done", "exit"} /\ paste = "ready" => "picture" \in saved
 =============================================================================

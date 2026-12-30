@@ -311,15 +311,16 @@ export function createDrafts(clock: Clock) {
      * cannot be saved after a few tries calls the quit off.
      */
     quit: async () => {
-      clearPause()
       for (let failures = 0; ; ) {
+        clearPause()
         await Promise.allSettled(Object.values(screens).map((screen) => screen.sending))
         const saves = await Promise.allSettled(Object.keys(screens).map((key) => flush(key)))
         const failed = saves.some((save) => save.status === 'rejected')
         const settled = Object.values(screens).every((screen) => screen.sending === undefined && !changed(screen))
         if (!failed && settled) {
           if (attachmentsInFlight.size === 0) return
-          await Promise.allSettled(attachmentsInFlight)
+          // Save each completed attachment even if another picker stays open past the quit deadline.
+          await Promise.race(attachmentsInFlight)
           continue
         }
         if (!failed) continue

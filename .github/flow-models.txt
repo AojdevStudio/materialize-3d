@@ -225,3 +225,4 @@ Model: src/studio/flow/QuitDraft.tla
 Passes: src/studio/flow/QuitDraftHolds.cfg
 Fails: src/studio/flow/QuitDraftWaitFirst.cfg
 Fails: src/studio/flow/QuitDraftSkipSecond.cfg
+Fails: src/studio/flow/QuitDraftWaitAll.cfg
