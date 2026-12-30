@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { UpdateProgress } from '../studio/api'
 import gear from '../assets/icons/settings.svg?raw'
 import { BrandRow, Icon } from '../studio/marks'
@@ -44,10 +44,10 @@ function Notes({ notes }: { notes: string | null }) {
   )
 }
 
-function Installing({ available, waitingFor }: Extract<UpdateState, { phase: 'installing' }>) {
+function Installing({ available, waitingFor, heading: Heading }: Extract<UpdateState, { phase: 'installing' }> & { heading: 'h1' | 'h2' }) {
   return (
     <>
-      <h1>Installing version {available.version}</h1>
+      <Heading className={styles.installTitle}>Installing version {available.version}</Heading>
       <p>You have {available.currentVersion}. The app closes and opens again by itself, right where you left it.</p>
       <Progress label="Updating" />
       <div className={styles.wait} data-testid="update-progress">
@@ -84,25 +84,34 @@ function Failure({ state, settings = false }: { state: Extract<UpdateState, { ph
 
 export function UpdateBanner() {
   const state = useUpdateStore()
+  const focusPanel = useRef(false)
   if (state.phase === 'idle' || state.phase === 'checking' || state.phase === 'upToDate') return null
   if (state.phase !== 'installing' && state.dismissed) return null
   return (
-    <div className={styles.banner} role={state.phase === 'error' ? 'alert' : state.phase === 'available' ? 'status' : undefined} data-testid="update-banner">
+    <div className={styles.banner} role={state.phase === 'available' ? 'status' : undefined} data-testid="update-banner">
       {state.phase === 'available' && (
-        <button type="button" className={styles.pill} onClick={installUpdate} data-testid="update-now">
+        <button type="button" className={styles.pill} data-testid="update-now" onClick={(event) => {
+          focusPanel.current = event.detail === 0
+          void installUpdate()
+        }}>
           Update to {state.available.version}
         </button>
       )}
       {state.phase === 'installing' && (
         <>
           <button type="button" className={styles.pill} disabled data-testid="update-now">Updating…</button>
-          <div className={styles.panel} tabIndex={0} role="region" aria-label="Updates">
-            <div role="status"><Installing {...state} /></div>
+          <div className={styles.panel} tabIndex={0} role="region" aria-label="Updates" ref={(panel) => {
+            if (panel && focusPanel.current) {
+              focusPanel.current = false
+              panel.focus()
+            }
+          }}>
+            <div role="status"><Installing {...state} heading="h2" /></div>
             <Notes notes={state.available.notes} />
           </div>
         </>
       )}
-      {state.phase === 'error' && <div className={styles.panel}><Failure state={state} /></div>}
+      {state.phase === 'error' && <div className={styles.panel} role="alert"><Failure state={state} /></div>}
     </div>
   )
 }
@@ -165,7 +174,7 @@ export function UpdateSettings() {
             <p>You have {state.available.currentVersion}. <Checked checked={state.available.checked} /></p>
           </>
         )}
-        {state.phase === 'installing' && <Installing {...state} />}
+        {state.phase === 'installing' && <Installing {...state} heading="h1" />}
       </div>
       {(state.phase === 'idle' || state.phase === 'checking') && <h1>Updates</h1>}
       {state.phase === 'checking' && <Progress label={checking} progress={state.progress} />}
