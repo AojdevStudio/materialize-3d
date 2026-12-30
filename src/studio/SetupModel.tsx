@@ -6,9 +6,9 @@ import { AstraSwitch, ModelRow } from './setupRows'
 import { loadModels, readLogins, saveSettings, useStudio } from './store'
 
 /**
- * Setup's pick of the default model new projects take, and whether the main agent may ask Astra for drawings. Continue
- * saves both as shown, so a person without ChatGPT saves Astra off. A sign-in that ends here offers its models at once,
- * and the person's own picks stay.
+ * Setup's pick of the default model new projects take, and whether the main agent may ask the helper for checks.
+ * Continue saves both as shown, so a person without ChatGPT saves Astra off. A sign-in that ends here offers its
+ * models at once, and the person's own picks stay.
  */
 export default function SetupModel({ next, back, onError, signIn }: StepProps) {
   const listed = useStudio((s) => s.models)
@@ -47,29 +47,35 @@ export default function SetupModel({ next, back, onError, signIn }: StepProps) {
 
   return (
     <>
-      <h1>Pick your default model</h1>
-      <p>New chats start with this model. You can switch any chat from the model button by the send box.</p>
+      <h1 className="setup-step-title">Pick your default model</h1>
+      <p className="setup-lead">New designs start with this model. You can switch any design later.</p>
       {AGENTS.map(({ id, provider, name }) => {
         const rows = models.filter((row) => row.provider === provider)
         return (
           rows.length > 0 && (
-            <fieldset key={id} className="setup-group" disabled={saving}>
-              <legend>{name}</legend>
-              {rows.map((row) => (
-                <ModelRow
-                  key={row.modelId}
-                  model={row}
-                  className="setup-model"
-                  name="setup-model"
-                  checked={model !== undefined && sameModel(row, model)}
-                  onPick={() => setPicked({ provider: row.provider, modelId: row.modelId })}
-                />
-              ))}
-            </fieldset>
+            <div key={id}>
+              <h2 className="setup-group-heading">{name}</h2>
+              <div className="setup-card-box">
+                <fieldset aria-label={name} disabled={saving}>
+                  {rows.map((row) => (
+                    <ModelRow
+                      key={row.modelId}
+                      model={row}
+                      className="setup-radio-row"
+                      name="setup-model"
+                      checked={model !== undefined && sameModel(row, model)}
+                      onPick={() => setPicked({ provider: row.provider, modelId: row.modelId })}
+                    />
+                  ))}
+                </fieldset>
+              </div>
+            </div>
           )
         )
       })}
-      <AstraSwitch id="setup-astra" signedIn={chatgptSignedIn} on={astra} busy={saving} onChange={setAstraPicked} />
+      <div className="setup-card-box">
+        <AstraSwitch id="setup-astra" signedIn={chatgptSignedIn} on={astra} busy={saving} onChange={setAstraPicked} />
+      </div>
       {signIn}
       <div className="setup-actions">
         <button type="button" disabled={saving} onClick={goBack}>

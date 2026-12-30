@@ -4,7 +4,7 @@ import { PRIVACY_PAGE, type Analytics, type Consent } from './analytics'
 
 /** The ask's line, the same on the phone and the desktop. */
 export const ASK_TEXT = 'Share which screens and features you use, and the app version. No chat text, file names, or personal data. It goes to PostHog.'
-const SWITCH_TEXT = 'Which screens and features you use, and the app version. No chat text, file names, or personal data. Sent to PostHog.'
+export const SWITCH_TEXT = 'Which screens and features you use, and the app version. No chat text, file names, or personal data. Sent to PostHog.'
 
 export function useConsent(analytics: Analytics): Consent {
   return useSyncExternalStore(analytics.subscribe, analytics.consent)

@@ -761,19 +761,10 @@ describe('StudioApp', () => {
     expect(projectList().getByText('Project B')).toBeTruthy()
   })
 
-  it('flips the theme from the toggle at the bottom of the sidebar, and saves the choice', async () => {
+  it('does not show the old theme toggle in the projects sidebar', async () => {
     mockSidecar()
     render(<StudioApp />)
-    const toggle = projectList().getByRole('button', { name: 'Dark mode' })
-    expect(document.documentElement.dataset.theme).toBe('light')
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(toggle)
-    expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(toggle.getAttribute('aria-pressed')).toBe('true')
-    expect(window.localStorage.getItem('materialize-3d.theme')).toBe('dark')
-    fireEvent.click(toggle)
-    expect(document.documentElement.dataset.theme).toBe('light')
-    expect(window.localStorage.getItem('materialize-3d.theme')).toBe('light')
+    expect(projectList().queryByRole('button', { name: 'Dark mode' })).toBeNull()
   })
 
   it('shows the engine version the sidecar answers with', async () => {
@@ -875,16 +866,16 @@ describe('StudioApp', () => {
     expect(screen.queryByLabelText('API key or token')).toBeNull()
 
     fireEvent.click(within(banner).getByRole('button', { name: 'Fix in setup' }))
-    const claude = within(await screen.findByTestId('check-claude'))
-    expect(await claude.findByText('Needs login')).toBeTruthy()
-    fireEvent.click(claude.getByRole('button', { name: 'Use a key' }))
+    const claude = await screen.findByTestId('check-claude')
+    expect(claude.textContent).toContain('Sign in with Claude')
+    fireEvent.click(screen.getByRole('button', { name: 'Use an API key or proxy' }))
     fireEvent.change(screen.getByLabelText('API key or token'), { target: { value: 'proxy-token' } })
     fireEvent.change(screen.getByLabelText('Proxy URL'), { target: { value: 'http://127.0.0.1:8317' } })
     fireEvent.click(screen.getByText('Save'))
     await waitFor(() => expect(sidecarCalls('auth.setKey')).toEqual([{ provider: 'anthropic', key: 'proxy-token', baseUrl: 'http://127.0.0.1:8317' }]))
     await emit({ type: 'login', provider: 'anthropic', step: 'done' })
     await emit({ type: 'chat', ...view(projectB.id, { seq: 2 }) })
-    expect(await claude.findByText('Ready')).toBeTruthy()
+    expect(await within(claude).findByText('Signed in')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(openTitle()).toBe('Project B'))
@@ -915,8 +906,8 @@ describe('StudioApp', () => {
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
     needs = []
     fireEvent.click(screen.getByRole('button', { name: 'Fix in setup' }))
-    await screen.findByRole('heading', { name: 'Your Mac is ready' })
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByRole('heading', { name: 'Set up Materialize 3D' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(screen.queryByTestId('setup-needed')).toBeNull())
     expect(prompt().value).toBe('A clip')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(false)
@@ -938,7 +929,7 @@ describe('StudioApp', () => {
     expect(screen.queryByTestId('model-picker')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix in setup' }))
-    await screen.findByRole('heading', { name: 'Sign in to an agent' })
+    await screen.findByRole('heading', { name: 'Set up Materialize 3D' })
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(openTitle()).toBe('Project B'))
@@ -1008,7 +999,7 @@ describe('StudioApp', () => {
     })
     render(<StudioApp />)
     fireEvent.click(await screen.findByRole('button', { name: 'Fix in setup' }))
-    await screen.findByRole('heading', { name: 'Your Mac is ready' })
+    await screen.findByRole('heading', { name: 'Set up Materialize 3D' })
     needs = []
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(looks).toBe(3))

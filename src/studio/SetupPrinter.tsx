@@ -1,57 +1,17 @@
 import { useEffect, useState } from 'react'
-import type { Plate, Printer } from '../../sidecar/src/protocol'
-import { checkSlicer, studio, type BambuLastUsed, type PrinterChoice } from './api'
+import { checkSlicer, studio } from './api'
 import { slicerRow } from './checkRows'
 import { withoutPrinter } from './presetNames'
+import { type Choice, type Fitted, fitPrinter, formatQuality, type Offer, PLATE, printerOffer } from './printerFit'
 import type { StepProps } from './Setup'
 import { savePrinter, useStudio } from './store'
-
-type Choice = Required<Printer>
-type Nozzle = PrinterChoice['nozzles'][number]
-
-type Fitted = { choice: Choice; printer: PrinterChoice; nozzle: Nozzle }
-/** `plateRead` is false when Bambu Studio named no plate the printer takes, so the confirm view shows the default. */
-type Offer = { printers: PrinterChoice[]; confirmable: Fitted | undefined; plateRead: boolean; start: Fitted }
-
-const PLATE: Record<Plate, string> = {
-  'Cool Plate': 'Cool Plate',
-  'Engineering Plate': 'Engineering Plate',
-  'High Temp Plate': 'High Temp Plate',
-  'Textured PEI Plate': 'Textured PEI Plate',
-  'Supertack Plate': 'SuperTack Plate',
-}
-
-const quality = (process: string) => withoutPrinter(process).replace(/^([\d.]+)mm /, '$1 mm ')
-
-function fit(printers: PrinterChoice[], wanted: { machine: string | null | undefined; process?: string | null; filament?: string | null; plate?: Plate | null }): Fitted | undefined {
-  for (const printer of printers) {
-    const nozzle = printer.nozzles.find((entry) => entry.machine === wanted.machine)
-    if (nozzle === undefined) continue
-    const keep = (name: string | null | undefined, names: string[], otherwise: string) => (name && names.includes(name) ? name : otherwise)
-    const choice = {
-      machine: nozzle.machine,
-      process: keep(wanted.process, nozzle.processes, nozzle.process),
-      filament: keep(wanted.filament, nozzle.filaments, nozzle.filament),
-      plate: wanted.plate && printer.plates.includes(wanted.plate) ? wanted.plate : printer.defaultPlate,
-    }
-    return { choice, printer, nozzle }
-  }
-}
-
-function offer(printers: PrinterChoice[], first: Fitted, last: BambuLastUsed | null, saved: Printer): Offer {
-  const read = last && { machine: last.machine.system, process: last.process?.system, filament: last.filament?.system, plate: last.plate }
-  const fromRead = read ? fit(printers, read) : undefined
-  const confirmable = fromRead && read?.process === fromRead.choice.process && read.filament === fromRead.choice.filament ? fromRead : undefined
-  const plateRead = confirmable !== undefined && read?.plate === confirmable.choice.plate
-  return { printers, confirmable, plateRead, start: fromRead ?? fit(printers, saved) ?? first }
-}
 
 /**
  * Setup's printer step. It shows what Bambu Studio last used when all of it can be saved. Otherwise it shows a pick of
  * every printer the validated Bambu Studio slices for. With no such Bambu Studio nothing can be saved. First setup then
  * passes the step and keeps the saved printer. A step reopened from Settings stays open and says why.
  */
-export default function SetupPrinter({ next, back, reopened }: StepProps) {
+export default function SetupPrinter({ next, back, reopened, startPicking = false }: StepProps & { startPicking?: boolean }) {
   const [shown, setShown] = useState<Offer | null>(null)
   const [picking, setPicking] = useState<Fitted | null>(null)
   const [saving, setSaving] = useState(false)
@@ -82,11 +42,11 @@ export default function SetupPrinter({ next, back, reopened }: StepProps) {
         }
         const [printers, last] = await Promise.all([studio.printers(), lastUsed])
         if (!current) return
-        const first = fit(printers, { machine: printers[0]?.nozzles[0]?.machine })
+        const first = fitPrinter(printers, { machine: printers[0]?.nozzles[0]?.machine })
         if (first === undefined) return setFailed('Bambu Studio lists no printer to pick.')
-        const made = offer(printers, first, last, saved.printer)
+        const made = printerOffer(printers, first, last, saved.printer)
         setShown(made)
-        if (made.confirmable === undefined) setPicking(made.start)
+        if (startPicking || made.confirmable === undefined) setPicking(made.start)
       })
       .catch((err: unknown) => current && setFailed(String(err)))
     return () => {
@@ -110,12 +70,12 @@ export default function SetupPrinter({ next, back, reopened }: StepProps) {
   if (shown === null) {
     return (
       <>
-        <h1>Your printer</h1>
+        <h1 className="setup-step-title">Your printer</h1>
         {failed === null ? (
-          <p>Checking…</p>
+          <p className="setup-lead">Checking…</p>
         ) : (
           <>
-            <p className="setup-hint" role="alert">
+            <p className="setup-hint-box" role="alert">
               {failed}
             </p>
             <div className="setup-actions">
@@ -142,7 +102,7 @@ export default function SetupPrinter({ next, back, reopened }: StepProps) {
   }
 
   const reason = refused && (
-    <p className="setup-hint" role="alert">
+    <p className="setup-hint-box" role="alert">
       {refused}
     </p>
   )
@@ -155,17 +115,17 @@ export default function SetupPrinter({ next, back, reopened }: StepProps) {
       ['Nozzle', `${nozzle.nozzle} mm`],
       ['Filament', withoutPrinter(choice.filament)],
       ['Plate', PLATE[choice.plate]],
-      ['Quality', quality(choice.process)],
+      ['Quality', formatQuality(choice.process)],
     ]
     return (
       <>
-        <h1>Is this your printer?</h1>
-        <p>
+        <h1 className="setup-step-title">Is this your printer?</h1>
+        <p className="setup-lead">
           {shown.plateRead
             ? 'Read from the settings you last used in Bambu Studio.'
             : 'Read from the settings you last used in Bambu Studio. The plate is this printer’s default, because Bambu Studio recorded none this printer takes.'}
         </p>
-        <dl className="setup-printer" data-testid="printer-found">
+        <dl className="setup-dl" data-testid="printer-found">
           {rows.map(([label, text]) => (
             <div key={label}>
               <dt>{label}</dt>
@@ -190,7 +150,7 @@ export default function SetupPrinter({ next, back, reopened }: StepProps) {
   const { choice, printer, nozzle } = current
   const pick = (change: Partial<Choice>) => {
     setRefused(null)
-    setPicking(fit(shown.printers, { ...choice, ...change }) ?? current)
+    setPicking(fitPrinter(shown.printers, { ...choice, ...change }) ?? current)
   }
   const pickPrinter = (name: string) => {
     const nozzles = shown.printers.find((entry) => entry.printer === name)?.nozzles ?? []
@@ -202,18 +162,18 @@ export default function SetupPrinter({ next, back, reopened }: StepProps) {
     { label: 'Nozzle', value: choice.machine, options: printer.nozzles.map((entry) => [entry.machine, `${entry.nozzle} mm`]), onChange: (machine) => pick({ machine }) },
     { label: 'Filament', value: choice.filament, options: nozzle.filaments.map((name) => [name, withoutPrinter(name)]), onChange: (filament) => pick({ filament }) },
     { label: 'Plate', value: choice.plate, options: printer.plates.map((plate) => [plate, PLATE[plate]]), onChange: (plate) => pick({ plate: printer.plates.find((entry) => entry === plate) }) },
-    { label: 'Quality', value: choice.process, options: nozzle.processes.map((name) => [name, quality(name)]), onChange: (process) => pick({ process }) },
+    { label: 'Quality', value: choice.process, options: nozzle.processes.map((name) => [name, formatQuality(name)]), onChange: (process) => pick({ process }) },
   ]
 
   return (
     <>
-      <h1>Pick your printer</h1>
-      <p>The agent slices for this printer.</p>
-      {unread && <p className="setup-hint">Bambu Studio’s last settings could not be read. {unread}</p>}
-      <fieldset className="setup-fields" disabled={saving}>
+      <h1 className="setup-step-title">Pick your printer</h1>
+      <p className="setup-lead">The agent slices for this printer.</p>
+      {unread && <p className="setup-hint-box">Bambu Studio’s last settings could not be read. {unread}</p>}
+      <fieldset className="setup-picker-fields" disabled={saving}>
         {fields.map(({ label, value, options, onChange }) => (
-          <label key={label}>
-            {label}
+          <label key={label} className="setup-field-row">
+            <span>{label}</span>
             <select value={value} onChange={(event) => onChange(event.target.value)}>
               {options.map(([option, text]) => (
                 <option key={option} value={option}>
@@ -226,7 +186,7 @@ export default function SetupPrinter({ next, back, reopened }: StepProps) {
       </fieldset>
       {reason}
       <div className="setup-actions">
-        <button type="button" disabled={saving} onClick={() => (shown.confirmable === undefined ? leave() : setPicking(null))}>
+        <button type="button" disabled={saving} onClick={() => (startPicking || shown.confirmable === undefined ? leave() : setPicking(null))}>
           Back
         </button>
         <button type="button" className="primary" disabled={saving} onClick={() => save(choice)}>

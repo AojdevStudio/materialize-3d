@@ -30,6 +30,8 @@ export interface SidecarOptions {
   mobilePort?: number
   /** Tests only: how long a pairing code works, in place of five minutes. */
   pairingTtlMs?: number
+  /** Tests only: how long after an authenticated request a device counts as connected. */
+  connectedWindowMs?: number
   /**
    * The bake-off harness only (`headless.ts`): the agent's tools as the chats offer them, each wrapped to watch its
    * calls, and the store once it is open, to read the transcript. The tools keep their names, order, and behavior.
@@ -38,7 +40,7 @@ export interface SidecarOptions {
 }
 
 /** The sidecar from start to quit: open the store, serve the pipe until stdin closes, then close the store. */
-export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOBILE_PORT, pairingTtlMs = 5 * 60_000, observe }: SidecarOptions): Promise<never> {
+export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOBILE_PORT, pairingTtlMs = 5 * 60_000, connectedWindowMs, observe }: SidecarOptions): Promise<never> {
   // Stdout carries protocol lines only, so a library that logs cannot corrupt the pipe.
   console.log = console.error
   console.info = console.error
@@ -154,7 +156,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // The pipe opens before the pass is asked for and before the reconcile, which asks Rust's Keychain whether a
   // waited-on login is there now.
   await chats.prepareStops()
-  const mobile = new Mobile({ store, chats, logins, version, pictures, events: phones, emit, port: mobilePort, pairingTtlMs })
+  const mobile = new Mobile({ store, chats, logins, version, pictures, events: phones, emit, port: mobilePort, pairingTtlMs, ...(connectedWindowMs === undefined ? {} : { connectedWindowMs }) })
   const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, engines, emit }), process.stdin, () => chats.cancelRebuilds())
   // Work a crash cut off resumes only with the pass. Without it an update is installing, and the work resumes after
   // the restart.

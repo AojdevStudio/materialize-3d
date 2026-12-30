@@ -52,7 +52,7 @@ it.each(['studio', 'settings', 'composer'])('restores update focus after save fa
   await screen.findByTestId('update-now')
   if (surface === 'settings') {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Updates' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Updates and privacy' }))
   }
   const button = surface === 'settings'
     ? screen.getByRole('button', { name: 'Update to 9.9.9' })
@@ -94,9 +94,9 @@ it('one click waits for the other design, then reopens the same project with the
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
   expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Updates' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Updates and privacy' }))
   expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
   fireEvent.change(prompt(), { target: { value: 'Wider slots' } })
   await act(async () => listeners.drop[0]({ payload: { type: 'drop', paths: ['/tmp/clip.stl'] } }))
   expect(reply).not.toHaveBeenCalled()

@@ -292,8 +292,8 @@ export const STEP_LINES = {
 /** The loopback port the phone service listens on, which the person's Tailscale Serve forwards to. */
 export const MOBILE_PORT = 47380
 
-/** A phone or tablet paired with this computer. */
-export type PairedDevice = { id: string; name: string; pairedMs: number }
+/** A phone or tablet paired with this computer. `connected` is set when the phone service has an open stream or recent request from it. */
+export type PairedDevice = { id: string; name: string; pairedMs: number; connected?: boolean }
 
 /** This computer as a paired device knows it. */
 export type Computer = { id: string; name: string; version: string; requests?: string[] }

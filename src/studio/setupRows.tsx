@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react'
-import type { ModelOption, Toolchain } from '../../sidecar/src/protocol'
+import type { ModelOption, ProviderId, Toolchain } from '../../sidecar/src/protocol'
 import { sidecar } from './api'
 import type { Found, Row } from './checkRows'
 import { Mark } from './marks'
@@ -61,37 +61,134 @@ export function CheckGroup({ title, rows, testId, act, children }: { title: stri
   )
 }
 
-export function ModelRow({ model, className, name, checked, onPick }: { model: ModelOption; className: string; name: string; checked: boolean; onPick: () => void }) {
+export function ModelRow({
+  model,
+  className,
+  name,
+  checked,
+  onPick,
+  showMark = true,
+  showDescription = true,
+}: {
+  model: ModelOption
+  className: string
+  name: string
+  checked: boolean
+  onPick: () => void
+  showMark?: boolean
+  showDescription?: boolean
+}) {
   return (
     <label className={className}>
       <input type="radio" name={name} checked={checked} onChange={onPick} />
-      <Mark modelId={model.modelId} />
+      {showMark && <Mark modelId={model.modelId} />}
       <span className="setup-what">
         <span className="setup-name">{model.name}</span>
-        <span className="setup-detail">{model.description}</span>
+        {showDescription && model.description && <span className="setup-detail">{model.description}</span>}
       </span>
     </label>
   )
 }
 
-export function AstraSwitch({ id, signedIn, on, busy, onChange }: { id: string; signedIn: boolean; on: boolean; busy: boolean; onChange: (on: boolean) => void }) {
+export function AstraSwitch({
+  id,
+  signedIn,
+  on,
+  busy,
+  onChange,
+  label = 'Start new designs with a helper',
+  description = 'The lead model can ask the helper to check its work.',
+  className = 'setup-switch-row',
+}: {
+  id: string
+  signedIn: boolean
+  on: boolean
+  busy: boolean
+  onChange: (on: boolean) => void
+  label?: string
+  description?: string
+  className?: string
+}) {
+  const note = signedIn ? description : 'Needs a ChatGPT sign-in.'
   return (
-    <div className="setup-switch">
+    <div className={className}>
+      <div className="setup-what">
+        <label htmlFor={id}>{label}</label>
+        <span id={`${id}-about`} className="setup-detail">
+          {note}
+        </span>
+      </div>
       <input
         id={id}
         type="checkbox"
         role="switch"
         checked={signedIn && on}
         disabled={!signedIn || busy}
-        aria-describedby={signedIn ? undefined : `${id}-needs`}
+        aria-describedby={`${id}-about`}
         onChange={(event) => onChange(event.target.checked)}
       />
-      <label htmlFor={id}>New chats start with Astra as the helper</label>
-      {!signedIn && (
-        <span id={`${id}-needs`} className="setup-detail">
-          Needs a ChatGPT sign-in.
-        </span>
-      )}
     </div>
+  )
+}
+
+export function KeyForm({
+  provider,
+  onError,
+  onDone,
+}: {
+  provider: ProviderId
+  onError: (message: string) => void
+  onDone?: () => void
+}) {
+  const [key, setKey] = useState('')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [saving, setSaving] = useState(false)
+  return (
+    <form
+      className="setup-key-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (key === '' || saving) return
+        setSaving(true)
+        void sidecar('auth.setKey', { provider, key, ...(baseUrl.trim() === '' ? {} : { baseUrl: baseUrl.trim() }) })
+          .then(
+            () => {
+              setKey('')
+              setBaseUrl('')
+              onDone?.()
+            },
+            (err: unknown) => onError(String(err)),
+          )
+          .finally(() => setSaving(false))
+      }}
+    >
+      <input
+        type="password"
+        placeholder="API key or token"
+        value={key}
+        onChange={(e) => setKey(e.target.value)}
+        aria-label="API key or token"
+        disabled={saving}
+      />
+      {provider === 'anthropic' && (
+        <input
+          placeholder="Proxy URL (optional)"
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+          aria-label="Proxy URL"
+          disabled={saving}
+        />
+      )}
+      <div className="setup-key-form-actions">
+        {onDone && (
+          <button type="button" className="setup-inline-btn" disabled={saving} onClick={onDone}>
+            Cancel
+          </button>
+        )}
+        <button type="submit" className="setup-inline-btn" disabled={key === '' || saving}>
+          Save
+        </button>
+      </div>
+    </form>
   )
 }
