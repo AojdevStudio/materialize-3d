@@ -118,6 +118,29 @@ describe('StudioApp', () => {
       expect(sends()).toHaveLength(0)
     })
 
+    it('offers a print file again after a pasted picture goes out and the build finishes', async () => {
+      mockSidecar({ 'drafts.picture': async () => 'shot.png' }, [projectA], {}, { [projectA.id]: [part] })
+      await open()
+      fireEvent.paste(prompt(), { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
+      await screen.findByTestId('attachments')
+      fireEvent.click(screen.getByTestId('send'))
+      await waitFor(() => expect(sends()).toHaveLength(1))
+      await emit({ type: 'chat', ...view(projectA.id, { running: true, seq: 2 }) })
+      expect(action()).toBeNull()
+      await emit({ type: 'chat', ...view(projectA.id, { seq: 3 }) })
+      await waitFor(() => expect(action()).toBeTruthy())
+      expect(sends()).toHaveLength(1)
+    })
+
+    it('offers a print file again after a paste fails', async () => {
+      mockSidecar({ 'drafts.picture': async () => { throw new Error('No space') } }, [projectA], {}, { [projectA.id]: [part] })
+      await open()
+      fireEvent.paste(prompt(), { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
+      await screen.findByText('Error: No space')
+      expect(action()).toBeTruthy()
+      expect(sends()).toHaveLength(0)
+    })
+
     it('waits for the file list after the build and stays hidden when it made a 3MF', async () => {
       mockSidecar({}, [projectA], {}, { [projectA.id]: [part] })
       await open()

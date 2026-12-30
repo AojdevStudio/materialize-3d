@@ -127,11 +127,16 @@ export default function StudioApp() {
   const model = selection?.fileOf('model')
   const shownPart = !items.length ? model : undefined
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
-  const [picking, setPicking] = useState(false)
-  const [paste, setPaste] = useState<{ project: string; before: string[]; failures: number }>()
-  const pasting = paste && paste.project === current?.id && paste.before === shown.attachments && paste.failures === drafts.failedPastes
+  const [pickers, setPickers] = useState(0)
+  const [pastes, setPastes] = useState<Record<string, { before: string[]; failures: number }>>({})
+  const paste = current && pastes[current.id]
+  // Sending restores the original empty attachments array. Retire the paste as soon as it lands or fails.
+  if (current && paste && (paste.before !== shown.attachments || paste.failures !== drafts.failedPastes)) {
+    const { [current.id]: _, ...pending } = pastes
+    setPastes(pending)
+  }
   const last = view?.entries[view.entries.length - 1]
-  const emptyDraft = !picking && !pasting && !shown.text && !attachments.length
+  const emptyDraft = !pickers && !paste && !shown.text && !attachments.length
   const needsPrint = current && panelView === 'model' && model && isPart(model.rel) && !selection?.prints.length &&
     !status[current.id]?.running && !status[current.id]?.printFiles
   const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
@@ -164,12 +169,15 @@ export default function StudioApp() {
       onText={drafts.type}
       attachments={attachments}
       onAttach={(selection) => {
-        setPicking(true)
+        setPickers(count => count + 1)
         drafts.pick(selection)
-        void selection.finally(() => setPicking(false))
+        void selection.finally(() => setPickers(count => count - 1))
       }}
       onPaste={(pictures) => {
-        if (current) setPaste({ project: current.id, before: shown.attachments, failures: drafts.failedPastes })
+        if (current) {
+          const pending = { before: shown.attachments, failures: drafts.failedPastes }
+          setPastes(previous => ({ ...previous, [current.id]: pending }))
+        }
         drafts.paste(pictures)
       }}
       onRemove={(index) => drafts.remove(attachments[index], index)}
