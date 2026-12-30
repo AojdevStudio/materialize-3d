@@ -15,6 +15,13 @@ Materialize 3D is a chat studio for agent-made 3D prints.
 
 For app verification, screenshots, recordings, or UI proof, use [.agents/skills/verify-materialize-3d/SKILL.md](.agents/skills/verify-materialize-3d/SKILL.md). Follow its Linux launch and feature recipes.
 
+## Push checks
+
+Run the review gate on a clean commit. It checks affected paths and runs everything for shared or unknown changes.
+After a normal Linux push, run `bun scripts/ci/local-proof.ts publish` before opening the PR.
+CI builds fresh and runs every check without matching proof, plus platform and integration tests.
+Nightly main runs everything under the [main alert](docs/ci-runners.md), including the CPU-load suites.
+
 ## PR proof policy (required)
 
 Every PR that changes user-visible behavior **must** include watchable proof in the PR body: a video for flows, a screenshot at minimum for static changes.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs one test suite while CPU burners keep every core busy, and fails when the suite fails, a test that ran past its
-# timeout included. The `Tests under CPU load` jobs (.github/workflows/load.yml) run it on every pull request and every
-# push to main, so a test that passes only on a fast, idle machine fails there, not later on a shared runner (#384).
+# timeout included. The `Tests under CPU load` jobs (.github/workflows/load.yml) run it every night on
+# main, so a test that passes only on a fast, idle machine fails there, not later on a shared runner (#384).
 # It also fails when a test took more than half its limit (scripts/ci/test-margin.ts).
 #
 #   scripts/ci/load-repro.sh <burners per core> <web|sidecar> [runner arguments]

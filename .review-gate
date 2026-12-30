@@ -1,3 +1,3 @@
 # The push gate runs only the commands a change touches. The table of paths and commands is in scripts/ci/push-gate.ts.
-# CI runs every command, and a red main opens an issue (docs/ci-runners.md).
+# After git push, run bun scripts/ci/local-proof.ts publish. CI runs unproved checks and the full suite nightly.
 bun scripts/ci/push-gate.ts

@@ -18,19 +18,22 @@ export type Run = {
 }
 type Workflow = { file: string, name: string }
 
-function decidingRun(runs: Run[]) {
-  const pushes = runs.filter(run => run.event === 'push' && run.head_branch === 'main')
+type Event = 'push' | 'schedule'
+
+function decidingRun(runs: Run[], event: string) {
+  const eligible = runs.filter(run => run.event === event && run.head_branch === 'main')
     .sort((a, b) => b.run_number - a.run_number)
-  // GitHub reports a timeout as cancelled too. A newer push cancelled this run only if that push's run existed before
+  // GitHub reports a timeout as cancelled too. A newer run superseded this one only if it existed before
   // this one ended. Then the newer run covers these commits. Otherwise this run decides, like any other failure.
   const superseded = (run: Run, newer?: Run) =>
     run.conclusion === 'cancelled' && newer !== undefined && Date.parse(newer.created_at) <= Date.parse(run.updated_at)
-  return pushes.find((run, index) => run.status === 'completed' && !superseded(run, pushes[index - 1]))
+  return eligible.find((run, index) => run.status === 'completed' && !superseded(run, eligible[index - 1]))
 }
 
-export function redWorkflows(histories: (Workflow & { runs: Run[] })[]) {
-  return histories.flatMap(({ file, name, runs }) => {
-    const run = decidingRun(runs)
+export function redWorkflows(histories: (Workflow & { event: Event, runs: Run[] })[]) {
+  // A push cannot clear a failing nightly suite, or vice versa.
+  return histories.flatMap(({ file, name, event, runs }) => {
+    const run = decidingRun(runs, event)
     return run && run.conclusion !== 'success' ? [{ file, name, run }] : []
   })
 }
@@ -49,11 +52,15 @@ export function testsMain(on: unknown) {
   return branches?.includes('main') ?? events.push?.tags === undefined
 }
 
-export function watchedWorkflows(): Workflow[] {
+export function watchedWorkflows(): (Workflow & { events: Event[] })[] {
   const dir = join(import.meta.dir, '../../.github/workflows')
   return readdirSync(dir).filter(file => /\.ya?ml$/.test(file)).sort().flatMap(file => {
     const workflow = Bun.YAML.parse(readFileSync(join(dir, file), 'utf8')) as { name: string, on: unknown }
-    return testsMain(workflow.on) ? [{ file, name: workflow.name }] : []
+    const nightly = file !== 'main-alert.yml' && typeof workflow.on === 'object' && workflow.on !== null && 'schedule' in workflow.on
+    const events: Event[] = []
+    if (testsMain(workflow.on)) events.push('push')
+    if (nightly) events.push('schedule')
+    return events.length ? [{ file, name: workflow.name, events }] : []
   })
 }
 
@@ -99,20 +106,22 @@ async function main() {
     return lastFinished(await api(`actions/runs/${run.id}/attempts/${run.run_attempt - 1}`))
   }
 
-  async function history(workflow: Workflow) {
+  async function history(workflow: Workflow, event: Event) {
     const runs: Run[] = []
-    // GitHub lists newest first. Filtering here avoids the 1,000-result cap on filtered searches.
+    // Keep push history unfiltered to avoid GitHub's 1,000-result cap. Query schedules
+    // separately so a missing first nightly run doesn't mean scanning years of PRs.
+    const filter = event === 'schedule' ? '&event=schedule' : ''
     for (let page = 1; ; page++) {
       const { workflow_runs: batch }: { workflow_runs: Run[] } =
-        await api(`actions/workflows/${encodeURIComponent(workflow.file)}/runs?per_page=100&page=${page}`)
-      const mainPushes = batch.filter(run =>
-        run.event === 'push' && run.head_branch === 'main' && Date.parse(run.created_at) <= cutoff)
-      runs.push(...await Promise.all(mainPushes.map(lastFinished)))
-      if (batch.length < 100 || decidingRun(runs)) return { ...workflow, runs }
+        await api(`actions/workflows/${encodeURIComponent(workflow.file)}/runs?per_page=100&page=${page}${filter}`)
+      const mainRuns = batch.filter(run =>
+        run.event === event && run.head_branch === 'main' && Date.parse(run.created_at) <= cutoff)
+      runs.push(...await Promise.all(mainRuns.map(lastFinished)))
+      if (batch.length < 100 || decidingRun(runs, event)) return { ...workflow, event, runs }
     }
   }
 
-  const red = redWorkflows(await Promise.all(watchedWorkflows().map(history)))
+  const red = redWorkflows(await Promise.all(watchedWorkflows().flatMap(workflow => workflow.events.map(event => history(workflow, event)))))
   const issues = (await list<Issue>('issues')).filter(issue =>
     !issue.pull_request && issue.title === title && issue.user?.login === bot)
   const rows = red.map(({ name, run }) =>

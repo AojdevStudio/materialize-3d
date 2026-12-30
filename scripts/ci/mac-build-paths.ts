@@ -1,5 +1,5 @@
-// Decides whether a pull request needs the macOS desktop build gate. The Linux job already runs the
-// same typecheck, tests, and builds on every pull request. The Mac job adds only what differs on a Mac:
+// Decides whether a pull request needs the macOS desktop build gate. The Linux gate and CI cover
+// the cross-platform typecheck, tests and builds on every pull request. The Mac job adds only what differs on a Mac:
 // Rust for macOS, the slice step with the Mac Bambu Studio, the app bundle and its harness scan, and
 // the TypeScript that takes another path on a Mac. So it runs when a pull request touches one of the
 // paths below, and a push to main always runs it. mac-build-paths.test.ts fails when a window or sidecar
@@ -41,7 +41,8 @@ export const macReason = (changed: readonly string[]) => changed.find((file) => 
 if (import.meta.main) {
   const [base = 'HEAD^1', head = 'HEAD'] = Bun.argv.slice(2)
   const changed = await changedFiles(base, head)
-  const reason = process.env.GITHUB_EVENT_NAME === 'push' ? 'a push to main' : macReason(changed)
+  const event = process.env.GITHUB_EVENT_NAME
+  const reason = event === 'schedule' ? 'the nightly run' : event === 'push' ? 'a push to main' : macReason(changed)
   console.log(reason === undefined ? `No change needs the macOS build (${changed.length} files changed).` : `The macOS build runs for ${reason}.`)
   const output = process.env.GITHUB_OUTPUT
   if (output !== undefined) await appendFile(output, `needed=${reason !== undefined}\n`)
