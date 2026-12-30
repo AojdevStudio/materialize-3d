@@ -204,3 +204,11 @@ Model: scripts/ci/flow/LocalProof.tla
 Passes: scripts/ci/flow/LocalProofHolds.cfg
 Fails: scripts/ci/flow/LocalProofStale.cfg
 Fails: scripts/ci/flow/LocalProofBase.cfg
+
+# The phone keeps the words and replays the same start after a lost answer (src/mobile/outbox.ts).
+Model: src/mobile/flow/StartDesign.tla
+Passes: src/mobile/flow/StartDesignHolds.cfg
+Fails: src/mobile/flow/StartDesignDiscard.cfg
+Fails: src/mobile/flow/StartDesignUnsaved.cfg
+Fails: src/mobile/flow/StartDesignAnother.cfg
+Fails: src/mobile/flow/StartDesignRevoked.cfg

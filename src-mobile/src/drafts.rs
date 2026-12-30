@@ -47,6 +47,9 @@ pub struct Picture {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sent {
     pub rev: u64,
+    /// A refused start keeps its revision but waits for another tap before trying it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retry: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pairing: Option<PairingId>,
     /// The last chat entry the window showed at the tap, or -1 for a chat with none. Absent when the chat was not read
@@ -218,7 +221,7 @@ mod tests {
         Draft {
             text: "Make it 2 mm thicker".into(),
             pictures: vec![Picture { name: "clip.jpg".into(), data: "/9j/4AAQ".into() }],
-            sent: Some(Sent { rev: 41, pairing: None, after: None }),
+            sent: Some(Sent { rev: 41, pairing: None, after: None, retry: false }),
             may_have_arrived: false,
         }
     }
@@ -262,7 +265,7 @@ mod tests {
         assert_eq!(fs::read_dir(drafts.dir.join(a().name())).expect("the folder").count(), 0);
         assert_eq!(drafts.load(&a(), "desk-clip").expect("a load"), None);
         // An empty draft that still waits on a send's answer is kept.
-        let unconfirmed = Draft { sent: Some(Sent { rev: 7, pairing: None, after: None }), ..empty };
+        let unconfirmed = Draft { sent: Some(Sent { rev: 7, pairing: None, after: None, retry: false }), ..empty };
         drafts.save(&a(), "desk-clip", unconfirmed.clone()).expect("a save");
         assert_eq!(drafts.load(&a(), "desk-clip").expect("a load"), Some(unconfirmed));
     }

@@ -583,6 +583,83 @@ describe('a paired device', () => {
       expect(operations).toEqual([])
     }, 60_000)
 
+    for (const recovery of ['immediate replay', 'offline relaunch', 'refusal and relaunch']) {
+      test(`R7: the phone Sender starts one design after a double tap and lost reply (${recovery})`, async () => {
+        const { base, dir } = await computer()
+        const { token } = await pair(app, base)
+        const unpaired = as(base, '')
+        expect((await unpaired('/new/draft', put({ text: 'unpaired', pictures: [] }))).status).toBe(401)
+        expect((await unpaired('/new/send', post({ rev: 1 }))).status).toBe(401)
+        expect(((await app.call('state.get')) as StoredState).projects).toEqual([])
+
+        // Load the window code at runtime so it keeps its own DOM and TypeScript settings.
+        const mobile = join(import.meta.dir, '../../src/mobile')
+        const { Sender } = await import(join(mobile, 'outbox.ts'))
+        const { runOn } = await import(join(mobile, 'remote.ts'))
+        const file = (project: string) => join(dir, `phone-${encodeURIComponent(project)}.json`)
+        const replies: string[] = []
+        let lost: string | undefined
+        let authorized = true
+        const opened: string[] = []
+        const launch = () => new Sender(protocol.START, 'connected', ({ created }: { created: { id: string } }) => opened.push(created.id))
+        runOn({
+          drafts: {
+            load: async (project: string) => existsSync(file(project)) ? Bun.file(file(project)).json() : null,
+            save: async (project: string, draft: unknown) => { await Bun.write(file(project), JSON.stringify(draft)) },
+          },
+          request: async (path: string, init: RequestInit) => {
+            const headers = new Headers(init.headers)
+            if (authorized) headers.set('authorization', `Bearer ${token}`)
+            const response = await fetch(new URL(path, base), { ...init, headers })
+            replies.push(`${init.method} ${path} ${response.status}`)
+            if (path === '/api/v1/new/send' && response.ok && lost === undefined) {
+              lost = ((await response.json()) as { project: protocol.Project }).project.id
+              if (recovery === 'offline relaunch') sender.link('offline')
+              if (recovery === 'refusal and relaunch') authorized = false
+              throw new Error('Lost the first send reply')
+            }
+            return response
+          },
+        })
+        let sender = launch()
+        try {
+          await eventually('the phone loaded its draft', () => sender.outbox().kind === 'draft')
+          const text = 'desk bracket'
+          sender.write(text)
+          await Promise.all([sender.send(null), sender.send(null)])
+          const expected = ['PUT /api/v1/new/draft 200', 'POST /api/v1/new/send 200']
+          expect(replies.slice(0, 2)).toEqual(expected)
+          if (!lost) throw new Error('The first send returned no project ID')
+          if (recovery !== 'immediate replay') {
+            if (recovery === 'refusal and relaunch') expected.push('POST /api/v1/new/send 401')
+            expect(replies).toEqual(expected)
+            expect(opened).toEqual([])
+            await sender.pause()
+            sender.close()
+            authorized = true
+            sender = launch()
+            if (recovery === 'offline relaunch') {
+              await eventually('the phone recovered its unconfirmed start', () => opened.length > 0)
+            } else {
+              await eventually('the phone reloaded the refused start', () => sender.outbox().kind !== 'loading')
+              expect(sender.outbox()).toMatchObject({ kind: 'draft', message: { text } })
+              await sender.send(null)
+            }
+          }
+          expect(replies).toEqual([...expected, 'POST /api/v1/new/send 200'])
+          expect(opened).toEqual([lost])
+          const { projects } = (await app.call('state.get')) as StoredState
+          expect(projects.map((p) => p.id)).toEqual([lost])
+          await settled(app, lost, 'answered by faux-a')
+          expect((await read(lost)).entries.flatMap((e) => e.kind === 'user' ? [e.text] : [])).toEqual([text])
+        } finally {
+          await sender.pause()
+          sender.close()
+          runOn(null)
+        }
+      }, 60_000)
+    }
+
     test('R7: a start cut off before its message leaves the words at the computer, and one repeat sends them', async () => {
       const { stall, hold, stalled } = stalling()
       const { base, restart } = await computer({}, { hold })
