@@ -3,6 +3,7 @@ import { studio, type ProjectFile } from './api'
 import FileBody from './FileBody'
 import { RevealButton, reporting } from './fileActions'
 import { formatSize, is3mf, panelSelection, VIEWS, type PanelView } from './files'
+import { designLabels } from './sidebarGroups'
 import PrintFiles from './PrintFiles'
 
 const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', drawing: 'Drawing', files: 'Files' }
@@ -10,6 +11,7 @@ const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', draw
 interface Props {
   project: string
   title?: string
+  printState?: 'ready' | 'printed' | 'model'
   lastHelperStep?: string
   files: ProjectFile[]
   view: PanelView
@@ -86,13 +88,14 @@ function FileList({ project, files, onOpen, onError }: { project: string; files:
  * The right panel: Guide, Model, and Drawing each show the newest such file the agent wrote, or the one the person
  * opened. Files lists the project folder and shows any other file. A view with nothing to show has its tab turned off.
  * Pop out opens what the view shows in a window of its own, and shows only when there is something to open. The print
- * files bar sits under every view.
+ * file actions move beside the model when previewing a print file.
  */
-export default function RightPanel({ project, title, lastHelperStep, files, view, selected, onView, onOpen, onError }: Props) {
+export default function RightPanel({ project, title, printState, lastHelperStep, files, view, selected, onView, onOpen, onError }: Props) {
   const { fileOf, prints } = panelSelection(files, selected)
   const file = fileOf(view)
   return (
     <section className="right-panel" aria-label="Preview and files">
+      {printState && <span className="recent-detail" data-state={printState}>{designLabels[printState]}</span>}
       {title && <h1 title={title}>{title}</h1>}
       {lastHelperStep && (
         <div className="helper-step">
@@ -139,7 +142,15 @@ export default function RightPanel({ project, title, lastHelperStep, files, view
           <Preview project={project} file={file} />
         </div>
       )}
-      <PrintFiles project={project} prints={prints} onError={onError} />
+      {!printState && (
+        <PrintFiles
+          project={project}
+          prints={prints}
+          previewed={file && isPrintFile(file.rel) && selected === file.rel ? file : undefined}
+          onPreview={onOpen}
+          onError={onError}
+        />
+      )}
     </section>
   )
 }

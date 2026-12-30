@@ -68,6 +68,79 @@ fireEvent.click(screen.getByTestId('files-tab'))
 reset()
 
 describe('StudioApp', () => {
+  const printFiles = [
+    { rel: 'print/old.3mf', size: 200, modifiedMs: 1, print: { printer: 'P2S', filaments: [] } },
+    { rel: 'print/new.3mf', size: 400, modifiedMs: 2, print: { printSeconds: 1710, filaments: [] } },
+  ]
+
+  async function previewOlderPrint(running: boolean) {
+    mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, { running })) },
+      [projectA], {}, { [projectA.id]: printFiles })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    fireEvent.click(await screen.findByTestId('files-tab'))
+    fireEvent.click(await screen.findByText('print/old.3mf'))
+    expect(screen.getByTestId('model-tab').title).toBe('print/old.3mf')
+    return within(screen.getByTestId('print-files'))
+  }
+
+  it('opens and reveals the previewed print file while a build runs', async () => {
+    const bar = await previewOlderPrint(true)
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
+    fireEvent.click(bar.getByText('Open in Bambu Studio'))
+    fireEvent.click(bar.getByText('Show in folder'))
+    for (const command of ['studio_open_in_bambu', 'studio_reveal']) {
+      expect(invokeMock).toHaveBeenCalledWith(command, { project: projectA.id, rel: 'print/old.3mf' })
+    }
+  })
+
+  it('explains slicing when the previewed file has settings but no slice estimate', async () => {
+    const guide = await previewOlderPrint(false)
+    expect(guide.getByText('Slice plate if needed')).toBeTruthy()
+    expect(guide.queryByText('2 print files ready')).toBeNull()
+    const preview = within(screen.getByRole('region', { name: 'Preview and files' }))
+    expect(preview.queryByText('Ready to print')).toBeNull()
+    expect(preview.getByText('Model ready')).toBeTruthy()
+    expect(guide.getByText('P2S')).toBeTruthy()
+    expect(guide.queryByText('29 min')).toBeNull()
+  })
+
+  it('uses the previewed print file for settings, opening and revealing, and marks only the project printed', async () => {
+    const file = { rel: 'print/clip.3mf', size: 200, modifiedMs: 2, print: {
+      printer: 'P2S', printSeconds: 1710, filamentGrams: 3.61, layerHeightMm: 0.2, filaments: ['PETG Basic'],
+    } }
+    let printed = false
+    mockSidecar({
+      'projects.status': async () => ({ [projectA.id]: { running: false, printed, printFiles: 2, lastMs: 1 } }),
+      'projects.markPrinted': async () => { printed = true },
+    }, [projectA], {}, { [projectA.id]: [
+      { rel: 'part.stl', size: 84, modifiedMs: 1 }, file, { rel: 'print/new.3mf', size: 400, modifiedMs: 3 },
+    ] })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview print file' }))
+    expect(await screen.findByText('Look at the plate')).toBeTruthy()
+    expect(screen.queryByText('29 min')).toBeNull()
+    expect(screen.queryByText('Printer')).toBeNull()
+    fireEvent.click(screen.getByTestId('files-tab'))
+    fireEvent.click(await screen.findByText(file.rel))
+    const panel = within(screen.getByTestId('print-files'))
+    for (const fact of ['29 min', '3.6 g', 'P2S', 'PETG Basic', '0.20 mm']) expect(panel.getByText(fact)).toBeTruthy()
+    expect(prompt().placeholder).toBe('Change something first?')
+    fireEvent.click(panel.getByText('Open in Bambu Studio'))
+    fireEvent.click(panel.getByText('Show in folder'))
+    for (const command of ['studio_open_in_bambu', 'studio_reveal']) {
+      expect(invokeMock).toHaveBeenCalledWith(command, { project: projectA.id, rel: file.rel })
+    }
+    expect(sidecarCalls('projects.markPrinted')).toHaveLength(0)
+    fireEvent.click(panel.getByText('Mark as printed'))
+    await waitFor(() => expect(panel.queryByText('Mark as printed')).toBeNull())
+    const preview = within(screen.getByRole('region', { name: 'Preview and files' }))
+    expect(preview.getByText('Printed').getAttribute('data-state')).toBe('printed')
+    expect(sidecarCalls('projects.markPrinted')).toEqual([{ project: projectA.id }])
+    expect(sends()).toHaveLength(0)
+  })
+
   describe('Make the print file', () => {
     const part = { rel: 'clip.stl', size: 84, modifiedMs: 1 }
     const action = () => screen.queryByRole('button', { name: 'Make the print file' })

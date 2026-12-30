@@ -29,7 +29,7 @@ export function ChatView({ pictureUrl, items, running, buildTurn, startedMs = bu
   const { list, end } = useChatScroll(items, running, {
     hidden,
     keepPlace: keepPlace || !!build,
-    scrollWithinList: running && buildTurn !== undefined,
+    scrollWithinList: (running || keepPlace) && buildTurn !== undefined,
   })
   // A running trace or handoff says the turn works, so the separate line would say it twice.
   const shownWorking = items.some((item) => (item.kind === 'trace' && item.running) || (item.kind === 'handoff' && item.state === 'running'))

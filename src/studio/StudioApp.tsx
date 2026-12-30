@@ -7,6 +7,7 @@ import { Composer } from './Composer'
 import { useDrafts } from './drafts'
 import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
+import PrintFiles, { hasSliceEstimate } from './PrintFiles'
 import RightPanel from './RightPanel'
 import { useRolePicks } from './rolePicks'
 import SetupFlow, { SetupStep } from './Setup'
@@ -21,6 +22,7 @@ import {
   answerSignIn,
   checkReady,
   importAgain,
+  markPrinted,
   openFile,
   setError,
   setPanelView,
@@ -44,6 +46,7 @@ import './start.css'
 import './designs.css'
 import './look.css'
 import './follow.css'
+import './printer.css'
 
 const PRINT_REQUEST = 'Make the print file.'
 
@@ -125,7 +128,11 @@ export default function StudioApp() {
   if (looking !== wasLooking) setWasLooking(looking)
   const selection = looking && view && !running ? panelSelection(files, selected) : undefined
   const model = selection?.fileOf('model')
-  const shownPart = !items.length ? model : undefined
+  const prints = selection?.prints ?? []
+  const print = panelView === 'model' ? prints.find(file => file.rel === model?.rel) : undefined
+  const printed = current && status[current.id]?.printed
+  const printState = print && (printed ? 'printed' : hasSliceEstimate(print) ? 'ready' : 'model')
+  const shownPart = !print && !items.length ? model : undefined
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
   const [pickers, setPickers] = useState(0)
   const [pastes, setPastes] = useState<Record<string, { before: string[]; failures: number }>>({})
@@ -137,7 +144,7 @@ export default function StudioApp() {
   }
   const last = view?.entries[view.entries.length - 1]
   const emptyDraft = !pickers && !paste && !shown.text && !attachments.length
-  const needsPrint = current && panelView === 'model' && model && isPart(model.rel) && !selection?.prints.length &&
+  const needsPrint = current && panelView === 'model' && model && isPart(model.rel) && !prints.length &&
     !status[current.id]?.running && !status[current.id]?.printFiles
   const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
     !(sentAt?.project === view.project && sentAt.seq === view.seq) &&
@@ -163,7 +170,7 @@ export default function StudioApp() {
   }
   const composer = (
     <Composer
-      place={looking ? 'change' : current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
+      place={print ? 'print' : looking ? 'change' : current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
       focusPrompt={!current && home === 'start'}
       text={shown.text}
       onText={drafts.type}
@@ -317,7 +324,7 @@ export default function StudioApp() {
             <h2>{current.title}</h2>
             <span className="recent-detail" data-state="working">Building</span>
           </header>
-        ) : looking && <h2>Your changes</h2>}
+        ) : looking && !print && <h2>Your changes</h2>}
         {shownPart && (
           <div className="showing-part">
             <span>Showing</span>
@@ -334,9 +341,21 @@ export default function StudioApp() {
         {current ? (
           <>
             {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}
+            {print && (
+              <PrintFiles
+                key={current.id}
+                project={current.id}
+                prints={prints}
+                previewed={print}
+                guide={{ onPrinted: printed ? undefined : () => markPrinted(current.id) }}
+                onError={setError}
+              />
+            )}
+            {print && items.length > 0 && <h2>Your changes</h2>}
             <ChatView
               pictureUrl={(rel) => fileUrl(current.id, rel)}
               items={items}
+              keepPlace={!!print}
               running={running}
               buildTurn={view?.turn ?? null}
               onError={setError}
@@ -368,6 +387,7 @@ export default function StudioApp() {
           project={current.id}
           title={activity?.title ?? (looking ? current.title : undefined)}
           lastHelperStep={activity?.lastHelperStep}
+          printState={printState}
           files={files}
           view={panelView ?? 'guide'}
           selected={selected}

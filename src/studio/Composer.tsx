@@ -23,6 +23,7 @@ const PLACES = {
   start: { placeholder: 'Describe the part, paste a link, or attach a file', hint: 'Photo, PDF, 3MF, STL', sendLabel: 'Start' },
   designs: { placeholder: 'What should we make?', hint: 'Photo, PDF, 3MF, STL', sendLabel: 'Start' },
   chat: { placeholder: 'Reply, paste a link, or attach a file', hint: undefined, sendLabel: 'Send' },
+  print: { placeholder: 'Change something first?', hint: undefined, sendLabel: 'Send' },
   change: { placeholder: 'What should change?', hint: undefined, sendLabel: 'Send' },
 }
 
@@ -52,7 +53,7 @@ interface ComposerProps {
 export function Composer({ place, focusPrompt, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
   const { hint, sendLabel } = PLACES[place]
   const placeholder = place === 'change' && running ? 'Add something while it builds' : PLACES[place].placeholder
-  const compact = place === 'designs' || place === 'change'
+  const compact = place === 'designs' || place === 'change' || place === 'print'
   const [expanded, setExpanded] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
   const empty = !text.trim() && attachments.length === 0

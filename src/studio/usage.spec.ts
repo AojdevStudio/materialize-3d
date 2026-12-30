@@ -56,7 +56,10 @@ function fakeDesktop(setup: Setup) {
         if (cmd === 'plugin:event|listen') return callback++
         if (cmd === 'update_check') return { status: 'upToDate', currentVersion: '0.4.0' }
         if (cmd === 'studio_slicer') return { found: 'ready', version: '02.08.02.61' }
-        if (cmd === 'studio_files') return built() || modelOnly() ? [setup.part] : []
+        if (cmd === 'studio_files') {
+          const prints = sessionStorage.getItem('m3d.fake.prints')
+          return prints ? JSON.parse(prints) : built() || modelOnly() ? [setup.part] : []
+        }
         if (cmd === 'sidecar') return sidecar[args.method ?? '']?.() ?? null
         return null
       },
@@ -77,6 +80,31 @@ test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebK
 test.beforeEach(async ({ page }) => {
   await asTheApp(page)
   await page.addInitScript(fakeDesktop, setup)
+})
+
+test('opening a print file keeps the preview in view and gives a long chat room to scroll', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('m3d.fake.prints', JSON.stringify([
+      { rel: 'print/clip.3mf', size: 100, modifiedMs: 2, print: { printer: 'P2S', printSeconds: 1710, filaments: ['PETG Basic'], layerHeightMm: 0.2 } },
+      { rel: 'print/old.3mf', size: 80, modifiedMs: 1 },
+    ]))
+    sessionStorage.setItem('m3d.fake.chat', JSON.stringify({
+      entries: [{ id: 1, kind: 'user', text: 'Make the clip taller. '.repeat(150), images: [], files: [] }],
+    }))
+  })
+  for (const width of [1121, 900, 375]) {
+    await page.setViewportSize({ width, height: 760 })
+    await page.goto('./')
+    await page.getByTestId(`recent-${project.id}`).click()
+    const list = page.getByTestId('messages')
+    await expect(list).toContainText('Make the clip taller.')
+    await expect(page.getByText('29 min')).toBeInViewport()
+    await expect(page.getByTestId('model-view')).toBeInViewport()
+    await expect.poll(() => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1)
+    expect(await list.evaluate(el => el.clientHeight)).toBeGreaterThan(160)
+    await page.getByTestId('print-pick').click()
+    await expect(page.getByRole('menuitem', { name: 'old.3mf' })).toBeInViewport()
+  }
 })
 
 test('technical details keep the latest step in view unless the reader scrolled up', async ({ page }) => {
