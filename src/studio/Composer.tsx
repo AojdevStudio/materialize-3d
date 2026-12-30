@@ -50,7 +50,8 @@ interface ComposerProps {
 }
 
 export function Composer({ place, focusPrompt, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
-  const { placeholder, hint, sendLabel } = PLACES[place]
+  const { hint, sendLabel } = PLACES[place]
+  const placeholder = place === 'change' && running ? 'Add something while it builds' : PLACES[place].placeholder
   const compact = place === 'designs' || place === 'change'
   const [expanded, setExpanded] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
@@ -132,7 +133,7 @@ export function Composer({ place, focusPrompt, text, onText, attachments, onAtta
             <svg viewBox="0 0 10 10" width={10} height={10} aria-hidden="true">
               <rect width={10} height={10} rx={2} fill="currentColor" />
             </svg>
-            Stop
+            <span>Stop</span>
           </button>
         ) : (
           <button type="button" className="primary" onClick={onSend} aria-label={sendLabel} data-testid="send" disabled={off}>

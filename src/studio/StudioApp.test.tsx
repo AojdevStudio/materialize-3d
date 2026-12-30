@@ -306,6 +306,70 @@ describe('StudioApp', () => {
     expect(screen.getByText('One body').tagName).toBe('LI')
   })
 
+  it('follows the live step and keeps the next draft when the build ends', async () => {
+    const turn = { requestId: 'r1', model: settings.model, engine: 'manifold', thinking: 'high', tools: ['write'], instructions: '', app: '0.2.2', startedMs: Date.now() }
+    const asked = { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] }
+    const write = { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'c1', name: 'write', args: { path: 'shelf.py' } }] }
+    const live = { running: true, turn, entries: [asked, write] }
+    mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, live)) }, [projectA])
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    expect(await screen.findByRole('heading', { name: 'Writing shelf.py' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: projectA.title })).toBeTruthy()
+    expect(prompt().placeholder).toBe('Add something while it builds')
+    type('Move the slot')
+    const wrote = { id: 3, kind: 'tool', callId: 'c1', name: 'write', text: 'ok', failed: false }
+    await emit({ type: 'chat', ...view(projectA.id, { ...live, seq: 2, entries: [asked, write, wrote] }) })
+    expect(screen.getByRole('heading', { name: 'Building' })).toBeTruthy()
+    expect(screen.getByText('Wrote')).toBeTruthy()
+    await emit({ type: 'chat', ...view(projectA.id, { seq: 3, entries: [asked, write, wrote] }) })
+    expect(screen.queryByTestId('stop')).toBeNull()
+    expect(prompt().value).toBe('Move the slot')
+    expect(sends()).toHaveLength(0)
+  })
+
+  it("follows the helper's newest step in the preview heading", async () => {
+    const entries = [
+      { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] },
+      { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'h1', name: 'helper', args: { task: 'Build the shelf' } }] },
+    ]
+    const handoff = { task: '41', conversation: 42, helper: models[1], startedMs: Date.now() }
+    const live = (seq: number, last: { name: string; args: unknown } | null) =>
+      view(projectA.id, { entries, running: true, seq, handoffs: [{ callId: 'h1', handoff, steps: seq - 1, last }] })
+    mockSidecar({ 'chat.open': () => Promise.resolve(live(1, null)) }, [projectA])
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    expect(await screen.findByRole('heading', { name: 'Asking the helper' })).toBeTruthy()
+    await emit({ type: 'chat', ...live(2, { name: 'write', args: { path: 'shelf.py' } }) })
+    expect(screen.getByRole('heading', { name: 'Writing shelf.py' })).toBeTruthy()
+    await emit({ type: 'chat', ...live(3, { name: 'run', args: { args: ['shelf.py'] } }) })
+    expect(screen.getByRole('heading', { name: 'Running uv shelf.py' })).toBeTruthy()
+  })
+
+  it('keeps the last reported helper step separate from live status between calls', async () => {
+    const entries = [
+      { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] },
+      { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'h1', name: 'helper', args: { task: 'Build the shelf' } }] },
+    ]
+    const handoff = { task: '41', conversation: 42, helper: models[1], startedMs: Date.now() }
+    const progress = { callId: 'h1', handoff, steps: 2, last: { name: 'write', args: { path: 'shelf.py' } } }
+    const live = { entries, running: true, handoffs: [progress] }
+    mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, live)) }, [projectA])
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    const preview = within(await screen.findByRole('region', { name: 'Preview and files' }))
+    // The sidecar sends the same progress after the write returns, until another call starts.
+    await emit({ type: 'chat', ...view(projectA.id, { ...live, seq: 2 }) })
+    expect(preview.getByRole('heading', { level: 1 }).textContent).toBe('Helper working')
+    expect(preview.getByRole('heading', { level: 2, name: 'Writing shelf.py', description: 'Last reported step' })).toBeTruthy()
+    expect(within(screen.getByTestId('handoff')).getByText('2 steps')).toBeTruthy()
+    const done = { id: 3, kind: 'tool', callId: 'h1', name: 'helper', text: 'Ready', failed: false, handoff }
+    await emit({ type: 'chat', ...view(projectA.id, { seq: 3, entries: [done], running: true }) })
+    expect(preview.getByRole('heading', { level: 1 }).textContent).toBe('Building')
+    expect(preview.queryByText('Last reported step')).toBeNull()
+    expect(preview.queryByText('Writing shelf.py')).toBeNull()
+  })
+
   it('shows Stop as the primary button with a square icon while a turn runs', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { running: true })) })
     render(<StudioApp />)
