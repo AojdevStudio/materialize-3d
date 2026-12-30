@@ -16,10 +16,10 @@ export function groupOf(status: ProjectStatus | undefined): Group {
   return 'drafts'
 }
 
-export function designCategory(status: ProjectStatus | undefined) {
+export function designCategory(status: ProjectStatus | undefined, empty = false) {
   if (!status) return
   const group = groupOf(status)
-  return group === 'drafts' && status.parts > 0 ? 'model' : group
+  return group === 'drafts' && !empty && status.parts > 0 ? 'model' : group
 }
 
 export const designLabels = {

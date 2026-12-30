@@ -110,7 +110,10 @@ export default function StudioApp() {
   const slicerFound = slicer === undefined || slicer === 'failed' ? null : slicer.found === 'ready'
   const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
-  const looking = current !== null && panelView === 'model'
+  // Keep the focused rail button mounted while the new project's first file list is in flight.
+  const [wasLooking, setWasLooking] = useState(false)
+  const looking = current !== null && (panelView === null ? wasLooking : panelView === 'model')
+  if (looking !== wasLooking) setWasLooking(looking)
   const shownPart = looking && view && !running && !items.length ? panelSelection(files, selected).fileOf('model') : undefined
   const composer = (
     <Composer

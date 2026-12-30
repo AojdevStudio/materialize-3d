@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import DesignTile from './DesignTile'
 import { designCategory, designLabels, lastActivity } from './sidebarGroups'
@@ -14,7 +14,16 @@ type Props = {
 
 export default function Designs({ projects, status, composer, onOpen, onNew, onError }: Props) {
   const [filter, setFilter] = useState('all')
-  const entries = projects.map((project) => ({ project, group: designCategory(status[project.id]) }))
+  const [emptyAt, setEmptyAt] = useState<Record<string, number | undefined>>({})
+  const onFolder = useCallback((id: string, activity: number, empty: boolean) => {
+    const at = empty ? activity : undefined
+    setEmptyAt((known) => known[id] === at ? known : { ...known, [id]: at })
+  }, [])
+  const entries = projects.map((project) => {
+    const summary = status[project.id]
+    const empty = emptyAt[project.id] === lastActivity(project, summary)
+    return { project, empty, group: designCategory(summary, empty) }
+  })
   const visible = entries.filter(({ group }) => filter === 'all' || group === filter)
     .sort((a, b) => lastActivity(b.project, status[b.project.id]) - lastActivity(a.project, status[a.project.id]))
 
@@ -32,8 +41,8 @@ export default function Designs({ projects, status, composer, onOpen, onNew, onE
           })}
         </div>
         <div className="design-shelf">
-          {visible.map(({ project }) => (
-            <DesignTile key={project.id} project={project} status={status[project.id]} onOpen={onOpen} onError={onError} />
+          {visible.map(({ project, empty }) => (
+            <DesignTile key={project.id} project={project} status={status[project.id]} empty={empty} onFolder={onFolder} onOpen={onOpen} onError={onError} />
           ))}
           <button type="button" className="recent-chip new-design" aria-label="Room for one more. Start a new design. New project" onClick={onNew}>
             <span className="recent-part"><span className="empty-slot" /></span>
