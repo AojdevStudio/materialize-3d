@@ -17,8 +17,8 @@ import type { UpdateCheck } from '../studio/api'
 /** A launch: the update store and its banner, loaded fresh as the app loads them, so nothing a test did before stays. */
 async function launch() {
   vi.resetModules()
-  const { UpdateBanner } = await import('../update/UpdateBanner')
-  return { UpdateBanner, ...(await import('../update/store')) }
+  const { UpdateBanner, UpdateSettings } = await import('../update/UpdateBanner')
+  return { UpdateBanner, UpdateSettings, ...(await import('../update/store')) }
 }
 
 const NEWER: UpdateCheck = {
@@ -94,6 +94,35 @@ describe('updates', () => {
     expect(screen.getByTestId('update-version').textContent).toContain('0.3.0')
   })
 
+  it('Settings shows only measured download progress and installs the prepared package even after Later', async () => {
+    const { UpdateSettings, useUpdateEvents } = await launch()
+    let complete!: (check: UpdateCheck) => void
+    invokeMock.mockReturnValueOnce(new Promise<UpdateCheck>((resolve) => { complete = resolve }))
+    function Settings() {
+      useUpdateEvents()
+      return <UpdateSettings />
+    }
+    render(<Settings />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check now' }))
+    expect(screen.getByRole('progressbar', { name: 'Checking for updates' }).hasAttribute('aria-valuenow')).toBe(false)
+    emit('update:progress', { downloaded: 512, total: null })
+    expect(screen.getByRole('progressbar').textContent).toContain('512 B')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe('512 B')
+    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false)
+    emit('update:progress', { downloaded: 512, total: 2048 })
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25')
+    expect(screen.getByRole('progressbar').textContent).toContain('25%')
+    await act(async () => complete(NEWER))
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }))
+    expect(installCalls()).toHaveLength(0)
+    feed(NEWER)
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 0.3.0' }))
+    expect(installCalls()).toEqual([['update_install', { version: '0.3.0', packageId: 1 }]])
+    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false)
+    expect(screen.getByRole('progressbar').hasAttribute('aria-valuetext')).toBe(false)
+    expect(screen.getByTestId('update-notes').textContent).toBe(NEWER.notes)
+  })
+
   it('Update now installs exactly the offered version', async () => {
     const { UpdateBanner, checkForUpdatesAtLaunch } = await launch()
     feed(NEWER, () => new Promise(() => {}))
@@ -157,6 +186,36 @@ describe('updates', () => {
     expect(screen.queryByTestId('update-banner')).toBeNull()
   })
 
+  it('retries a dismissed check in Settings without installing anything', async () => {
+    const { UpdateBanner, UpdateSettings, checkForUpdatesAtLaunch } = await launch()
+    feed(new Error('offline'))
+    const { rerender } = render(<UpdateBanner />)
+    await act(() => checkForUpdatesAtLaunch())
+    fireEvent.click(screen.getByText('Dismiss'))
+    feed(CURRENT)
+    rerender(<UpdateSettings />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('You’re up to date')).toBeTruthy()
+    expect(screen.queryByTestId('update-notes')).toBeNull()
+    expect(installCalls()).toHaveLength(0)
+  })
+
+  it('Settings keeps the verified offer when offline and removes it when the feed withdraws it', async () => {
+    const { UpdateSettings, checkForUpdatesAtLaunch } = await launch()
+    feed(NEWER)
+    render(<UpdateSettings />)
+    await act(() => checkForUpdatesAtLaunch())
+    feed(new Error('offline'))
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('offline')
+    expect(screen.getByRole('button', { name: 'Update to 0.3.0' })).toBeTruthy()
+    feed(CURRENT)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('You’re up to date')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Update to 0.3.0' })).toBeNull()
+    expect(installCalls()).toHaveLength(0)
+  })
+
   it('a failed recheck reports a check failure, not a failed install', async () => {
     const { UpdateBanner, checkForUpdates, checkForUpdatesAtLaunch } = await launch()
     feed(NEWER)
@@ -167,6 +226,8 @@ describe('updates', () => {
     expect(screen.getByRole('alert').textContent).toContain('Could not check for updates.')
     expect(screen.getByRole('alert').textContent).not.toContain('did not install')
     expect(installCalls()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 0.3.0' }))
+    expect(installCalls()).toEqual([['update_install', { version: '0.3.0', packageId: 1 }]])
   })
 
   it('checks once when asked twice at the same time', async () => {

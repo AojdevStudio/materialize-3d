@@ -30,7 +30,7 @@ CONSTANTS
   MaxUpdates,  \* how many times update_install can run
   Mutant       \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "no-timeout", "block-prefetch", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "sample-late", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
+Mutants == {"none", "drop-offer", "no-timeout", "block-prefetch", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "sample-late", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
             "guard-dropped", "guard-leaked", "ungated-turn", "early-release"}
 ASSUME Mutant \in Mutants /\ Slice \in Builds /\ Turn \in Builds /\ Turn /= Slice /\ MaxStarts \in Nat
 
@@ -149,16 +149,26 @@ ReadTimeout ==
   /\ upd = "stalled" /\ Mutant /= "no-timeout" /\ upd' = "idle"
   /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
-DownloadFails ==
-  /\ upd = "download" /\ upd' = "idle"
+\* Settings can recheck a verified offer. A failed request must leave it
+\* usable. A successful check can also withdraw it (the feed is current).
+Recheck ==
+  /\ upd \in {"ready", "offline"} /\ upd' = "recheck"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
+
+RecheckFails ==
+  /\ upd = "recheck" /\ upd' = "offline"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
+
+NoOffer ==
+  /\ upd \in {"download", "recheck"} /\ upd' = "idle"
   /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 Downloaded ==
-  /\ upd = "download" /\ upd' = "ready"
+  /\ upd \in {"download", "recheck"} /\ upd' = "ready"
   /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 Click ==
-  /\ upd = "ready" /\ updates < MaxUpdates
+  /\ (upd = "ready" \/ (upd = "offline" /\ Mutant /= "drop-offer")) /\ updates < MaxUpdates
   /\ upd' = "top" /\ unseen' = FALSE
   /\ updates' = updates + 1 /\ saved' = FALSE /\ failedPaste' = "none"
   /\ UNCHANGED <<quitting, running, closed, build, starts, late, picker>>
@@ -207,7 +217,7 @@ Wake ==
 
 \* Drop for Closed on an error return. Mutant guard-leaked never drops it.
 Reopen ==
-  /\ upd' = "idle" /\ saved' = FALSE
+  /\ upd' = "ready" /\ saved' = FALSE
   /\ late' = IF upd = "save" THEN updates ELSE late
   /\ IF Mutant = "guard-leaked"
        THEN UNCHANGED <<closed, unseen>>
@@ -288,7 +298,7 @@ Next ==
   \/ OpenPicker \/ FinishPicker
   \/ \E b \in Builds : Enter(b) \/ StartUngated(b) \/ Leave(b) \/ ReleaseEarly(b) \/ FinishWrite(b)
   \/ Stall \/ ReadTimeout
-  \/ Prefetch \/ DownloadFails \/ Downloaded \/ Click
+  \/ Prefetch \/ Recheck \/ RecheckFails \/ NoOffer \/ Downloaded \/ Click
   \/ Top \/ CheckAndClose \/ CheckOnly \/ CloseLate \/ CheckBusy \/ MarkSeen \/ Wake
   \/ Saved \/ PasteFails \/ SaveFails \/ LateSave \/ InstallOk \/ InstallFails \/ Exit
 
@@ -314,7 +324,9 @@ GateHeldUntilRestart ==
   (upd = "claim" \/ Committing) =>
     closed /\ \A b \in Builds : build[b] = "idle"
 
-PrefetchLeavesGateOpen == upd \in {"download", "ready", "stalled"} => ~closed
+PrefetchLeavesGateOpen == upd \in {"download", "ready", "stalled", "recheck", "offline"} => ~closed
+
+OfflineOfferUsable == (upd = "offline" /\ updates < MaxUpdates) => ENABLED Click
 
 StallReleasesCheck == (upd = "stalled") ~> (upd = "idle")
 
@@ -327,7 +339,7 @@ NoPickerCutOff == upd \in {"install", "restarting", "exited"} => ~picker
 SavedBeforeInstall == upd \in {"install", "restarting", "exited"} => saved /\ failedPaste = "none"
 
 \* A failed update leaves builds free to start again.
-FailedUpdateReopens == upd = "idle" => ~closed
+FailedUpdateReopens == upd \in {"idle", "ready"} => ~closed
 
 \* A waiting update goes ahead once the builds let it.
 UpdateGoesAhead == (upd \in Waiting) ~> (upd \notin Waiting)

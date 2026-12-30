@@ -13,19 +13,23 @@ import layers from '../assets/icons/layers.svg?raw'
 import blocks from '../assets/icons/module-three.svg?raw'
 import smartphone from '../assets/icons/smartphone.svg?raw'
 import terminal from '../assets/icons/terminal.svg?raw'
+import loading from '../assets/icons/loading-half.svg?raw'
 import fileText from '../assets/icons/file-text.svg?raw'
+import { useUpdateStore } from '../update/store'
+import { UpdateHeader, UpdateSettings } from '../update/UpdateBanner'
 import { PrivacyLink, UsageSwitch } from '../analytics/UsageViews'
 import { analytics } from './usage'
 
-const ORDER = ['agents', 'slicer', 'tools', 'folder', 'phone', 'privacy'] as const
+const ORDER = ['agents', 'slicer', 'tools', 'folder', 'phone', 'updates', 'privacy'] as const
 export type Section = (typeof ORDER)[number]
 
-const SECTIONS: Record<Section, { name: string; about: string; icon: string }> = {
+const SECTIONS: Record<Section, { name: string; about?: string; icon: string }> = {
   agents: { name: 'Agents and models', about: 'Who does the work, and the model new projects start with.', icon: chat },
   slicer: { name: 'Slicer and printer', about: 'What makes the print-ready 3MF, and the printer it slices for.', icon: layers },
   tools: { name: 'Build tools', about: 'What the agent builds and checks your parts with.', icon: terminal },
   folder: { name: 'Projects folder', about: 'Each project is a folder here, with its parts, guides, and print files.', icon: blocks },
   phone: { name: 'Phone and tablet', about: 'Read and send to your chats from your iPhone or iPad, over your Tailscale network.', icon: smartphone },
+  updates: { name: 'Updates', icon: loading },
   privacy: { name: 'Privacy', about: 'What this app shares, and with whom.', icon: fileText },
 }
 
@@ -35,6 +39,7 @@ type Props = {
   /** Opens the setup step that owns a fix. Settings shows again when it ends. */
   onFix: (step: Setup['step']) => void
   onClose: () => void
+  onDesigns: () => void
   onError: (message: string) => void
   error: ReactNode
   /** A sign-in question still open. Back in a setup step can leave one, so Settings shows it too. */
@@ -44,7 +49,7 @@ type Props = {
 }
 
 /** Shows what setup checked and saved. Each fix opens its setup step. */
-export default function Settings({ section, onSection, onFix, onClose, onError, error, signIn, refused }: Props) {
+export default function Settings({ section, onSection, onFix, onClose, onDesigns, onError, error, signIn, refused }: Props) {
   const found = useFound(onError)
   const models = useStudio((s) => s.models)
   const saved = useStudio((s) => s.settings)
@@ -152,16 +157,20 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
         )
       case 'phone':
         return <Phones onError={onError} />
+      case 'updates':
+        return <UpdateSettings />
       case 'privacy':
         // A build with no PostHog key sends nothing, so it has no switch to show.
         return analytics.enabled ? <UsageSwitch id="settings-usage" analytics={analytics} linkClass="usage-link" /> : <PrivacyLink className="usage-link" />
     }
   }
 
+  const restarting = useUpdateStore((s) => s.phase === 'installing' && s.saveReply !== null)
   return (
-    <div className="settings" data-testid="settings">
+    <div className="settings" data-testid="settings" inert={restarting}>
+      {section === 'updates' && <UpdateHeader onClose={onClose} onDesigns={onDesigns} />}
       <nav className="sessions" aria-label="Settings">
-        <BrandRow />
+        {section !== 'updates' && <BrandRow />}
         {ORDER.map((id) => (
           <button key={id} type="button" className="row-open" aria-current={id === section ? 'page' : undefined} onClick={() => onSection(id)}>
             <Icon className="side-icon" svg={SECTIONS[id].icon} />
@@ -172,14 +181,18 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
       <main className="settings-main">
         {error}
         {signIn}
-        <div className="settings-close">
+        {section !== 'updates' && <div className="settings-close">
           <button type="button" onClick={onClose}>
             Close
           </button>
-        </div>
+        </div>}
         <section className="settings-section" aria-label={SECTIONS[section].name}>
-          <h1>{SECTIONS[section].name}</h1>
-          <p>{SECTIONS[section].about}</p>
+          {SECTIONS[section].about && (
+            <>
+              <h1>{SECTIONS[section].name}</h1>
+              <p>{SECTIONS[section].about}</p>
+            </>
+          )}
           {body()}
         </section>
       </main>

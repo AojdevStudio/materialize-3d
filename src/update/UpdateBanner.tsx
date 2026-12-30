@@ -1,9 +1,14 @@
+import { useEffect, useState } from 'react'
+import type { UpdateProgress } from '../studio/api'
+import gear from '../assets/icons/settings.svg?raw'
+import { BrandRow, Icon } from '../studio/marks'
+import { formatSize } from '../studio/files'
 import { useStudio } from '../studio/store'
-import { dismissUpdate, installUpdate, useUpdateStore } from './store'
 import { useBuildViews } from './buildWaits'
+import { checkForUpdates, dismissUpdate, installUpdate, type UpdateState, useUpdateStore } from './store'
 import styles from './UpdateBanner.module.css'
 
-export function Waiting({ count }: { count: number }) {
+function Waiting({ count }: { count: number }) {
   const projects = useStudio((s) => s.projects)
   const status = useStudio((s) => s.status)
   // A turn parked for sign-in still reports running. The gate counts passes, not project IDs.
@@ -13,6 +18,63 @@ export function Waiting({ count }: { count: number }) {
     : <>Waiting for {count === 1 ? '1 build' : `${count} builds`} to finish. Then the update installs and the app restarts.</>
 }
 
+function Progress({ label, progress }: { label: string; progress?: UpdateProgress | null }) {
+  const percent = progress?.total ? Math.floor(100 * progress.downloaded / progress.total) : undefined
+  const amount = progress && (percent === undefined ? formatSize(progress.downloaded) : `${percent}%`)
+  return (
+    <div className={styles.progress} role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuetext={amount ?? undefined}>
+      <span className={styles.fill} style={percent === undefined ? undefined : { width: `${percent}%` }} />
+      <span>{label}</span>
+      {amount && <span>{amount}</span>}
+    </div>
+  )
+}
+
+function Notes({ notes }: { notes: string | null }) {
+  if (!notes?.trim()) return null
+  return (
+    <div className={styles.notes}>
+      <h2>What’s new</h2>
+      <ul data-testid="update-notes">
+        {notes.trim().split(/\r?\n/).filter((line) => line.trim()).map((line, i) => (
+          <li key={i}>{line.replace(/^[-*•]\s+/, '')}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function Installing({ available, waitingFor }: Extract<UpdateState, { phase: 'installing' }>) {
+  return (
+    <>
+      <h1>Installing version {available.version}</h1>
+      <p>You have {available.currentVersion}. The app closes and opens again by itself, right where you left it.</p>
+      <Progress label="Updating" />
+      <div className={styles.wait} data-testid="update-progress">
+        {waitingFor > 0 && <Waiting count={waitingFor} />}
+      </div>
+      <Notes notes={available.notes} />
+    </>
+  )
+}
+
+function Failure({ failed, available, error, dismissed }: Extract<UpdateState, { phase: 'error' }>) {
+  return (
+    <>
+      <h1>{failed === 'install' ? `Materialize 3D ${available.version} did not install.` : 'Could not check for updates.'}</h1>
+      <p className={styles.error} data-testid="update-error">{error}</p>
+      <p>The current version keeps running.</p>
+      <div className={styles.actions}>
+        {failed === 'check' && available && (
+          <button type="button" className={styles.install} onClick={installUpdate}>Update to {available.version}</button>
+        )}
+        <button type="button" onClick={failed === 'install' ? installUpdate : checkForUpdates}>Try again</button>
+        {!dismissed && <button type="button" onClick={dismissUpdate}>{available ? 'Later' : 'Dismiss'}</button>}
+      </div>
+    </>
+  )
+}
+
 /**
  * The strip under the toolbar that offers a newer release. Nothing installs
  * until Update now is clicked. Later hides it until the next launch.
@@ -20,31 +82,16 @@ export function Waiting({ count }: { count: number }) {
 export function UpdateBanner() {
   const state = useUpdateStore()
   if (state.phase === 'idle' || state.phase === 'checking' || state.phase === 'upToDate') return null
-  const { phase, available } = state
-  if (phase !== 'installing' && state.dismissed) return null
-  if (phase === 'error') {
-    const { error } = state
+  if (state.phase !== 'installing' && state.dismissed) return null
+  if (state.phase === 'error') {
     return (
       <div className={styles.banner} role="alert" data-testid="update-banner">
-        <div className={styles.text}>
-          <strong>{available ? `Materialize 3D ${available.version} did not install.` : 'Could not check for updates.'}</strong>
-          <span className={styles.error} data-testid="update-error">{error}</span>
-          <span>The current version keeps running.</span>
-        </div>
-        <div className={styles.actions}>
-          {available && (
-            <button type="button" className={styles.primary} onClick={() => void installUpdate()}>
-              Try again
-            </button>
-          )}
-          <button type="button" onClick={dismissUpdate}>
-            {available ? 'Later' : 'Dismiss'}
-          </button>
-        </div>
+        <div className={styles.settings}><Failure {...state} /></div>
       </div>
     )
   }
-  const installing = phase === 'installing'
+  const { available } = state
+  const installing = state.phase === 'installing'
   return (
     <div className={styles.banner} role="status" data-testid="update-banner">
       <div className={styles.text}>
@@ -56,13 +103,13 @@ export function UpdateBanner() {
           </span>
         )}
         {available.notes && !installing && (
-          <details className={styles.notes}>
+          <details className={styles.details}>
             <summary>What's new</summary>
             <div data-testid="update-notes">{available.notes}</div>
           </details>
         )}
       </div>
-      <div className={styles.actions}>
+      <div className={styles.buttons}>
         <button type="button" className={styles.primary} disabled={installing} onClick={() => void installUpdate()} data-testid="update-now">
           {installing ? 'Updating…' : 'Update now'}
         </button>
@@ -70,6 +117,72 @@ export function UpdateBanner() {
           Later
         </button>
       </div>
+    </div>
+  )
+}
+
+export function UpdateHeader({ onClose, onDesigns }: { onClose: () => void; onDesigns: () => void }) {
+  const current = useUpdateStore((s) => s.phase === 'upToDate')
+  return (
+    <header className={`studio-top ${styles.header}`}>
+      <BrandRow />
+      <button type="button" className={styles.designs} onClick={onDesigns}>Designs</button>
+      <div className="update-slot">{current && <span className={styles.badge}>Up to date</span>}</div>
+      <button type="button" className={styles.close} onClick={onClose} title="Close" aria-label="Close">
+        <Icon className="side-icon" svg={gear} />
+      </button>
+    </header>
+  )
+}
+
+function Checked({ checked }: { checked: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const minutes = Math.floor((now - checked) / 60_000)
+  const when = minutes < 1 ? 'just now' : minutes === 1 ? 'a minute ago' : `${minutes} minutes ago`
+  return <time dateTime={new Date(checked).toISOString()}>Checked {when}.</time>
+}
+
+export function UpdateSettings() {
+  const state = useUpdateStore()
+  const check = <button type="button" onClick={checkForUpdates}>{state.phase === 'idle' ? 'Check now' : 'Check again'}</button>
+  return (
+    <div className={styles.settings} role={state.phase === 'error' ? 'alert' : 'status'}>
+      {state.phase === 'upToDate' && (
+        <div className={styles.current}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div>
+            <h1>You’re up to date</h1>
+            <p>Materialize 3D {state.currentVersion}. <Checked checked={state.checked} /></p>
+          </div>
+        </div>
+      )}
+      {(state.phase === 'idle' || state.phase === 'checking') && <h1>Updates</h1>}
+      {state.phase === 'checking' && (
+        <Progress label={state.progress ? 'Downloading' : 'Checking for updates'} progress={state.progress} />
+      )}
+      {state.phase === 'available' && (
+        <>
+          <h1 data-testid="update-version">Materialize 3D {state.available.version} is available.</h1>
+          <p>You have {state.available.currentVersion}.</p>
+          <div className={styles.actions}>
+            <button type="button" className={styles.install} onClick={installUpdate}>Update to {state.available.version}</button>
+            {!state.dismissed && <button type="button" onClick={dismissUpdate} data-testid="update-later">Later</button>}
+            {check}
+          </div>
+          <Notes notes={state.available.notes} />
+        </>
+      )}
+      {state.phase === 'installing' && <Installing {...state} />}
+      {state.phase === 'error' && <Failure {...state} />}
+      {(state.phase === 'idle' || state.phase === 'upToDate' || (state.phase === 'error' && state.failed === 'install')) && (
+        <div className={styles.actions}>{check}</div>
+      )}
     </div>
   )
 }

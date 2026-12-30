@@ -5,13 +5,14 @@ import { useBuildWaits } from './buildWaits'
 import { useTauriEvent } from './useTauriEvent'
 
 type Offer = Extract<UpdateCheck, { status: 'available' }>
-type UpdateState =
+export type UpdateState =
   | { phase: 'idle' }
   | { phase: 'checking'; progress: UpdateProgress | null }
   | { phase: 'upToDate'; currentVersion: string; checked: number }
   | { phase: 'available'; available: Offer; dismissed: boolean }
   | { phase: 'installing'; available: Offer; waitingFor: number; saveReply: string | null }
-  | { phase: 'error'; available: Offer | null; error: string; dismissed: boolean }
+  | { phase: 'error'; failed: 'check'; available: Offer | null; error: string; dismissed: boolean }
+  | { phase: 'error'; failed: 'install'; available: Offer; error: string; dismissed: boolean }
 
 export const useUpdateStore = create<UpdateState>()(() => ({ phase: 'idle' }))
 const RESUME_PROJECT = 'update.resumeProject'
@@ -29,7 +30,8 @@ export function checkOnTimer(): Promise<void> {
 function runCheck(background: boolean): Promise<void> {
   if (inFlight) return inFlight
   const before = useUpdateStore.getState()
-  if (background && 'available' in before && before.available) return Promise.resolve()
+  const previous = 'available' in before ? before.available : null
+  if (background && previous) return Promise.resolve()
   if (before.phase === 'installing') return Promise.resolve()
   useUpdateStore.setState({ phase: 'checking', progress: null }, true)
   inFlight = updater.check()
@@ -41,7 +43,7 @@ function runCheck(background: boolean): Promise<void> {
         useUpdateStore.setState({ phase: 'upToDate', currentVersion: check.currentVersion, checked: Date.now() }, true)
       }
     })
-    .catch((error) => useUpdateStore.setState({ phase: 'error', available: null, error: String(error), dismissed: background }, true))
+    .catch((error) => useUpdateStore.setState({ phase: 'error', failed: 'check', available: previous, error: String(error), dismissed: background }, true))
     .finally(() => { inFlight = null })
   return inFlight
 }
@@ -63,7 +65,7 @@ export async function installUpdate(): Promise<void> {
     await updater.install(available.version, available.packageId)
   } catch (error) {
     local.remove(RESUME_PROJECT)
-    useUpdateStore.setState({ phase: 'error', available, error: String(error), dismissed: false }, true)
+    useUpdateStore.setState({ phase: 'error', failed: 'install', available, error: String(error), dismissed: false }, true)
   }
 }
 
