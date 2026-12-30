@@ -63,6 +63,11 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) -> std::io::Result<
 
 fn list(dir: &Path) -> Result<Vec<ProjectFile>, String> {
     let mut out = Vec::new();
+    // A folder the person moved or deleted holds nothing, as the sidecar's `folderSummary` counts it. One that is there
+    // and cannot be read, or whose presence cannot be checked, still fails below.
+    if matches!(dir.try_exists(), Ok(false)) {
+        return Ok(out);
+    }
     walk(dir, dir, &mut out).map_err(|e| format!("listing {}: {e}", dir.display()))?;
     out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
     Ok(out)
