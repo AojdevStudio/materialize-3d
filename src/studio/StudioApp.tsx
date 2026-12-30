@@ -230,6 +230,7 @@ export default function StudioApp() {
     )
   }
 
+  const activity = running ? buildActivity(items) : null
   return (
     <div inert={restarting} className={`studio ${running ? 'studio-look studio-follow' : looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
       {(!current || looking) && (
@@ -308,7 +309,17 @@ export default function StudioApp() {
 
       {current && <div className={looking ? 'start designs-list change-prompt' : 'chat-prompt'}>{composer}</div>}
       {current && (
-        <RightPanel project={current.id} title={running ? buildActivity(items) : looking ? current.title : undefined} files={files} view={panelView ?? 'guide'} selected={selected} onView={setPanelView} onOpen={openFile} onError={setError} />
+        <RightPanel
+          project={current.id}
+          title={activity?.title ?? (looking ? current.title : undefined)}
+          lastHelperStep={activity?.lastHelperStep}
+          files={files}
+          view={panelView ?? 'guide'}
+          selected={selected}
+          onView={setPanelView}
+          onOpen={openFile}
+          onError={setError}
+        />
       )}
     </div>
   )

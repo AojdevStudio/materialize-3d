@@ -10,6 +10,7 @@ const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', draw
 interface Props {
   project: string
   title?: string
+  lastHelperStep?: string
   files: ProjectFile[]
   view: PanelView
   /** The file the person opened from Files. Its view shows it in place of the newest. */
@@ -87,12 +88,18 @@ function FileList({ project, files, onOpen, onError }: { project: string; files:
  * Pop out opens what the view shows in a window of its own, and shows only when there is something to open. The print
  * files bar sits under every view.
  */
-export default function RightPanel({ project, title, files, view, selected, onView, onOpen, onError }: Props) {
+export default function RightPanel({ project, title, lastHelperStep, files, view, selected, onView, onOpen, onError }: Props) {
   const { fileOf, prints } = panelSelection(files, selected)
   const file = fileOf(view)
   return (
     <section className="right-panel" aria-label="Preview and files">
       {title && <h1 title={title}>{title}</h1>}
+      {lastHelperStep && (
+        <div className="helper-step">
+          <span id="helper-step-label">Last reported step</span>
+          <h2 aria-describedby="helper-step-label" title={lastHelperStep}>{lastHelperStep}</h2>
+        </div>
+      )}
       <div className="tabs" role="tablist">
         {VIEWS.map((v) => (
           <button

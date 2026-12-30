@@ -346,6 +346,30 @@ describe('StudioApp', () => {
     expect(screen.getByRole('heading', { name: 'Running uv shelf.py' })).toBeTruthy()
   })
 
+  it('keeps the last reported helper step separate from live status between calls', async () => {
+    const entries = [
+      { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] },
+      { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'h1', name: 'helper', args: { task: 'Build the shelf' } }] },
+    ]
+    const handoff = { task: '41', conversation: 42, helper: models[1], startedMs: Date.now() }
+    const progress = { callId: 'h1', handoff, steps: 2, last: { name: 'write', args: { path: 'shelf.py' } } }
+    const live = { entries, running: true, handoffs: [progress] }
+    mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, live)) }, [projectA])
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    const preview = within(await screen.findByRole('region', { name: 'Preview and files' }))
+    // The sidecar sends the same progress after the write returns, until another call starts.
+    await emit({ type: 'chat', ...view(projectA.id, { ...live, seq: 2 }) })
+    expect(preview.getByRole('heading', { level: 1 }).textContent).toBe('Helper working')
+    expect(preview.getByRole('heading', { level: 2, name: 'Writing shelf.py', description: 'Last reported step' })).toBeTruthy()
+    expect(within(screen.getByTestId('handoff')).getByText('2 steps')).toBeTruthy()
+    const done = { id: 3, kind: 'tool', callId: 'h1', name: 'helper', text: 'Ready', failed: false, handoff }
+    await emit({ type: 'chat', ...view(projectA.id, { seq: 3, entries: [done], running: true }) })
+    expect(preview.getByRole('heading', { level: 1 }).textContent).toBe('Building')
+    expect(preview.queryByText('Last reported step')).toBeNull()
+    expect(preview.queryByText('Writing shelf.py')).toBeNull()
+  })
+
   it('shows Stop as the primary button with a square icon while a turn runs', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { running: true })) })
     render(<StudioApp />)
