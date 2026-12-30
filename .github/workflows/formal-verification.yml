@@ -23,6 +23,7 @@ on:
     paths: &covered
       - src-tauri/src/build_gate.rs
       - src-tauri/src/updater.rs
+      - src-tauri/src/studio/quit.rs
       - src/update/store.ts
       - src/studio/drafts.ts
       - src-tauri/src/sidecar.rs

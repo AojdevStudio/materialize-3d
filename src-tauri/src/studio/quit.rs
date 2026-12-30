@@ -3,7 +3,7 @@
 //! this. The window says at once that it is saving, and then the quit waits for it to finish, as a send on its way
 //! must end first. A window that could not save a draft calls the quit off, so the app stays open with the draft. A
 //! window that does not answer, as one that is gone, holds the quit only briefly. A restart for an update cannot be
-//! held: Tauri ignores a hold on it, and the update waits for idle.
+//! held: Tauri ignores a hold on it, so the updater claims shutdown here before it saves and installs.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -30,6 +30,8 @@ type Held = Box<dyn FnOnce() + Send>;
 enum Stage {
     #[default]
     Idle,
+    /// Only the updater can restart once it begins its final save.
+    Updating,
     /// The window was asked. Each quit or close that came meanwhile waits here for the same save.
     Saving(Vec<Held>),
     /// The window saved, or the wait ended. A quit or close now goes through.
@@ -52,7 +54,26 @@ enum Answer {
     Failed,
 }
 
+/// An unsuccessful update returns shutdown to the ordinary quit path.
+#[must_use]
+pub(crate) struct Updating<'a>(&'a QuitFlush);
+
+impl Drop for Updating<'_> {
+    fn drop(&mut self) {
+        *self.0.stage.lock().unwrap_or_else(|e| e.into_inner()) = Stage::Idle;
+    }
+}
+
 impl QuitFlush {
+    pub(crate) fn begin_update(&self) -> Result<Updating<'_>, String> {
+        let mut stage = self.stage.lock().unwrap_or_else(|e| e.into_inner());
+        if !matches!(*stage, Stage::Idle) {
+            return Err("The app is already quitting.".into());
+        }
+        *stage = Stage::Updating;
+        Ok(Updating(self))
+    }
+
     /// Holds a quit or a close until the window has saved its draft, and then runs `then`. The first one asks the
     /// window. One that comes while it saves waits for the same save. Returns whether it held, so the caller stops the
     /// quit or close for now; once the window has saved, nothing is held.
@@ -63,6 +84,8 @@ impl QuitFlush {
         let held: Held = Box::new(move || then(handle));
         match &mut *stage {
             Stage::Saved => return false,
+            // Do not let the system close the window or exit mid-install.
+            Stage::Updating => return true,
             Stage::Saving(waiting) => {
                 waiting.push(held);
                 return true;
@@ -96,7 +119,7 @@ impl QuitFlush {
             let next = if saved { Stage::Saved } else { Stage::Idle };
             let held = match std::mem::replace(&mut *app.state::<QuitFlush>().stage.lock().unwrap_or_else(|e| e.into_inner()), next) {
                 Stage::Saving(held) => held,
-                Stage::Idle | Stage::Saved => Vec::new(),
+                Stage::Idle | Stage::Saved | Stage::Updating => Vec::new(),
             };
             if saved {
                 for then in held {

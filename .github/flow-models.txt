@@ -12,6 +12,8 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSkipSave.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowIgnorePaste.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSkipPicker.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowStaleSave.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowQuitDuringUpdate.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowUpdateDuringQuit.cfg
 
 # Liveness: a pending update always goes ahead once builds stop (check.sh update-wakes).
 Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla

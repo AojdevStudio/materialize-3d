@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { invokeMock, listeners, mockSidecar, projectA, projectB, resetSidecar, sidecarCalls } from '../studio/sidecarMock'
+import { emit, invokeMock, listeners, mockSidecar, projectA, projectB, resetSidecar, sidecarCalls, view } from '../studio/sidecarMock'
 import StudioApp from '../studio/StudioApp'
 import { useUpdateStore } from './store'
 
@@ -13,6 +13,10 @@ vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({
   emit: (...args: unknown[]) => reply(...args),
   listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+    if (name === 'sidecar://event') {
+      listeners.sidecar.push(handler)
+      return () => listeners.sidecar.splice(listeners.sidecar.indexOf(handler), 1)
+    }
     events.set(name, handler)
     return () => events.delete(name)
   },
@@ -90,4 +94,26 @@ it('never confirms a restart when a pending paste fails and does not guess betwe
   expect(reply).not.toHaveBeenCalled()
   await act(async () => rejectPaste(new Error('disk full')))
   expect(reply).toHaveBeenCalledExactlyOnceWith('update:saved:2', false)
+})
+
+it('names the building design when another design is waiting for sign-in in the background', async () => {
+  const running = { running: true, parts: 0, printed: false, printFiles: 0, lastMs: 1 }
+  mockSidecar({
+    'projects.status': async () => ({ [projectA.id]: running, [projectB.id]: running }),
+  }, [projectA, projectB])
+  offerUpdate()
+  render(<StudioApp />)
+  await screen.findByTestId('prompt')
+  const chat = (seq: number, login: boolean) => emit({
+    type: 'chat', ...view(projectA.id, { seq, running: true, waiting: login ? { kind: 'login' } : null }),
+  })
+  chat(2, true)
+  fireEvent.click(screen.getByTestId('update-now'))
+  await act(async () => events.get('update:waiting')!({ payload: 1 }))
+  const waiting = () => screen.getByTestId('update-progress').textContent
+  expect(waiting()).toContain(projectB.title)
+  chat(1, false)
+  expect(waiting()).toContain(projectB.title)
+  chat(3, false)
+  expect(waiting()).toContain('Waiting for 1 build')
 })
