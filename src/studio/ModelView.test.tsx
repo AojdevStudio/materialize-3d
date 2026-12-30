@@ -49,6 +49,28 @@ afterEach(() => {
 const background = () => (drawn[drawn.length - 1].background as Color).getHex()
 
 describe('ModelView', () => {
+  it('turns a Studio part and toggles its measured size without reloading the file', async () => {
+    const block = new STLExporter().parse(new Mesh(new BoxGeometry(24, 15, 12)))
+    const read = vi.fn(() => Promise.resolve(new Response(block)))
+    vi.stubGlobal('fetch', read)
+    render(<ModelView url="block.stl" ext="stl" studio />)
+    await screen.findByRole('img')
+    const size = '24 wide × 15 deep × 12 high, in mm'
+    expect(screen.getByText(size)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sizes' }))
+    expect(screen.queryByText(size)).toBeNull()
+    const camera = cameras[cameras.length - 1]
+    for (const [name, axis] of [['Front', [0, 0, -1]], ['Side', [-1, 0, 0]], ['Top', [0, -1, 0]]] as const) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(camera.getWorldDirection(new Vector3()).distanceTo(new Vector3(...axis))).toBeLessThan(0.001)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Turn' }))
+    expect(screen.getByRole('button', { name: 'Turn', pressed: true })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sizes' }))
+    expect(screen.getByText(size)).toBeTruthy()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
   it('draws its scene on the theme background, and again when the theme changes', () => {
     render(<ModelView url="m3dfile://2026-11-06-dock/parts.stl" ext="stl" />)
     expect(background()).toBe(0xf6f6f4)

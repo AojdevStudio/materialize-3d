@@ -23,6 +23,7 @@ const PLACES = {
   start: { placeholder: 'Describe the part, paste a link, or attach a file', hint: 'Photo, PDF, 3MF, STL', sendLabel: 'Start' },
   designs: { placeholder: 'What should we make?', hint: 'Photo, PDF, 3MF, STL', sendLabel: 'Start' },
   chat: { placeholder: 'Reply, paste a link, or attach a file', hint: undefined, sendLabel: 'Send' },
+  change: { placeholder: 'What should change?', hint: undefined, sendLabel: 'Send' },
 }
 
 interface ComposerProps {
@@ -50,6 +51,7 @@ interface ComposerProps {
 
 export function Composer({ place, focusPrompt, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
   const { placeholder, hint, sendLabel } = PLACES[place]
+  const compact = place === 'designs' || place === 'change'
   const [expanded, setExpanded] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
   const empty = !text.trim() && attachments.length === 0
@@ -111,7 +113,7 @@ export function Composer({ place, focusPrompt, text, onText, attachments, onAtta
             <circle cx="9" cy="10" r="1.6" />
             <path d="M4 17l5-4 4 3 3-2 4 3" />
           </svg>
-          {place !== 'designs' && 'Attach'}
+          {!compact && 'Attach'}
         </button>
         {hint !== undefined && <span className="composer-hint">{hint}</span>}
         {place !== 'chat' && (
@@ -134,7 +136,7 @@ export function Composer({ place, focusPrompt, text, onText, attachments, onAtta
           </button>
         ) : (
           <button type="button" className="primary" onClick={onSend} aria-label={sendLabel} data-testid="send" disabled={off}>
-            {place !== 'designs' && sendLabel}
+            {!compact && sendLabel}
             {place !== 'chat' && (
               <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 20V4m-7 7 7-7 7 7" />

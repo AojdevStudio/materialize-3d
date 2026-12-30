@@ -23,8 +23,9 @@ const FOV = 40
 
 const clay = () => new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.65, metalness: 0.05 })
 
-async function parseModel(url: string, ext: string, data: ArrayBuffer): Promise<THREE.Object3D> {
+async function parseModel(url: string, ext: string, data: ArrayBuffer, studio: boolean): Promise<THREE.Object3D> {
   const material = clay()
+  if (studio) material.color.setHex(0xd9381e)
   if (ext === 'stl') {
     const geometry = new STLLoader().parse(data)
     geometry.computeVertexNormals()
@@ -62,6 +63,7 @@ export type ModelCopy = 'loading' | 'failed' | { file: File; line?: string }
 type Props = {
   url: string
   ext: string
+  studio?: boolean
   reset?: number
   retry?: boolean
   /**
@@ -86,7 +88,7 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0, retry = false, mobile }: Props) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile, studio = false }: Props) {
   const host = useRef<HTMLDivElement>(null)
   /** The viewer's controls, so a reset turns the same view back without loading the model again. */
   const controlling = useRef<OrbitControls | null>(null)
@@ -136,7 +138,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     interrupted.current = false
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: studio })
     } catch (err) {
       setError(`This ${phone ? 'device' : 'Mac'} could not start 3D drawing. ${err instanceof Error ? err.message : String(err)}`)
       return
@@ -144,14 +146,15 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     renderer.setPixelRatio(window.devicePixelRatio)
     element.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b4ac, 2.2))
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6)
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b4ac, studio ? 1.6 : 2.2))
+    const sun = new THREE.DirectionalLight(0xffffff, studio ? 2.6 : 1.6)
     scene.add(sun)
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100000)
     const controls = new OrbitControls(camera, renderer.domElement)
     controlling.current = controls
     const render = () => {
       sun.position.copy(camera.position)
+      if (studio) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
       renderer.render(scene, camera)
     }
     controls.addEventListener('change', render)
@@ -173,6 +176,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
     let step: number | undefined
     let grid: THREE.GridHelper | undefined
     const paint = (theme: Theme) => {
+      if (studio) return render()
       const colors = SCENE[theme]
       scene.background = new THREE.Color(phone && theme === 'light' ? 0xf0eee9 : colors.background)
       if (grid) {
@@ -202,9 +206,9 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       if (disposed) return
       // The phone reads a 3MF itself: it gives sizes to print by, so it must know what is printed and how large.
       const print = phone && ext === '3mf' ? readPrintModel(data, clay()) : undefined
-      const object = print ? zUp(print.object) : await parseModel(url, ext, data)
+      const object = print ? zUp(print.object) : await parseModel(url, ext, data, studio)
       if (disposed) return disposeModel(object)
-      if (phone) {
+      if (phone || studio) {
         let measurements: ReturnType<typeof measureModel>
         try {
           measurements = measureModel(object, ext, print)
@@ -263,7 +267,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt, phone, keepCopy])
+  }, [url, ext, attempt, phone, keepCopy, studio])
 
   // Each new `reset` turns the view back to its first angle, and the model stays loaded. A model that failed to load
   // is loaded again.
@@ -288,7 +292,23 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile }
         )}
       </div>
       {loaded && view && mobile?.full && mobile.tools(view)}
+      {loaded && view && studio && <ViewControls view={view} />}
       {mobile?.panel?.(error ? 'failed' : copy)}
+    </>
+  )
+}
+
+function ViewControls({ view }: { view: Inspection }) {
+  const [sizes, setSizes] = useState(true)
+  return (
+    <>
+      <div className="view-controls" role="group" aria-label="Model view">
+        {(['Turn', 'Front', 'Side', 'Top'] as const).map((angle) => (
+          <button key={angle} type="button" aria-pressed={view.angle === angle} onClick={() => view.turn(angle)}>{angle}</button>
+        ))}
+        {view.line && <button type="button" className="sizes" aria-pressed={sizes} onClick={() => setSizes(!sizes)}>Sizes</button>}
+      </div>
+      {sizes && view.line && <output className="model-size">{view.line}</output>}
     </>
   )
 }

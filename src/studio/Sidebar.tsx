@@ -3,7 +3,8 @@ import type { Printer, Project } from '../../sidecar/src/protocol'
 import { BrandRow, Icon, WorkingRing } from './marks'
 import { printerModel } from './presetNames'
 import { ago, detail, type Group, groupProjects, lastActivity } from './sidebarGroups'
-import { markPrinted, useStudio } from './store'
+import { markPrinted, setError, useStudio } from './store'
+import DesignTile from './DesignTile'
 import { useTheme } from './theme'
 import { useDismiss } from './useDismiss'
 import bambuMark from '../assets/icons/bambulab.svg?raw'
@@ -62,6 +63,7 @@ function ThemeToggle() {
 export type ProjectPanel = { collapsed: boolean; search: string | null }
 
 type Props = {
+  rail?: boolean
   panel?: [ProjectPanel, (next: ProjectPanel) => void] | null
   projects: Project[]
   current: string | null
@@ -74,7 +76,7 @@ type Props = {
 }
 
 /** The projects sidebar: projects grouped by status, newest first in each group, with the time of their last activity. */
-export default function Sidebar({ panel, projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
+export default function Sidebar({ rail, panel, projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
   const status = useStudio((s) => s.status)
   const [now, setNow] = useState(() => Date.now())
   const [menuFor, setMenuFor] = useState<string | null>(null)
@@ -96,6 +98,18 @@ export default function Sidebar({ panel, projects, current, engine, printer, onO
     () => groupProjects(query === '' ? projects : projects.filter((p) => p.title.toLowerCase().includes(query)), status),
     [projects, status, query],
   )
+
+  if (rail) {
+    const ordered = [...projects].sort((a, b) => lastActivity(b, status[b.id]) - lastActivity(a, status[a.id]))
+    return (
+      <nav className="project-rail" aria-label="Projects">
+        <button type="button" aria-label="New project" onClick={onNew} data-testid="new-project">+</button>
+        {ordered.map((project) => (
+          <DesignTile key={project.id} project={project} status={status[project.id]} current={project.id === current} onOpen={onOpen} onError={setError} />
+        ))}
+      </nav>
+    )
+  }
 
   const panelToggle = (
     <button

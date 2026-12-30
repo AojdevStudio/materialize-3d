@@ -43,14 +43,14 @@ function HtmlFrame({ url, title }: { url: string; title: string }) {
 }
 
 /** A project file as the panel and a pop out show it, loaded from its project, so its relative links work. */
-export default function FileBody({ project, rel, version }: { project: string; rel: string; version?: number }) {
+export default function FileBody({ project, rel, version, studio }: { project: string; rel: string; version?: number; studio?: boolean }) {
   const url = fileUrl(project, rel, version)
   switch (fileKind(rel)) {
     case 'html':
       // A new version is a new frame, which opens in the theme of that moment.
       return <HtmlFrame key={url} url={url} title={rel} />
     case 'model':
-      return <ModelView url={url} ext={extensionOf(rel)} />
+      return <ModelView url={url} ext={extensionOf(rel)} studio={studio} retry={studio} />
     case 'image':
       return <img className="image-view" src={url} alt={rel} />
     case 'text':

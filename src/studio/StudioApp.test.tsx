@@ -151,6 +151,32 @@ describe('StudioApp', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: label }).getAttribute('aria-selected')).toBe('true'))
   })
 
+  it('keeps a model draft across projects and shows the selected model even after previewing a note', async () => {
+    mockSidecar({}, [projectA, projectB], {}, {
+      [projectA.id]: [{ rel: 'part.stl', size: 20, modifiedMs: 2 }, { rel: 'note.txt', size: 12, modifiedMs: 3 }],
+      [projectB.id]: [{ rel: 'clip.stl', size: 10, modifiedMs: 1 }],
+    })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    const chat = within(screen.getByRole('main', { name: 'Chat' }))
+    expect(await chat.findByText('part.stl')).toBeTruthy()
+    type('Move the slot')
+    fireEvent.click(screen.getByTestId('files-tab'))
+    fireEvent.click(screen.getByText('note.txt'))
+    fireEvent.click(screen.getByTestId('model-tab'))
+    expect(chat.getByText('part.stl')).toBeTruthy()
+    fireEvent.click(projectList().getByTitle(projectB.title))
+    expect(await chat.findByText('clip.stl')).toBeTruthy()
+    expect(prompt().value).toBe('')
+    fireEvent.click(projectList().getByTitle(projectA.title))
+    expect(await chat.findByText('part.stl')).toBeTruthy()
+    expect(prompt().value).toBe('Move the slot')
+    showBuildOptions()
+    expect(screen.getByTestId('engine-fixed')).toBeTruthy()
+    expect(screen.getByTestId('model-picker')).toBeTruthy()
+    expect(screen.getByTestId('helper-picker')).toBeTruthy()
+  })
+
   it('keeps a view the person picks before the files are first listed', async () => {
     mockSidecar({}, [projectB], {}, { [projectB.id]: [{ rel: 'guide.html', size: 10, modifiedMs: 1 }] })
     const real = invokeMock.getMockImplementation()!
@@ -1543,6 +1569,18 @@ describe('StudioApp', () => {
     expect(options.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(options)
     expect(prompt().value).toBe('A clip')
+  })
+
+  it('shows Model ready on both Start and Designs for the same unsliced part', async () => {
+    const status = { running: false, printed: false, printFiles: 0, parts: 1, lastMs: 10 }
+    mockSidecar({ 'projects.status': () => Promise.resolve({ [projectA.id]: status }) }, [projectA], {}, {
+      [projectA.id]: [{ rel: 'part.stl', size: 12, modifiedMs: 10 }],
+    })
+    render(<StudioApp />)
+    const recent = await screen.findByTestId(`recent-${projectA.id}`)
+    await waitFor(() => expect(recent.textContent).toContain('Model ready'))
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    expect(screen.getByTitle(projectA.title).textContent).toContain('Model ready')
   })
 
   it('filters real design states, shows only agent previews and carries the draft back to Start', async () => {

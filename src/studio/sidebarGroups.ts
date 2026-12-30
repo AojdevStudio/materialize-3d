@@ -16,6 +16,20 @@ export function groupOf(status: ProjectStatus | undefined): Group {
   return 'drafts'
 }
 
+export function designCategory(status: ProjectStatus | undefined) {
+  if (!status) return
+  const group = groupOf(status)
+  return group === 'drafts' && status.parts > 0 ? 'model' : group
+}
+
+export const designLabels = {
+  working: 'Building',
+  ready: 'Ready to print',
+  model: 'Model ready',
+  printed: 'Printed',
+  drafts: 'Draft',
+}
+
 /** A project's last activity: from its status, or when it was made while its status has not come. */
 export const lastActivity = (project: Project, status: ProjectStatus | undefined) => status?.lastMs ?? project.createdMs
 

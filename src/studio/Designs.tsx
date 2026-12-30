@@ -1,21 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import DesignTile from './DesignTile'
-import { groupOf, lastActivity } from './sidebarGroups'
-
-const labels = {
-  working: 'Building',
-  ready: 'Ready to print',
-  model: 'Model ready',
-  printed: 'Printed',
-  drafts: 'Drafts',
-}
-
-function category(status: ProjectStatus | undefined): keyof typeof labels | undefined {
-  if (!status) return
-  const group = groupOf(status)
-  return group === 'drafts' && status.parts > 0 ? 'model' : group
-}
+import { designCategory, designLabels, lastActivity } from './sidebarGroups'
 
 type Props = {
   projects: Project[]
@@ -28,7 +14,7 @@ type Props = {
 
 export default function Designs({ projects, status, composer, onOpen, onNew, onError }: Props) {
   const [filter, setFilter] = useState('all')
-  const entries = projects.map((project) => ({ project, group: category(status[project.id]) }))
+  const entries = projects.map((project) => ({ project, group: designCategory(status[project.id]) }))
   const visible = entries.filter(({ group }) => filter === 'all' || group === filter)
     .sort((a, b) => lastActivity(b.project, status[b.project.id]) - lastActivity(a.project, status[a.project.id]))
 
@@ -36,7 +22,7 @@ export default function Designs({ projects, status, composer, onOpen, onNew, onE
     <section className="start designs-list" aria-label="Designs">
       <div className="design-scroll">
         <div className="design-filters">
-          {Object.entries({ all: 'All', ...labels }).map(([key, label]) => {
+          {Object.entries({ all: 'All', ...designLabels, drafts: 'Drafts' }).map(([key, label]) => {
             const count = key === 'all' ? projects.length : entries.filter(({ group }) => group === key).length
             return (
               <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -46,8 +32,8 @@ export default function Designs({ projects, status, composer, onOpen, onNew, onE
           })}
         </div>
         <div className="design-shelf">
-          {visible.map(({ project, group }) => (
-            <DesignTile key={project.id} project={project} status={status[project.id]} label={group === 'drafts' ? 'Draft' : group && labels[group]} onOpen={onOpen} onError={onError} />
+          {visible.map(({ project }) => (
+            <DesignTile key={project.id} project={project} status={status[project.id]} onOpen={onOpen} onError={onError} />
           ))}
           <button type="button" className="recent-chip new-design" aria-label="Room for one more. Start a new design. New project" onClick={onNew}>
             <span className="recent-part"><span className="empty-slot" /></span>
