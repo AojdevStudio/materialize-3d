@@ -8,6 +8,7 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/FlowUngatedTurn.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowEarlyRelease.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardDropped.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardLeaked.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowBlockPrefetch.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSkipSave.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowIgnorePaste.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSampleLate.cfg

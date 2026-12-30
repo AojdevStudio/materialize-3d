@@ -4,62 +4,45 @@ import { updater, type UpdateCheck, type UpdateProgress } from '../studio/api'
 import { useBuildWaits } from './buildWaits'
 import { useTauriEvent } from './useTauriEvent'
 
-type AvailableUpdate = Extract<UpdateCheck, { status: 'available' }>
+type Offer = Extract<UpdateCheck, { status: 'available' }>
+type UpdateState =
+  | { phase: 'idle' }
+  | { phase: 'checking'; progress: UpdateProgress | null }
+  | { phase: 'upToDate'; currentVersion: string; checked: number }
+  | { phase: 'available'; available: Offer; dismissed: boolean }
+  | { phase: 'installing'; available: Offer; waitingFor: number; saveReply: string | null }
+  | { phase: 'error'; available: Offer | null; error: string; dismissed: boolean }
 
-/**
- * idle: no check yet. checking: a check is running. upToDate and available: the
- * last check's answer. installing: Update now was clicked; the app restarts when
- * it succeeds. error: the last check or install failed and the app runs on.
- */
-type UpdatePhase = 'idle' | 'checking' | 'upToDate' | 'available' | 'installing' | 'error'
-
-interface UpdateState {
-  phase: UpdatePhase
-  available: AvailableUpdate | null
-  error: string | null
-  failed: 'check' | 'install' | null
-  progress: UpdateProgress | null
-  /** Running builds the downloaded update waits for before it installs. 0 when it is not waiting. */
-  waitingFor: number
-  saveReply: string | null
-  /** Later hides the banner for this launch only. The next launch asks again. */
-  dismissed: boolean
-}
-
-const UPDATE_DEFAULT_STATE: UpdateState = {
-  phase: 'idle',
-  available: null,
-  error: null,
-  failed: null,
-  progress: null,
-  waitingFor: 0,
-  saveReply: null,
-  dismissed: false,
-}
-
-export const useUpdateStore = create<UpdateState>()(() => ({ ...UPDATE_DEFAULT_STATE }))
-
-let inFlight: Promise<void> | null = null
+export const useUpdateStore = create<UpdateState>()(() => ({ phase: 'idle' }))
 const RESUME_PROJECT = 'update.resumeProject'
+let inFlight: Promise<void> | null = null
 
-/** Asks the backend for a newer release. Concurrent calls share one check. */
+/** A check includes the background download. Both entry points wait for the same verified offer. */
 export function checkForUpdates(): Promise<void> {
-  if (useUpdateStore.getState().phase === 'installing') return Promise.resolve()
-  inFlight ??= (async () => {
-    useUpdateStore.setState({ phase: 'checking', error: null })
-    try {
-      const check = await updater.check()
-      useUpdateStore.setState(
-        check.status === 'available'
-          ? { phase: 'available', available: check }
-          : { phase: 'upToDate', available: null },
-      )
-    } catch (error) {
-      useUpdateStore.setState({ phase: 'error', error: String(error), failed: 'check' })
-    } finally {
-      inFlight = null
-    }
-  })()
+  return runCheck(false)
+}
+
+export function checkOnTimer(): Promise<void> {
+  return runCheck(true)
+}
+
+function runCheck(background: boolean): Promise<void> {
+  if (inFlight) return inFlight
+  const before = useUpdateStore.getState()
+  if (background && 'available' in before && before.available) return Promise.resolve()
+  if (before.phase === 'installing') return Promise.resolve()
+  useUpdateStore.setState({ phase: 'checking', progress: null }, true)
+  inFlight = updater.check()
+    .then((check) => {
+      if (check.status === 'available') {
+        const dismissed = before.phase === 'available' && before.dismissed && before.available.packageId === check.packageId
+        useUpdateStore.setState({ phase: 'available', available: check, dismissed }, true)
+      } else {
+        useUpdateStore.setState({ phase: 'upToDate', currentVersion: check.currentVersion, checked: Date.now() }, true)
+      }
+    })
+    .catch((error) => useUpdateStore.setState({ phase: 'error', available: null, error: String(error), dismissed: background }, true))
+    .finally(() => { inFlight = null })
   return inFlight
 }
 
@@ -68,29 +51,29 @@ export function checkForUpdatesAtLaunch(): Promise<void> {
 }
 
 export function dismissUpdate(): void {
-  useUpdateStore.setState({ dismissed: true })
+  if ('dismissed' in useUpdateStore.getState()) useUpdateStore.setState({ dismissed: true })
 }
 
-/** Update now. On success the backend restarts the app, so this only returns on failure. */
 export async function installUpdate(): Promise<void> {
-  const { available, phase } = useUpdateStore.getState()
-  if (!available || phase === 'installing') return
-  useUpdateStore.setState({ phase: 'installing', error: null, progress: null, waitingFor: 0, dismissed: false })
+  const state = useUpdateStore.getState()
+  if ((state.phase !== 'available' && state.phase !== 'error') || !state.available) return
+  const { available } = state
+  useUpdateStore.setState({ phase: 'installing', available, waitingFor: 0, saveReply: null }, true)
   try {
-    await updater.install(available.version)
+    await updater.install(available.version, available.packageId)
   } catch (error) {
     local.remove(RESUME_PROJECT)
-    useUpdateStore.setState({ phase: 'error', saveReply: null, error: String(error), failed: 'install', progress: null, waitingFor: 0 })
+    useUpdateStore.setState({ phase: 'error', available, error: String(error), dismissed: false }, true)
   }
 }
 
 export function useUpdateEvents() {
   useBuildWaits()
   useTauriEvent('update:progress', (progress) => {
-    useUpdateStore.setState({ progress })
+    if (useUpdateStore.getState().phase === 'checking') useUpdateStore.setState({ progress })
   })
   useTauriEvent('update:waiting', (waitingFor) => {
-    useUpdateStore.setState({ waitingFor })
+    if (useUpdateStore.getState().phase === 'installing') useUpdateStore.setState({ waitingFor })
   })
 }
 

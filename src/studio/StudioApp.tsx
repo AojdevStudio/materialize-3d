@@ -35,7 +35,7 @@ import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
+import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
 import './start.css'
 import './designs.css'
@@ -73,6 +73,8 @@ export default function StudioApp() {
   useWindowTheme()
   useEffect(() => {
     void checkForUpdatesAtLaunch()
+    const timer = window.setInterval(() => void checkOnTimer(), 4 * 60 * 60 * 1000)
+    return () => window.clearInterval(timer)
   }, [])
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()

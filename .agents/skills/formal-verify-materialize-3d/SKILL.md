@@ -7,7 +7,7 @@ description: Model-check, with TLC, what the in-app update's restart can cut off
 
 A TLA+ model describes code where a bad order of events harms a user and tests rarely reach that order. TLC (the TLA+ model checker) tries every order of steps that the model allows.
 
-`models/UpdateRestart.tla`. **Update now** downloads and verifies the archive, waits for work, closes the build gate, saves the open chat and drafts, installs, and restarts. The sidecar's chat work and the slices Rust runs for it race against it.
+`models/UpdateRestart.tla`. **Update now** uses a verified download, waits for work, closes the build gate, saves the open chat and drafts, installs, and restarts. The sidecar's chat work and the slices Rust runs for it race against it.
 
 `models/PhoneRequests.tla`. A paired phone starts a design, stops its work, retries it, and marks it printed. A forgotten phone, a lost answer, a repeated or late request, and a sidecar restart race against it.
 
@@ -17,6 +17,7 @@ A TLA+ model describes code where a bad order of events harms a user and tests r
 
 | Check | Property | Harm if it breaks | Recorded |
 |---|---|---|---|
+| `prefetch-leaves-gate-open` | Downloads and ready offers leave the build gate open. | A background check blocks new designs. | holds |
 | `no-picker-cut-off` | An open Attach dialog finishes before installation. | The restart loses the selected file. | holds |
 | `no-stale-resume` | A timed-out save cannot restore a project later. | A normal launch opens the wrong chat. | holds |
 | `saved-before-install` | The window confirms the save for this attempt before installation. | The restart loses the last edit. | holds |
@@ -59,6 +60,7 @@ The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, fro
 
 | Mutant | The code change it stands for | Check it fails |
 |---|---|---|
+| `block-prefetch` | A check closes the build gate before the person chooses to install. | `prefetch-leaves-gate-open` |
 | `sample-late` | The window starts counting paste failures after the build wait. | `saved-before-install` |
 | `ignore-paste` | The window reports success when a pending paste fails during the save. | `saved-before-install` |
 | `skip-picker` | The window confirms its save while Attach is open. | `no-picker-cut-off` |
@@ -102,7 +104,7 @@ Then read each covered function that changed. Also look for new code that reache
 | `Top`, `CheckAndClose`, `CheckBusy`, `Wake` | `BuildGate::close_when_idle`. Its `subscribe`, `borrow_and_update`, one `send_if_modified`, and `changed().await`. |
 | Quit, CancelQuit, Claim | QuitFlush::hold and begin_update in studio/quit.rs claim the same shutdown slot. A normal quit already saving prevents an install. The updater keeps its claim through restart or drops it on failure. |
 | `Reopen` | `Drop for Closed`, on each error return of `install_when_idle`. |
-| `Downloaded`, `DownloadFails`, `Saved`, `PasteFails`, `SaveFails` | `update_install` verifies the archive before waiting for builds. Attachment selection must finish before the window confirms its save. Any paste that fails from the click through the save stops this attempt. After the gate closes, `save_window` waits for the reply from `useDrafts` or fails on timeout. |
+| `Prefetch`, `Downloaded`, `DownloadFails`, `Saved`, `PasteFails`, `SaveFails` | `update_check` verifies the archive before offering it. Attachment selection must finish before the window confirms its save. Any paste that fails from the click through the save stops this attempt. After the gate closes, `save_window` waits for the reply from `useDrafts` or fails on timeout. |
 | `Click`, `InstallOk`, `InstallFails`, `Exit` | `update_install` and `install_when_idle` in `updater.rs`, then Tauri's `AppHandle::restart`, which ends in `process::exit(0)`. |
 | `ReadToken`, `Forget` | `Mobile.#device` in `mobile.ts`, and `Store.forgetDevice`. `Allowed` is the pairing check inside each commit a phone's request makes. |
 | `MakeDesign`, `SendMessage` | `Store.startProject`, then the commit in `Chats.#send`. |
