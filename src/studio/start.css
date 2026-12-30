@@ -58,8 +58,7 @@
   margin-left: auto;
 }
 
-.studio-top button:hover,
-.studio-top .designs[aria-expanded='true'] {
+.studio-top button:hover {
   background: var(--color-soft-b);
 }
 

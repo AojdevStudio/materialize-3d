@@ -4,7 +4,6 @@ import { BrandRow, Icon, WorkingRing } from './marks'
 import { printerModel } from './presetNames'
 import { ago, detail, type Group, groupProjects, lastActivity } from './sidebarGroups'
 import { markPrinted, useStudio } from './store'
-import TopBar from './TopBar'
 import { useTheme } from './theme'
 import { useDismiss } from './useDismiss'
 import bambuMark from '../assets/icons/bambulab.svg?raw'
@@ -61,7 +60,7 @@ function ThemeToggle() {
 }
 
 type Props = {
-  showTopBar?: boolean
+  startInSearch?: boolean
   projects: Project[]
   current: string | null
   engine: string
@@ -73,15 +72,13 @@ type Props = {
 }
 
 /** The projects sidebar: projects grouped by status, newest first in each group, with the time of their last activity. */
-export default function Sidebar({ showTopBar, projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
+export default function Sidebar({ startInSearch, projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
   const status = useStudio((s) => s.status)
   const [now, setNow] = useState(() => Date.now())
   const [menuFor, setMenuFor] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState(false)
-  const field = useRef<HTMLInputElement>(null)
   const [collapsed, setCollapsed] = useState(false)
   /** The search field's text while it is open. Null when it is closed. */
-  const [search, setSearch] = useState<string | null>(null)
+  const [search, setSearch] = useState<string | null>(startInSearch ? '' : null)
   const menu = useRef<HTMLLIElement>(null)
   const searchButton = useRef<HTMLButtonElement>(null)
 
@@ -111,33 +108,13 @@ export default function Sidebar({ showTopBar, projects, current, engine, printer
     </button>
   )
 
-  const top = showTopBar && (
-    <TopBar
-      expanded={expanded}
-      onDesigns={() => {
-        setExpanded(!expanded)
-        setCollapsed(false)
-      }}
-      onSearch={() => {
-        setExpanded(true)
-        setCollapsed(false)
-        setSearch(search ?? '')
-        field.current?.focus()
-      }}
-      onSettings={onSettings}
-    />
-  )
-
-  const sidebar = collapsed ? (
+  return collapsed ? (
     <nav className="sessions collapsed" aria-label="Projects">{panelToggle}</nav>
   ) : (
     <nav className="sessions" aria-label="Projects">
       <BrandRow>{panelToggle}</BrandRow>
       <div className="side-actions">
-        <button type="button" className="new-project primary" onClick={() => {
-          setExpanded(false)
-          onNew()
-        }} data-testid="new-project">
+        <button type="button" className="new-project primary" onClick={onNew} data-testid="new-project">
           <span aria-hidden="true">+</span>
           New project
         </button>
@@ -157,7 +134,6 @@ export default function Sidebar({ showTopBar, projects, current, engine, printer
       </div>
       {search !== null && (
         <input
-          ref={field}
           type="search"
           className="side-search"
           aria-label="Search projects"
@@ -234,7 +210,7 @@ export default function Sidebar({ showTopBar, projects, current, engine, printer
         ))}
       </div>
       <footer className="sessions-footer">
-        {!showTopBar && (
+        {!startInSearch && (
           <button type="button" className="icon-button" aria-label="Settings" onClick={onSettings} data-testid="settings-open">
             <Icon className="side-icon" svg={gear} />
           </button>
@@ -251,12 +227,5 @@ export default function Sidebar({ showTopBar, projects, current, engine, printer
         )}
       </footer>
     </nav>
-  )
-
-  return (
-    <>
-      {top}
-      {(!showTopBar || expanded) && sidebar}
-    </>
   )
 }

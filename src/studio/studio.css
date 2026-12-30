@@ -203,6 +203,11 @@ pre {
   font: inherit;
 }
 
+.side-search::placeholder {
+  color: var(--s-muted);
+  opacity: 1;
+}
+
 .side-search:focus {
   outline: none;
   border-color: var(--s-muted);

@@ -11,6 +11,8 @@ import { useRolePicks } from './rolePicks'
 import SetupFlow, { SetupStep } from './Setup'
 import Settings, { type Section } from './Settings'
 import Start from './Start'
+import Designs from './Designs'
+import TopBar from './TopBar'
 import {
   afterSetup,
   answerSignIn,
@@ -35,6 +37,7 @@ import { UpdateBanner } from '../update/UpdateBanner'
 import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
 import './studio.css'
 import './start.css'
+import './designs.css'
 
 export default function StudioApp() {
   const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
@@ -47,6 +50,12 @@ export default function StudioApp() {
   }
   /** The Settings section on screen. Closing it shows the screen it was opened from. */
   const [settings, setSettings] = useState<Section | null>(null)
+
+  const [home, setHome] = useState<'start' | 'designs' | 'search'>('start')
+  const newProject = () => {
+    setHome('start')
+    drafts.show(null)
+  }
 
   const items = useMemo(
     () => buildChat(view?.entries ?? [], view?.running ?? true, view?.handoffs ?? []),
@@ -99,7 +108,8 @@ export default function StudioApp() {
 
   const composer = (
     <Composer
-      place={current ? 'chat' : 'start'}
+      place={current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
+      focusPrompt={!current && home === 'start'}
       text={shown.text}
       onText={drafts.type}
       attachments={attachments}
@@ -210,16 +220,27 @@ export default function StudioApp() {
 
   return (
     <div className={`studio ${current ? 'studio-work' : 'studio-start'}`}>
-      <Sidebar
-        showTopBar={!current}
-        projects={projects}
-        current={current?.id ?? null}
-        engine={engine}
-        printer={savedSettings?.printer ?? null}
-        onOpen={drafts.open}
-        onNew={() => drafts.show(null)}
-        onSettings={() => setSettings('agents')}
-      />
+      {!current && (
+        <TopBar
+          designs={home === 'designs'}
+          searching={home === 'search'}
+          onDesigns={() => setHome(home === 'designs' ? 'start' : 'designs')}
+          onSearch={() => setHome(home === 'search' ? 'start' : 'search')}
+          onSettings={() => setSettings('agents')}
+        />
+      )}
+      {(current || home === 'search') && (
+        <Sidebar
+          startInSearch={!current}
+          projects={projects}
+          current={current?.id ?? null}
+          engine={engine}
+          printer={savedSettings?.printer ?? null}
+          onOpen={drafts.open}
+          onNew={newProject}
+          onSettings={() => setSettings('agents')}
+        />
+      )}
 
       <main className="chat" aria-label="Chat">
         <UpdateBanner />
@@ -240,6 +261,8 @@ export default function StudioApp() {
             />
             {composer}
           </>
+        ) : home === 'designs' ? (
+          <Designs projects={projects} status={status} composer={startComposer} onOpen={drafts.open} onNew={newProject} onError={setError} />
         ) : (
           <Start
             projects={projects}
