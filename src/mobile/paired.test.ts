@@ -3,20 +3,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', async () => (await import('./computerMock')).tauriCore())
 
-import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, SOL, stream } from './computerMock'
+import { answerWithDrafts, ASTRA, computer, computerWithRoles, device, invoke, kept, SOL, stream } from './computerMock'
 import { PairedComputer } from './paired'
 
 afterEach(() => {
   invoke.mockReset()
   stream.heard = null
   device.forgetFails = null
+  device.forgetWaits = null
+  kept.clear()
   localStorage.clear()
 })
 
 /** The paired computer with its link up, once the list read the link brings has let Send go. */
-async function connected(forgot = () => {}) {
+async function connected(forgot = () => {}, sent = () => {}) {
   answerWithDrafts({})
-  const paired = new PairedComputer(computer, forgot)
+  const paired = new PairedComputer(computer, forgot, undefined, sent)
   paired.watch()
   stream.heard?.({ kind: 'connected' })
   await vi.waitFor(() => expect(paired.confirmed()).toBe(true))
@@ -33,6 +35,51 @@ const shown = (paired: PairedComputer) => {
 const laneTurn = () => new Promise((resolve) => setTimeout(resolve, 50))
 
 describe('the paired computer', () => {
+  it.each(['fails', 'succeeds'])('reports an accepted start only if the pending Forget fails (Forget %s)', async (outcome) => {
+    const sent = vi.fn()
+    const forgot = vi.fn()
+    const project = { id: 'bracket', title: 'Shelf bracket', createdMs: 10, model: SOL, helper: null }
+    let answer!: () => void
+    let release!: () => void
+    const send = vi.fn(() => new Promise<Response>((resolve) => { answer = () => resolve(Response.json({ project })) }))
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/new/draft')) return Response.json({ rev: 1 })
+      if (url.endsWith('/new/send')) return send()
+      return Response.json([])
+    })
+    const paired = await connected(forgot, sent)
+    const sender = paired.sender('new')
+    sender.link('connected')
+    await vi.waitFor(() => expect(sender.outbox().kind).toBe('draft'))
+    sender.write(project.title)
+    const sending = sender.send(null)
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+    device.forgetWaits = new Promise<void>((resolve) => { release = resolve })
+    if (outcome === 'fails') device.forgetFails = 'Keychain locked'
+    const forgetting = paired.forget()
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('forget'))
+    answer()
+    await sending
+    expect(sent).not.toHaveBeenCalled()
+    expect(paired.view().created).toBeUndefined()
+    release()
+    await forgetting
+    expect(send).toHaveBeenCalledOnce()
+    if (outcome === 'fails') {
+      expect(paired.view()).toMatchObject({ sends: 1, created: project.id, opening: { id: project.id } })
+      expect(sent).toHaveBeenCalledOnce()
+      expect(forgot).not.toHaveBeenCalled()
+      await paired.forget()
+      expect(paired.view().sends).toBe(1)
+      expect(sent).toHaveBeenCalledOnce()
+    } else {
+      expect(paired.view().sends).toBe(0)
+      expect(paired.view().opening).toBeUndefined()
+      expect(sent).not.toHaveBeenCalled()
+      expect(forgot).toHaveBeenCalledOnce()
+    }
+  })
+
   it('shows picks at once, holds Send while they go out, and ends on the pair the computer kept', async () => {
     const { saves } = computerWithRoles([], (change) => 'lead' in change)
     const paired = await connected()
