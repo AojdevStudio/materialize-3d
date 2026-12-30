@@ -49,6 +49,7 @@
   margin-top: 40px;
 }
 .design-grid .recent-part { height: min(216px, 16cqw); background: var(--s-stage); border-radius: 15px; }
+.design-grid .part-picture { inset: 8px; }
 .design-grid .recent-text { margin: 13px 0 0 3px; }
 .design-results { margin: 48px 5.57% 0; }
 .result-total { font-size: 20px; font-weight: 600; letter-spacing: -.022em; padding-bottom: 16px; border-bottom: 1px solid var(--s-line); }
@@ -63,6 +64,7 @@
   border-radius: 0;
 }
 .design-results .recent-part { aspect-ratio: 1; width: 100%; align-self: center; }
+.design-results .recent-part[data-empty='true'] { background: var(--s-stage); border-radius: 15px; }
 .design-results .recent-text { font-size: 15px; gap: 6px; }
 .design-results .recent-title { font-size: 25px; line-height: 1.2; font-weight: 600; letter-spacing: -.03em; }
 .design-results mark { background: var(--s-select); color: inherit; border-radius: 4px; padding: 1px 3px; margin: 0 -3px; }

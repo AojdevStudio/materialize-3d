@@ -77,9 +77,17 @@
   background: transparent;
   padding: 0;
 }
+.lead-part[data-empty='true']::before {
+  content: '';
+  width: min(440px, 100%);
+  height: min(360px, 100% - 32px);
+  border-radius: 20px;
+  background: var(--s-stage);
+}
+.lead-part .part-picture { inset: 16px 0; }
 .lead-part .model-view {
   position: absolute;
-  inset: 0;
+  inset: 16px 0;
   pointer-events: none;
   filter: drop-shadow(0 24px 18px rgb(0 0 0 / 14%));
 }
@@ -133,6 +141,7 @@ button.action:disabled { color: var(--s-muted); background: var(--s-soft); opaci
 .recent .recent-chip { flex-direction: row; align-items: center; gap: 18px; }
 .recent-part { align-self: stretch; }
 .recent .recent-part { width: 100px; height: 100px; flex: none; align-self: center; }
+.recent .recent-part[data-empty='true'] { background: var(--s-stage); border-radius: 12px; }
 .recent-text {
   display: flex;
   flex-direction: column;

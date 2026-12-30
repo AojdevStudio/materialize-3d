@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
@@ -119,5 +119,15 @@ describe('Start', () => {
     folders = { part: () => Promise.reject(new Error('gone')) }
     update({ part: status(2) })
     await waitFor(() => expect(chip()).toBe('part'))
+  })
+
+  it('drops a broken preview image instead of leaving a failed img element', async () => {
+    folders = { part: [file('render.png')] }
+    start({ part: status(1, { printFiles: 1 }) })
+    const tile = screen.getByTestId('recent-part')
+    await waitFor(() => expect(tile.querySelector('img')).toBeTruthy())
+    fireEvent.error(tile.querySelector('img')!)
+    expect(tile.querySelector('img')).toBeNull()
+    expect(tile.getAttribute('data-empty')).toBe('true')
   })
 })

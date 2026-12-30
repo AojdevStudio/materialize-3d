@@ -64,7 +64,7 @@ type Props = {
   url: string
   ext: string
   studio?: boolean
-  still?: { fallback: ReactNode }
+  still?: { fallback: ReactNode; onFail?: () => void }
   reset?: number
   retry?: boolean
   /**
@@ -91,6 +91,8 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  */
 export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false }: Props) {
   const preview = still !== undefined
+  const onStillFail = useRef(still?.onFail)
+  onStillFail.current = still?.onFail
   const host = useRef<HTMLDivElement>(null)
   /** The viewer's controls, so a reset turns the same view back without loading the model again. */
   const controlling = useRef<OrbitControls | null>(null)
@@ -143,6 +145,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: studio || preview })
     } catch (err) {
       setError(`This ${phone ? 'device' : 'Mac'} could not start 3D drawing. ${err instanceof Error ? err.message : String(err)}`)
+      onStillFail.current?.()
       return
     }
     renderer.setPixelRatio(window.devicePixelRatio)
@@ -256,7 +259,10 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       if (disposed) return
       // A download the link cut can give up only after the link is back, so nothing else would ask for it again.
       if (interrupted.current && !unreachable.current) setAttempt((n) => n + 1)
-      else setError(err instanceof Error ? err.message : String(err))
+      else {
+        setError(err instanceof Error ? err.message : String(err))
+        onStillFail.current?.()
+      }
     })
 
     return () => {

@@ -24,6 +24,7 @@ type Preview = { render?: ProjectFile; model?: ProjectFile; print?: ProjectFile;
 function highlight(title: string, query: string) {
   if (!query) return title
   const index = title.toLowerCase().indexOf(query)
+  if (index === -1) return title
   return <>{title.slice(0, index)}<mark>{title.slice(index, index + query.length)}</mark>{title.slice(index + query.length)}</>
 }
 
@@ -32,6 +33,8 @@ export default function DesignTile(props: Props) {
   const { id, title } = project
   const button = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<Preview>({})
+  const [brokenUrl, setBrokenUrl] = useState<string>()
+  const [brokenModelUrl, setBrokenModelUrl] = useState<string>()
   const activity = lastActivity(project, status)
   const group = designCategory(status, layout === 'library' && props.empty)
   const state = designCategory(status)
@@ -75,9 +78,10 @@ export default function DesignTile(props: Props) {
   }, [id, home, activity, state, onError, onFolder])
 
   const { render, model } = preview
-  const picture = render && (
+  const renderUrl = render && fileUrl(id, render.rel, render.modifiedMs)
+  const picture = render && renderUrl && brokenUrl !== renderUrl && (
     <span className={render.rel === 'build/preview.png' ? 'part-isometric' : 'part-picture'}>
-      <img src={fileUrl(id, render.rel, render.modifiedMs)} alt="" />
+      <img src={renderUrl} alt="" onError={() => setBrokenUrl(renderUrl)} />
     </span>
   )
   const print = group === 'ready' && preview.activity === activity ? preview.print : undefined
@@ -87,15 +91,19 @@ export default function DesignTile(props: Props) {
   const weight = grams !== undefined && filamentWeight(grams)
   const open = () => onOpen(project)
   const line = home ? preview.line : group && designLabels[group]
+  const settled = preview.activity === activity
 
   if (layout === 'lead') {
     const details = [stamp, weight].filter(Boolean).join(' and ')
+    const modelUrl = model && fileUrl(id, model.rel, model.modifiedMs)
+    const showModel = Boolean(model && modelUrl && brokenModelUrl !== modelUrl)
+    const empty = settled && !showModel && !picture
     return (
       <section className="lead-design" aria-label="Featured design">
-        <button type="button" className="lead-part" data-testid={`recent-${id}`} onClick={open} aria-label={title}>
-          {model ? (
-            <ModelView key={model.modifiedMs + model.rel} url={fileUrl(id, model.rel, model.modifiedMs)}
-              ext={extensionOf(model.rel)} still={{ fallback: picture }} />
+        <button type="button" className="lead-part" data-empty={empty || undefined} data-testid={`recent-${id}`} onClick={open} aria-label={title}>
+          {showModel && model && modelUrl ? (
+            <ModelView key={model.modifiedMs + model.rel} url={modelUrl}
+              ext={extensionOf(model.rel)} still={{ fallback: picture, onFail: () => setBrokenModelUrl(modelUrl) }} />
           ) : picture}
         </button>
         <div className="lead-info">
@@ -120,7 +128,7 @@ export default function DesignTile(props: Props) {
   return (
     <button type="button" ref={button} className="recent-chip" aria-current={layout === 'rail' ? props.current : undefined}
       onClick={open} title={title} data-testid={home ? `recent-${id}` : undefined}>
-      <span className="recent-part">{picture}</span>
+      <span className="recent-part" data-empty={settled && !picture || undefined}>{picture}</span>
       <span className="recent-text" data-group={group}>
         <span className="recent-title">{highlight(title, query)}</span>
         {detail && <span>{detail}</span>}
