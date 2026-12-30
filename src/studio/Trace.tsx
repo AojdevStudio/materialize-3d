@@ -37,11 +37,7 @@ function took(ms: number): string {
   return ms < 60_000 ? `${Math.floor(ms / 1000)}s` : clock(ms)
 }
 
-/**
- * The time since `startedMs` after `before`, read again each second. It keeps the clock to itself, so a tick redraws
- * this text and not the lines around it. Nothing without a start.
- */
-function Since({ startedMs, before }: { startedMs: number | undefined; before: string }) {
+export function useElapsed(startedMs: number | undefined) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (startedMs === undefined) return
@@ -49,7 +45,12 @@ function Since({ startedMs, before }: { startedMs: number | undefined; before: s
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [startedMs])
-  return startedMs === undefined ? null : `${before}${clock(now - startedMs)}`
+  return startedMs === undefined ? undefined : Math.max(0, now - startedMs)
+}
+
+function Since({ startedMs, before }: { startedMs: number | undefined; before: string }) {
+  const elapsed = useElapsed(startedMs)
+  return elapsed === undefined ? null : `${before}${clock(elapsed)}`
 }
 
 /** The ring and how long the turn has worked, as a running turn's head says it. */

@@ -38,7 +38,10 @@ function fakeDesktop(setup: Setup) {
     }),
     'models.list': () => [setup.model],
     'projects.status': status,
-    'chat.open': () => ({ project: setup.project.id, entries: [], running: false, waiting: null, turn: null, handoffs: [], seq: 1 }),
+    'chat.open': () => ({
+      project: setup.project.id, entries: [], running: false, waiting: null, turn: null, handoffs: [], seq: 1,
+      ...JSON.parse(sessionStorage.getItem('m3d.fake.chat') ?? '{}'),
+    }),
     'setup.check': () => [],
     'auth.status': () => [{ provider: 'anthropic', name: 'Anthropic', login: 'api_key', kinds: ['api_key', 'oauth'] }],
   }
@@ -74,6 +77,43 @@ test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebK
 test.beforeEach(async ({ page }) => {
   await asTheApp(page)
   await page.addInitScript(fakeDesktop, setup)
+})
+
+test('technical details keep the latest step in view unless the reader scrolled up', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript((model) => {
+    sessionStorage.setItem('m3d.fake.chat', JSON.stringify({
+      running: true,
+      turn: { requestId: 'r1', model, engine: 'manifold', thinking: 'high', tools: ['write'], instructions: '', app: '0.4.0', startedMs: Date.now() },
+      entries: [
+        { id: 1, kind: 'user', text: 'Make a clip for the desk. '.repeat(100), images: [], files: [] },
+        { id: 2, kind: 'assistant', model, text: '', calls: [{ id: 'c1', name: 'write', args: { path: 'clip.py' } }] },
+      ],
+    }))
+  }, model)
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByTitle(project.title).click()
+  const list = page.getByTestId('messages')
+  const filename = list.locator('summary').getByText('clip.py', { exact: true })
+  const details = page.getByText('Show technical details')
+  const gap = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+  await expect(filename).toBeInViewport()
+  await expect.poll(gap).toBeLessThanOrEqual(1)
+  const height = await list.evaluate(el => el.clientHeight)
+  await details.click()
+  await expect.poll(() => list.evaluate(el => el.clientHeight)).toBeLessThan(height)
+  await expect.poll(gap).toBeLessThanOrEqual(1)
+  await expect(filename).toBeInViewport()
+
+  await details.click()
+  await expect.poll(() => list.evaluate(el => el.clientHeight)).toBe(height)
+  await list.evaluate(el => { el.scrollTop = 120 })
+  await expect(filename).not.toBeInViewport()
+  await details.click()
+  await expect.poll(() => list.evaluate(el => el.clientHeight)).toBeLessThan(height)
+  await expect(filename).not.toBeInViewport()
+  expect(await list.evaluate(el => [el.scrollTop, el.parentElement?.scrollTop, window.scrollY])).toEqual([120, 0, 0])
 })
 
 test('no request reaches PostHog before Share, through the start screen, a chat, the first built part, and Don\'t share', async ({ page, posthog }) => {

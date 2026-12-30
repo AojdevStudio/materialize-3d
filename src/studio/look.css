@@ -239,7 +239,7 @@
     grid-template:
       "top top" 64px
       "rail model" minmax(270px, 1fr)
-      "rail changes" minmax(100px, 28vh)
+      "rail changes" minmax(var(--chat-min, 100px), 28vh)
       "rail prompt" auto / 88px minmax(0, 1fr);
     overflow: auto;
   }
@@ -270,7 +270,7 @@
 
 @media (max-width: 760px) {
   .studio-look { grid-template-columns: 60px minmax(0, 1fr); }
-  .studio-look:has(.print-files) { grid-template-rows: 64px minmax(420px, 1fr) minmax(100px, 28vh) auto; }
+  .studio-look:has(.print-files) { grid-template-rows: 64px minmax(420px, 1fr) minmax(var(--chat-min, 100px), 28vh) auto; }
   .studio-look .print-files { flex-wrap: wrap; }
   .studio-look .print-summary { flex-basis: 100%; }
   .project-rail .recent-chip { width: 52px; }

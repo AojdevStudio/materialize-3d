@@ -5,6 +5,7 @@ import type { ChatItem } from './transcript'
 type Options = {
   hidden: boolean
   keepPlace: boolean
+  scrollWithinList?: boolean
   /** Changes the reader sees in Steps need no jump in the chat behind it. */
   readingSteps?: boolean
   notice?: string
@@ -16,7 +17,7 @@ type Options = {
  * comes into view only if that changed, so a reader who missed nothing keeps their place, and a reply that came in the
  * very render that hid the chat still counts as missed.
  */
-export function useChatScroll(items: ChatItem[], running: boolean, { hidden, keepPlace, readingSteps, notice = '' }: Options) {
+export function useChatScroll(items: ChatItem[], running: boolean, { hidden, keepPlace, scrollWithinList, readingSteps, notice = '' }: Options) {
   const end = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const wentToEnd = useKeepPlace(list, keepPlace)
@@ -35,7 +36,8 @@ export function useChatScroll(items: ChatItem[], running: boolean, { hidden, kee
     followed.current = shown
     if (readingSteps) return
     wentToEnd()
-    end.current?.scrollIntoView({ block: 'end' })
-  }, [shown, hidden, readingSteps, wentToEnd])
+    if (scrollWithinList && list.current) list.current.scrollTop = list.current.scrollHeight
+    else end.current?.scrollIntoView({ block: 'end' })
+  }, [shown, hidden, readingSteps, wentToEnd, scrollWithinList])
   return { list, end }
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { type BlenderNeed, type Engine, isBlenderNeed } from '../../sidecar/src/protocol'
 import { sidecar as ask } from './api'
 
-const ENGINE_NAMES: Record<Engine, string> = { manifold: 'Manifold', blender: 'Blender' }
+export const ENGINE_NAMES: Record<Engine, string> = { manifold: 'Manifold', blender: 'Blender' }
 /** What each engine is for, said without ranking them. */
 const ENGINE_HINTS: Record<Engine, string> = { manifold: 'precise fit parts', blender: 'organic shapes' }
 
