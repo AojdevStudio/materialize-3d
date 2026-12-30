@@ -69,6 +69,9 @@ describe('the paired computer', () => {
       expect(paired.view()).toMatchObject({ sends: 1, created: project.id, opening: { id: project.id } })
       expect(sent).toHaveBeenCalledOnce()
       expect(forgot).not.toHaveBeenCalled()
+      await paired.forget()
+      expect(paired.view().sends).toBe(1)
+      expect(sent).toHaveBeenCalledOnce()
     } else {
       expect(paired.view().sends).toBe(0)
       expect(paired.view().opening).toBeUndefined()

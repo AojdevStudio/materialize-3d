@@ -1,12 +1,12 @@
 ---------------------------- MODULE DesignAccess ----------------------------
 EXTENDS Naturals
 CONSTANT Mutant
-VARIABLES closing, sheet, check, pending, ready, start, notice, forgotten
-vars == <<closing, sheet, check, pending, ready, start, notice, forgotten>>
+VARIABLES closing, sheet, check, pending, ready, start, notice, forgotten, reports
+vars == <<closing, sheet, check, pending, ready, start, notice, forgotten, reports>>
 
 Init == /\ closing = FALSE /\ sheet = FALSE /\ check = 0
         /\ pending = {} /\ ready = FALSE
-        /\ start = "idle" /\ notice = "none" /\ forgotten = FALSE
+        /\ start = "idle" /\ notice = "none" /\ forgotten = FALSE /\ reports = 0
 
 \* Opening the sheet or reconnecting invalidates an earlier capability check.
 Check == /\ check < 2 /\ (~closing \/ Mutant = "forget")
@@ -26,25 +26,29 @@ Answer(n) == /\ n \in pending /\ pending' = pending \ {n}
              /\ UNCHANGED <<sheet, closing, check>>
 
 Send == /\ ready /\ start = "idle" /\ start' = "sending"
-        /\ UNCHANGED <<closing, sheet, check, pending, ready, notice, forgotten>>
+        /\ UNCHANGED <<closing, sheet, check, pending, ready, notice, forgotten, reports>>
 
 Accepted == /\ start = "sending" /\ start' = "accepted"
+            /\ reports' = IF closing THEN reports ELSE reports + 1
             /\ notice' = IF forgotten THEN "none" ELSE IF ~closing THEN "reported"
                           ELSE IF Mutant = "drop" THEN "none" ELSE "held"
             /\ UNCHANGED <<closing, sheet, check, pending, ready, forgotten>>
 
 FinishForget(ok) ==
   /\ closing /\ ~forgotten /\ forgotten' = ok /\ closing' = ok
-  /\ notice' = IF ok /\ (notice # "held" \/ Mutant # "retain") THEN "none"
+  /\ reports' = IF ~ok /\ notice = "held" THEN reports + 1 ELSE reports
+  /\ notice' = IF ~ok /\ notice = "held" /\ Mutant = "twice" THEN "held"
+               ELSE IF ok /\ (notice # "held" \/ Mutant # "retain") THEN "none"
                ELSE IF notice = "held" THEN "reported" ELSE notice
   /\ UNCHANGED <<sheet, check, pending, ready, start>>
 
 Next == \/ /\ (Check \/ Close \/ Forget \/ (\E n \in pending : Answer(n)))
-           /\ UNCHANGED <<start, notice, forgotten>>
+           /\ UNCHANGED <<start, notice, forgotten, reports>>
         \/ Send \/ Accepted \/ (\E ok \in BOOLEAN : FinishForget(ok))
 Spec == Init /\ [][Next]_vars
 NoOpenDuringForget == closing => ~sheet
 CurrentPermission == ready => sheet /\ check = 1 /\ check \notin pending
-ReportedIfPaired == (start = "accepted" /\ ~closing) => notice = "reported"
+ReportedIfPaired == (start = "accepted" /\ ~closing) => notice = "reported" /\ reports = 1
+AtMostOnce == reports <= 1
 NothingAfterForget == forgotten => notice = "none"
 =============================================================================

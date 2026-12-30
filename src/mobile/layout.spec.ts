@@ -3049,3 +3049,37 @@ for (const size of startSizes) {
     await expect(field).toHaveValue('A cable clip')
   })
 }
+
+const safePhone = { ...phone, height: 761, safe: { top: 44, right: 0, bottom: 34, left: 0 } }
+for (const [size, height, offset] of [[safePhone, 417, 0], [cutoutOnSide, 110, 0], [duo.closedOnSide, 168, 114], [duo.open, 417, 0]] as const) {
+  test(`${size.name}: typing a new design keeps Close clear of the camera and Start above the keyboard`, async ({ page }) => {
+    await installKeyboard(page)
+    await open(page, size, { draft: noPhoto })
+    await tapInPlace(page, page.getByRole('button', { name: 'New design' }))
+    const field = page.getByRole('textbox', { name: 'What are we making?' })
+    await field.fill('A clip')
+    await keyboard(page, height, offset)
+    const dialog = page.getByRole('dialog')
+    const inReach = async (target: Locator) => {
+      const box = (await target.boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(offset + (size.safe?.top ?? 0))
+      expect(box.y + box.height).toBeLessThanOrEqual(offset + height)
+      expect(await onScreen(target)).toMatchObject(onScreenNow)
+    }
+    const controls = async () => {
+      await inReach(dialog.getByRole('button', { name: 'Close' }))
+      await inReach(field)
+      await inReach(dialog.getByRole('button', { name: /^Photo/ }))
+      await inReach(dialog.getByRole('button', { name: 'Start' }))
+      await inReach(dialog.getByText(/AI service you chose/))
+    }
+    await controls()
+    for (let i = 1; i <= 3; i++) {
+      await dialog.locator('input[type=file]').setInputFiles({ name: `part-${i}.png`, mimeType: 'image/png', buffer: Buffer.from(draft.pictures[0].data, 'base64') })
+      await expect(dialog.getByRole('button', { name: 'Remove photo' })).toHaveCount(i)
+      await inReach(dialog.getByRole('button', { name: 'Remove photo' }).last())
+    }
+    await expect(dialog.getByText('Photo (3)')).toBeVisible()
+    await controls()
+  })
+}

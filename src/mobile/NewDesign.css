@@ -187,6 +187,7 @@
 
 .start-photos button {
   position: relative;
+  flex: none;
   padding: 0;
   background: none;
   border: 0;
@@ -276,18 +277,63 @@
 }
 
 :root[data-keyboard] .new-design {
-  padding-block: 0 6px;
+  padding-block: var(--top) 6px;
 }
 
 :root[data-keyboard] .new-design :is(.start-intro, .start-ideas) {
   display: none;
 }
 
+:root[data-short] .new-design {
+  padding-bottom: 2px;
+}
+
+:root[data-short] .new-design :is(.start-bar, .start-privacy) {
+  order: -1;
+}
+
+:root[data-short] .new-design:has(.start-privacy) .start-bar h2 {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+:root[data-short] .new-design .start-privacy {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  width: min(calc(100% - 60px), 540px);
+  margin: -48px 0 0 60px;
+  padding: 0 8px 0 0;
+}
+
 :root[data-short] .new-design .composer {
-  padding-block: 8px;
-  row-gap: 6px;
+  display: flex;
+  align-items: center;
+  padding: 5px 8px 5px 18px;
+  gap: 10px;
 }
 
 :root[data-short] .new-design textarea {
-  height: 2.8em;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  font-size: var(--text-md);
+}
+
+:root[data-short] .new-design .composer-bar {
+  margin: 0;
+}
+
+:root[data-short] .new-design .composer-bar button {
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+:root[data-short] .start-photos {
+  width: 44px;
+}
+
+:root[data-short] .start-photos img {
+  width: 44px;
+  height: 44px;
 }

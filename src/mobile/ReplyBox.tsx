@@ -1,4 +1,4 @@
-import { useContext, useRef, type RefObject } from 'react'
+import { useContext, useLayoutEffect, useRef, type RefObject } from 'react'
 import { START } from '../../sidecar/src/protocol'
 import { extensionOf } from '../../sidecar/src/fileKinds'
 import { DemoBanner } from './DemoGuide'
@@ -93,6 +93,11 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
 }) {
   const file = useRef<HTMLInputElement>(null)
   const starting = sender.project === START
+  const strip = useRef<HTMLDivElement>(null)
+  const count = starting && outbox.kind === 'draft' ? outbox.message.pictures.length : 0
+  useLayoutEffect(() => {
+    if (strip.current) strip.current.scrollLeft = strip.current.scrollWidth
+  }, [count])
   const prompt = starting ? 'What are we making?' : 'Ask for a change'
   if (outbox.kind === 'loading' || (starting && outbox.kind === 'sending')) return null
   if (outbox.kind === 'broken') return (
@@ -127,7 +132,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
       <textarea ref={composer} value={editable ? outbox.message.text : ''} rows={starting ? 3 : 1} placeholder={prompt}
         aria-label={prompt} disabled={!editable} onChange={(event) => sender.write(event.target.value)} />
       {starting && editable && outbox.message.pictures.length > 0 && (
-        <div className="start-photos">
+        <div className="start-photos" ref={strip}>
           {outbox.message.pictures.map((picture, index) => (
             <button key={index} type="button" aria-label="Remove photo" aria-describedby={`start-photo-${index}`}
               onClick={() => sender.removePicture(index)}>
@@ -143,7 +148,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="M11 3H3v14h14v-7M3 15l5-5 3 3 2-2 4 4M16 1v7M13 4h6" /><circle cx="7" cy="7" r="1" />
           </svg>
-          {starting ? 'Photo' : editable && outbox.message.pictures.length ? 'Add another' : 'Add photo'}
+          {starting ? (count > 1 ? `Photo (${count})` : 'Photo') : editable && outbox.message.pictures.length ? 'Add another' : 'Add photo'}
         </button>
         <input ref={file} type="file" accept="image/*" className="mobile-picker" tabIndex={-1} aria-hidden="true"
           aria-label="Choose photo" disabled={!editable} onChange={(event) => {
