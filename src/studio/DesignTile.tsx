@@ -23,7 +23,8 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
   const button = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<Preview>({})
   const group = groupOf(status)
-  const state = recent ? status && RECENT[group] : status?.running ? 'working' : undefined
+  const state = recent && status ? RECENT[group] : undefined
+  const running = status?.running === true
   const activity = lastActivity(project, status)
   const parts = status?.parts ?? 0
   const prints = status?.printFiles ?? 0
@@ -60,7 +61,7 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
       live = false
       observer?.disconnect()
     }
-  }, [id, recent, activity, state, onError])
+  }, [id, recent, activity, running, state, onError])
 
   const { render } = preview
   const line = recent ? preview.line : label
@@ -75,7 +76,7 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
       </span>
       <span className="recent-text">
         <span className="recent-title">{title}</span>
-        {line !== undefined && <span className="recent-detail" data-state={recent ? line : group}>{line}</span>}
+        {line !== undefined && <span className="recent-detail" data-state={recent ? line : group}><span>{line}</span></span>}
         {!recent && prints > 0 ? (
           <span>{prints} {prints === 1 ? 'print file' : 'print files'}</span>
         ) : parts > 0 && <span>{parts} {parts === 1 ? 'part' : 'parts'}</span>}

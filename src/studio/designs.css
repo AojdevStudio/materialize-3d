@@ -156,7 +156,7 @@
 }
 
 .designs-list #build-options .model-menu {
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 4px);
   max-height: min(32vh, var(--menu-room, 32vh));
 }
 

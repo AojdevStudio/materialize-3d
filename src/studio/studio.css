@@ -871,12 +871,6 @@ pre {
   gap: 6px;
 }
 
-.attach-icon {
-  display: inline-grid;
-  width: 16px;
-  height: 16px;
-}
-
 .composer-hint {
   min-width: 0;
   overflow: hidden;

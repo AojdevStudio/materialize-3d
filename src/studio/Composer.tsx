@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { pickFile } from '../lib/fileDialog'
-import attachIcon from '../assets/icons/attach.svg?raw'
 import { fileName } from './files'
 
 /**
@@ -106,7 +105,11 @@ export function Composer({ place, focusPrompt, text, onText, attachments, onAtta
       />
       <div className="composer-bar">
         <button type="button" className="attach" aria-label="Attach" onClick={pick} data-testid="attach">
-          <span className="attach-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: attachIcon }} />
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="3" />
+            <circle cx="9" cy="10" r="1.6" />
+            <path d="M4 17l5-4 4 3 3-2 4 3" />
+          </svg>
           {place !== 'designs' && 'Attach'}
         </button>
         {hint !== undefined && <span className="composer-hint">{hint}</span>}
