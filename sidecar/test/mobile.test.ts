@@ -583,6 +583,92 @@ describe('a paired device', () => {
       expect(operations).toEqual([])
     }, 60_000)
 
+    for (const recovery of ['immediate replay', 'proxy conflict', 'offline relaunch', 'JSON conflict and relaunch', 'refusal and relaunch']) {
+      test(`R7: the phone Sender starts one design after a double tap and lost reply (${recovery})`, async () => {
+        const { base, dir } = await computer()
+        const { token } = await pair(app, base)
+        const unpaired = as(base, '')
+        expect((await unpaired('/new/draft', put({ text: 'unpaired', pictures: [] }))).status).toBe(401)
+        expect((await unpaired('/new/send', post({ rev: 1 }))).status).toBe(401)
+        expect(((await app.call('state.get')) as StoredState).projects).toEqual([])
+
+        // Load the window code at runtime so it keeps its own DOM and TypeScript settings.
+        const { Sender } = await import(join(import.meta.dir, '../../src/mobile/outbox.ts'))
+        const { runOn } = await import(join(import.meta.dir, '../../src/mobile/remote.ts'))
+        const file = (project: string) => join(dir, `phone-${encodeURIComponent(project)}.json`)
+        const text = 'desk bracket'
+        if (recovery === 'refusal and relaunch') {
+          // A previous pairing left this draft with no way to check its send.
+          await Bun.write(file(protocol.START), JSON.stringify({ text, pictures: [], sent: null, mayHaveArrived: true }))
+        }
+        const replies: string[] = []
+        let lost: string | undefined
+        let authorized = true
+        const opened: string[] = []
+        const launch = () => new Sender(protocol.START, 'connected', ({ created }: { created: { id: string } }) => opened.push(created.id))
+        runOn({
+          drafts: {
+            load: async (project: string) => existsSync(file(project)) ? Bun.file(file(project)).json() : null,
+            save: async (project: string, draft: unknown) => { await Bun.write(file(project), JSON.stringify(draft)) },
+          },
+          request: async (path: string, init: RequestInit) => {
+            const headers = new Headers(init.headers)
+            if (authorized) headers.set('authorization', `Bearer ${token}`)
+            const response = await fetch(new URL(path, base), { ...init, headers })
+            replies.push(`${init.method} ${path} ${response.status}`)
+            if (path === '/api/v1/new/send' && response.ok && lost === undefined) {
+              lost = ((await response.json()) as { project: protocol.Project }).project.id
+              if (recovery === 'proxy conflict') return new Response('Conflict', { status: 409 })
+              if (recovery === 'offline relaunch' || recovery === 'JSON conflict and relaunch') sender.link('offline')
+              if (recovery === 'JSON conflict and relaunch') return Response.json({ error: 'Upstream conflict' }, { status: 409 })
+              if (recovery === 'refusal and relaunch') authorized = false
+              throw new Error('Lost the first send reply')
+            }
+            return response
+          },
+        })
+        let sender = launch()
+        try {
+          await eventually('the phone loaded its draft', () => sender.outbox().kind === 'draft')
+          if (recovery !== 'refusal and relaunch') sender.write(text)
+          await Promise.all([sender.send(null), sender.send(null)])
+          const expected = ['PUT /api/v1/new/draft 200', 'POST /api/v1/new/send 200']
+          expect(replies.slice(0, 2)).toEqual(expected)
+          if (!lost) throw new Error('The first send returned no project ID')
+          if (recovery.endsWith('relaunch')) {
+            if (recovery === 'refusal and relaunch') expected.push('POST /api/v1/new/send 401')
+            expect(replies).toEqual(expected)
+            expect(opened).toEqual([])
+            await sender.pause()
+            sender.close()
+            authorized = true
+            sender = launch()
+            if (recovery === 'JSON conflict and relaunch') {
+              await eventually('the phone finished reloading the draft', () => sender.outbox().kind === 'draft')
+              await sender.send(null)
+              expect(((await app.call('state.get')) as StoredState).projects.map((p) => p.id)).toEqual([lost])
+            } else if (recovery === 'offline relaunch') {
+              await eventually('the phone recovered its unconfirmed start', () => opened.length > 0)
+            } else {
+              await eventually('the phone reloaded the refused start', () => sender.outbox().kind !== 'loading')
+              expect(sender.outbox()).toMatchObject({ kind: 'draft', message: { text }, mayHaveArrived: true })
+              await sender.send(null)
+            }
+          }
+          expect(replies).toEqual([...expected, 'POST /api/v1/new/send 200'])
+          expect(opened).toEqual([lost])
+          const { projects } = (await app.call('state.get')) as StoredState
+          expect(projects.map((p) => p.id)).toEqual([lost])
+          await settled(app, lost, 'answered by faux-a')
+          expect((await read(lost)).entries.flatMap((e) => e.kind === 'user' ? [e.text] : [])).toEqual([text])
+        } finally {
+          await sender.pause()
+          sender.close()
+          runOn(null)
+        }
+      }, 60_000)
+    }
+
     test('R7: a start cut off before its message leaves the words at the computer, and one repeat sends them', async () => {
       const { stall, hold, stalled } = stalling()
       const { base, restart } = await computer({}, { hold })
@@ -654,6 +740,23 @@ describe('a paired device', () => {
       }
     }, 60_000)
 
+    test('R7: two simultaneous starts with the same photo return the same design', async () => {
+      const { base } = await computer()
+      const call = as(base, (await pair(app, base)).token)
+      const saved = await call('/new/draft', put({ text: 'desk bracket', pictures: [picture] }))
+      expect(saved.status).toBe(200)
+      const { rev } = await saved.json() as { rev: number }
+      const send = () => call('/new/send', post({ rev }))
+      const replies = await Promise.all([send(), send()])
+      expect(replies.map((reply) => reply.status)).toEqual([200, 200])
+      const { project } = await replies[0]!.json() as { project: protocol.Project }
+      expect(await replies[1]!.json()).toEqual({ project })
+      await settled(app, project.id, 'answered by faux-a')
+      expect((await app.call('state.get') as StoredState).projects).toEqual([project])
+      const messages = (await read(project.id)).entries.filter((entry) => entry.kind === 'user')
+      expect(messages).toMatchObject([{ text: 'desk bracket', images: ['refs/draft-' + rev + '/sample.png'] }])
+    }, 60_000)
+
     test('R7: a revision belongs to its sender across overlap and reboot', async () => {
       const gate = scratch()
       const { base, restart } = await computer({ M3D_READ_GATE: gate })
@@ -662,7 +765,9 @@ describe('a paired device', () => {
       const stale = await save(call, 'before')
       const draft = await save(call, 'bracket')
       const send = () => call('/new/send', post(draft))
-      expect((await call('/new/send', post(stale))).status).toBe(409)
+      const changed = await call('/new/send', post(stale))
+      expect(changed.status).toBe(409)
+      expect(await changed.json()).toEqual({ error: 'The draft changed before it went out. Send it again.' })
       expect((await other('/new/send', post(draft))).status).toBe(409)
       const [lost, seen] = await Promise.all([send(), send()])
       expect([lost.status, seen.status]).toEqual([200, 200])

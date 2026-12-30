@@ -122,6 +122,7 @@ fn carries_token(method: &Method, path: &str) -> bool {
     }
     let segments: Vec<&str> = path.split('/').skip(1).collect();
     match (method.as_str(), segments.as_slice()) {
+        ("PUT", ["api", "v1", "new", "draft"]) | ("POST", ["api", "v1", "new", "send"]) => true,
         ("GET", ["api", "v1", "chats"] | ["api", "v1", "models"]) => true,
         ("GET", ["api", "v1", "chats", project] | ["api", "v1", "chats", project, "files"])
         | ("PUT", ["api", "v1", "chats", project, "draft"])
@@ -263,6 +264,8 @@ mod tests {
         for path in ["/api/v1/chats", "/api/v1/chats/2026-11-08-cube", "/api/v1/chats/2026-11-08-cube/files", "/api/v1/chats/2026-11-08-cube/files/print/cube.3mf"] {
             assert!(sent(Method::GET, path), "{path}");
         }
+        assert!(sent(Method::PUT, "/api/v1/new/draft"));
+        assert!(sent(Method::POST, "/api/v1/new/send"));
         assert!(sent(Method::PUT, "/api/v1/chats/2026-11-08-cube/draft"));
         assert!(sent(Method::POST, "/api/v1/chats/2026-11-08-cube/send"));
         assert!(sent(Method::POST, "/api/v1/chats/2026-11-08-cube/sends/41/settle"));
@@ -286,6 +289,10 @@ mod tests {
             assert!(!sent(Method::GET, path), "{path}");
         }
         for (method, path) in [
+            (Method::PUT, "/api/v1/new/send"),
+            (Method::POST, "/api/v1/new/draft"),
+            (Method::GET, "/api/v1/new/draft"),
+            (Method::POST, "/api/v1/new/send/x"),
             (Method::PUT, "/api/v1/models"),
             (Method::GET, "/api/v1/models/x"),
             (Method::GET, "/api/v1/chats/2026-11-08-cube/roles"),

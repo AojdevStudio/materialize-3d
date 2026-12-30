@@ -15,7 +15,7 @@ vi.mock('./outbox', async (load) => {
   class Sender extends real.Sender {
     constructor(...args: ConstructorParameters<typeof real.Sender>) {
       super(...args)
-      sent.push(args[2])
+      sent.push(() => args[2]({ id: args[0] }))
     }
   }
   return { ...real, Sender }
