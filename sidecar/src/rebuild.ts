@@ -256,6 +256,16 @@ export async function rebuild(projects: string, project: Project, values: Record
     const sizesRewritten = regularFile(stage, 'sizes.json') ? stamp(stageSizes) !== sizesStamp : true
     const updated = rebuiltSizes(stage, sizes, params, sizesRewritten)
 
+    // Only what passed the checks is published, so the guide's script, which runs next, works on files of its own.
+    const checked = join(work, 'checked')
+    const outputs = new Set<string>(modelSet)
+    const preview = findStagePreview(stage)
+    if (preview !== undefined) outputs.add(preview)
+    for (const rel of outputs) {
+      mkdirSync(dirname(join(checked, rel)), { recursive: true })
+      copyFileSync(join(stage, rel), join(checked, rel))
+    }
+
     let freshPages = stagePages(stage)
     if (regularFile(stage, 'build/guide.py') && !freshPages.some((page) => page.kind === 'guide')) {
       const guideStarted = performance.now()
@@ -265,11 +275,6 @@ export async function rebuild(projects: string, project: Project, values: Record
       console.error(JSON.stringify({ run, event: 'sizes.guide', exitCode: guideRun.exitCode, durationMs: Math.round(performance.now() - guideStarted) }))
       if (guideRun.exitCode === 0) freshPages = stagePages(stage)
     }
-
-    const outputs = new Set<string>(modelSet)
-    const preview = findStagePreview(stage)
-    if (preview !== undefined) outputs.add(preview)
-    for (const page of freshPages) outputs.add(page.rel)
 
     const freshPageLower = new Set(freshPages.map((page) => page.rel.toLowerCase()))
     const hasPrint = [...original.keys()].some((rel) => isPrintFile(rel))
@@ -281,15 +286,17 @@ export async function rebuild(projects: string, project: Project, values: Record
       ...(staleDrawing ? (['drawing'] as const) : []),
     ]
 
-    const skipLower = new Set([...outputs].map((rel) => rel.toLowerCase()))
+    const pages = freshPages.map(({ rel }) => rel)
+    const skipLower = new Set([...outputs, ...pages].map((rel) => rel.toLowerCase()))
     let edited = false
     const restoreModes: [string, number][] = []
     assembleNext(folder, next, original, skipLower, () => { edited = true }, restoreModes)
     if (edited || original.size) return { ok: false, reason: 'The design changed during the build. Open the sizes again.' }
     for (const rel of outputs) {
       mkdirSync(dirname(join(next, rel)), { recursive: true })
-      copyFileSync(join(stage, rel), join(next, rel), constants.COPYFILE_EXCL)
+      copyFileSync(join(checked, rel), join(next, rel), constants.COPYFILE_EXCL)
     }
+    for (const rel of pages) copyFileSync(join(stage, rel), join(next, rel), constants.COPYFILE_EXCL)
     writeFileSync(join(next, 'params.json'), params, { flag: 'wx' })
     mkdirSync(join(next, META_DIR), { recursive: true })
     writeFileSync(join(next, RESIZED), '', { flag: 'wx' })

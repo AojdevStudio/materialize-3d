@@ -235,9 +235,10 @@ test('stale previews are dropped case-insensitively, guides and drawings are tra
     expect(readFileSync(join(folder, 'guide.html'), 'utf8').trim()).toBe('GUIDE-40')
     expect(readFileSync(join(folder, 'drawing.html'), 'utf8').trim()).toBe('DRAWING-40')
 
-    // When build/guide.py fails, the size change still stands, the old guide stays, and only 'guide' is stale.
+    // When build/guide.py fails, the size change still stands, the old guide stays, and only 'guide' is stale. The
+    // checked part is the one published, whatever that script did to its copy.
     writeFileSync(join(folder, 'build/model.py'), `echo after-42 > hook.stl; echo DRAWING-42 > drawing.html; ${checked}`)
-    writeFileSync(join(folder, 'build/guide.py'), 'echo BROKEN > guide.html; exit 1')
+    writeFileSync(join(folder, 'build/guide.py'), 'echo UNCHECKED > hook.stl; echo BROKEN > guide.html; exit 1')
     expect(await app.call('sizes.apply', { project: 'hook', values: { opening: 42 } })).toMatchObject({ ok: true, stale: ['guide'] })
     expect(readFileSync(join(folder, 'hook.stl'), 'utf8').trim()).toBe('after-42')
     expect(readFileSync(join(folder, 'guide.html'), 'utf8').trim()).toBe('GUIDE-40')
