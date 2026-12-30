@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type MouseEventHandler, useEffect, useRef, useState } from 'react'
 import type { UpdateProgress } from '../studio/api'
 import gear from '../assets/icons/settings.svg?raw'
 import { BrandRow, Icon } from '../studio/marks'
@@ -57,7 +57,11 @@ function Installing({ available, waitingFor, heading: Heading }: Extract<UpdateS
   )
 }
 
-function Failure({ state, settings = false }: { state: Extract<UpdateState, { phase: 'error' }>; settings?: boolean }) {
+function Failure({ state, settings = false, onInstall = installUpdate }: {
+  state: Extract<UpdateState, { phase: 'error' }>
+  settings?: boolean
+  onInstall?: MouseEventHandler<HTMLButtonElement>
+}) {
   const { failed, available, error, dismissed } = state
   const lastCheck = failed === 'check' ? state.lastCheck : available
   const Title = settings ? 'h1' : 'strong'
@@ -70,7 +74,7 @@ function Failure({ state, settings = false }: { state: Extract<UpdateState, { ph
         : <p>The current version keeps running.</p>}
       <div className={styles.actions}>
         {available && (
-          <button type="button" className={styles.install} onClick={installUpdate}>
+          <button type="button" className={styles.install} onClick={onInstall}>
             {failed === 'install' ? 'Try again' : `Update to ${available.version}`}
           </button>
         )}
@@ -85,33 +89,43 @@ function Failure({ state, settings = false }: { state: Extract<UpdateState, { ph
 export function UpdateBanner() {
   const state = useUpdateStore()
   const focusPanel = useRef(false)
+  const startInstall: MouseEventHandler<HTMLButtonElement> = (event) => {
+    focusPanel.current = event.detail === 0
+    void installUpdate()
+  }
   if (state.phase === 'idle' || state.phase === 'checking' || state.phase === 'upToDate') return null
   if (state.phase !== 'installing' && state.dismissed) return null
   return (
     <div className={styles.banner} role={state.phase === 'available' ? 'status' : undefined} data-testid="update-banner">
       {state.phase === 'available' && (
-        <button type="button" className={styles.pill} data-testid="update-now" onClick={(event) => {
-          focusPanel.current = event.detail === 0
-          void installUpdate()
-        }}>
+        <button type="button" className={styles.pill} data-testid="update-now" onClick={startInstall}>
           Update to {state.available.version}
         </button>
       )}
       {state.phase === 'installing' && (
-        <>
-          <button type="button" className={styles.pill} disabled data-testid="update-now">Updating…</button>
-          <div className={styles.panel} tabIndex={0} role="region" aria-label="Updates" ref={(panel) => {
+        <button type="button" className={styles.pill} disabled data-testid="update-now">Updating…</button>
+      )}
+      {state.phase !== 'available' && (
+        <div
+          className={styles.panel}
+          tabIndex={0}
+          role={state.phase === 'error' ? 'alert' : 'region'}
+          aria-label="Updates"
+          ref={(panel) => {
             if (panel && focusPanel.current) {
               focusPanel.current = false
               panel.focus()
             }
-          }}>
-            <div role="status"><Installing {...state} heading="h2" /></div>
-            <Notes notes={state.available.notes} />
-          </div>
-        </>
+          }}
+        >
+          {state.phase === 'error' ? <Failure state={state} onInstall={startInstall} /> : (
+            <>
+              <div role="status"><Installing {...state} heading="h2" /></div>
+              <Notes notes={state.available.notes} />
+            </>
+          )}
+        </div>
       )}
-      {state.phase === 'error' && <div className={styles.panel} role="alert"><Failure state={state} /></div>}
     </div>
   )
 }

@@ -189,8 +189,12 @@ describe('updates', () => {
     await waitFor(() => expect(screen.getByTestId('update-error').textContent).toContain('signature mismatch'))
     expect(screen.getByRole('alert').textContent).toContain('0.3.0 did not install')
     expect(screen.getByRole('alert').textContent).toContain('The current version keeps running.')
-    fireEvent.click(screen.getByText('Try again'))
+    const retry = screen.getByText('Try again')
+    retry.focus()
+    fireEvent.click(retry, { detail: 0 })
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Updates' }))
     await waitFor(() => expect(installCalls()).toHaveLength(2))
+    expect(document.activeElement).toBe(await screen.findByRole('alert'))
   })
 
   it('a failed check shows the error and can be dismissed', async () => {
