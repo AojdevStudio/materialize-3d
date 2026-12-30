@@ -134,6 +134,7 @@ function fakeDevice(setup: Setup) {
       setTimeout(() => tell({ kind: 'connected' }))
       return null
     },
+    phone_requests: () => ['new/draft', 'new/send'],
     draft_load: () => {
       if (setup.draftFails) throw new Error('Could not read the draft.')
       return setup.draft
@@ -2974,7 +2975,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await reach(button('Privacy'))
     await tap('Help')
     await shot('help')
-    await reach(page.getByText(/Start a design on your Mac/))
+    await reach(page.getByText('Describe what you need. Your Mac builds the model and prepares a print file.'))
     await tap('Get pairing help')
     await expect(page.getByText('Can’t see a code?')).toBeVisible()
     await tap('Back')
@@ -3024,3 +3025,22 @@ test('Appearance preserves an old choice, follows iOS only on request and sets t
   await openChat(page)
   await expect(page.getByRole('textbox')).toHaveCSS('color-scheme', 'light')
 })
+
+for (const size of sizes) {
+  test(`${size.name}: start a design and reopen its draft`, async ({ page }) => {
+    await open(page, size, { draft: noPhoto })
+    const plus = page.getByRole('button', { name: 'New design' })
+    await expect(plus).toBeVisible({ timeout: 2000 })
+    expect(await onScreen(plus)).toMatchObject(onScreenNow)
+    await tapInPlace(page, plus)
+    const field = page.getByRole('textbox', { name: 'What are we making?' })
+    await field.fill('A cable clip')
+    for (const name of ['Photo', 'Start', 'Close']) {
+      expect(await onScreen(page.getByRole('button', { name, exact: true }))).toMatchObject(onScreenNow)
+    }
+    await page.getByRole('button', { name: 'Close', exact: true }).tap()
+    await expect(plus).toBeFocused()
+    await tapInPlace(page, plus)
+    await expect(field).toHaveValue('A cable clip')
+  })
+}

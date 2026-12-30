@@ -219,3 +219,9 @@ Fails: src/mobile/flow/StartDesignUnsaved.cfg
 Fails: src/mobile/flow/StartDesignAnother.cfg
 Fails: src/mobile/flow/StartDesignConflict.cfg
 Fails: src/mobile/flow/StartDesignRevoked.cfg
+
+# A start checks this connection and stays closed during Forget (src/mobile/NewDesign.tsx).
+Model: src/mobile/flow/DesignAccess.tla
+Passes: src/mobile/flow/DesignAccessHolds.cfg
+Fails: src/mobile/flow/DesignAccessForget.cfg
+Fails: src/mobile/flow/DesignAccessLate.cfg
