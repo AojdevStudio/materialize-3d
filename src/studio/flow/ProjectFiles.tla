@@ -26,7 +26,7 @@ CONSTANTS
 
 Mutants == {"none", "stale-answer", "failure-lands", "switch-keeps-lists", "stale-error"}
 None == "none"
-NoScreen == [of |-> None, seen |-> -1]
+NoScreen == [of |-> None, seen |-> -1, inspecting |-> FALSE]
 ASSUME Mutant \in Mutants /\ None \notin Projects
 
 VARIABLES
@@ -87,11 +87,21 @@ Write(p) ==
   /\ written' = [written EXCEPT ![p] = @ + 1]
   /\ UNCHANGED <<open, lists, landed, reads, screen, error, since, answered>>
 
+\* The first write makes a model. The next adds a newer guide or drawing.
+\* A page can open first, but a refresh keeps a model already being inspected.
+Show(r) ==
+  [of |-> r.of, seen |-> r.seen, inspecting |-> r.seen = 1 \/ (r.seen > 1 /\ screen.inspecting)]
+
+PickTab ==
+  /\ screen.seen > 1
+  /\ screen' = [screen EXCEPT !.inspecting = ~@]
+  /\ UNCHANGED <<open, lists, landed, reads, error, written, since, answered>>
+
 Answer(r) ==
   /\ reads' = reads \ {r}
   /\ answered' = IF r.at > since THEN Max(answered, r.seen) ELSE answered
   /\ IF r.at > landed \/ Mutant = "stale-answer"
-     THEN landed' = r.at /\ screen' = [of |-> r.of, seen |-> r.seen]
+     THEN landed' = r.at /\ screen' = Show(r)
      ELSE UNCHANGED <<landed, screen>>
   /\ UNCHANGED <<open, lists, error, written, since>>
 
@@ -106,6 +116,7 @@ Next ==
   \/ \E p \in Projects \cup {None} : Open(p)
   \/ Close
   \/ InvalidatePreview
+  \/ PickTab
   \/ Refresh
   \/ \E p \in Projects : Write(p)
   \/ \E r \in reads : Answer(r) \/ Fail(r)
@@ -124,6 +135,9 @@ NewestShown == answered = -1 \/ (screen.of = open /\ screen.seen = answered)
 
 \* A cancelled read cannot populate a blank tile before its replacement answers.
 NoCancelledPreview == answered = -1 => screen = NoScreen
+
+\* An arriving list cannot switch inspection to a page. Picking the page explicitly still can.
+KeepInspection == [][(screen.inspecting /\ landed' > landed /\ screen'.seen > 0) => screen'.inspecting]_vars
 
 TypeOK ==
   /\ open \in Projects \cup {None}

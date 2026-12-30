@@ -2,13 +2,14 @@ import { fileKind, isPrintFile } from '../../sidecar/src/fileKinds'
 import { studio, type ProjectFile } from './api'
 import FileBody from './FileBody'
 import { RevealButton, reporting } from './fileActions'
-import { formatSize, is3mf, panelFiles, viewOf, VIEWS, type PanelView } from './files'
+import { formatSize, is3mf, panelSelection, VIEWS, type PanelView } from './files'
 import PrintFiles from './PrintFiles'
 
 const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', drawing: 'Drawing', files: 'Files' }
 
 interface Props {
   project: string
+  title?: string
   files: ProjectFile[]
   view: PanelView
   /** The file the person opened from Files. Its view shows it in place of the newest. */
@@ -41,7 +42,7 @@ function Preview({ project, file }: { project: string; file: ProjectFile | undef
   }
   return (
     <div className="preview-body">
-      {previewable(file) ? <FileBody project={project} rel={file.rel} version={file.modifiedMs} /> : <p className="preview-note">No preview for this file.</p>}
+      {previewable(file) ? <FileBody project={project} rel={file.rel} version={file.modifiedMs} studio /> : <p className="preview-note">No preview for this file.</p>}
     </div>
   )
 }
@@ -86,13 +87,12 @@ function FileList({ project, files, onOpen, onError }: { project: string; files:
  * Pop out opens what the view shows in a window of its own, and shows only when there is something to open. The print
  * files bar sits under every view.
  */
-export default function RightPanel({ project, files, view, selected, onView, onOpen, onError }: Props) {
-  const shown = panelFiles(files)
-  const picked = files.find((f) => f.rel === selected)
-  const fileOf = (v: PanelView) => (picked && viewOf(picked.rel) === v ? picked : v === 'files' ? undefined : shown[v])
+export default function RightPanel({ project, title, files, view, selected, onView, onOpen, onError }: Props) {
+  const { fileOf, prints } = panelSelection(files, selected)
   const file = fileOf(view)
   return (
     <section className="right-panel" aria-label="Preview and files">
+      {title && <h1 title={title}>{title}</h1>}
       <div className="tabs" role="tablist">
         {VIEWS.map((v) => (
           <button
@@ -132,7 +132,7 @@ export default function RightPanel({ project, files, view, selected, onView, onO
           <Preview project={project} file={file} />
         </div>
       )}
-      <PrintFiles project={project} prints={shown.prints} onError={onError} />
+      <PrintFiles project={project} prints={prints} onError={onError} />
     </section>
   )
 }

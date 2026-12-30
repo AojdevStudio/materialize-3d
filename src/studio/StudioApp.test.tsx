@@ -151,6 +151,86 @@ describe('StudioApp', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: label }).getAttribute('aria-selected')).toBe('true'))
   })
 
+  it('keeps a model draft across projects and shows the selected model even after previewing a note', async () => {
+    mockSidecar({}, [projectA, projectB], {}, {
+      [projectA.id]: [{ rel: 'part.stl', size: 20, modifiedMs: 2 }, { rel: 'note.txt', size: 12, modifiedMs: 3 }],
+      [projectB.id]: [{ rel: 'clip.stl', size: 10, modifiedMs: 1 }],
+    })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    const chat = within(screen.getByRole('main', { name: 'Chat' }))
+    expect(await chat.findByText('part.stl')).toBeTruthy()
+    type('Move the slot')
+    fireEvent.click(screen.getByTestId('files-tab'))
+    fireEvent.click(screen.getByText('note.txt'))
+    fireEvent.click(screen.getByTestId('model-tab'))
+    expect(chat.getByText('part.stl')).toBeTruthy()
+    fireEvent.click(projectList().getByTitle(projectB.title))
+    expect(await chat.findByText('clip.stl')).toBeTruthy()
+    expect(prompt().value).toBe('')
+    fireEvent.click(projectList().getByTitle(projectA.title))
+    expect(await chat.findByText('part.stl')).toBeTruthy()
+    expect(prompt().value).toBe('Move the slot')
+    showBuildOptions()
+    expect(screen.getByTestId('engine-fixed')).toBeTruthy()
+    expect(screen.getByTestId('model-picker')).toBeTruthy()
+    expect(screen.getByTestId('helper-picker')).toBeTruthy()
+  })
+
+  it.each(['guide', 'drawing'])('keeps the revised model visible when the turn also writes a newer %s', async (page) => {
+    const listed = { [projectA.id]: [{ rel: 'original.stl', size: 12, modifiedMs: 1 }] }
+    const write = (rel: string, modifiedMs: number) => (listed[projectA.id] = [...listed[projectA.id], { rel, size: 24, modifiedMs }])
+    mockSidecar({}, [projectA], {}, listed)
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    await screen.findByText('original.stl')
+    fireEvent.click(screen.getByTestId('files-tab'))
+    fireEvent.click(within(screen.getByTestId('files-list')).getByText('original.stl'))
+    await emit({ type: 'chat', ...view(projectA.id, { running: true, seq: 2 }) })
+    write('revised.stl', 2)
+    if (page === 'guide') {
+      await emit({ type: 'chat', ...view(projectA.id, { running: false, seq: 3 }) })
+      await screen.findByText('revised.stl')
+      await emit({ type: 'chat', ...view(projectA.id, { running: true, seq: 4 }) })
+    }
+    write(`${page}.html`, 3)
+    await emit({ type: 'chat', ...view(projectA.id, { running: false, seq: 5 }) })
+    const tab = screen.getByTestId(`${page}-tab`)
+    await waitFor(() => expect(tab.hasAttribute('disabled')).toBe(false))
+    expect(screen.getByTestId('model-tab').getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('revised.stl')).toBeTruthy()
+    expect(prompt().placeholder).toBe('What should change?')
+    fireEvent.click(tab)
+    expect(screen.getByTestId('html-preview').getAttribute('title')).toBe(`${page}.html`)
+  })
+
+  it('keeps keyboard focus on the project chosen in the model rail', async () => {
+    mockSidecar({}, [projectA, projectB], {}, {
+      [projectA.id]: [{ rel: 'part.stl', size: 20, modifiedMs: 1 }],
+      [projectB.id]: [{ rel: 'clip.stl', size: 10, modifiedMs: 1 }],
+    })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    await screen.findByText('part.stl')
+    const next = projectList().getByTitle(projectB.title)
+    next.focus()
+    fireEvent.click(next)
+    await screen.findByText('clip.stl')
+    expect(document.activeElement === projectList().getByRole('button', { current: true })).toBe(true)
+  })
+
+  it('counts an empty folder under Drafts when the cached status still lists a part', async () => {
+    const status = { running: false, printed: false, printFiles: 0, parts: 1, lastMs: 10 }
+    mockSidecar({ 'projects.status': () => Promise.resolve({ [projectA.id]: status }) }, [projectA])
+    render(<StudioApp />)
+    await screen.findByTestId(`recent-${projectA.id}`)
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    await waitFor(() => expect(screen.getByTitle(projectA.title).textContent).toMatch(/draft/i))
+    expect(screen.getByRole('button', { name: /^Model ready / }).textContent).toContain('0')
+    fireEvent.click(screen.getByRole('button', { name: 'Drafts 1' }))
+    expect(screen.getByTitle(projectA.title).textContent).not.toContain('1 part')
+  })
+
   it('keeps a view the person picks before the files are first listed', async () => {
     mockSidecar({}, [projectB], {}, { [projectB.id]: [{ rel: 'guide.html', size: 10, modifiedMs: 1 }] })
     const real = invokeMock.getMockImplementation()!
@@ -1543,6 +1623,18 @@ describe('StudioApp', () => {
     expect(options.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(options)
     expect(prompt().value).toBe('A clip')
+  })
+
+  it('shows Model ready on both Start and Designs for the same unsliced part', async () => {
+    const status = { running: false, printed: false, printFiles: 0, parts: 1, lastMs: 10 }
+    mockSidecar({ 'projects.status': () => Promise.resolve({ [projectA.id]: status }) }, [projectA], {}, {
+      [projectA.id]: [{ rel: 'part.stl', size: 12, modifiedMs: 10 }],
+    })
+    render(<StudioApp />)
+    const recent = await screen.findByTestId(`recent-${projectA.id}`)
+    await waitFor(() => expect(recent.textContent).toContain('Model ready'))
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    expect(screen.getByTitle(projectA.title).textContent).toContain('Model ready')
   })
 
   it('filters real design states, shows only agent previews and carries the draft back to Start', async () => {

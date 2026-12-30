@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile, type SlicerCheck } from './api'
-import { viewOf, type PanelView } from './files'
+import { panelFiles, viewOf, type PanelView } from './files'
 import { openChat, type OpenChat } from './openChat'
 import { projectFiles, type ProjectFiles } from './projectFiles'
 import { projectStatus, type ProjectStatuses } from './projectStatus'
@@ -122,9 +122,18 @@ const fresh = (): Kept => ({
   files: projectFiles({
     list: (project) => studio.files(project),
     show: (files, move) =>
-      set(({ panelView }) =>
-        move === null ? { files } : 'opensOn' in move ? { files, panelView: panelView ?? move.opensOn } : { files, selected: null, panelView: move.takesOver },
-      ),
+      set(({ panelView, files: previous, selected }) => {
+        if (!move) return { files }
+        if ('opensOn' in move) return { files, panelView: panelView ?? move.opensOn }
+        // A revision can write its guide or drawing last. Keep the camera on the part.
+        if (panelView === 'model' && move.takesOver !== 'model') {
+          const model = panelFiles(files).model
+          const prior = panelFiles(previous).model
+          if (model && (model.rel !== prior?.rel || model.modifiedMs !== prior.modifiedMs)) return { files, selected: null }
+          if (model || files.some((file) => file.rel === selected && viewOf(file.rel) === 'model')) return { files }
+        }
+        return { files, selected: null, panelView: move.takesOver }
+      }),
     fail: (message) => setError(message),
   }),
   events: null,

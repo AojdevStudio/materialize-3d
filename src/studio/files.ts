@@ -38,6 +38,14 @@ export function panelFiles(files: ProjectFile[]) {
 }
 export type PanelFiles = ReturnType<typeof panelFiles>
 
+/** A selection from Files overrides only the tab that can display it. */
+export function panelSelection(files: ProjectFile[], selected: string | null) {
+  const shown = panelFiles(files)
+  const picked = files.find((file) => file.rel === selected)
+  const fileOf = (view: PanelView) => (picked && viewOf(picked.rel) === view ? picked : view === 'files' ? undefined : shown[view])
+  return { fileOf, prints: shown.prints }
+}
+
 /** The view a project opens on: Guide when it has a guide, or else the first view with something to show. */
 export function firstView(shown: PanelFiles): PanelView {
   return (['guide', 'model', 'drawing'] as const).find((view) => shown[view] !== undefined) ?? 'files'
