@@ -90,6 +90,36 @@
   padding: clamp(32px, 9.5vh, 86px) clamp(28px, 5vw, 72px) 40px clamp(24px, 4.5vw, 66px);
 }
 
+.setup-pane:has([data-compact='true']) {
+  padding-top: 32px;
+}
+
+.setup-pane [data-compact='true'] .setup-app-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+}
+
+.setup-pane [data-compact='true'] .setup-checklist {
+  margin-top: 16px;
+}
+
+.setup-pane [data-compact='true'] .setup-check-item {
+  padding: 12px 0;
+}
+
+.setup-pane [data-compact='true'] .setup-signin-block {
+  margin-top: 22px;
+}
+
+.setup-pane [data-compact='true'] .setup-actions {
+  margin-top: 16px;
+}
+
+.setup-pane [data-compact='true'] .setup-privacy-line {
+  margin-top: 16px;
+}
+
 .setup-pane-inner {
   width: min(470px, 100%);
 }

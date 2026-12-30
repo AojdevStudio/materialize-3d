@@ -66,6 +66,7 @@
   border-radius: 9px;
   font-size: 15px;
 }
+.studio-top .done:hover { color: inherit; filter: brightness(0.95); }
 
 .studio-top svg, .search-field svg, .ideas svg, .sheet-action svg {
   fill: none;

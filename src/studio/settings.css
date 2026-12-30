@@ -20,7 +20,7 @@
   column-gap: 52px;
   max-width: 1126px;
   margin: 0 auto;
-  padding: 58px 40px 64px;
+  padding: clamp(28px, 6vh, 58px) 40px 56px;
   align-items: start;
 }
 

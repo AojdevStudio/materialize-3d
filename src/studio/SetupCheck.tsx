@@ -184,7 +184,7 @@ export default function SetupCheck({ next, reopened, onError, signIn, refused }:
     withoutRefused.logins.some((login) => login.provider === 'anthropic' && login.login === null && login.kinds.includes('api_key'))
 
   return (
-    <>
+    <div data-compact={toolsMissingOrUnanswered || !slicerReady}>
       <img className="setup-app-icon" src={appMark} alt="" width={73} height={73} />
       <h1>{verdict.title}</h1>
       {verdict.subtitle !== undefined && <p className="setup-lead">{verdict.subtitle}</p>}
@@ -317,6 +317,6 @@ export default function SetupCheck({ next, reopened, onError, signIn, refused }:
         </svg>
         <span>Your projects stay on your Mac. Your messages go only to the AI model you sign in to.</span>
       </p>
-    </>
+    </div>
   )
 }
