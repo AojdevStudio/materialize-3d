@@ -252,6 +252,7 @@ Passes: src/mobile/flow/DesignPreviewHolds.cfg
 Fails: src/mobile/flow/DesignPreviewPermission.cfg
 Fails: src/mobile/flow/DesignPreviewImage.cfg
 Fails: src/mobile/flow/DesignPreviewActivity.cfg
+Fails: src/mobile/flow/DesignPreviewReuse.cfg
 
 # A normal quit can time out while Attach is still open.
 Model: src/studio/flow/QuitDraft.tla
@@ -259,3 +260,10 @@ Passes: src/studio/flow/QuitDraftHolds.cfg
 Fails: src/studio/flow/QuitDraftWaitFirst.cfg
 Fails: src/studio/flow/QuitDraftSkipSecond.cfg
 Fails: src/studio/flow/QuitDraftWaitAll.cfg
+
+# A stop and its answer belong to the work shown at the tap (src/mobile/FollowDesign.tsx).
+Model: src/mobile/flow/StopBuild.tla
+Passes: src/mobile/flow/StopBuildHolds.cfg
+Fails: src/mobile/flow/StopBuildAnyWork.cfg
+Fails: src/mobile/flow/StopBuildLate.cfg
+Fails: src/mobile/flow/StopBuildDelivery.cfg

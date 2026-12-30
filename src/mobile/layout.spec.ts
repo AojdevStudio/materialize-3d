@@ -92,6 +92,10 @@ type Setup = {
   holdList?: boolean
   preview?: string
   holdPreview?: boolean
+  turn?: ChatView['turn']
+  work?: string
+  stop?: boolean
+  holdDelivery?: boolean
   holdPreviewPermission?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
@@ -139,6 +143,7 @@ function fakeDevice(setup: Setup) {
     },
     phone_requests: () => {
       const requests = ['new/draft', 'new/send']
+      if (setup.stop) requests.push('stop')
       if (setup.holdPreviewPermission) {
         setup.holdPreviewPermission = false
         return new Promise(resolve => Object.assign(window, { allowPreview: () => resolve([...requests, 'preview']) }))
@@ -170,7 +175,7 @@ function fakeDevice(setup: Setup) {
 
   const entries = [...setup.entries]
   let seq = 1
-  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, work: null, handoffs: [], seq })
+  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: setup.turn ?? null, work: setup.work ?? null, handoffs: [], seq })
   /** The link is cut: the window has heard so, and each read of the computer fails. */
   let cut = false
   let previewDeleted = false
@@ -211,6 +216,15 @@ function fakeDevice(setup: Setup) {
     const path = url.slice('m3dremote://localhost'.length)
     if (cut) throw new TypeError('The computer did not answer.')
     if (setup.holdList && path === '/api/v1/chats') return held
+    if (setup.holdDelivery && path.endsWith('/settle')) return new Promise<Response>(resolve => {
+      Object.assign(window, { confirmDelivery: () => resolve(Response.json({ accepted: true })) })
+    })
+    if (setup.stop && path.endsWith('/stop') && init?.method === 'POST') {
+      return new Promise<Response>(resolve => Object.assign(window, {
+        stoppedWork: JSON.parse(String(init.body)).work,
+        refuseStop: () => resolve(Response.json({ error: 'This work is no longer running.' }, { status: 409 })),
+      }))
+    }
     if (setup.sending && path.endsWith('/draft')) return held
     if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
@@ -247,6 +261,11 @@ function fakeDevice(setup: Setup) {
   }
   Object.assign(window, {
     m3dDrop: () => tell({ kind: 'offline', detail: 'The computer did not answer.' }),
+    m3dNextWork: (project: string, work: string) => {
+      setup.work = work
+      seq += 1
+      tell({ kind: 'event', event: { type: 'chat', ...view(project), entries: [] } })
+    },
     m3dStep: (project: string, step: ChatEntry) => {
       entries.push(step)
       seq += 1
@@ -1822,6 +1841,123 @@ for (const [what, list] of [['a design with a model', made], ['a design with onl
   })
 }
 
+const building = {
+  chats: [{ ...chats[0], status: { ...chats[0].status, running: true } }],
+  files: [plate], work: 'first', stop: true,
+  entries: [
+    { id: 1, kind: 'user', text: 'Make it thicker.', images: [], files: [] },
+    { id: 2, kind: 'assistant', model: lead, text: '', calls: [{ id: '2', name: 'write', args: { path: 'part.py' } }] },
+  ],
+} satisfies Partial<Setup>
+
+for (const size of [sizes[0], sizes[2], { ...phone, safe: { top: 44, bottom: 34, left: 0, right: 0 } }]) {
+  test(`Follow a design: ${size.width} keeps activity and elapsed time in view with a draft photo`, async ({ page }) => {
+    const turn: ChatView['turn'] = { requestId: 'r1', model: lead, thinking: 'high', tools: [], instructions: '', app: '0.3.2', startedMs: Date.now() - 190_000 }
+    await open(page, size, { ...building, draft, turn })
+    await openChat(page)
+    const remove = page.getByRole('button', { name: 'Remove photo' })
+    const messages = page.getByTestId('messages')
+    const heading = page.getByRole('heading', { name: 'Working on the model' })
+    await expect(remove).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: test.info().outputPath('follow-photo.png') })
+    for (const target of [heading, messages.getByText(/s so far\./), remove, page.getByRole('button', { name: 'See the steps so far' })]) {
+      await expect(target).toBeInViewport({ ratio: 1 })
+      expect(await onScreen(target)).toMatchObject(onScreenNow)
+    }
+    await tapInPlace(page, remove)
+    await expect(remove).toHaveCount(0)
+    await expect(heading).toBeInViewport({ ratio: 1 })
+    await swipeToTouch(page, messages, messages.getByText('Make it thicker.'))
+    expect(await onScreen(messages.getByText('Make it thicker.'))).toMatchObject(onScreenNow)
+  })
+}
+
+test('Follow a design: Stop stays available while the Mac confirms delivery', async ({ page }) => {
+  await open(page, sizes[0], { ...building, holdDelivery: true, draft: { ...noPhoto, text: 'Make it thicker.', sent: { rev: 1 } } })
+  await openChat(page)
+  await expect(page.getByRole('button', { name: 'Checking delivery' })).toBeDisabled()
+  const stop = page.getByRole('button', { name: 'Stop building' })
+  await expect(stop).toBeInViewport({ ratio: 1 })
+  await tapInPlace(page, stop)
+  await expect(stop).toBeDisabled()
+  await page.evaluate(() => (window as unknown as { confirmDelivery(): void }).confirmDelivery())
+  await expect(page.getByRole('textbox')).toBeVisible()
+  await expect(stop).toBeDisabled()
+})
+
+test('Follow a design: a Stop refusal stays clear of delivery controls in landscape', async ({ page }) => {
+  await open(page, sizes[2], { ...building, holdDelivery: true, draft: { ...noPhoto, text: 'Make it thicker.', sent: { rev: 1 } } })
+  await openChat(page)
+  const checking = page.getByRole('button', { name: 'Checking delivery' })
+  const stop = page.getByRole('button', { name: 'Stop building' })
+  await expect(checking).toBeDisabled()
+  await expect(stop).toBeEnabled()
+  await tapInPlace(page, stop)
+  await page.waitForFunction(() => 'refuseStop' in window)
+  await page.evaluate(() => (window as unknown as { refuseStop(): void }).refuseStop())
+  const refusal = page.getByRole('alert')
+  await expect(refusal).toHaveText('This work is no longer running.')
+  const delivery = page.getByRole('status').filter({ has: checking })
+  expect((await onScreen(delivery)).bottom).toBeLessThanOrEqual((await onScreen(refusal)).top)
+  await swipeToTouch(page, delivery, checking)
+  await expect(checking).toBeInViewport({ ratio: 1 })
+  await expect(refusal).toBeInViewport({ ratio: 1 })
+  expect((await onScreen(checking)).bottom).toBeLessThanOrEqual((await onScreen(refusal)).top)
+  expect(await onScreen(stop)).toMatchObject(onScreenNow)
+})
+
+for (const stop of [true, false]) {
+  test(`Follow a design: keep drafts and target only the current work, stop support ${stop}`, async ({ page }) => {
+    const chat = { ...chats[0], status: { ...chats[0].status, running: true } }
+    await installKeyboard(page)
+    await open(page, sizes[0], { chats: [chat], draft: noPhoto, files: [plate], work: 'first', stop, entries: [
+      { id: 1, kind: 'user', text: 'Make it thicker.', images: [], files: [] },
+      { id: 2, kind: 'assistant', model: lead, text: '', calls: [{ id: '2', name: 'write', args: { path: 'part.py' } }] },
+    ] })
+    await openChat(page)
+    await expect(page.getByRole('heading', { name: 'Working on the model' })).toBeVisible()
+    const draft = page.getByRole('textbox', { name: 'Add something while it builds' })
+    await draft.fill('Keep the original height.')
+    const button = page.getByRole('button', { name: 'Stop building' })
+    await fold(page, cutoutOnSide)
+    await keyboard(page, 110, 0)
+    for (const target of [draft, page.getByRole('button', { name: 'Add photo' }), ...(stop ? [button] : [])]) {
+      await expect(target).toBeVisible()
+      const box = (await target.boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.y + box.height).toBeLessThanOrEqual(110)
+    }
+    await keyboard(page, cutoutOnSide.height, 0)
+    await fold(page, sizes[0])
+    // The simulated visual viewport keeps its landscape height across a turn.
+    await keyboard(page, sizes[0].height, 0)
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-keyboard'))).toBe(false)
+    if (stop) {
+      type Device = { stoppedWork: string; refuseStop(): void; m3dNextWork(project: string, work: string): void }
+      expect(await onScreen(button)).toMatchObject(onScreenNow)
+      await tapInPlace(page, button)
+      await expect.poll(() => page.evaluate(() => (window as unknown as Device).stoppedWork)).toBe('first')
+      await expect(button).toBeDisabled()
+      await page.evaluate(id => (window as unknown as Device).m3dNextWork(id, 'second'), chat.id)
+      await expect(button).toBeEnabled()
+      await page.evaluate(() => (window as unknown as Device).refuseStop())
+      await expect(page.getByText('This work is no longer running.')).toHaveCount(0)
+      await tapInPlace(page, button)
+      await expect.poll(() => page.evaluate(() => (window as unknown as Device).stoppedWork)).toBe('second')
+      await page.evaluate(() => (window as unknown as Device).refuseStop())
+      await expect(page.getByRole('alert')).toContainText('This work is no longer running.')
+      await expect(button).toBeEnabled()
+    } else {
+      await expect(button).toHaveCount(0)
+    }
+    await expect(draft).toHaveValue('Keep the original height.')
+    await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
+    await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toHaveValue('Keep the original height.')
+    await expect(button).toHaveCount(0)
+  })
+}
+
 test('small phone: changing the live status keeps Details still at the top of Steps', async ({ page }) => {
   const chat = { ...chats[0], status: { ...chats[0].status, running: true } }
   const step = (id: number, name: string): ChatEntry => ({
@@ -3334,6 +3470,17 @@ test('Designs reuses the same preview when scrolling back', async ({ page }) => 
   await expect(first.locator('img')).toHaveCount(0)
   await swipeToTouch(page, list, first)
   await expect(first.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  expect(calls.filter(url => url.includes('/chat-1/preview?'))).toHaveLength(1)
+})
+
+test('Designs reuses an unchanged preview after a trip to chat on the same connection', async ({ page }) => {
+  await open(page, phone, { chats: [{ ...made[0], previewMs: 12 }], preview: draft.pictures[0].data })
+  const image = page.getByRole('list').locator('img')
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
   const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
   expect(calls.filter(url => url.includes('/chat-1/preview?'))).toHaveLength(1)
 })

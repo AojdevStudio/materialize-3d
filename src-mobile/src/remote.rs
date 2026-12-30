@@ -127,7 +127,7 @@ fn carries_token(method: &Method, path: &str) -> bool {
         ("GET", ["api", "v1", "chats", project] | ["api", "v1", "chats", project, "files" | "preview"])
         | ("PUT", ["api", "v1", "chats", project, "draft"])
         | ("PUT", ["api", "v1", "chats", project, "roles"])
-        | ("POST", ["api", "v1", "chats", project, "send"]) => !project.is_empty(),
+        | ("POST", ["api", "v1", "chats", project, "send" | "stop"]) => !project.is_empty(),
         ("POST", ["api", "v1", "chats", project, "sends", rev, "settle"]) => !project.is_empty() && !rev.is_empty() && rev.bytes().all(|b| b.is_ascii_digit()),
         ("GET", ["api", "v1", "chats", project, "files", rel @ ..]) => !project.is_empty() && !rel.is_empty() && rel.iter().all(|part| !part.is_empty()),
         _ => false,
@@ -273,6 +273,12 @@ mod tests {
         assert!(sent(Method::POST, "/api/v1/new/send"));
         assert!(sent(Method::PUT, "/api/v1/chats/2026-11-08-cube/draft"));
         assert!(sent(Method::POST, "/api/v1/chats/2026-11-08-cube/send"));
+        assert!(sent(Method::POST, "/api/v1/chats/cube/stop"));
+        assert!(!sent(Method::GET, "/api/v1/chats/cube/stop"));
+        assert!(!sent(Method::PUT, "/api/v1/chats/cube/stop"));
+        assert!(!sent(Method::POST, "/api/v1/chats//stop"));
+        assert!(!sent(Method::POST, "/api/v1/chats/cube%2Fextra/stop"));
+        assert!(!sent(Method::POST, "/api/v1/chats/cube/stop/extra"));
         assert!(sent(Method::POST, "/api/v1/chats/2026-11-08-cube/sends/41/settle"));
         // The Lead and Helper pickers list the models both roles offer and save a chat's pair.
         assert!(sent(Method::GET, "/api/v1/models"));

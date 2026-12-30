@@ -62,6 +62,10 @@ type Cancelled = { computer: Computer | null; codeSent: boolean }
 
 const availableRequests = async () => readRequests({ requests: await invoke('phone_requests') })
 
+export async function canStop() {
+  return (await availableRequests()).includes('stop')
+}
+
 export async function canPreview() {
   return (await availableRequests()).includes('preview')
 }
