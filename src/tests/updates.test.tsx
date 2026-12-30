@@ -56,14 +56,16 @@ describe('updates', () => {
   })
   afterEach(cleanup)
 
-  it('offers a newer version at launch with its notes, Update now, and Later', async () => {
-    const { UpdateBanner, checkForUpdatesAtLaunch } = await launch()
+  it('offers one-click install at launch and shows notes and Later in Settings', async () => {
+    const { UpdateBanner, UpdateSettings, checkForUpdatesAtLaunch } = await launch()
     feed(NEWER)
-    render(<UpdateBanner />)
+    render(<><UpdateBanner /><UpdateSettings /></>)
     await act(() => checkForUpdatesAtLaunch())
+    expect(screen.getAllByRole('button', { name: 'Update to 0.3.0' })).toHaveLength(2)
+    expect(screen.getByText('You have 0.2.1.')).toBeTruthy()
     expect(screen.getByTestId('update-version').textContent).toBe('Materialize 3D 0.3.0 is available.')
     expect(screen.getByTestId('update-notes').textContent).toBe('Auto-update arrives.')
-    expect(screen.getByTestId('update-now')).toBeTruthy()
+    expect(screen.getByTestId('update-now').textContent).toBe('Update to 0.3.0')
     expect(screen.getByTestId('update-later')).toBeTruthy()
     expect(installCalls()).toHaveLength(0)
   })
@@ -77,9 +79,9 @@ describe('updates', () => {
   })
 
   it('Later installs nothing and the next launch asks again', async () => {
-    const { UpdateBanner, checkForUpdatesAtLaunch } = await launch()
+    const { UpdateBanner, UpdateSettings, checkForUpdatesAtLaunch } = await launch()
     feed(NEWER)
-    render(<UpdateBanner />)
+    render(<><UpdateBanner /><UpdateSettings /></>)
     await act(() => checkForUpdatesAtLaunch())
     fireEvent.click(screen.getByTestId('update-later'))
     expect(screen.queryByTestId('update-banner')).toBeNull()
@@ -91,7 +93,7 @@ describe('updates', () => {
     const next = await launch()
     render(<next.UpdateBanner />)
     await act(() => next.checkForUpdatesAtLaunch())
-    expect(screen.getByTestId('update-version').textContent).toContain('0.3.0')
+    expect(screen.getByRole('button', { name: 'Update to 0.3.0' })).toBeTruthy()
   })
 
   it('Settings shows only measured download progress and installs the prepared package even after Later', async () => {
@@ -134,18 +136,21 @@ describe('updates', () => {
     expect(status.textContent).not.toContain('Waiting')
   })
 
-  it('Update now installs exactly the offered version', async () => {
+  it('installs exactly the offered version on one click', async () => {
     const { UpdateBanner, checkForUpdatesAtLaunch } = await launch()
     feed(NEWER, () => new Promise(() => {}))
     render(<UpdateBanner />)
     await act(() => checkForUpdatesAtLaunch())
     fireEvent.click(screen.getByTestId('update-now'))
     await waitFor(() => expect(screen.getByTestId('update-now').textContent).toBe('Updating…'))
+    expect(screen.getByRole('heading', { name: 'Installing version 0.3.0' })).toBeTruthy()
+    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false)
+    expect(screen.getByTestId('update-notes').textContent).toBe('Auto-update arrives.')
     fireEvent.click(screen.getByTestId('update-now'))
     expect(installCalls()).toEqual([['update_install', { version: '0.3.0', packageId: 1 }]])
   })
 
-  it('Update now says it waits for running builds', async () => {
+  it('the install panel says it waits for running builds', async () => {
     const { UpdateBanner, checkForUpdatesAtLaunch, useUpdateEvents } = await launch()
     feed(NEWER, () => new Promise(() => {}))
     function UpdateEvents() {

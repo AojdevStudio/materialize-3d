@@ -269,6 +269,7 @@ export default function StudioApp() {
         />
       )}
 
+      {current && !looking && <UpdateBanner />}
       <main className="chat" aria-label="Chat">
         {running && current ? (
           <header className="build-heading">
@@ -283,7 +284,6 @@ export default function StudioApp() {
             <small>{formatSize(shownPart.size)}</small>
           </div>
         )}
-        <UpdateBanner />
         {errorBar}
         {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
         {signInAsk}
