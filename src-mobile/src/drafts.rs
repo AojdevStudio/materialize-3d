@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn an_unconfirmed_send_keeps_the_last_entry_seen_at_its_tap() {
         let drafts = drafts("after");
-        for sent in [serde_json::json!({ "rev": 7, "after": -1 }), serde_json::json!({ "rev": 7 })] {
+        for sent in [serde_json::json!({ "rev": 7, "after": -1 }), serde_json::json!({ "rev": 7 }), serde_json::json!({ "rev": 7, "retry": true })] {
             let kept = serde_json::json!({ "text": "Once more", "pictures": [], "sent": sent });
             drafts.save(&a(), "desk-clip", serde_json::from_value(kept.clone()).expect("a draft")).expect("a save");
             let read = drafts.load(&a(), "desk-clip").expect("a load");

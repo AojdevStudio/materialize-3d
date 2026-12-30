@@ -12,7 +12,7 @@ export interface Message {
 
 /**
  * The message of one chat on its way to the computer. Only `draft` takes edits.
- * - `draft`: on this device, and no send of it is open. The next send saves it on the computer as a new revision.
+ * - `draft`: the next send saves a new revision unless `retry` names a refused start to send again.
  *   `reading` counts the pictures picked for it that are still being read, and it sends only once none is.
  * - `sending`: the saves and the send are in flight.
  * - `unconfirmed`: the send went out as `rev`, and no answer said whether the computer took it: none came, the computer
@@ -139,9 +139,9 @@ export class Sender {
       (saved) => {
         const message = saved === null ? EMPTY : { text: saved.text, pictures: saved.pictures }
         this.#written = message
-        if (this.project === START && saved?.sent?.retry) return this.#set(draft(message, null, undefined, saved.sent.rev))
-        if (saved?.sent) this.#replies = [bubble(message, saved.sent.after ?? null, saved.sent.rev)]
         const mayHaveArrived = saved?.mayHaveArrived
+        if (this.project === START && saved?.sent?.retry) return this.#set(draft(message, null, mayHaveArrived, saved.sent.rev))
+        if (saved?.sent) this.#replies = [bubble(message, saved.sent.after ?? null, saved.sent.rev)]
         this.#set(saved?.sent ? { kind: 'unconfirmed', message, rev: saved.sent.rev, refused: null, mayHaveArrived } : draft(message, null, mayHaveArrived))
         void this.settle()
       },

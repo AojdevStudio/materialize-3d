@@ -583,7 +583,7 @@ describe('a paired device', () => {
       expect(operations).toEqual([])
     }, 60_000)
 
-    for (const recovery of ['immediate replay', 'offline relaunch', 'refusal and relaunch']) {
+    for (const recovery of ['immediate replay', 'proxy conflict', 'offline relaunch', 'refusal and relaunch']) {
       test(`R7: the phone Sender starts one design after a double tap and lost reply (${recovery})`, async () => {
         const { base, dir } = await computer()
         const { token } = await pair(app, base)
@@ -597,6 +597,11 @@ describe('a paired device', () => {
         const { Sender } = await import(join(mobile, 'outbox.ts'))
         const { runOn } = await import(join(mobile, 'remote.ts'))
         const file = (project: string) => join(dir, `phone-${encodeURIComponent(project)}.json`)
+        const text = 'desk bracket'
+        if (recovery === 'refusal and relaunch') {
+          // A previous pairing left this draft with no way to check its send.
+          await Bun.write(file(protocol.START), JSON.stringify({ text, pictures: [], sent: null, mayHaveArrived: true }))
+        }
         const replies: string[] = []
         let lost: string | undefined
         let authorized = true
@@ -614,6 +619,7 @@ describe('a paired device', () => {
             replies.push(`${init.method} ${path} ${response.status}`)
             if (path === '/api/v1/new/send' && response.ok && lost === undefined) {
               lost = ((await response.json()) as { project: protocol.Project }).project.id
+              if (recovery === 'proxy conflict') return new Response('Conflict', { status: 409 })
               if (recovery === 'offline relaunch') sender.link('offline')
               if (recovery === 'refusal and relaunch') authorized = false
               throw new Error('Lost the first send reply')
@@ -624,13 +630,12 @@ describe('a paired device', () => {
         let sender = launch()
         try {
           await eventually('the phone loaded its draft', () => sender.outbox().kind === 'draft')
-          const text = 'desk bracket'
-          sender.write(text)
+          if (recovery !== 'refusal and relaunch') sender.write(text)
           await Promise.all([sender.send(null), sender.send(null)])
           const expected = ['PUT /api/v1/new/draft 200', 'POST /api/v1/new/send 200']
           expect(replies.slice(0, 2)).toEqual(expected)
           if (!lost) throw new Error('The first send returned no project ID')
-          if (recovery !== 'immediate replay') {
+          if (recovery === 'offline relaunch' || recovery === 'refusal and relaunch') {
             if (recovery === 'refusal and relaunch') expected.push('POST /api/v1/new/send 401')
             expect(replies).toEqual(expected)
             expect(opened).toEqual([])
@@ -642,7 +647,7 @@ describe('a paired device', () => {
               await eventually('the phone recovered its unconfirmed start', () => opened.length > 0)
             } else {
               await eventually('the phone reloaded the refused start', () => sender.outbox().kind !== 'loading')
-              expect(sender.outbox()).toMatchObject({ kind: 'draft', message: { text } })
+              expect(sender.outbox()).toMatchObject({ kind: 'draft', message: { text }, mayHaveArrived: true })
               await sender.send(null)
             }
           }

@@ -174,10 +174,11 @@ export async function remoteJson<T>(path: string, write?: { method: 'PUT' | 'POS
   if (!response.ok) {
     const body = await response.text()
     const words = errorWords(body)
-    if (path === '/api/v1/new/send' && response.status >= 400 && response.status < 500) {
+    // Only a 409 with the computer's error body retires a revision. A proxy conflict leaves delivery unknown.
+    if (words !== null && REFUSALS.has(response.status)) throw new Refused(words, response.status)
+    if (path === '/api/v1/new/send' && response.status !== 409 && response.status >= 400 && response.status < 500) {
       throw new Refused(words || body || `The computer answered ${response.status}.`, response.status)
     }
-    if (words !== null && REFUSALS.has(response.status)) throw new Refused(words, response.status)
     throw new Error(words || body || `The computer answered ${response.status}.`)
   }
   return (await response.json()) as T
