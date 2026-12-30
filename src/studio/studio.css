@@ -121,10 +121,6 @@ pre {
   height: 100%;
 }
 
-.studio-start {
-  grid-template-columns: auto 1fr;
-}
-
 /* Projects */
 .sessions {
   display: flex;
@@ -1021,103 +1017,6 @@ pre {
 .attachments button {
   border: none;
   padding: 0 4px;
-}
-
-/* Start */
-.start {
-  margin: auto;
-  width: min(680px, 100% - 40px);
-  padding-bottom: 12vh;
-}
-
-.start h1 {
-  font-size: 28px;
-  font-weight: 500;
-  line-height: 1.2;
-  text-align: center;
-  margin: 0 0 20px;
-}
-
-.start .composer {
-  margin: 0;
-  padding: 12px;
-  box-shadow: var(--s-shadow);
-}
-
-.start .model-button {
-  border-color: transparent;
-}
-
-.start .model-button:hover {
-  border-color: var(--s-line);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.chips button {
-  border-radius: 999px;
-  font-size: 13px;
-}
-
-.recent {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 48px;
-}
-
-.recent-label {
-  flex: none;
-  color: var(--s-muted);
-  font-size: 13px;
-}
-
-.recent-chip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  max-width: 220px;
-  padding: 4px 12px 4px 4px;
-  border-radius: 8px;
-  text-align: left;
-}
-
-.recent-chip img {
-  width: 48px;
-  height: 32px;
-  object-fit: contain;
-  border-radius: 4px;
-}
-
-.recent-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding-left: 4px;
-  line-height: 1.3;
-}
-
-.recent-title,
-.recent-detail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.recent-title {
-  font-size: 13px;
-}
-
-.recent-detail {
-  color: var(--s-muted);
-  font-size: 12px;
 }
 
 /* Preview and files */
