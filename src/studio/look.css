@@ -202,7 +202,10 @@
 }
 .showing-part small { grid-column: 2; color: var(--color-muted-b); }
 .studio-look .messages > :first-child { margin-top: 0; }
-.studio-look .msg-user { align-self: stretch; max-width: 100%; }
+.studio-look .msg-user { align-self: stretch; align-items: flex-start; max-width: 100%; }
+.studio-look :is(.msg-images, .msg-files) { justify-content: flex-start; }
+.studio-look .msg-user img { max-width: 100%; object-fit: contain; }
+.studio-look .msg-user :is(.bubble, li) { overflow-wrap: anywhere; }
 .studio-look .msg-user .bubble {
   background: transparent;
   border-radius: 0;
@@ -213,6 +216,7 @@
 
 .studio-look .change-prompt {
   grid-area: prompt;
+  z-index: 2;
   min-height: 0;
   padding: 46px 0 24px;
   background: transparent;
@@ -266,6 +270,9 @@
 
 @media (max-width: 760px) {
   .studio-look { grid-template-columns: 60px minmax(0, 1fr); }
+  .studio-look:has(.print-files) { grid-template-rows: 64px minmax(420px, 1fr) minmax(100px, 28vh) auto; }
+  .studio-look .print-files { flex-wrap: wrap; }
+  .studio-look .print-summary { flex-basis: 100%; }
   .project-rail .recent-chip { width: 52px; }
   .studio-look .preview-body { display: flex; padding-inline: 0; }
   .view-controls button { font-size: 12px; padding: 7px; }
