@@ -41,9 +41,17 @@ Refused ==
   /\ focus' = IF Mutant = "remount" /\ focus = "panel" THEN "body" ELSE focus
   /\ restore' = FALSE
 
-Next == Start \/ Tab \/ Save \/ Fail \/ Refused
+\* The build can return to Files before the save or refusal. Replacing
+\* the panel on that switch would drop keyboard focus to the page body.
+FinishBuild ==
+  /\ phase = "waiting"
+  /\ focus' = IF Mutant = "layout" /\ focus = "panel" THEN "body" ELSE focus
+  /\ UNCHANGED <<phase, heldPanel, restore>>
+
+Next == Start \/ Tab \/ FinishBuild \/ Save \/ Fail \/ Refused
 Spec == Init /\ [][Next]_vars
 
+KeepWaitingFocus == phase = "waiting" => focus # "body"
 RestorePanel == phase = "error" /\ heldPanel => focus = "panel"
 LeaveReader == phase = "error" /\ ~heldPanel => focus # "panel"
 ==========================================================================

@@ -266,3 +266,4 @@ Passes: src/update/flow/UpdateFocusHolds.cfg
 Fails: src/update/flow/UpdateFocusSteals.cfg
 Fails: src/update/flow/UpdateFocusDrops.cfg
 Fails: src/update/flow/UpdateFocusRemount.cfg
+Fails: src/update/flow/UpdateFocusLayout.cfg

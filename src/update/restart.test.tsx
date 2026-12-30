@@ -43,12 +43,19 @@ function offerUpdate(install = () => new Promise<never>(() => {})) {
   })
 }
 
-it.each(['studio', 'settings', 'composer'])('restores update focus after save failure only if it held focus (%s)', async (surface) => {
-  mockSidecar()
+it.each(['studio', 'settings', 'composer', 'files', 'files-composer'])('restores update focus after save failure only if it held focus (%s)', async (surface) => {
+  mockSidecar({}, [projectA])
   let fail!: (error: Error) => void
   offerUpdate(() => new Promise<never>((_, reject) => { fail = reject }))
   render(<StudioApp />)
   await screen.findByTestId('update-now')
+  const files = surface === 'files' || surface === 'files-composer'
+  if (files) {
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    fireEvent.click(await screen.findByTestId('files-tab'))
+    await emit({ type: 'chat', ...view(projectA.id, { seq: 2, running: true }) })
+    await screen.findByTestId('stop')
+  }
   if (surface === 'settings') {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Updates' }))
@@ -57,7 +64,14 @@ it.each(['studio', 'settings', 'composer'])('restores update focus after save fa
   button.focus()
   fireEvent.click(button)
   if (surface === 'studio') expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Updates' }))
-  if (surface === 'composer') screen.getByTestId('prompt').focus()
+  const moved = surface === 'composer' || surface === 'files-composer'
+  if (moved) screen.getByTestId('prompt').focus()
+  if (files) {
+    await emit({ type: 'chat', ...view(projectA.id, { seq: 3 }) })
+    expect((await screen.findByTestId('files-tab')).getAttribute('aria-selected')).toBe('true')
+    const target = moved ? screen.getByTestId('prompt') : screen.getByRole('region', { name: 'Updates' })
+    expect(document.activeElement).toBe(target)
+  }
   const focused = document.activeElement as HTMLElement
   expect(focused).not.toBe(document.body)
   await act(async () => events.get('update:save')!({ payload: 'update:saved:1' }))
@@ -66,7 +80,7 @@ it.each(['studio', 'settings', 'composer'])('restores update focus after save fa
   focused.blur()
   await act(async () => fail(new Error('Could not save')))
   const alert = screen.getByRole('alert')
-  expect(document.activeElement).toBe(surface === 'composer' ? document.body : alert)
+  expect(document.activeElement).toBe(moved ? document.body : alert)
 })
 
 it('one click waits for the other design, then reopens the same project with the last edit and file', async () => {
