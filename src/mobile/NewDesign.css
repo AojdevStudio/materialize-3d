@@ -285,6 +285,7 @@
 }
 
 :root[data-short] .new-design {
+  container-type: inline-size;
   padding-bottom: 2px;
 }
 
@@ -306,8 +307,13 @@
   padding: 0 8px 0 0;
 }
 
+@container (min-width: 480px) {
+  :root[data-short] .new-design .composer {
+    display: flex;
+  }
+}
+
 :root[data-short] .new-design .composer {
-  display: flex;
   align-items: center;
   padding: 5px 8px 5px 18px;
   gap: 10px;

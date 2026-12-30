@@ -225,6 +225,7 @@ Model: src/mobile/flow/DesignAccess.tla
 Passes: src/mobile/flow/DesignAccessHolds.cfg
 Fails: src/mobile/flow/DesignAccessForget.cfg
 Fails: src/mobile/flow/DesignAccessLate.cfg
+Fails: src/mobile/flow/DesignAccessRefusal.cfg
 Fails: src/mobile/flow/DesignAccessDrop.cfg
 Fails: src/mobile/flow/DesignAccessRetain.cfg
 Fails: src/mobile/flow/DesignAccessTwice.cfg

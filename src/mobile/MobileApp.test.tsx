@@ -322,6 +322,22 @@ describe('starting a design', () => {
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
   })
 
+  it('keeps Start available when the old connection refuses after the new one grants access', async () => {
+    let refuse!: () => void
+    const first = new Promise<string[]>((resolve) => { refuse = () => resolve([]) })
+    answerWithDrafts({ paired_computer: computer, phone_requests: first })
+    const field = await start()
+    fireEvent.change(field, { target: { value: 'A clip' } })
+    expect(button('Start').hasAttribute('disabled')).toBe(true)
+    await linkIs({ kind: 'offline', detail: 'Disconnected' })
+    answerWithDrafts({ paired_computer: computer, phone_requests: ['new/draft', 'new/send'] })
+    await linkIs({ kind: 'connected' })
+    await waitFor(() => expect(button('Start').hasAttribute('disabled')).toBe(false))
+    await act(async () => refuse())
+    expect(button('Start').hasAttribute('disabled')).toBe(false)
+    expect(screen.getByDisplayValue('A clip')).toBe(field)
+  })
+
   it('explains why an older Mac cannot start a design', async () => {
     answerWithDrafts({ paired_computer: computer, phone_requests: [] })
     render(<MobileApp />)

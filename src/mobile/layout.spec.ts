@@ -3072,8 +3072,9 @@ for (const size of startSizes) {
   })
 }
 
+const narrowPhone = { ...phone, name: 'narrow phone', width: 320, height: 568, safe: { top: 20, right: 0, bottom: 0, left: 0 } }
 const safePhone = { ...phone, height: 761, safe: { top: 44, right: 0, bottom: 34, left: 0 } }
-for (const [size, height, offset] of [[safePhone, 417, 0], [cutoutOnSide, 110, 0], [duo.closedOnSide, 168, 114], [duo.open, 417, 0]] as const) {
+for (const [size, height, offset] of [[narrowPhone, 250, 0], [safePhone, 417, 0], [cutoutOnSide, 110, 0], [duo.closedOnSide, 168, 114], [duo.open, 417, 0]] as const) {
   test(`${size.name}: typing a new design keeps Close clear of the camera and Start above the keyboard`, async ({ page }) => {
     await installKeyboard(page)
     await open(page, size, { draft: noPhoto })
@@ -3091,6 +3092,7 @@ for (const [size, height, offset] of [[safePhone, 417, 0], [cutoutOnSide, 110, 0
     const controls = async () => {
       await inReach(dialog.getByRole('button', { name: 'Close' }))
       await inReach(field)
+      expect((await field.boundingBox())!.width).toBeGreaterThanOrEqual(120)
       await inReach(dialog.getByRole('button', { name: /^Photo/ }))
       await inReach(dialog.getByRole('button', { name: 'Start' }))
       await inReach(dialog.getByText(/AI service you chose/))
@@ -3100,6 +3102,8 @@ for (const [size, height, offset] of [[safePhone, 417, 0], [cutoutOnSide, 110, 0
       await dialog.locator('input[type=file]').setInputFiles({ name: `part-${i}.png`, mimeType: 'image/png', buffer: Buffer.from(draft.pictures[0].data, 'base64') })
       await expect(dialog.getByRole('button', { name: 'Remove photo' })).toHaveCount(i)
       await inReach(dialog.getByRole('button', { name: 'Remove photo' }).last())
+      await field.focus()
+      await controls()
     }
     await expect(dialog.getByText('Photo (3)')).toBeVisible()
     await controls()

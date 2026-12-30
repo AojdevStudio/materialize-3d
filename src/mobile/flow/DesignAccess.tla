@@ -1,10 +1,12 @@
 ---------------------------- MODULE DesignAccess ----------------------------
 EXTENDS Naturals
 CONSTANT Mutant
-VARIABLES closing, sheet, check, pending, ready, start, notice, forgotten, reports
-vars == <<closing, sheet, check, pending, ready, start, notice, forgotten, reports>>
+VARIABLES supported, closing, sheet, check, pending, ready, start, notice, forgotten, reports
+vars == <<supported, closing, sheet, check, pending, ready, start, notice, forgotten, reports>>
 
-Init == /\ closing = FALSE /\ sheet = FALSE /\ check = 0
+\* Either the old or the new connection can support Start.
+Init == /\ supported \in {1, 2}
+        /\ closing = FALSE /\ sheet = FALSE /\ check = 0
         /\ pending = {} /\ ready = FALSE
         /\ start = "idle" /\ notice = "none" /\ forgotten = FALSE /\ reports = 0
 
@@ -20,9 +22,10 @@ Close == /\ sheet /\ sheet' = FALSE /\ ready' = FALSE
 Forget == /\ ~sheet /\ ~closing /\ closing' = TRUE
           /\ UNCHANGED <<sheet, check, pending, ready>>
 
-\* Only the first connection supports starting a design.
 Answer(n) == /\ n \in pending /\ pending' = pending \ {n}
-             /\ ready' = IF sheet /\ (n = check \/ Mutant = "late") THEN n = 1 ELSE ready
+             /\ ready' = IF sheet /\ (n = check \/ Mutant = "late"
+                                      \/ (Mutant = "lateRefusal" /\ n # supported))
+                         THEN n = supported ELSE ready
              /\ UNCHANGED <<sheet, closing, check>>
 
 Send == /\ ready /\ start = "idle" /\ start' = "sending"
@@ -42,12 +45,13 @@ FinishForget(ok) ==
                ELSE IF notice = "held" THEN "reported" ELSE notice
   /\ UNCHANGED <<sheet, check, pending, ready, start>>
 
-Next == \/ /\ (Check \/ Close \/ Forget \/ (\E n \in pending : Answer(n)))
-           /\ UNCHANGED <<start, notice, forgotten, reports>>
-        \/ Send \/ Accepted \/ (\E ok \in BOOLEAN : FinishForget(ok))
+Next == /\ UNCHANGED supported
+        /\ \/ /\ (Check \/ Close \/ Forget \/ (\E n \in pending : Answer(n)))
+              /\ UNCHANGED <<start, notice, forgotten, reports>>
+           \/ Send \/ Accepted \/ (\E ok \in BOOLEAN : FinishForget(ok))
 Spec == Init /\ [][Next]_vars
 NoOpenDuringForget == closing => ~sheet
-CurrentPermission == ready => sheet /\ check = 1 /\ check \notin pending
+CurrentPermission == ready = (sheet /\ check = supported /\ check \notin pending)
 ReportedIfPaired == (start = "accepted" /\ ~closing) => notice = "reported" /\ reports = 1
 AtMostOnce == reports <= 1
 NothingAfterForget == forgotten => notice = "none"
