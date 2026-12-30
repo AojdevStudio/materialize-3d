@@ -3,8 +3,8 @@
  * outside every project, until a send copies the draft's files into its project, or its draft lets it go and the sweep
  * at start removes it.
  */
-import { constants, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { copyFile, rename } from 'node:fs/promises'
+import { constants, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFile } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { leaves } from './agent'
 import { type Draft, REFS_DIR } from './protocol'
@@ -76,7 +76,9 @@ export async function copyAttachments(folder: string, rev: number, sources: stri
       // Its name holds no file name, which can already be as long as a name may be.
       const part = join(dir, `.${crypto.randomUUID()}.part`)
       await copyFile(source, part, constants.COPYFILE_EXCL)
-      await rename(part, target)
+      // A retry may already be reading the first copy. Keep the check and rename on the same sidecar turn.
+      if (lstatSync(target, { throwIfNoEntry: false }) === undefined) renameSync(part, target)
+      else unlinkSync(part)
     }
     copied.push(join(rel, name))
   }

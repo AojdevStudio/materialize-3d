@@ -46,6 +46,11 @@ Fails: sidecar/src/blender/flow/BlenderSessionSendAfterStop.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionRebuildKeepsOld.cfg
 Fails: sidecar/src/blender/flow/BlenderSessionRebuildAfterClose.cfg
 
+# A send and its retry finish copying the same picture while the other is reading it.
+Model: sidecar/src/flow/PictureCopy.tla
+Passes: sidecar/src/flow/PictureCopyHolds.cfg
+Fails: sidecar/src/flow/PictureCopyReplace.cfg
+
 # A chat's engine: a start screen retry and a paired phone's send race into one chat (sidecar/src/chat.ts #send).
 Model: sidecar/src/flow/StartEngine.tla
 Passes: sidecar/src/flow/StartEngineHolds.cfg
