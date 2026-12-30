@@ -28,6 +28,9 @@
 .sheet-input textarea {
   display: block;
   width: 100%;
+  field-sizing: content;
+  min-height: 1.36em;
+  max-height: 220px;
   font: 400 24px/1.36 var(--font-sans-b);
   color: var(--s-text);
   letter-spacing: -.025em;

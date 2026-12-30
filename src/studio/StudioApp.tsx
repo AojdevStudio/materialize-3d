@@ -97,7 +97,7 @@ export default function StudioApp() {
   useEffect(() => {
     if (settings || fixing || (setup && !setup.done) || restarting || composing) return
     const shortcut = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'n') return
+      if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'n') return
       event.preventDefault()
       newProject()
     }
@@ -375,7 +375,7 @@ export default function StudioApp() {
             status={status}
             onDesigns={() => navigate('designs')}
             onSuggest={idea => {
-              if (!shown.text) drafts.type(idea)
+              drafts.type(idea)
               newProject()
             }}
             onOpen={drafts.open}
