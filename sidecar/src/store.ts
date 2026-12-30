@@ -40,7 +40,7 @@ import modelingHelpers from './templates/m3d.py' with { type: 'text' }
 const context = BACKGROUND_CONTEXT
 
 /** The app's guide template, made whole when the sidecar was built. */
-const GUIDE_TEMPLATE = guideTemplate()
+export const GUIDE_TEMPLATE = guideTemplate()
 
 const always = () => true
 

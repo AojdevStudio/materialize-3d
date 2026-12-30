@@ -53,7 +53,7 @@ export class Host {
    * Reads stdin until it closes, then lets every call it accepted finish. A line that is not a message of the
    * protocol is a bug in Rust, so it fails the process loudly rather than being skipped.
    */
-  async serve(handlers: Partial<Handlers>, input: NodeJS.ReadableStream): Promise<void> {
+  async serve(handlers: Partial<Handlers>, input: NodeJS.ReadableStream, onClose?: () => void): Promise<void> {
     const accepted = new Set<Promise<void>>()
     for await (const line of createInterface({ input, crlfDelay: Infinity })) {
       if (line.trim() === '') continue
@@ -75,6 +75,7 @@ export class Host {
     this.#closed = true
     for (const waiting of this.#waiting.values()) waiting.reject(new Error('the app closed the pipe'))
     this.#waiting.clear()
+    onClose?.()
     await Promise.allSettled(accepted)
   }
 

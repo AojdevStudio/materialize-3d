@@ -1,17 +1,54 @@
 import { dlopen } from 'bun:ffi'
-import { constants, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  constants,
+  copyFileSync,
+  type Dirent,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Context } from '@earendil-works/chord'
 import { ProjectEnv, runUv } from './agent'
-import { isPart, isPrintFile } from './fileKinds'
+import { fileKind, isPart, isPrintFile } from './fileKinds'
 import { modelFiles, skipped } from './folder'
-import { type AppliedSizes, META_DIR, type Project } from './protocol'
+import { type AppliedSizes, META_DIR, type Project, type StaleOutput } from './protocol'
 import { changedSizes, getSizes, rebuiltSizes } from './sizes'
+import { GUIDE_TEMPLATE } from './store'
 import helpers from './templates/m3d.py' with { type: 'text' }
 
-const MODEL = ['run', '--with', 'manifold3d', '--with', 'numpy', '--with', 'pillow', 'python', 'build/model.py']
+const PACKAGES = ['--with', 'manifold3d', '--with', 'numpy', '--with', 'pillow']
+const MODEL = ['run', ...PACKAGES, 'python', 'build/model.py']
+const GUIDE = ['run', ...PACKAGES, 'python', 'build/guide.py']
 const RESIZED = join(META_DIR, 'resized')
 const PREVIEW = 'build/preview.png'
+const REBUILD_PREFIX = '.m3d-rebuild-'
+const REBUILD_DIR = /^\.m3d-rebuild-[A-Za-z0-9_-]{6,}$/
+
+const isPreview = (rel: string) => rel.toLowerCase() === PREVIEW
+
+function pageKind(rel: string): 'guide' | 'drawing' | undefined {
+  if (rel.includes('/') || fileKind(rel) !== 'html') return undefined
+  const lower = rel.toLowerCase()
+  if (lower.startsWith('guide')) return 'guide'
+  if (lower.startsWith('drawing')) return 'drawing'
+  return undefined
+}
+
+function regularFile(folder: string, rel: string): boolean {
+  const path = join(folder, rel)
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  return stat?.isFile() === true && realpathSync.native(path) === path
+}
 
 /** One filesystem operation, even if the sidecar dies. There is no interval where the live name is missing. */
 function exchange(live: string, next: string) {
@@ -36,17 +73,37 @@ function exchange(live: string, next: string) {
   }
 }
 
-/** Only regular files enter either copy. A link in a build input could write straight through to the live project. */
-function copyTree(source: string, target: string, file: (rel: string, from: string, to: string) => void, rel = '') {
-  const sourceDir = join(source, rel)
-  const stat = lstatSync(sourceDir)
-  if (!stat.isDirectory()) throw new Error('The design folder changed.')
-  mkdirSync(join(target, rel), { mode: stat.mode })
-  for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
-    const name = join(rel, entry.name)
-    if (entry.isDirectory()) copyTree(source, target, file, name)
-    else if (entry.isFile()) file(name, join(source, name), join(target, name))
-    else throw new Error('The design contains a link or a special file.')
+function makeDirsWritable(dir: string) {
+  const stat = lstatSync(dir, { throwIfNoEntry: false })
+  if (!stat?.isDirectory()) return
+  chmodSync(dir, (stat.mode & 0o777) | 0o700)
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) makeDirsWritable(join(dir, entry.name))
+  }
+}
+
+function removeTree(root: string) {
+  makeDirsWritable(root)
+  rmSync(root, { recursive: true, force: true })
+}
+
+/** Removes `.m3d-rebuild-*` staging folders left by a crash. Runs at startup under the store owner lock. */
+export function sweepRebuilds(projectsDir: string): void {
+  let entries: Dirent[]
+  try {
+    entries = readdirSync(projectsDir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (!REBUILD_DIR.test(entry.name)) continue
+    const path = join(projectsDir, entry.name)
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) continue
+    try {
+      removeTree(path)
+    } catch {
+      console.error(JSON.stringify({ event: 'sizes.sweep.failed', name: entry.name }))
+    }
   }
 }
 
@@ -55,17 +112,113 @@ function stamp(path: string) {
   return `${dev}:${ino}:${size}:${mtimeNs}`
 }
 
+/** Copies active build inputs into a writable staging copy, skipping folders the app already skips. */
+function stageTree(source: string, target: string, original: Map<string, string>, rel = '') {
+  const sourceDir = join(source, rel)
+  const stat = lstatSync(sourceDir)
+  if (!stat.isDirectory()) throw new Error('The design folder changed.')
+  mkdirSync(join(target, rel), { mode: (stat.mode & 0o777) | 0o700 })
+  for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
+    if (skipped(entry.name)) continue
+    const name = rel === '' ? entry.name : `${rel}/${entry.name}`
+    if (entry.isDirectory()) {
+      stageTree(source, target, original, name)
+    } else if (entry.isFile()) {
+      const from = join(source, name)
+      original.set(name, stamp(from))
+      if (isPart(name) || isPreview(name) || pageKind(name) !== undefined || name === 'params.json') continue
+      copyFileSync(from, join(target, name))
+    } else {
+      throw new Error('The design contains a link or a special file.')
+    }
+  }
+}
+
+/** Links unchanged files from the live folder into the swap target, keeping skipped folders and symlinks inside them intact. */
+function assembleNext(
+  source: string,
+  target: string,
+  original: Map<string, string>,
+  skipLower: ReadonlySet<string>,
+  onEdit: () => void,
+  restoreModes: [string, number][],
+  rel = '',
+  inSkipped = false,
+) {
+  const sourceDir = join(source, rel)
+  const stat = lstatSync(sourceDir)
+  if (!stat.isDirectory()) throw new Error('The design folder changed.')
+  const targetDir = join(target, rel)
+  const mode = stat.mode & 0o777
+  const writable = mode | 0o700
+  mkdirSync(targetDir, { mode: writable })
+  if (mode !== writable) restoreModes.push([targetDir, mode])
+  for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
+    const name = rel === '' ? entry.name : `${rel}/${entry.name}`
+    const childSkipped = inSkipped || skipped(entry.name)
+    if (entry.isDirectory()) {
+      assembleNext(source, target, original, skipLower, onEdit, restoreModes, name, childSkipped)
+    } else if (entry.isFile()) {
+      const from = join(source, name)
+      if (!childSkipped) {
+        if (stamp(from) !== original.get(name)) onEdit()
+        original.delete(name)
+      }
+      const lower = name.toLowerCase()
+      if (skipLower.has(lower) || isPreview(name) || lower === 'params.json' || lower === 'sizes.json' || lower === RESIZED.toLowerCase()) {
+        continue
+      }
+      linkSync(from, join(target, name))
+    } else if (entry.isSymbolicLink() && childSkipped) {
+      if (name.toLowerCase() === RESIZED.toLowerCase()) continue
+      symlinkSync(readlinkSync(join(source, name)), join(target, name))
+    } else {
+      throw new Error('The design contains a link or a special file.')
+    }
+  }
+}
+
+function findStagePreview(stage: string): string | undefined {
+  const dir = join(stage, 'build')
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() || realpathSync.native(dir) !== dir) return undefined
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || entry.name.toLowerCase() !== 'preview.png') continue
+    const path = join(dir, entry.name)
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    if (stat?.isFile() && stat.size > 0 && realpathSync.native(path) === path) return `build/${entry.name}`
+  }
+  return undefined
+}
+
+function stagePages(stage: string): { rel: string; kind: 'guide' | 'drawing' }[] {
+  const pages: { rel: string; kind: 'guide' | 'drawing' }[] = []
+  for (const entry of readdirSync(stage, { withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const kind = pageKind(entry.name)
+    if (kind === undefined) continue
+    const path = join(stage, entry.name)
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    if (stat?.isFile() && stat.size > 0 && realpathSync.native(path) === path) pages.push({ rel: entry.name, kind })
+  }
+  return pages
+}
+
 export function sizeNote(projects: string, project: Project): string {
-  if (!existsSync(join(projects, project.id, RESIZED))) return ''
+  if (!lstatSync(join(projects, project.id, RESIZED), { throwIfNoEntry: false })?.isFile()) return ''
   const current = getSizes(projects, project).sizes.map(({ id, value }) => `${id}=${value} mm`).join(', ')
-  return `\n\n(The person adjusted sizes locally. Read params.json before editing. Keep its current values unless asked to change them. ${current})`
+  const values = current === '' ? '' : ` ${current}.`
+  return `\n\n(The person adjusted sizes locally. Read params.json before editing. Keep its current values unless asked to change them.${values})`
+}
+
+export function clearSizeNote(projects: string, project: Project): void {
+  rmSync(join(projects, project.id, RESIZED), { force: true })
 }
 
 export async function rebuild(projects: string, project: Project, values: Record<string, number>, context: Context): Promise<AppliedSizes> {
   const changed = changedSizes(projects, project, values)
   if ('reason' in changed) return { ok: false, reason: changed.reason }
   const { folder, params, sizes } = changed
-  const work = mkdtempSync(join(dirname(folder), '.m3d-rebuild-'))
+  const work = mkdtempSync(join(dirname(folder), REBUILD_PREFIX))
   const stage = join(work, 'stage')
   const next = join(work, 'next')
   const run = crypto.randomUUID()
@@ -73,14 +226,16 @@ export async function rebuild(projects: string, project: Project, values: Record
   try {
     context.abortSignal?.throwIfAborted()
     const original = new Map<string, string>()
-    copyTree(folder, stage, (rel, from, to) => {
-      original.set(rel, stamp(from))
-      if (rel.startsWith(META_DIR + '/') || isPart(rel) || rel === PREVIEW || rel === 'params.json') return
-      copyFileSync(from, to)
-    })
+    stageTree(folder, stage, original)
+    const stageSizes = join(stage, 'sizes.json')
+    chmodSync(stageSizes, 0o644)
+    utimesSync(stageSizes, 0, 0)
+    const sizesStamp = stamp(stageSizes)
     mkdirSync(join(stage, META_DIR), { recursive: true })
     writeFileSync(join(stage, META_DIR, 'm3d.py'), helpers)
+    writeFileSync(join(stage, META_DIR, 'guide-template.html'), GUIDE_TEMPLATE)
     writeFileSync(join(stage, 'params.json'), params)
+
     const op = { id: run, env: new ProjectEnv({ cwd: stage }), receipt: join(work, 'run') }
     const { exitCode, output } = await runUv(op, MODEL, context)
     context.abortSignal?.throwIfAborted()
@@ -91,24 +246,47 @@ export async function rebuild(projects: string, project: Project, values: Record
     const files = modelFiles({ real: stage }).filter(({ rel }) => isPart(rel) && !isPrintFile(rel))
     if (!files.length || files.some(({ size }) => size === 0)) return { ok: false, reason: 'The build did not produce a model.' }
 
-    // Reassemble from the live files after Python exits. Only fresh models and the preview can replace existing files.
-    const outputs = new Set(files.map(({ rel }) => rel))
+    const modelSet = new Set(files.map(({ rel }) => rel))
+    const modelLower = new Set([...modelSet].map((rel) => rel.toLowerCase()))
     for (const rel of original.keys()) {
-      if (isPart(rel) && !isPrintFile(rel) && !rel.split('/').some(skipped) && !outputs.has(rel)) {
+      if (isPart(rel) && !isPrintFile(rel) && !modelLower.has(rel.toLowerCase())) {
         return { ok: false, reason: 'The script did not rebuild every model. The design is unchanged.' }
       }
     }
-    const preview = join(stage, PREVIEW)
-    if (lstatSync(preview, { throwIfNoEntry: false })?.isFile() && realpathSync.native(preview) === preview) outputs.add(PREVIEW)
-    const updated = rebuiltSizes(stage, sizes, params)
+    const sizesRewritten = regularFile(stage, 'sizes.json') ? stamp(stageSizes) !== sizesStamp : true
+    const updated = rebuiltSizes(stage, sizes, params, sizesRewritten)
+
+    let freshPages = stagePages(stage)
+    if (regularFile(stage, 'build/guide.py') && !freshPages.some((page) => page.kind === 'guide')) {
+      const guideStarted = performance.now()
+      const guideOp = { id: `${run}-guide`, env: new ProjectEnv({ cwd: stage }), receipt: join(work, 'guide') }
+      const guideRun = await runUv(guideOp, GUIDE, context)
+      context.abortSignal?.throwIfAborted()
+      console.error(JSON.stringify({ run, event: 'sizes.guide', exitCode: guideRun.exitCode, durationMs: Math.round(performance.now() - guideStarted) }))
+      if (guideRun.exitCode === 0) freshPages = stagePages(stage)
+    }
+
+    const outputs = new Set<string>(modelSet)
+    const preview = findStagePreview(stage)
+    if (preview !== undefined) outputs.add(preview)
+    for (const page of freshPages) outputs.add(page.rel)
+
+    const freshPageLower = new Set(freshPages.map((page) => page.rel.toLowerCase()))
+    const hasPrint = [...original.keys()].some((rel) => isPrintFile(rel))
+    const staleGuide = [...original.keys()].some((rel) => pageKind(rel) === 'guide' && !freshPageLower.has(rel.toLowerCase()))
+    const staleDrawing = [...original.keys()].some((rel) => pageKind(rel) === 'drawing' && !freshPageLower.has(rel.toLowerCase()))
+    const stale: StaleOutput[] = [
+      ...(hasPrint ? (['print'] as const) : []),
+      ...(staleGuide ? (['guide'] as const) : []),
+      ...(staleDrawing ? (['drawing'] as const) : []),
+    ]
+
+    const skipLower = new Set([...outputs].map((rel) => rel.toLowerCase()))
     let edited = false
-    copyTree(folder, next, (rel, from, to) => {
-      if (stamp(from) !== original.get(rel)) edited = true
-      original.delete(rel)
-      if (!outputs.has(rel) && rel !== 'params.json' && rel !== 'sizes.json' && rel !== RESIZED) linkSync(from, to)
-    })
+    const restoreModes: [string, number][] = []
+    assembleNext(folder, next, original, skipLower, () => { edited = true }, restoreModes)
     if (edited || original.size) return { ok: false, reason: 'The design changed during the build. Open the sizes again.' }
-    for (const rel of [...outputs].reverse()) {
+    for (const rel of outputs) {
       mkdirSync(dirname(join(next, rel)), { recursive: true })
       copyFileSync(join(stage, rel), join(next, rel), constants.COPYFILE_EXCL)
     }
@@ -116,18 +294,18 @@ export async function rebuild(projects: string, project: Project, values: Record
     mkdirSync(join(next, META_DIR), { recursive: true })
     writeFileSync(join(next, RESIZED), '', { flag: 'wx' })
     writeFileSync(join(next, 'sizes.json'), JSON.stringify({ version: 1, sizes: updated.map(({ value, ...item }) => item) }, null, 2) + '\n', { flag: 'wx' })
-    const result = modelFiles({ real: next }).filter(({ rel }) => outputs.has(rel))
-    context.abortSignal?.throwIfAborted()
+    const result = modelFiles({ real: next }).filter(({ rel }) => modelSet.has(rel))
+    for (const [dir, mode] of restoreModes.reverse()) chmodSync(dir, mode)
     if (!exchange(folder, next)) return { ok: false, reason: 'This drive could not swap the rebuilt design safely.' }
-    console.error(JSON.stringify({ run, event: 'sizes.published', files: result.length, durationMs: Math.round(performance.now() - started) }))
-    return { ok: true, sizes: updated, files: result, checks, printStale: true }
+    console.error(JSON.stringify({ run, event: 'sizes.published', files: result.length, stale, durationMs: Math.round(performance.now() - started) }))
+    return { ok: true, sizes: updated, files: result, checks, stale }
   } catch (error) {
     const code = error instanceof Error && 'code' in error ? error.code : undefined
     console.error(JSON.stringify({ run, event: context.abortSignal?.aborted ? 'sizes.stopped' : 'sizes.failed', code }))
     throw error
   } finally {
     try {
-      rmSync(work, { recursive: true, force: true })
+      removeTree(work)
     } catch {
       console.error(JSON.stringify({ run, event: 'sizes.cleanup.failed' }))
     }

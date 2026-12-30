@@ -341,8 +341,10 @@ export type Size = {
 
 export type Sizes = { sizes: Size[]; reason?: never } | { sizes: []; reason: string }
 
+export type StaleOutput = 'print' | 'guide' | 'drawing'
+
 export type AppliedSizes =
-  | { ok: true; sizes: Size[]; files: ModelFile[]; checks: string[]; printStale: true }
+  | { ok: true; sizes: Size[]; files: ModelFile[]; checks: string[]; stale: StaleOutput[] }
   | { ok: false; reason: string }
 
 /** What the window can ask the sidecar, by method name. */
