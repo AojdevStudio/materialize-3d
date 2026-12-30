@@ -204,3 +204,9 @@ Model: scripts/ci/flow/LocalProof.tla
 Passes: scripts/ci/flow/LocalProofHolds.cfg
 Fails: scripts/ci/flow/LocalProofStale.cfg
 Fails: scripts/ci/flow/LocalProofBase.cfg
+
+# A normal quit can time out while Attach is still open.
+Model: src/studio/flow/QuitDraft.tla
+Passes: src/studio/flow/QuitDraftHolds.cfg
+Fails: src/studio/flow/QuitDraftWaitFirst.cfg
+Fails: src/studio/flow/QuitDraftSkipSecond.cfg

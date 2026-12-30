@@ -853,6 +853,23 @@ it('waits for a draft save already on its way before it says a quit may go on', 
   expect(quitting.done).toBe(true)
 })
 
+it('saves text before the quit deadline while Attach is open, then saves the chosen file with it', async () => {
+  const { drafts, type, quit } = open()
+  await type('Keep this last edit')
+  let choose!: (path: string) => void
+  drafts.pick(new Promise((resolve) => { choose = resolve }))
+  await pass(250) // Quit before the 400 ms typing pause.
+  const quitting = quit()
+  await pass(0)
+  const textOnly = { key: START, text: 'Keep this last edit', attachments: [] }
+  expect(saves()).toEqual([textOnly])
+  await pass(59_999) // Rust lets a normal quit proceed at 60 seconds.
+  expect(quitting.done).toBe(false)
+  await step(() => choose('/tmp/clip.stl'))
+  expect(saves()).toEqual([textOnly, { ...textOnly, attachments: ['/tmp/clip.stl'] }])
+  expect(quitting.done).toBe(true)
+})
+
 it('waits for a pasted picture still being kept before it says a quit may go on, and saves it with the draft', async () => {
   const keeping = held('drafts.picture')
   const { go, paste, quit } = open({ 'drafts.picture': keeping.answer })
