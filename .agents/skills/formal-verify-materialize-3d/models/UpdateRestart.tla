@@ -30,7 +30,7 @@ CONSTANTS
   MaxUpdates,  \* how many times update_install can run
   Mutant       \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "block-prefetch", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "sample-late", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
+Mutants == {"none", "no-timeout", "block-prefetch", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "sample-late", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
             "guard-dropped", "guard-leaked", "ungated-turn", "early-release"}
 ASSUME Mutant \in Mutants /\ Slice \in Builds /\ Turn \in Builds /\ Turn /= Slice /\ MaxStarts \in Nat
 
@@ -139,6 +139,15 @@ Prefetch ==
   /\ upd = "idle" /\ upd' = "download"
   /\ closed' = IF Mutant = "block-prefetch" THEN TRUE ELSE closed
   /\ UNCHANGED <<quitting, running, unseen, build, starts, updates, saved, late, picker, failedPaste>>
+
+\* No further bytes arrive. The read deadline expires independently of builds.
+Stall ==
+  /\ upd = "download" /\ upd' = "stalled"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
+
+ReadTimeout ==
+  /\ upd = "stalled" /\ Mutant /= "no-timeout" /\ upd' = "idle"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 DownloadFails ==
   /\ upd = "download" /\ upd' = "idle"
@@ -278,6 +287,7 @@ Next ==
   \/ Claim
   \/ OpenPicker \/ FinishPicker
   \/ \E b \in Builds : Enter(b) \/ StartUngated(b) \/ Leave(b) \/ ReleaseEarly(b) \/ FinishWrite(b)
+  \/ Stall \/ ReadTimeout
   \/ Prefetch \/ DownloadFails \/ Downloaded \/ Click
   \/ Top \/ CheckAndClose \/ CheckOnly \/ CloseLate \/ CheckBusy \/ MarkSeen \/ Wake
   \/ Saved \/ PasteFails \/ SaveFails \/ LateSave \/ InstallOk \/ InstallFails \/ Exit
@@ -285,6 +295,7 @@ Next ==
 \* The updater's wait loop and every running build make progress. Nothing
 \* forces a build or a click to start.
 Fairness ==
+  /\ WF_vars(ReadTimeout)
   /\ WF_vars(Top) /\ WF_vars(CheckAndClose) /\ WF_vars(CheckOnly)
   /\ WF_vars(CloseLate) /\ WF_vars(CheckBusy) /\ WF_vars(MarkSeen) /\ WF_vars(Wake)
   /\ \A b \in Builds : WF_vars(Leave(b)) /\ WF_vars(ReleaseEarly(b)) /\ WF_vars(FinishWrite(b))
@@ -303,7 +314,9 @@ GateHeldUntilRestart ==
   (upd = "claim" \/ Committing) =>
     closed /\ \A b \in Builds : build[b] = "idle"
 
-PrefetchLeavesGateOpen == upd \in {"download", "ready"} => ~closed
+PrefetchLeavesGateOpen == upd \in {"download", "ready", "stalled"} => ~closed
+
+StallReleasesCheck == (upd = "stalled") ~> (upd = "idle")
 
 OneShutdown == ~(quitting /\ Committing)
 

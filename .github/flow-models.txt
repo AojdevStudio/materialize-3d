@@ -17,6 +17,11 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/FlowStaleSave.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowQuitDuringUpdate.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowUpdateDuringQuit.cfg
 
+# Liveness: a stalled transfer releases the check slot even while builds keep starting.
+Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/FlowRetry.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowNoTimeout.cfg
+
 # Liveness: a pending update always goes ahead once builds stop (check.sh update-wakes).
 Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
 Passes: .agents/skills/formal-verify-materialize-3d/models/FlowWakes.cfg

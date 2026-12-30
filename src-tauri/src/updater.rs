@@ -76,11 +76,14 @@ pub const WAITING_EVENT: &str = "update:waiting";
 /// Bytes between two progress events, so a large archive does not flood the UI.
 const PROGRESS_STEP: u64 = 1 << 20;
 
-/// How long a feed check may take. The download has no deadline, because the archive is large.
+/// Bound the feed check and each archive read. A large download can keep making progress.
 const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<Updater, String> {
-    let builder = app.updater_builder().timeout(CHECK_TIMEOUT);
+    let builder = app
+        .updater_builder()
+        .timeout(CHECK_TIMEOUT)
+        .configure_client(|client| client.connect_timeout(CHECK_TIMEOUT).read_timeout(CHECK_TIMEOUT));
     // The verification harness points debug builds at a local test feed. Release builds never compile this.
     #[cfg(debug_assertions)]
     let builder = match std::env::var("M3D_E2E_UPDATE_FEED") {
@@ -238,6 +241,10 @@ mod tests {
 
     /// Serves `latest.json` announcing `version` for the `test` target, and the archive bytes.
     async fn feed(version: &str, archive: &'static [u8]) -> url::Url {
+        serve_feed(version, axum::routing::get(move || async move { archive })).await
+    }
+
+    async fn serve_feed(version: &str, archive: axum::routing::MethodRouter) -> url::Url {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let base = format!("http://{}", listener.local_addr().expect("addr"));
         let latest = serde_json::json!({
@@ -248,7 +255,7 @@ mod tests {
         });
         let router = axum::Router::new()
             .route("/latest.json", axum::routing::get(move || async move { axum::Json(latest) }))
-            .route("/archive.tar.gz", axum::routing::get(move || async move { archive }));
+            .route("/archive.tar.gz", archive);
         tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
         format!("{base}/latest.json").parse().expect("url")
     }
@@ -283,6 +290,29 @@ mod tests {
 
     fn current(app: &tauri::App<MockRuntime>) -> String {
         app.package_info().version.to_string()
+    }
+
+    #[tokio::test]
+    async fn a_stalled_archive_releases_the_slot_for_the_next_check() {
+        use tauri::Manager;
+        let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let archive = axum::routing::get(move || {
+            let stall = first.swap(false, Ordering::Relaxed);
+            async move {
+                if stall {
+                    std::future::pending::<()>().await;
+                }
+                ARCHIVE
+            }
+        });
+        let app = configured_app(KEY_A, Some(serve_feed(SIGNED_VERSION, archive).await));
+        let check = || update_check(app.handle().clone(), app.state());
+        let result = tokio::time::timeout(CHECK_TIMEOUT + std::time::Duration::from_secs(5), check())
+            .await
+            .expect("the updater must stop waiting for the stalled archive");
+        assert!(result.is_err());
+        assert!(app.state::<PendingUpdate>().slot.try_lock().unwrap().is_none());
+        assert!(matches!(check().await.unwrap(), UpdateCheck::Available { .. }));
     }
 
     #[tokio::test]
