@@ -265,3 +265,4 @@ Model: src/mobile/flow/StopBuild.tla
 Passes: src/mobile/flow/StopBuildHolds.cfg
 Fails: src/mobile/flow/StopBuildAnyWork.cfg
 Fails: src/mobile/flow/StopBuildLate.cfg
+Fails: src/mobile/flow/StopBuildDelivery.cfg

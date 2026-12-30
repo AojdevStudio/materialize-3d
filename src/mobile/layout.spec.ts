@@ -92,8 +92,10 @@ type Setup = {
   holdList?: boolean
   preview?: string
   holdPreview?: boolean
+  turn?: ChatView['turn']
   work?: string
   stop?: boolean
+  holdDelivery?: boolean
   holdPreviewPermission?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
@@ -173,7 +175,7 @@ function fakeDevice(setup: Setup) {
 
   const entries = [...setup.entries]
   let seq = 1
-  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, work: setup.work ?? null, handoffs: [], seq })
+  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: setup.turn ?? null, work: setup.work ?? null, handoffs: [], seq })
   /** The link is cut: the window has heard so, and each read of the computer fails. */
   let cut = false
   let previewDeleted = false
@@ -214,6 +216,9 @@ function fakeDevice(setup: Setup) {
     const path = url.slice('m3dremote://localhost'.length)
     if (cut) throw new TypeError('The computer did not answer.')
     if (setup.holdList && path === '/api/v1/chats') return held
+    if (setup.holdDelivery && path.endsWith('/settle')) return new Promise<Response>(resolve => {
+      Object.assign(window, { confirmDelivery: () => resolve(Response.json({ accepted: true })) })
+    })
     if (setup.stop && path.endsWith('/stop') && init?.method === 'POST') {
       return new Promise<Response>(resolve => Object.assign(window, {
         stoppedWork: JSON.parse(String(init.body)).work,
@@ -1835,6 +1840,51 @@ for (const [what, list] of [['a design with a model', made], ['a design with onl
     await expect(page.getByText('Model files show when your computer is back.')).toBeVisible()
   })
 }
+
+const building = {
+  chats: [{ ...chats[0], status: { ...chats[0].status, running: true } }],
+  files: [plate], work: 'first', stop: true,
+  entries: [
+    { id: 1, kind: 'user', text: 'Make it thicker.', images: [], files: [] },
+    { id: 2, kind: 'assistant', model: lead, text: '', calls: [{ id: '2', name: 'write', args: { path: 'part.py' } }] },
+  ],
+} satisfies Partial<Setup>
+
+for (const size of [sizes[0], sizes[2], { ...phone, safe: { top: 44, bottom: 34, left: 0, right: 0 } }]) {
+  test(`Follow a design: ${size.width} keeps activity and elapsed time in view with a draft photo`, async ({ page }) => {
+    const turn: ChatView['turn'] = { requestId: 'r1', model: lead, thinking: 'high', tools: [], instructions: '', app: '0.3.2', startedMs: Date.now() - 190_000 }
+    await open(page, size, { ...building, draft, turn })
+    await openChat(page)
+    const remove = page.getByRole('button', { name: 'Remove photo' })
+    const messages = page.getByTestId('messages')
+    const heading = page.getByRole('heading', { name: 'Working on the model' })
+    await expect(remove).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: test.info().outputPath('follow-photo.png') })
+    for (const target of [heading, messages.getByText(/s so far\./), remove, page.getByRole('button', { name: 'See the steps so far' })]) {
+      await expect(target).toBeInViewport({ ratio: 1 })
+      expect(await onScreen(target)).toMatchObject(onScreenNow)
+    }
+    await tapInPlace(page, remove)
+    await expect(remove).toHaveCount(0)
+    await expect(heading).toBeInViewport({ ratio: 1 })
+    await swipeToTouch(page, messages, messages.getByText('Make it thicker.'))
+    expect(await onScreen(messages.getByText('Make it thicker.'))).toMatchObject(onScreenNow)
+  })
+}
+
+test('Follow a design: Stop stays available while the Mac confirms delivery', async ({ page }) => {
+  await open(page, sizes[0], { ...building, holdDelivery: true, draft: { ...noPhoto, text: 'Make it thicker.', sent: { rev: 1 } } })
+  await openChat(page)
+  await expect(page.getByRole('button', { name: 'Checking delivery' })).toBeDisabled()
+  const stop = page.getByRole('button', { name: 'Stop building' })
+  await expect(stop).toBeInViewport({ ratio: 1 })
+  await tapInPlace(page, stop)
+  await expect(stop).toBeDisabled()
+  await page.evaluate(() => (window as unknown as { confirmDelivery(): void }).confirmDelivery())
+  await expect(page.getByRole('textbox')).toBeVisible()
+  await expect(stop).toBeDisabled()
+})
 
 for (const stop of [true, false]) {
   test(`Follow a design: keep drafts and target only the current work, stop support ${stop}`, async ({ page }) => {

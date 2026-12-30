@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useContext, useLayoutEffect, useRef, type RefObject } from 'react'
 import { START } from '../../sidecar/src/protocol'
 import { extensionOf } from '../../sidecar/src/fileKinds'
 import { DemoBanner } from './DemoGuide'
@@ -82,8 +82,8 @@ export function ReplyStatus({ starting, replies, outbox, saved, remove, print }:
   )
 }
 
-export default function ReplyBox({ composer, sender, outbox, link, writing, running, send, stop }: {
-  stop?: ReactNode
+export default function ReplyBox({ composer, sender, outbox, link, writing, running, send, building }: {
+  building?: boolean
   composer: RefObject<HTMLTextAreaElement | null>
   sender: Sender
   outbox: Outbox
@@ -99,7 +99,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
   useLayoutEffect(() => {
     if (strip.current) strip.current.scrollLeft = strip.current.scrollWidth
   }, [count])
-  const prompt = starting ? 'What are we making?' : stop ? 'Add something while it builds' : 'Ask for a change'
+  const prompt = starting ? 'What are we making?' : building ? 'Add something while it builds' : 'Ask for a change'
   if (outbox.kind === 'loading' || (starting && outbox.kind === 'sending')) return null
   if (outbox.kind === 'broken') return (
     <p className="mobile-error">
@@ -157,7 +157,7 @@ export default function ReplyBox({ composer, sender, outbox, link, writing, runn
             event.target.value = ''
             if (picked) void sender.addPicture(readPicture(picked, outbox.message.pictures))
           }} />
-        {stop || <button type="submit" className="mobile-primary" disabled={!canSend(link, outbox, running) || writing}>
+        {!building && <button type="submit" className="mobile-primary" disabled={!canSend(link, outbox, running) || writing}>
           {starting ? <>Start<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></> : 'Send reply'}
         </button>}

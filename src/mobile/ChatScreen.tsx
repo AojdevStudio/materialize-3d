@@ -467,8 +467,10 @@ export default function ChatScreen({
             print={requestPrint}
           />
         </Messages>
-        <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send}
-          stop={work && <StopBuild key={`${reconnects}:${work}`} project={chat.id} work={work} />} />
+        <div className="reply-tools">
+          <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} building={!!work} />
+          {work && <StopBuild key={`${reconnects}:${work}`} project={chat.id} work={work} />}
+        </div>
       </div>
       {listOpen && (
         <DesignFiles title={chat.title} standing={line} banner={demoBanner} files={files ?? []} error={filesError}
