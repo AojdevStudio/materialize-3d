@@ -259,3 +259,9 @@ Passes: src/studio/flow/QuitDraftHolds.cfg
 Fails: src/studio/flow/QuitDraftWaitFirst.cfg
 Fails: src/studio/flow/QuitDraftSkipSecond.cfg
 Fails: src/studio/flow/QuitDraftWaitAll.cfg
+
+# Save failure returns keyboard focus only when the update panel lost it (src/update/UpdateBanner.tsx).
+Model: src/update/flow/UpdateFocus.tla
+Passes: src/update/flow/UpdateFocusHolds.cfg
+Fails: src/update/flow/UpdateFocusSteals.cfg
+Fails: src/update/flow/UpdateFocusDrops.cfg

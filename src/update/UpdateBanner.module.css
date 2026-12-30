@@ -79,6 +79,11 @@
   clip-path: inset(50%);
 }
 
+.banner:focus-visible {
+  outline: 3px solid var(--color-working);
+  outline-offset: -3px;
+}
+
 .settings:focus-visible,
 .header button:focus-visible,
 .settings button:focus-visible {
