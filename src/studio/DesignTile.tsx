@@ -28,6 +28,10 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
   const activity = lastActivity(project, status)
   const parts = status?.parts ?? 0
   const prints = status?.printFiles ?? 0
+  const counts = [
+    parts > 0 && `${parts} ${parts === 1 ? 'part' : 'parts'}`,
+    !recent && prints > 0 && `${prints} ${prints === 1 ? 'print file' : 'print files'}`,
+  ].filter(Boolean).join(' · ')
 
   useEffect(() => {
     let live = true
@@ -77,9 +81,7 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
       <span className="recent-text">
         <span className="recent-title">{title}</span>
         {line !== undefined && <span className="recent-detail" data-state={recent ? line : group}><span>{line}</span></span>}
-        {!recent && prints > 0 ? (
-          <span>{prints} {prints === 1 ? 'print file' : 'print files'}</span>
-        ) : parts > 0 && <span>{parts} {parts === 1 ? 'part' : 'parts'}</span>}
+        {counts && <span>{counts}</span>}
       </span>
     </button>
   )

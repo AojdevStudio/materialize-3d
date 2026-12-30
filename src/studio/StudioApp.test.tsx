@@ -31,8 +31,7 @@ afterEach(reset)
 
 /** The sidebar's project list. The start screen's recent chips name the same projects. */
 const projectList = () => {
-  const search = screen.queryByRole('button', { name: 'Search designs', expanded: false })
-  if (search) fireEvent.click(search)
+  if (!screen.queryByRole('navigation', { name: 'Projects' })) fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
   return within(screen.getByRole('navigation', { name: 'Projects' }))
 }
 function showBuildOptions() {
@@ -355,6 +354,22 @@ describe('StudioApp', () => {
     expect(projectList().getByTestId('projects-row').textContent?.trim()).toBe('Projects3')
     fireEvent.change(field, { target: { value: '' } })
     expect(titles()).toEqual(['Project A', 'Project B', 'Cable clip'])
+  })
+
+  it('reopens Search with one click after Escape or hiding the sidebar', async () => {
+    const { field } = await searching()
+    const search = screen.getByRole('button', { name: 'Search designs' })
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(search.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(search)
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'clip' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    expect(search.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(search)
+    expect(document.activeElement).toBe(screen.getByDisplayValue('clip'))
+    fireEvent.click(search)
+    expect(screen.queryByRole('navigation', { name: 'Projects' })).toBeNull()
   })
 
   it('shows all the projects again when the search ends', async () => {
@@ -1547,6 +1562,7 @@ describe('StudioApp', () => {
     const model = await list.findByRole('button', { name: 'Model ready 1' })
     expect(list.getByRole('button', { name: 'All 2' }).getAttribute('aria-pressed')).toBe('true')
     expect(list.getByRole('button', { name: 'Ready to print 1' })).toBeTruthy()
+    expect(list.getByTitle(projectB.title).textContent).toContain('1 part · 1 print file')
     fireEvent.click(model)
     expect(list.queryByTitle(projectB.title)).toBeNull()
     await waitFor(() => expect(list.getByTitle(projectA.title).querySelector('img')?.getAttribute('src')).toBe(`m3dfile://${projectA.id}/build/preview.png?v=2`))
@@ -1555,6 +1571,30 @@ describe('StudioApp', () => {
     fireEvent.click(list.getByRole('button', { name: 'Room for one more. Start a new design. New project' }))
     expect(screen.getByTestId('start-screen')).toBeTruthy()
     expect(prompt().value).toBe('A desk clip')
+  })
+
+  it('keeps the new preview when a read from before a status change finishes last', async () => {
+    let running = false
+    mockSidecar({
+      'projects.status': () => Promise.resolve({ [projectB.id]: { running, printed: false, printFiles: 0, parts: 1, lastMs: 1 } }),
+    }, [projectB])
+    render(<StudioApp />)
+    await waitFor(() => expect(screen.getByTestId(`recent-${projectB.id}`).textContent).toContain('draft'))
+    const invoke = invokeMock.getMockImplementation()!
+    const reads: ((files: ProjectFile[]) => void)[] = []
+    invokeMock.mockImplementation((command: string, args: { project?: string }) =>
+      command === 'studio_files' ? new Promise((resolve) => reads.push(resolve)) : invoke(command, args),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    await waitFor(() => expect(reads).toHaveLength(1))
+    running = true
+    await emit({ type: 'chat', ...view(projectB.id, { running, seq: 2 }) })
+    await waitFor(() => expect(reads).toHaveLength(2))
+    const picture = () => screen.getByTitle(projectB.title).querySelector('img')?.getAttribute('src')
+    await act(async () => reads[1]([{ rel: 'new.png', size: 1, modifiedMs: 2 }]))
+    expect(picture()).toBe(`m3dfile://${projectB.id}/new.png?v=2`)
+    await act(async () => reads[0]([{ rel: 'old.png', size: 1, modifiedMs: 1 }]))
+    expect(picture()).toBe(`m3dfile://${projectB.id}/new.png?v=2`)
   })
 
   it('opens the existing filter from the top bar and returns to the draft', async () => {

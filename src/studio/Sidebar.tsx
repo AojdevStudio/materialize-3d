@@ -59,8 +59,10 @@ function ThemeToggle() {
   )
 }
 
+export type ProjectPanel = { collapsed: boolean; search: string | null }
+
 type Props = {
-  startInSearch?: boolean
+  panel?: [ProjectPanel, (next: ProjectPanel) => void] | null
   projects: Project[]
   current: string | null
   engine: string
@@ -72,13 +74,13 @@ type Props = {
 }
 
 /** The projects sidebar: projects grouped by status, newest first in each group, with the time of their last activity. */
-export default function Sidebar({ startInSearch, projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
+export default function Sidebar({ panel, projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
   const status = useStudio((s) => s.status)
   const [now, setNow] = useState(() => Date.now())
   const [menuFor, setMenuFor] = useState<string | null>(null)
-  const [collapsed, setCollapsed] = useState(false)
-  /** The search field's text while it is open. Null when it is closed. */
-  const [search, setSearch] = useState<string | null>(startInSearch ? '' : null)
+  const chatPanel = useState<ProjectPanel>({ collapsed: false, search: null })
+  const [{ collapsed, search }, setPanel] = panel ?? chatPanel
+  const setSearch = (search: string | null) => setPanel({ collapsed, search })
   const menu = useRef<HTMLLIElement>(null)
   const searchButton = useRef<HTMLButtonElement>(null)
 
@@ -101,7 +103,7 @@ export default function Sidebar({ startInSearch, projects, current, engine, prin
       className="icon-button"
       aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
       aria-expanded={!collapsed}
-      onClick={() => setCollapsed(!collapsed)}
+      onClick={() => setPanel({ collapsed: !collapsed, search })}
       data-testid="sidebar-toggle"
     >
       <Icon className="side-icon" svg={layoutLeft} />
@@ -210,7 +212,7 @@ export default function Sidebar({ startInSearch, projects, current, engine, prin
         ))}
       </div>
       <footer className="sessions-footer">
-        {!startInSearch && (
+        {current !== null && (
           <button type="button" className="icon-button" aria-label="Settings" onClick={onSettings} data-testid="settings-open">
             <Icon className="side-icon" svg={gear} />
           </button>

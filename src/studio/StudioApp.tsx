@@ -25,7 +25,7 @@ import {
   useStudioEvents,
 } from './store'
 import { buildChat } from './transcript'
-import Sidebar from './Sidebar'
+import Sidebar, { type ProjectPanel } from './Sidebar'
 import { useWindowTheme } from './theme'
 import { local } from '../storage'
 import { sendGate } from './sendGate'
@@ -51,7 +51,9 @@ export default function StudioApp() {
   /** The Settings section on screen. Closing it shows the screen it was opened from. */
   const [settings, setSettings] = useState<Section | null>(null)
 
-  const [home, setHome] = useState<'start' | 'designs' | 'search'>('start')
+  const [home, setHome] = useState<'start' | 'designs' | ProjectPanel>('start')
+  const panel = typeof home === 'object' ? home : null
+  const searching = panel !== null && !panel.collapsed && panel.search !== null
   const newProject = () => {
     setHome('start')
     drafts.show(null)
@@ -223,15 +225,15 @@ export default function StudioApp() {
       {!current && (
         <TopBar
           designs={home === 'designs'}
-          searching={home === 'search'}
+          searching={searching}
           onDesigns={() => setHome(home === 'designs' ? 'start' : 'designs')}
-          onSearch={() => setHome(home === 'search' ? 'start' : 'search')}
+          onSearch={() => setHome(searching ? 'start' : { collapsed: false, search: panel?.search ?? '' })}
           onSettings={() => setSettings('agents')}
         />
       )}
-      {(current || home === 'search') && (
+      {(current || panel) && (
         <Sidebar
-          startInSearch={!current}
+          panel={panel && [panel, setHome]}
           projects={projects}
           current={current?.id ?? null}
           engine={engine}
