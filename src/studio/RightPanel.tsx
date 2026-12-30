@@ -11,7 +11,7 @@ const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', draw
 interface Props {
   project: string
   title?: string
-  printState?: 'ready' | 'printed'
+  printState?: 'ready' | 'printed' | 'model'
   lastHelperStep?: string
   files: ProjectFile[]
   view: PanelView
@@ -142,7 +142,15 @@ export default function RightPanel({ project, title, printState, lastHelperStep,
           <Preview project={project} file={file} />
         </div>
       )}
-      {!printState && <PrintFiles project={project} prints={prints} onPreview={onOpen} onError={onError} />}
+      {!printState && (
+        <PrintFiles
+          project={project}
+          prints={prints}
+          previewed={file && isPrintFile(file.rel) && selected === file.rel ? file : undefined}
+          onPreview={onOpen}
+          onError={onError}
+        />
+      )}
     </section>
   )
 }

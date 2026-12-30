@@ -11,8 +11,11 @@ type Props = {
   prints: ProjectFile[]
   onError: (message: string) => void
   onPreview?: (rel: string) => void
-  guide?: { file: ProjectFile; onPrinted?: () => void }
+  previewed?: ProjectFile
+  guide?: { onPrinted?: () => void }
 }
+
+export const hasSliceEstimate = (file: ProjectFile) => (file.print?.printSeconds ?? 0) > 0
 
 function duration(seconds: number) {
   const minutes = Math.round(seconds / 60)
@@ -75,15 +78,16 @@ function PrintFacts({ print }: { print: PrintInfo }) {
 }
 
 /** The bar opens the newest print. In a 3MF preview, the settings and both file actions follow that exact file. */
-export default function PrintFiles({ project, prints, onError, onPreview, guide }: Props) {
+export default function PrintFiles({ project, prints, onError, onPreview, previewed, guide }: Props) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const run = reporting(onError)
   useDismiss(open, box, () => setOpen(false))
 
   if (prints.length === 0) return null
-  const target = guide?.file ?? prints[0]
-  const count = prints.length === 1 ? '1 print file ready' : `${prints.length} print files ready`
+  const target = previewed ?? prints[0]
+  const count = prints.length === 1 ? '1 print file' : `${prints.length} print files`
+  const summary = previewed && !prints.every(hasSliceEstimate) ? count : `${count} ready`
   const reveal = <RevealButton project={project} rel={target.rel} onError={onError} />
   const openButton = (
     <div className="print-open" ref={box}>
@@ -133,10 +137,11 @@ export default function PrintFiles({ project, prints, onError, onPreview, guide 
         {openButton}
         <ol>
           <li><strong>Look at the plate</strong>Check the settings in Bambu Studio.</li>
+          {!hasSliceEstimate(target) && <li><strong>Slice plate if needed</strong>Check the preview before printing.</li>}
           <li><strong>Press Print there</strong>The print starts from Bambu Studio.</li>
           {guide.onPrinted && <li><strong>Come back and mark it printed</strong>It moves to Printed.</li>}
         </ol>
-        <p><span>{count}</span> · {target.rel}</p>
+        <p><span>{summary}</span> · {target.rel}</p>
         <div className="print-actions">
           {reveal}
           {guide.onPrinted && <button type="button" onClick={guide.onPrinted}>Mark as printed</button>}
@@ -144,11 +149,11 @@ export default function PrintFiles({ project, prints, onError, onPreview, guide 
       </section>
     )
   }
-  const line = prints.length === 1 ? fileSummary(target) : sharedSettings(prints)
+  const line = prints.length === 1 || previewed ? fileSummary(target) : sharedSettings(prints)
   return (
     <footer className="print-files" data-testid="print-files">
       <div className="print-summary">
-        <span className="print-count">{count}</span>
+        <span className="print-count">{summary}</span>
         {onPreview && <button type="button" onClick={() => onPreview(target.rel)}>Preview print file</button>}
         {line.length > 0 && (
           <span className="print-details" data-testid="print-details" title={line.join(' · ')}>

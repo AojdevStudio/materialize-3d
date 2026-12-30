@@ -68,6 +68,43 @@ fireEvent.click(screen.getByTestId('files-tab'))
 reset()
 
 describe('StudioApp', () => {
+  const printFiles = [
+    { rel: 'print/old.3mf', size: 200, modifiedMs: 1, print: { printer: 'P2S', filaments: [] } },
+    { rel: 'print/new.3mf', size: 400, modifiedMs: 2, print: { printSeconds: 1710, filaments: [] } },
+  ]
+
+  async function previewOlderPrint(running: boolean) {
+    mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, { running })) },
+      [projectA], {}, { [projectA.id]: printFiles })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+    fireEvent.click(await screen.findByTestId('files-tab'))
+    fireEvent.click(await screen.findByText('print/old.3mf'))
+    expect(screen.getByTestId('model-tab').title).toBe('print/old.3mf')
+    return within(screen.getByTestId('print-files'))
+  }
+
+  it('opens and reveals the previewed print file while a build runs', async () => {
+    const bar = await previewOlderPrint(true)
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
+    fireEvent.click(bar.getByText('Open in Bambu Studio'))
+    fireEvent.click(bar.getByText('Show in folder'))
+    for (const command of ['studio_open_in_bambu', 'studio_reveal']) {
+      expect(invokeMock).toHaveBeenCalledWith(command, { project: projectA.id, rel: 'print/old.3mf' })
+    }
+  })
+
+  it('explains slicing when the previewed file has settings but no slice estimate', async () => {
+    const guide = await previewOlderPrint(false)
+    expect(guide.getByText('Slice plate if needed')).toBeTruthy()
+    expect(guide.queryByText('2 print files ready')).toBeNull()
+    const preview = within(screen.getByRole('region', { name: 'Preview and files' }))
+    expect(preview.queryByText('Ready to print')).toBeNull()
+    expect(preview.getByText('Model ready')).toBeTruthy()
+    expect(guide.getByText('P2S')).toBeTruthy()
+    expect(guide.queryByText('29 min')).toBeNull()
+  })
+
   it('uses the previewed print file for settings, opening and revealing, and marks only the project printed', async () => {
     const file = { rel: 'print/clip.3mf', size: 200, modifiedMs: 2, print: {
       printer: 'P2S', printSeconds: 1710, filamentGrams: 3.61, layerHeightMm: 0.2, filaments: ['PETG Basic'],

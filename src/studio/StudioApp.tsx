@@ -7,7 +7,7 @@ import { Composer } from './Composer'
 import { useDrafts } from './drafts'
 import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
-import PrintFiles from './PrintFiles'
+import PrintFiles, { hasSliceEstimate } from './PrintFiles'
 import RightPanel from './RightPanel'
 import { useRolePicks } from './rolePicks'
 import SetupFlow, { SetupStep } from './Setup'
@@ -131,6 +131,7 @@ export default function StudioApp() {
   const prints = selection?.prints ?? []
   const print = panelView === 'model' ? prints.find(file => file.rel === model?.rel) : undefined
   const printed = current && status[current.id]?.printed
+  const printState = print && (printed ? 'printed' : hasSliceEstimate(print) ? 'ready' : 'model')
   const shownPart = !print && !items.length ? model : undefined
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
   const [pickers, setPickers] = useState(0)
@@ -345,7 +346,8 @@ export default function StudioApp() {
                 key={current.id}
                 project={current.id}
                 prints={prints}
-                guide={{ file: print, onPrinted: printed ? undefined : () => markPrinted(current.id) }}
+                previewed={print}
+                guide={{ onPrinted: printed ? undefined : () => markPrinted(current.id) }}
                 onError={setError}
               />
             )}
@@ -385,7 +387,7 @@ export default function StudioApp() {
           project={current.id}
           title={activity?.title ?? (looking ? current.title : undefined)}
           lastHelperStep={activity?.lastHelperStep}
-          printState={print ? (printed ? 'printed' : 'ready') : undefined}
+          printState={printState}
           files={files}
           view={panelView ?? 'guide'}
           selected={selected}
