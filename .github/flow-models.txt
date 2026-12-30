@@ -163,6 +163,7 @@ Fails: src/mobile/flow/ReplyForget.cfg
 Model: src/mobile/flow/PrintOffer.tla
 Passes: src/mobile/flow/PrintOfferHolds.cfg
 Fails: src/mobile/flow/PrintOfferAnyList.cfg
+Fails: src/mobile/flow/PrintOfferReconnect.cfg
 
 # Share only the file selected and checked on the phone (src/mobile/DesignFiles.tsx, ChatScreen.tsx, src/studio/ModelView.tsx).
 Model: src/mobile/flow/ShareModel.tla

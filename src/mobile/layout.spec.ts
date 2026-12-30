@@ -1356,7 +1356,7 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await expect(closeModel(page)).toBeVisible()
     await expect(page.getByText('120 wide × 120 deep × 92 high, in mm')).toBeVisible()
     await expect(page.locator('canvas')).toHaveCount(1)
-    await expect(button('Ask for a change')).toBeVisible()
+    await expect(button('What should change?')).toBeVisible()
     expect(await onScreen(button('planter.3mf'))).toMatchObject(onScreenNow)
     expect(await onScreen(button('Leave demo'))).toMatchObject(onScreenNow)
     const words = (await page.locator('.mobile-model-pane .mobile-demo').boundingBox())!
@@ -1371,8 +1371,8 @@ for (const size of [...sizes, cutoutOnSide, desktop]) {
     await swipeToTouch(page, tools, button('Planter'))
     await tapInPlace(page, button('Planter'))
     await expect(page.getByText('Planter: 120 wide × 120 deep × 88 high, in mm')).toBeVisible()
-    await swipeToTouch(page, tools, button('Ask for a change'))
-    await tapInPlace(page, button('Ask for a change'))
+    await swipeToTouch(page, tools, button('What should change?'))
+    await tapInPlace(page, button('What should change?'))
     const message = page.getByRole('textbox', { name: 'Ask for a change' })
     await expect(message).toBeFocused()
   })
@@ -1774,7 +1774,7 @@ for (const size of [...sizes, cutoutOnSide]) {
       await tapInPlace(page, viewModel(page))
       const viewer = page.locator('.mobile-viewer')
       await expect(viewer.getByText(words)).toBeVisible()
-      await expect(viewer.getByRole('button', { name: /Reset view|Zoom|Ask for a change/ })).toHaveCount(0)
+      await expect(viewer.getByRole('button', { name: /Reset view|Zoom|Ask for a change|What should change/ })).toHaveCount(0)
       await expect(viewer.getByText(/high, in mm/)).toHaveCount(0)
       // The computer's next answer makes the app read the files again, and that read fails.
       await page.evaluate((project) => {
@@ -1901,7 +1901,7 @@ for (const size of [...sizes, cutoutOnSide]) {
     const tools = dialog.getByRole('region', { name: 'Model tools' })
     for (const large of [false, true]) {
       if (large) await page.addStyleTag({ content: 'html { font-size: 150% }' })
-      for (const name of ['Both parts', 'Wing', 'Part 2', 'Turn', 'Front', 'Back', 'Side', 'Top', 'Under', 'Reset view', 'Zoom in', 'Zoom out', 'Ask for a change']) {
+      for (const name of ['Both parts', 'Wing', 'Part 2', 'Turn', 'Front', 'Back', 'Side', 'Top', 'Under', 'Sizes', 'Reset view', 'Zoom in', 'Zoom out', 'What should change?']) {
         const button = tools.getByRole('button', { name, exact: true })
         if (!(await onScreen(button)).touchable || !(await onScreen(button)).inside) await swipeToTouch(page, tools, button)
         expect(await onScreen(button), name).toMatchObject(onScreenNow)
@@ -1914,10 +1914,67 @@ for (const size of [...sizes, cutoutOnSide]) {
       }
       expect(await onScreen(closeModel(page))).toMatchObject(onScreenNow)
     }
-    await tapInPlace(page, tools.getByRole('button', { name: 'Ask for a change' }))
+    await tapInPlace(page, tools.getByRole('button', { name: 'What should change?', exact: true }))
     await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeFocused()
   })
 }
+
+test('the viewer toggles measured sizes and requests a print file through the chat', async ({ page }) => {
+  await open(page, phone, { files: [plate], draft: noPhoto, sending: true })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  const dialog = page.getByRole('dialog')
+  const sizes = dialog.getByRole('button', { name: 'Sizes', exact: true })
+  const line = dialog.getByText('40 wide × 25 deep × 0.0 high, in mm')
+  await expect(line).toBeVisible()
+  await expect(sizes).toHaveAttribute('aria-pressed', 'true')
+  await tapInPlace(page, sizes)
+  await expect(line).toBeHidden()
+  await expect(sizes).toHaveAttribute('aria-pressed', 'false')
+  await tapInPlace(page, sizes)
+  await expect(line).toBeVisible()
+  expect(await downloads(page)).toHaveLength(1)
+  const print = dialog.getByRole('button', { name: 'Make print file' })
+  expect(await onScreen(print)).toMatchObject(onScreenNow)
+  await tapInPlace(page, print)
+  await expect(dialog).toBeHidden()
+  await expect(page.getByTestId('messages').getByText('Make the print file.')).toBeVisible()
+  await expect(page.getByText('Sending to your Mac')).toBeVisible()
+})
+
+test('an open viewer waits for this connection’s file list before offering to make a print file', async ({ page }) => {
+  await open(page, phone, { files: [plate], draft: noPhoto })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  const print = page.getByRole('dialog').getByRole('button', { name: 'Make print file' })
+  await expect(print).toBeVisible()
+  await holdReads(page)
+  await fake(page, 'holdFiles')
+  await cut(page, true)
+  await expect(print).toHaveCount(0)
+  const reads = () => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls.filter(url => url.endsWith('/chats/chat-1')).length)
+  const before = await reads()
+  await cut(page, false)
+  await expect.poll(reads).toBeGreaterThan(before)
+  await expect(print).toHaveCount(0)
+  await fake(page, 'landFiles')
+  await expect(print).toBeVisible()
+  expect(await downloads(page)).toHaveLength(1)
+})
+
+test('the viewer leaves a draft alone and returns to it from What should change', async ({ page }) => {
+  await open(page, phone, { files: [plate], draft: { ...noPhoto, text: 'Round the edge' } })
+  await openChat(page)
+  await tapInPlace(page, viewModel(page))
+  const dialog = page.getByRole('dialog')
+  const ask = dialog.getByRole('button', { name: 'What should change?', exact: true })
+  await expect(ask).toHaveText('What should change?')
+  await expect(dialog.getByRole('button', { name: 'Make print file' })).toHaveCount(0)
+  await tapInPlace(page, ask)
+  const field = page.getByRole('textbox', { name: 'Ask for a change' })
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('Round the edge')
+})
 
 test('angles, zoom, dragging and reset change the drawing without losing the selected part', async ({ page }) => {
   await open(page, phone, { files: [assembly, plate], parts: [...partsFile('inch', true)] })
@@ -1977,7 +2034,7 @@ test('angles, zoom, dragging and reset change the drawing without losing the sel
 })
 
 for (const sending of [false, true]) {
-  test(`Ask for a change returns to View model when ${sending ? 'sending' : 'the draft did not load'}`, async ({ page }) => {
+  test(`What should change returns to View model when ${sending ? 'sending' : 'the draft did not load'}`, async ({ page }) => {
     await open(page, phone, { files: [plate], draftFails: !sending, sending })
     await openRow(page, chats[0].title)
     if (sending) {
@@ -1989,7 +2046,7 @@ for (const sending of [false, true]) {
       await expect(page.getByText(/Could not read the draft/)).toBeVisible()
     }
     await tapInPlace(page, viewModel(page))
-    const ask = page.getByRole('button', { name: 'Ask for a change' })
+    const ask = page.getByRole('button', { name: 'What should change?', exact: true })
     await expect(ask).toBeVisible()
     await tapInPlace(page, ask)
     await expect(viewModel(page)).toBeFocused()
@@ -2006,6 +2063,7 @@ test('a glTF has the same angles and zoom without a print size or grid measureme
   await expect(dialog.getByRole('button', { name: 'Zoom in' })).toBeVisible()
   await expect(dialog.getByText('Drag to turn. Pinch to zoom.', { exact: true })).toBeVisible()
   await expect(dialog.getByText(/mm/)).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Sizes' })).toHaveCount(0)
 })
 
 for (const size of [...sizes, cutoutOnSide]) {
@@ -2136,7 +2194,7 @@ test('each sample in Library opens its own model and chat and returns to Library
       for (const name of ['planter.3mf', 'planter.stl', 'saucer.stl'])
         expect.soft(await viewer.getByRole('button', { name }).count(), name).toBe(1)
     }
-    const back = viewer.getByRole('button', { name: 'Ask for a change' })
+    const back = viewer.getByRole('button', { name: 'What should change?', exact: true })
     if (title === 'Bud vase') {
       // It stays at work and takes no reply, so its full view asks for none.
       await expect(viewer.getByRole('button', { name: 'Reset view' })).toBeVisible()

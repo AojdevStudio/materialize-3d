@@ -311,11 +311,12 @@ describe('the demo', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
     expect(screen.getByRole('button', { name: 'Reset view' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Ask for a change' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'What should change?' })).toBeNull()
     tap('Close')
     tap('Designs')
     tap('Ripple bowl')
     fireEvent.click(await screen.findByRole('button', { name: 'View model' }))
-    expect(screen.getByRole('button', { name: 'Ask for a change' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'What should change?' })).toBeTruthy()
   })
 
   it('keeps the way out, and names no Mac, where a model cannot be drawn', async () => {
