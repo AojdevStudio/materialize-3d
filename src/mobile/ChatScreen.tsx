@@ -6,7 +6,6 @@ import { ComputerModelNames } from '../studio/ModelName'
 import { DemoBanner } from './DemoGuide'
 import DesignMenu, { type MenuPage } from './DesignMenu'
 import ModelView, { type ModelCopy } from '../studio/ModelView'
-import { is3mf } from '../studio/files'
 import { AWAY, DesignFiles, FileActions, FileProblem, LoadForShare, sameFile, ShareModel } from './DesignFiles'
 import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
@@ -277,8 +276,8 @@ export default function ChatScreen({
   // A turn that waits for a sign-in still runs, but nothing goes on until the person acts on the Mac.
   const paused = online && view !== null && view.running && view.waiting !== null
   const current = online && view?.running && !paused ? turns[turns.length - 1]?.steps.slice().reverse().find((step) => step.state === 'running') : undefined
-  // Files lists a 3MF the person attached as a print file too, which the summary does not count.
-  const label = shown && (standing === 'made' && files && !files.some((f) => is3mf(f.rel)) ? shown.text : shown.label)
+  // Only the file list says there is no print file yet, since it can hold one the summary has not counted.
+  const label = shown && (standing === 'made' && files && !files.some((f) => isPrintFile(f.rel)) ? shown.text : shown.label)
   const line = shown && (
     <div className="design-standing" data-tone={paused ? 'muted' : shown.tone}>
       {standingIcons[paused ? 'unknown' : shown.icon]}

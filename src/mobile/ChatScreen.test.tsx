@@ -149,10 +149,49 @@ describe('ChatScreen', () => {
       // The summary does not count a file the person attached.
       await show([{ rel: 'refs/theirs.stl', size: 100 * 1024 * 1024, modifiedMs: 1 }])
       expect(under()).toBe('Model made')
+      // A 3MF the person attached is no print file. One the agent made is, before the summary counts it.
       await show([{ rel: 'refs/theirs.3mf', size: 100 * 1024 * 1024, modifiedMs: 1 }], { ...chat.status, parts: 1 })
+      expect(under()).toBe('Model made · no print file yet')
+      await show([{ rel: 'bracket.3mf', size: 100 * 1024 * 1024, modifiedMs: 1 }], { ...chat.status, parts: 1 })
       expect(under()).toBe('Model made')
       await show([{ rel: 'bracket.stl', size: 100 * 1024 * 1024, modifiedMs: 1 }], { ...chat.status, parts: 1 })
       expect(under()).toBe('Model made · no print file yet')
+    } finally {
+      remote.mockRestore()
+    }
+  })
+
+  it.each([
+    { made: ['bracket.stl'], count: '2 models', groups: { Models: ['bracket.stl', 'theirs.3mf'] } },
+    { made: ['bracket.3mf', 'bracket.stl'], count: '2 models and 1 print file', groups: { 'Print file': ['bracket.3mf'], Models: ['bracket.stl', 'theirs.3mf'] } },
+  ])('lists the person’s own 3MF with the models, as the Mac does: $count', async ({ made, count, groups }) => {
+    const files = [...made, 'refs/draft-5/theirs.3mf'].map((rel) => ({ rel, size: 100 * 1024 * 1024, modifiedMs: 1 }))
+    const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/files')) return Response.json(files)
+      if (String(url).endsWith('/models')) return Response.json([])
+      return Response.json(saved)
+    })
+    try {
+      render(
+        <SessionContext.Provider value={session()}>
+          <ChatScreen chat={{ ...chat, status: { ...chat.status, parts: made.length } }} writing={false} confirmed={() => true} onPick={() => {}} onBack={() => {}} />
+        </SessionContext.Provider>,
+      )
+      fireEvent.click(await screen.findByRole('button', { name: 'Design menu' }))
+      const menu = within(screen.getByRole('dialog', { name: chat.title }))
+      const browse = await menu.findByRole('button', { name: 'View files' })
+      const said = document.getElementById('menu-files')?.textContent
+      fireEvent.click(browse)
+      const sheet = screen.getByRole('dialog', { name: 'Files' })
+      // Each file sits under the heading above it.
+      const listed: Record<string, string[]> = {}
+      let heading = ''
+      for (const node of sheet.querySelectorAll('h4, .ai-row strong')) {
+        if (node.tagName === 'H4') listed[(heading = node.textContent ?? '')] = []
+        else listed[heading].push(node.textContent ?? '')
+      }
+      expect({ said, listed, toPrint: within(sheet).queryByText('Open the print file on your Mac to print.') !== null })
+        .toEqual({ said: count, listed: groups, toPrint: 'Print file' in groups })
     } finally {
       remote.mockRestore()
     }

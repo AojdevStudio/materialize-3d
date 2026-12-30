@@ -1,6 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { isPrintFile } from '../../sidecar/src/fileKinds'
 import type { ModelFile } from '../../sidecar/src/protocol'
-import { fileName, formatSize, is3mf } from '../studio/files'
+import { fileName, formatSize } from '../studio/files'
 import type { ModelCopy } from '../studio/ModelView'
 import { DemoBanner } from './DemoGuide'
 import { when } from './designs'
@@ -22,11 +23,16 @@ function label(file: Pick<ModelFile, 'rel'>, files: Pick<ModelFile, 'rel'>[]) {
   return files.some((other) => other.rel !== file.rel && fileName(other.rel) === name) ? file.rel : name
 }
 
+/** The two groups the phone shows a design's files in. A 3MF the person attached is one of the models. */
+const grouped = (files: ModelFile[]) => ({
+  prints: files.filter((file) => isPrintFile(file.rel)),
+  models: files.filter((file) => !isPrintFile(file.rel)),
+})
+
 export function FileActions({ files, browse, share }: { files: ModelFile[]; browse: () => void; share?: () => void }) {
-  const prints = files.filter((file) => is3mf(file.rel)).length
-  const models = files.length - prints
+  const { prints, models } = grouped(files)
   const count = (n: number, noun: string) => n ? `${n} ${noun}${n === 1 ? '' : 's'}` : ''
-  const detail = [count(models, 'model'), count(prints, 'print file')].filter(Boolean).join(' and ') || 'None yet'
+  const detail = [count(models.length, 'model'), count(prints.length, 'print file')].filter(Boolean).join(' and ') || 'None yet'
   return (
     <>
       <button type="button" className="ai-row" aria-label="View files" aria-describedby="menu-files" onClick={browse}>
@@ -76,11 +82,12 @@ export function DesignFiles({ title, standing, banner, files, error, loading, go
   const now = Date.now()
   // A file that is gone still counts for names, so one left with the same name does not pass for it.
   const named = gone === undefined ? files : [...files, { rel: gone }]
-  const group = (print: boolean) => {
-    const rows = files.filter((file) => is3mf(file.rel) === print)
+  const { prints, models } = grouped(files)
+  const group = (rows: ModelFile[]) => {
     if (!rows.length) return null
+    const print = rows === prints
     // The sample print bundles every STL here. A Mac's file list makes no such promise.
-    const parts = banner && print ? files.filter((file) => !is3mf(file.rel)).length : 0
+    const parts = banner && print ? models.length : 0
     return (
       <>
         <h4>{print ? 'Print file' : 'Models'}</h4>
@@ -107,10 +114,10 @@ export function DesignFiles({ title, standing, banner, files, error, loading, go
       {away ? <p role="status">{AWAY}</p> : error && <div role="alert">{error} <button type="button" className="mobile-link" onClick={reload}>Reload files</button></div>}
       {loading ? <p role="status">Loading the model files</p> : (
         <>
-          {group(true)}
-          {group(false)}
+          {group(prints)}
+          {group(models)}
           {!files.length && !error && <p>No model in this chat yet.</p>}
-          {!banner && files.some((file) => is3mf(file.rel)) && <p>Open the print file on your Mac to print.</p>}
+          {!banner && prints.length > 0 && <p>Open the print file on your Mac to print.</p>}
         </>
       )}
     </FileSheet>
