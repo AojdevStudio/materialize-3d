@@ -3,6 +3,7 @@ import { studio, type ProjectFile } from './api'
 import FileBody from './FileBody'
 import { RevealButton, reporting } from './fileActions'
 import { formatSize, is3mf, panelSelection, VIEWS, type PanelView } from './files'
+import { designLabels } from './sidebarGroups'
 import PrintFiles from './PrintFiles'
 
 const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', drawing: 'Drawing', files: 'Files' }
@@ -10,7 +11,7 @@ const LABELS: Record<PanelView, string> = { guide: 'Guide', model: 'Model', draw
 interface Props {
   project: string
   title?: string
-  printStatus?: string
+  printState?: 'ready' | 'printed'
   lastHelperStep?: string
   files: ProjectFile[]
   view: PanelView
@@ -89,12 +90,12 @@ function FileList({ project, files, onOpen, onError }: { project: string; files:
  * Pop out opens what the view shows in a window of its own, and shows only when there is something to open. The print
  * file actions move beside the model when previewing a print file.
  */
-export default function RightPanel({ project, title, printStatus, lastHelperStep, files, view, selected, onView, onOpen, onError }: Props) {
+export default function RightPanel({ project, title, printState, lastHelperStep, files, view, selected, onView, onOpen, onError }: Props) {
   const { fileOf, prints } = panelSelection(files, selected)
   const file = fileOf(view)
   return (
     <section className="right-panel" aria-label="Preview and files">
-      {printStatus && <span className="recent-detail" data-state="ready">{printStatus}</span>}
+      {printState && <span className="recent-detail" data-state={printState}>{designLabels[printState]}</span>}
       {title && <h1 title={title}>{title}</h1>}
       {lastHelperStep && (
         <div className="helper-step">
@@ -141,7 +142,7 @@ export default function RightPanel({ project, title, printStatus, lastHelperStep
           <Preview project={project} file={file} />
         </div>
       )}
-      {!printStatus && <PrintFiles project={project} prints={prints} onPreview={onOpen} onError={onError} />}
+      {!printState && <PrintFiles project={project} prints={prints} onPreview={onOpen} onError={onError} />}
     </section>
   )
 }

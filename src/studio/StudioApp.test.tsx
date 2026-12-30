@@ -98,6 +98,8 @@ describe('StudioApp', () => {
     expect(sidecarCalls('projects.markPrinted')).toHaveLength(0)
     fireEvent.click(panel.getByText('Mark as printed'))
     await waitFor(() => expect(panel.queryByText('Mark as printed')).toBeNull())
+    const preview = within(screen.getByRole('region', { name: 'Preview and files' }))
+    expect(preview.getByText('Printed').getAttribute('data-state')).toBe('printed')
     expect(sidecarCalls('projects.markPrinted')).toEqual([{ project: projectA.id }])
     expect(sends()).toHaveLength(0)
   })

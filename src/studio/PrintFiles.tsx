@@ -63,11 +63,13 @@ function PrintFacts({ print }: { print: PrintInfo }) {
           {weight && <div><strong>{weight}</strong>of plastic</div>}
         </div>
       )}
-      <dl>
-        {print.printer && <div><dt>Printer</dt><dd>{print.printer}</dd></div>}
-        {plastic && <div><dt>Plastic</dt><dd>{plastic}</dd></div>}
-        {print.layerHeightMm !== undefined && <div><dt>Layers</dt><dd>{print.layerHeightMm.toFixed(2)} mm</dd></div>}
-      </dl>
+      {(print.printer || plastic || print.layerHeightMm !== undefined) && (
+        <dl>
+          {print.printer && <div><dt>Printer</dt><dd>{print.printer}</dd></div>}
+          {plastic && <div><dt>Plastic</dt><dd>{plastic}</dd></div>}
+          {print.layerHeightMm !== undefined && <div><dt>Layers</dt><dd>{print.layerHeightMm.toFixed(2)} mm</dd></div>}
+        </dl>
+      )}
     </>
   )
 }

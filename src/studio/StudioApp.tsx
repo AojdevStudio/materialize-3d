@@ -8,7 +8,6 @@ import { useDrafts } from './drafts'
 import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
 import PrintFiles from './PrintFiles'
-import { designLabels } from './sidebarGroups'
 import RightPanel from './RightPanel'
 import { useRolePicks } from './rolePicks'
 import SetupFlow, { SetupStep } from './Setup'
@@ -354,6 +353,7 @@ export default function StudioApp() {
             <ChatView
               pictureUrl={(rel) => fileUrl(current.id, rel)}
               items={items}
+              keepPlace={!!print}
               running={running}
               buildTurn={view?.turn ?? null}
               onError={setError}
@@ -385,7 +385,7 @@ export default function StudioApp() {
           project={current.id}
           title={activity?.title ?? (looking ? current.title : undefined)}
           lastHelperStep={activity?.lastHelperStep}
-          printStatus={print ? designLabels[printed ? 'printed' : 'ready'] : undefined}
+          printState={print ? (printed ? 'printed' : 'ready') : undefined}
           files={files}
           view={panelView ?? 'guide'}
           selected={selected}

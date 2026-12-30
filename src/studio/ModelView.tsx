@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js'
-import { inspect, type Inspection } from './modelInspection'
+import { inspect, plateView, type Inspection } from './modelInspection'
 import { measureModel } from './modelMeasurements'
 import { readPrintModel } from './printModel'
 import { useTheme, type Theme } from './theme'
@@ -58,9 +58,8 @@ function disposeModel(object: THREE.Object3D) {
   })
 }
 
-/** A display base scaled to the model. The printer's actual bed and layout are in Bambu Studio. */
-function displayPlate(span: number) {
-  const width = span * 3.6
+function scaledDisplayBase(span: number) {
+  const width = span * plateView.width
   const depth = width / 70
   const plate = new THREE.Mesh(
     new THREE.BoxGeometry(width, depth, width),
@@ -180,8 +179,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       if (width === 0 || height === 0) return
       renderer.setSize(width, height)
       camera.aspect = width / height
-      // Fit the narrow edge of the model, or the wider diagonal of the display plate.
-      const aspect = plate ? camera.aspect / 1.5 : camera.aspect
+      const aspect = plate ? camera.aspect / plateView.aspect : camera.aspect
       camera.fov = aspect >= 1 ? FOV : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / aspect))
       camera.updateProjectionMatrix()
       render()
@@ -237,7 +235,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
         scene.add(object)
         if (studio && ext === '3mf') {
           const size = measurements.whole.box.getSize(new THREE.Vector3())
-          plate = displayPlate(Math.max(size.x, size.y, size.z))
+          plate = scaledDisplayBase(Math.max(size.x, size.y, size.z))
           scene.add(plate)
         }
         present.current = inspect(object, measurements, camera, controls, full.current, (size, cell) => {

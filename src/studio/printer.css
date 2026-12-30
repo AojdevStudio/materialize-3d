@@ -1,6 +1,7 @@
 .studio-look .right-panel:has(> .recent-detail) { padding-top: 36px; }
 .studio-look .right-panel > .recent-detail { align-self: flex-start; margin: 0 0 14px 44px; }
 .studio-look .right-panel:has(> .recent-detail) h1 { margin-right: 32px; font-size: 46px; }
+.studio-look .right-panel:has(> .recent-detail) .view-controls { top: 20px; }
 .studio-look .right-panel:has(> .recent-detail)::after { display: none; }
 .studio-look:has(.print-guide) .change-prompt { padding-top: 0; }
 
@@ -25,6 +26,7 @@
   overflow-wrap: anywhere;
 }
 .studio-look .print-guide + .messages { display: none; }
+.studio-look .print-guide ~ h2 + .messages { min-height: 200px; }
 .print-guide strong { display: block; color: var(--color-ink-b); }
 .print-facts { display: flex; gap: 24px; justify-content: space-between; margin-bottom: 24px; }
 .print-facts strong { font: 700 30px/1.2 var(--font-display-b); letter-spacing: -.035em; }
@@ -40,7 +42,7 @@
 .print-guide .print-open { margin-top: 20px; }
 .print-guide .print-menu { top: calc(100% + 6px); bottom: auto; min-width: 100%; max-width: 100%; }
 .print-guide .print-mark { display: none; }
-.print-guide .print-open > .primary,
+.print-guide :where(.print-open > .primary),
 .print-actions button {
   min-height: 44px;
   border-radius: var(--radius-pill);
@@ -98,5 +100,5 @@
   .studio-look .right-panel:has(> .recent-detail) h1 { font-size: 24px; }
 }
 @media (max-width: 520px) {
-  .studio-look:has(.print-guide) .composer textarea { height: 48px; color: var(--color-white); }
+  .studio-look:has(.print-guide) .composer textarea { height: 48px; }
 }

@@ -2,6 +2,7 @@ import { Quaternion, Sphere, Vector3, type Object3D, type PerspectiveCamera } fr
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Measurement, measureModel } from './modelMeasurements'
 
+export const plateView = { width: 3.6, aspect: 1.5, zoom: 2.25 }
 export const angles = ['Turn', 'Front', 'Back', 'Side', 'Top', 'Under'] as const
 type Angle = typeof angles[number]
 
@@ -34,6 +35,7 @@ export function inspect(
   let part: number | null = null
   let shown: Measurement = whole
   let angle: Angle = 'Turn'
+  let modelZoom = 1
   let closer = true
   let farther = true
   /** The sphere around the model that the camera stays outside of in full screen. */
@@ -95,7 +97,7 @@ export function inspect(
     }
     const showPlate = onPlate && next === 'Turn'
     controls.target.set(0, showPlate ? 0 : y / 2, 0)
-    if (onPlate) camera.zoom = showPlate ? 2.25 : 1
+    if (onPlate) camera.zoom = showPlate ? plateView.zoom : modelZoom
     camera.position.set(...offsets[next]).add(controls.target)
     camera.near = span / 100
     camera.far = span * 100
@@ -113,7 +115,8 @@ export function inspect(
     const size = shown.box.getSize(new Vector3())
     const span = Math.max(size.x, size.y, size.z)
     const radius = size.length() / 2
-    camera.zoom = Math.min(1, (0.7 * span) / radius)
+    modelZoom = Math.min(1, (0.7 * span) / radius)
+    camera.zoom = modelZoom
     keepOut.set(new Vector3(0, size.y / 2, 0), radius + span / 100)
     controls.cursor.copy(keepOut.center)
     controls.maxTargetRadius = radius * 0.9
