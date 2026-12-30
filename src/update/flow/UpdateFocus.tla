@@ -33,9 +33,25 @@ Fail ==
   /\ focus' = IF restore THEN "panel" ELSE focus
   /\ restore' = FALSE /\ UNCHANGED heldPanel
 
-Next == Start \/ Tab \/ Save \/ Fail
+\* A refused install can fail before saving. Reuse the waiting panel for the
+\* alert so a keyboard retry does not lose its place when the content changes.
+Refused ==
+  /\ phase = "waiting" /\ phase' = "error"
+  /\ heldPanel' = (focus = "panel")
+  /\ focus' = IF Mutant = "remount" /\ focus = "panel" THEN "body" ELSE focus
+  /\ restore' = FALSE
+
+\* The build can return to Files before the save or refusal. Replacing
+\* the panel on that switch would drop keyboard focus to the page body.
+FinishBuild ==
+  /\ phase = "waiting"
+  /\ focus' = IF Mutant = "layout" /\ focus = "panel" THEN "body" ELSE focus
+  /\ UNCHANGED <<phase, heldPanel, restore>>
+
+Next == Start \/ Tab \/ FinishBuild \/ Save \/ Fail \/ Refused
 Spec == Init /\ [][Next]_vars
 
+KeepWaitingFocus == phase = "waiting" => focus # "body"
 RestorePanel == phase = "error" /\ heldPanel => focus = "panel"
 LeaveReader == phase = "error" /\ ~heldPanel => focus # "panel"
 ==========================================================================

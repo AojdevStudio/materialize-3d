@@ -37,7 +37,6 @@ import { analytics, PART_BUILT } from './usage'
 import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
-import { UpdateBanner } from '../update/UpdateBanner'
 import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
 import './start.css'
@@ -282,21 +281,20 @@ export default function StudioApp() {
   const activity = running ? buildActivity(items) : null
   return (
     <div inert={restarting} className={`studio ${running ? 'studio-look studio-follow' : looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
-      {(!current || looking) && (
-        <TopBar
-          designs={!current && home === 'designs'}
-          searching={!current && searching}
-          onDesigns={() => {
-            if (current) drafts.show(null)
-            setHome(!current && home === 'designs' ? 'start' : 'designs')
-          }}
-          onSearch={() => {
-            if (current) drafts.show(null)
-            setHome(!current && searching ? 'start' : { collapsed: false, search: panel?.search ?? '' })
-          }}
-          onSettings={() => setSettings('agents')}
-        />
-      )}
+      <TopBar
+        updatesOnly={!!current && !looking}
+        designs={!current && home === 'designs'}
+        searching={!current && searching}
+        onDesigns={() => {
+          if (current) drafts.show(null)
+          setHome(!current && home === 'designs' ? 'start' : 'designs')
+        }}
+        onSearch={() => {
+          if (current) drafts.show(null)
+          setHome(!current && searching ? 'start' : { collapsed: false, search: panel?.search ?? '' })
+        }}
+        onSettings={() => setSettings('agents')}
+      />
       {(current || panel) && (
         <Sidebar
           rail={looking}
@@ -325,7 +323,6 @@ export default function StudioApp() {
             <small>{formatSize(shownPart.size)}</small>
           </div>
         )}
-        <UpdateBanner />
         {errorBar}
         {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
         {signInAsk}
