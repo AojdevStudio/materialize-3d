@@ -1,5 +1,5 @@
 5ed9821c087f125e5a160298e0ec63852ec8792afe1b7449613003f3874234bb  src-tauri/src/build_gate.rs
-aae551a6c01475c5318b8528cc24faaa9213f6cff76017f18c55244da03ba9ff  src-tauri/src/updater.rs
+1e17bef71cb3e6392a107da1b76e0cfcefd571c96111627337696083b234df7c  src-tauri/src/updater.rs
 3e936cb2be813f91024feda2508f12a0430b7b4bcca6ae2e3692eff4f84b9388  src-tauri/src/studio/quit.rs
 6879abd01fe2526106e8288f7e71591d71f704e3dbf22ec16b9d6fa6f658cb94  src-tauri/src/sidecar.rs
 8457fa660347432c3b20185682abc8e6a42f541e836714d0031d987174a6ebc1  sidecar/src/busy.ts

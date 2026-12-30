@@ -5,18 +5,34 @@
 //! Only an explicit click can install it. The build gate stays closed from
 //! the final draft save through restart, and reopens on any failure.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Listener, Runtime, State};
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
+use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 
 use crate::build_gate::{BuildGate, Closed};
 use crate::studio::quit::{QuitFlush, Updating};
 
 /// The update the last check found, kept for `update_install`.
 #[derive(Default)]
-pub struct PendingUpdate(tokio::sync::Mutex<Option<Package>>);
+pub struct PendingUpdate {
+    slot: Mutex<Option<Package>>,
+    next_id: AtomicU32,
+}
+
+impl PendingUpdate {
+    /// Keep the exact verified bytes locked until the install finishes, including the build wait.
+    fn claim(&self, version: &str, package_id: u32) -> Result<MappedMutexGuard<'_, Package>, &'static str> {
+        let slot = self.slot.try_lock().map_err(|_| "An update is already in progress.")?;
+        MutexGuard::try_map(slot, |slot| {
+            slot.as_mut().filter(|p| p.id == package_id && p.update.version == version)
+        })
+        .map_err(|_| "This update changed. Check for updates again.")
+    }
+}
 
 struct Package {
     id: u32,
@@ -95,7 +111,7 @@ fn describe(current_version: &str, found: Option<&Package>) -> UpdateCheck {
 #[tauri::command]
 pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, PendingUpdate>) -> Result<UpdateCheck, String> {
     let current_version = app.package_info().version.to_string();
-    let mut slot = pending.0.lock().await;
+    let mut slot = pending.slot.lock().await;
     let Some(update) = updater(&app)?.check().await.map_err(|e| {
         log::warn!("updater: check failed: {e}");
         "Could not check for updates. Check your connection and try again."
@@ -134,11 +150,9 @@ pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, Pend
             log::warn!("updater: download or verification failed: {e}");
             "Materialize 3D could not download or verify the update. Try again."
         })?;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static NEXT: AtomicU32 = AtomicU32::new(1);
     log::info!("updater: verified {}", update.version);
     *slot = Some(Package {
-        id: NEXT.fetch_add(1, Ordering::Relaxed),
+        id: pending.next_id.fetch_add(1, Ordering::Relaxed),
         update,
         verified,
     });
@@ -171,11 +185,7 @@ pub async fn update_install(
     version: String,
     package_id: u32,
 ) -> Result<(), String> {
-    let slot = pending.0.try_lock().map_err(|_| "An update is already in progress.")?;
-    let package = slot
-        .as_ref()
-        .filter(|p| p.id == package_id && p.update.version == version)
-        .ok_or("This update changed. Check for updates again.")?;
+    let package = pending.claim(&version, package_id)?;
     let waiting = |passes: usize| {
         if let Err(e) = app.emit(WAITING_EVENT, passes) {
             log::warn!("updater: could not report the passes it waits for: {e}");
@@ -281,11 +291,40 @@ mod tests {
         let app = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
         let offer = update_check(app.handle().clone(), app.state()).await.expect("check");
         assert!(matches!(offer, UpdateCheck::Available { .. }));
-        assert_eq!(app.state::<PendingUpdate>().0.lock().await.as_ref().unwrap().verified, ARCHIVE);
+        assert_eq!(app.state::<PendingUpdate>().slot.lock().await.as_ref().unwrap().verified, ARCHIVE);
         assert_eq!(update_check(app.handle().clone(), app.state()).await.unwrap(), offer);
         let rejected = configured_app(KEY_B, Some(feed(SIGNED_VERSION, ARCHIVE).await));
         assert!(update_check(rejected.handle().clone(), rejected.state()).await.is_err());
-        assert!(rejected.state::<PendingUpdate>().0.lock().await.is_none());
+        assert!(rejected.state::<PendingUpdate>().slot.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn only_the_current_offer_can_claim_the_verified_bytes_once_at_a_time() {
+        use tauri::Manager;
+        let app = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        let pending = app.state::<PendingUpdate>();
+        let offered = |check| match check {
+            UpdateCheck::Available { package_id, .. } => package_id,
+            _ => panic!("expected a verified offer"),
+        };
+        let first = offered(update_check(app.handle().clone(), pending.clone()).await.unwrap());
+        assert!(pending.claim("0.0.1", first).is_err());
+        let held = pending.claim(SIGNED_VERSION, first).unwrap();
+        assert_eq!(held.verified, ARCHIVE);
+        assert_eq!(pending.claim(SIGNED_VERSION, first).err(), Some("An update is already in progress."));
+        drop(held);
+
+        // A second feed serves the same signed release at a different URL.
+        let moved = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        let second = offered(update_check(moved.handle().clone(), pending.clone()).await.unwrap());
+        assert_ne!(first, second);
+        assert!(pending.claim(SIGNED_VERSION, first).is_err());
+        assert_eq!(pending.claim(SIGNED_VERSION, second).unwrap().verified, ARCHIVE);
+
+        let withdrawn = configured_app(KEY_A, Some(feed(&current(&app), ARCHIVE).await));
+        let check = update_check(withdrawn.handle().clone(), pending.clone()).await.unwrap();
+        assert!(matches!(check, UpdateCheck::UpToDate { .. }));
+        assert!(pending.claim(SIGNED_VERSION, second).is_err());
     }
 
     #[test]
