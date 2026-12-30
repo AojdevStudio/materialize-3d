@@ -8,6 +8,7 @@ import type { Mobile } from './mobile'
 import { offered } from './offered'
 import { savePicture } from './pictures'
 import { type AppState, ENGINES, type Need, PLATES, PROVIDERS, SETUP_STEPS, type SidecarEvent, THINKING } from './protocol'
+import { getSizes } from './sizes'
 import type { Store } from './store'
 
 export interface Services {
@@ -113,6 +114,10 @@ export function handlers(services: Services) {
         await logins.logout(provider)
         return logins.status()
       },
+    },
+    'sizes.get': {
+      params: compile(obj({ project: str() })),
+      run: async ({ project }) => getSizes(store.projectsDir, await store.project(project)),
     },
     'chat.open': { params: compile(obj({ project: str() })), run: ({ project }) => chats.open(project) },
     'chat.send': {

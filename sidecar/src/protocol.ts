@@ -324,6 +324,23 @@ export type MobileChat = { id: string; title: string; createdMs: number; lead: M
 /** A model file in a chat's folder, by its path in that folder. */
 export type ModelFile = { rel: string; size: number; modifiedMs: number }
 
+type Point = [number, number, number]
+
+/** One sizes.json entry with the value at its path in params.json. Points use the model's mm coordinates. */
+export type Size = {
+  id: string
+  label: string
+  path: string[]
+  unit: 'mm'
+  min: number
+  max: number
+  step: number
+  points?: [Point, Point]
+  value: number
+}
+
+export type Sizes = { sizes: Size[]; reason?: never } | { sizes: []; reason: string }
+
 /** What the window can ask the sidecar, by method name. */
 export interface Methods {
   'app.ping': { params: Record<string, never>; result: { version: string } }
@@ -356,6 +373,7 @@ export interface Methods {
   'auth.login': { params: { provider: ProviderId }; result: null }
   'auth.answer': { params: { provider: ProviderId; text: string }; result: null }
   'auth.logout': { params: { provider: ProviderId }; result: Login[] }
+  'sizes.get': { params: { project: string }; result: Sizes }
   'chat.open': { params: { project: string }; result: ChatView }
   /**
    * Sends the draft saved as revision `rev` under `key`, and answers the project it went to. From the start screen it
