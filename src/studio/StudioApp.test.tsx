@@ -68,6 +68,99 @@ fireEvent.click(screen.getByTestId('files-tab'))
 reset()
 
 describe('StudioApp', () => {
+  describe('Make the print file', () => {
+    const part = { rel: 'clip.stl', size: 84, modifiedMs: 1 }
+    const action = () => screen.queryByRole('button', { name: 'Make the print file' })
+    const open = async () => {
+      render(<StudioApp />)
+      fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+      return screen.findByRole('button', { name: 'Make the print file' })
+    }
+
+    it('sends one request through the open chat and leaves the next draft alone', async () => {
+      const send = held()
+      mockSidecar({ 'chat.send': send.call }, [projectA], {}, { [projectA.id]: [part] })
+      const button = await open()
+      fireEvent.click(button)
+      expect(action()).toBeNull()
+      await waitFor(() => expect(sends()).toEqual([{ key: projectA.id, rev: draftRevs, pair: {} }]))
+      expect(saves()).toEqual([{ key: projectA.id, text: 'Make the print file.', attachments: [] }])
+      type('Keep the slot')
+      await send.release()
+      expect(prompt().value).toBe('Keep the slot')
+      type('')
+      expect(action()).toBeNull()
+      expect(sends()).toHaveLength(1)
+    })
+
+    it('leaves a failed request in the composer for a manual retry', async () => {
+      mockSidecar({ 'chat.send': () => Promise.reject(new Error('Send failed')) }, [projectA], {}, { [projectA.id]: [part] })
+      fireEvent.click(await open())
+      await screen.findByText('Error: Send failed')
+      expect(prompt().value).toBe('Make the print file.')
+      expect(action()).toBeNull()
+      expect(sends()).toHaveLength(1)
+    })
+
+    it('never takes over text, pending pictures or attachments', async () => {
+      const picture = held()
+      mockSidecar({ 'drafts.picture': (params) => picture.call(params, async () => 'shot.png') }, [projectA], {}, { [projectA.id]: [part] })
+      await open()
+      type('Adjust the width')
+      expect(action()).toBeNull()
+      type('')
+      expect(action()).toBeTruthy()
+      fireEvent.paste(prompt(), { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
+      await waitFor(() => expect(sidecarCalls('drafts.picture')).toHaveLength(1))
+      expect(action()).toBeNull()
+      await picture.release()
+      expect(action()).toBeNull()
+      expect(sends()).toHaveLength(0)
+    })
+
+    it('offers a print file again after a pasted picture goes out and the build finishes', async () => {
+      mockSidecar({ 'drafts.picture': async () => 'shot.png' }, [projectA], {}, { [projectA.id]: [part] })
+      await open()
+      fireEvent.paste(prompt(), { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
+      await screen.findByTestId('attachments')
+      fireEvent.click(screen.getByTestId('send'))
+      await waitFor(() => expect(sends()).toHaveLength(1))
+      await emit({ type: 'chat', ...view(projectA.id, { running: true, seq: 2 }) })
+      expect(action()).toBeNull()
+      await emit({ type: 'chat', ...view(projectA.id, { seq: 3 }) })
+      await waitFor(() => expect(action()).toBeTruthy())
+      expect(sends()).toHaveLength(1)
+    })
+
+    it('offers a print file again after a paste fails', async () => {
+      mockSidecar({ 'drafts.picture': async () => { throw new Error('No space') } }, [projectA], {}, { [projectA.id]: [part] })
+      await open()
+      fireEvent.paste(prompt(), { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
+      await screen.findByText('Error: No space')
+      expect(action()).toBeTruthy()
+      expect(sends()).toHaveLength(0)
+    })
+
+    it('waits for the file list after the build and stays hidden when it made a 3MF', async () => {
+      mockSidecar({}, [projectA], {}, { [projectA.id]: [part] })
+      await open()
+      const invoke = invokeMock.getMockImplementation()!
+      const reads: ((files: ProjectFile[]) => void)[] = []
+      invokeMock.mockImplementation((command: string, args: unknown) =>
+        command === 'studio_files' ? new Promise(resolve => reads.push(resolve)) : invoke(command, args),
+      )
+      await emit({ type: 'chat', ...view(projectA.id, { running: true, seq: 2 }) })
+      expect(action()).toBeNull()
+      await emit({ type: 'chat', ...view(projectA.id, { seq: 3 }) })
+      expect(action()).toBeNull()
+      await act(async () => reads[0]([part]))
+      expect(action()).toBeNull()
+      await act(async () => reads[1]([part, { rel: 'clip.3mf', size: 500, modifiedMs: 2 }]))
+      expect(await screen.findByTestId('print-files')).toBeTruthy()
+      expect(action()).toBeNull()
+    })
+  })
+
   it.each(['send', 'sidebar'])('keeps files, the opened guide, view, draft, and chat when reopening the project from %s', async (source) => {
     const title = source === 'send' ? 'A clip' : projectA.title
     const id = source === 'send' ? '2026-11-06-a-clip' : projectA.id

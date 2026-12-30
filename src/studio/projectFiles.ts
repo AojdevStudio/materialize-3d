@@ -12,7 +12,7 @@ export interface FilesLink {
    * The open project's files changed. With `opensOn`, this is the first list, and the panel opens on that view unless
    * the person picked one first. With `takesOver`, a newer guide, model, or drawing came, and the panel shows its view.
    */
-  show(files: ProjectFile[], move: PanelMove): void
+  show(files: ProjectFile[], move: PanelMove, after?: number): void
   /** A list of the open project's files failed. The next list tries again. */
   fail(message: string): void
 }
@@ -43,7 +43,7 @@ export function projectFiles(link: FilesLink) {
       lastSeen = null
     },
     /** Lists the open project's files. */
-    async refresh() {
+    async refresh(after?: number) {
       if (project === null) return
       const at = ++lists
       try {
@@ -54,11 +54,11 @@ export function projectFiles(link: FilesLink) {
         const latest = shown.latest?.modifiedMs ?? 0
         if (lastSeen === null) {
           lastSeen = latest
-          link.show(files, { opensOn: firstView(shown) })
+          link.show(files, { opensOn: firstView(shown) }, after)
         } else if (shown.latest !== undefined && latest > lastSeen) {
           lastSeen = latest
-          link.show(files, { takesOver: viewOf(shown.latest.rel) })
-        } else link.show(files, null)
+          link.show(files, { takesOver: viewOf(shown.latest.rel) }, after)
+        } else link.show(files, null, after)
       } catch (err) {
         if (at > landed) link.fail(String(err))
       }
