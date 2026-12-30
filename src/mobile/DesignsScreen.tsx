@@ -3,9 +3,11 @@ import type { MobileChat } from '../../sidecar/src/protocol'
 import { standingLine, standings, when, type Standing } from './designs'
 import { libraryViews, matches, shown, type LibraryView } from './find'
 import { DemoBanner, DesignPicture, FeaturedDesign } from './DemoGuide'
+import DesignShelf, { ShelfSettingsIcon, StartBar } from './DesignShelf'
+import { canPreview } from './remote'
 import LibraryScreen from './LibraryScreen'
 import {
-  BackIcon, CheckIcon, CloseIcon, DesignsIcon, FilterIcon, Icon, ListIcon, MacIcon, ModelIcon, NextIcon, RefreshIcon, SearchIcon, SettingsIcon, standingIcons,
+  BackIcon, CheckIcon, CloseIcon, DesignsIcon, FilterIcon, ListIcon, MacIcon, ModelIcon, NextIcon, RefreshIcon, SearchIcon, SettingsIcon, standingIcons,
 } from './icons'
 import type { Sender } from './outbox'
 import NewDesign from './NewDesign'
@@ -198,13 +200,12 @@ const noDesigns: Record<Standing, string> = {
   empty: 'No designs are waiting for a model right now.',
 }
 
-function Browse({ heading, failure, children, onSearch, onStart, ...rows }: Rows & {
+function Browse({ heading, failure, children, onSearch, ...rows }: Rows & {
   heading: ReactNode
   /** Why the list on screen was not read again. A search shows it, since it takes the page's place. */
   failure: ReactNode
   children: ReactNode
   onSearch?: () => void
-  onStart?: (button: HTMLButtonElement) => void
 }) {
   const [query, setQuery] = useState<string | null>(null)
   const opener = useRef<HTMLButtonElement>(null)
@@ -228,11 +229,6 @@ function Browse({ heading, failure, children, onSearch, onStart, ...rows }: Rows
         {!!rows.chats.length && (
           <button ref={opener} type="button" aria-label="Search designs" onClick={search}>
             <SearchIcon />
-          </button>
-        )}
-        {onStart && (
-          <button type="button" className="design-new" aria-label="New design" aria-haspopup="dialog" onClick={(event) => onStart(event.currentTarget)}>
-            <Icon><path d="M10 2v16M2 10h16" /></Icon>
           </button>
         )}
       </div>
@@ -266,7 +262,9 @@ function DesignRead({ view, refresh, children }: Pick<Props, 'view' | 'refresh' 
   )
 }
 
-function DesignList({ chats, online, now, onOpen, standing, filter, showAll, offline }: Rows & {
+function DesignList({ chats, online, now, onOpen, standing, filter, showAll, offline, start, previews }: Rows & {
+  start?: (button: HTMLButtonElement) => void
+  previews: boolean
   standing: Standing | null
   filter: ReactNode
   showAll: () => void
@@ -298,7 +296,11 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
         ) : <h2>{featured ? 'Other designs' : offline ? 'As your Mac left them' : 'Recent designs'}</h2>}
         {filter}
       </div>
-      {standing && !results.length ? <p>{noDesigns[standing]}</p> : <DesignRows chats={results} now={now} online={online} onOpen={onOpen} />}
+      {standing && !results.length ? <p>{noDesigns[standing]}</p> : banner ? (
+        <DesignRows chats={results} now={now} online={online} onOpen={onOpen} />
+      ) : (
+        <DesignShelf chats={results} now={now} online={online} onOpen={onOpen} previews={previews} start={standing ? undefined : start} />
+      )}
       {standing && <button type="button" className="mobile-link design-all" onClick={showAll}>Show all designs</button>}
     </>
   )
@@ -314,6 +316,17 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
   const [libraryOpened, setLibraryOpened] = useState(false)
   if (tab === 'library' && !libraryOpened) setLibraryOpened(true)
   const [starting, setStarting] = useState<HTMLButtonElement | null>(null)
+  const [previewConnection, setPreviewConnection] = useState<number>()
+  const hasModels = !demo && link === 'connected' && !!chats?.some(({ status }) => status.parts || status.printFiles)
+  useEffect(() => {
+    setPreviewConnection(undefined)
+    if (!hasModels || typeof IntersectionObserver === 'undefined') return
+    let current = true
+    canPreview().then(allowed => {
+      if (current && allowed) setPreviewConnection(view.reconnects)
+    }, () => {})
+    return () => { current = false }
+  }, [hasModels, view.reconnects])
   const [choosing, setChoosing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const [now, setNow] = useState(Date.now)
@@ -341,10 +354,18 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
   }, [starting])
   const age = readMs === null ? null : when(readMs, now)
   const elapsed = age === 'Just now' || age === 'Yesterday' ? age.toLowerCase() : age
+  const shelves = !demo && tab === 'designs'
+  const filter = (
+    <button ref={trigger} type="button" className="design-filter-open" aria-label="Filter designs" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+      <FilterIcon /> {standing ? 'Filter' : 'Filter designs'}
+    </button>
+  )
   const connection = !demo && (
     <span className="design-link" data-tone={link}>
       <MacIcon />
-      {offline ? (elapsed ? `Mac offline · Last seen ${elapsed}` : 'Mac offline') : link === 'connected' ? 'Mac connected' : 'Connecting'}
+      {shelves && !sidebar && link === 'connected' ? (
+        <><span>{mac} is on</span><span className="design-unseen">Mac connected</span></>
+      ) : offline ? (elapsed ? `Mac offline · Last seen ${elapsed}` : 'Mac offline') : link === 'connected' ? 'Mac connected' : 'Connecting'}
     </span>
   )
   const rows = { chats: chats ?? [], online: link === 'connected', now, onOpen }
@@ -360,13 +381,13 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
     </div>
   )
   return (
-    <div inert={inert} className={sidebar ? 'designs-shell with-sidebar' : 'designs-shell'}>
+    <div inert={inert} data-shelves={shelves || undefined} className={sidebar ? 'designs-shell with-sidebar' : 'designs-shell'}>
       <nav className="mobile-actions">
         {sidebar && <strong className="design-brand"><ModelIcon /> Materialize 3D</strong>}
         {tabs.map(({ id, label, Icon }) => (
           <button type="button" key={id} className="mobile-nav" aria-current={tab === id ? 'page' : undefined} onClick={() => onTab(id)}>
-            <Icon />
-            {label}
+            {shelves && id === 'settings' ? <ShelfSettingsIcon /> : <Icon />}
+            {id === 'settings' ? <span>{label}</span> : label}
           </button>
         ))}
         {sidebar && (
@@ -383,8 +404,8 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
           </>
         )}
       </nav>
-      <section className="mobile-chats" hidden={tab !== 'designs'}>
-        <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll} onStart={start && setStarting}>
+      <section className="mobile-chats shelf-list" hidden={tab !== 'designs'}>
+        <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll}>
           {notice && <p role="status">{notice}</p>}
           {!demo && <div className="design-sync">
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
@@ -395,6 +416,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
                 {reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}
               </button>
             )}
+            {!!chats?.length && !standing && filter}
           </div>}
           {offlineCard}
           {tab === 'designs' && forgetFailure}
@@ -402,14 +424,11 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
             <DesignList
               {...rows}
               offline={offline}
+              start={start && setStarting}
+              previews={hasModels && previewConnection === view.reconnects}
               standing={standing}
               showAll={showAll}
-              filter={
-                <button ref={trigger} type="button" className="design-filter-open" aria-label="Filter designs" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
-                  {/* Beside a filter and its count a phone has room for one word. */}
-                  <FilterIcon /> {standing ? 'Filter' : 'Filter designs'}
-                </button>
-              }
+              filter={(demo || standing) && filter}
             />
           </DesignRead>
         </Browse>
@@ -434,6 +453,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
           </Browse>
         </section>
       )}
+      {shelves && start && <StartBar open={setStarting} />}
       {starting && start && (
         <NewDesign mac={mac} view={view} refresh={refresh} start={start} close={() => setStarting(null)} open={(id) => {
           setStarting(null)

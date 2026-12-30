@@ -60,8 +60,14 @@ export function runOn(next: Device | null) {
 /** What Cancel found: the computer if the save had already won, and whether the code had left this device. */
 type Cancelled = { computer: Computer | null; codeSent: boolean }
 
+const availableRequests = async () => readRequests({ requests: await invoke('phone_requests') })
+
+export async function canPreview() {
+  return (await availableRequests()).includes('preview')
+}
+
 export async function canStartDesign() {
-  const requests = readRequests({ requests: await invoke('phone_requests') })
+  const requests = await availableRequests()
   return requests.includes('new/draft') && requests.includes('new/send')
 }
 

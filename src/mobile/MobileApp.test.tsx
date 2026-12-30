@@ -1094,7 +1094,10 @@ describe('MobileApp', () => {
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
     const list = within(await screen.findByRole('list'))
-    expect(list.getAllByRole('button')).toEqual(listed.map(({ title }) => list.getByRole('button', { name: title })))
+    expect(list.getAllByRole('button')).toEqual([
+      ...listed.map(({ title }) => list.getByRole('button', { name: title })),
+      list.getByRole('button', { name: 'Room for one more', description: 'Start a new design' }),
+    ])
     for (const [name, description] of [
       ['Wall hook', 'Working Just now'],
       ['Tray', 'No model yet 5 min ago'],
