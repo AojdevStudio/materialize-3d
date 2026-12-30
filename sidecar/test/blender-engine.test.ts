@@ -453,7 +453,8 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
           await Bun.sleep(500)
           ${end}
         `
-        const sidecar = Bun.spawn(['bun', '-e', script], { stdout: 'pipe', stderr: 'inherit' })
+        // Without `env`, Bun passes the environment it started with, not the temp folder this run was given.
+        const sidecar = Bun.spawn(['bun', '-e', script], { env: process.env, stdout: 'pipe', stderr: 'inherit' })
         const said = await new Response(sidecar.stdout).text()
         await sidecar.exited
         const pids = JSON.parse(said.trim()) as { blender: number; server: number; sidecar: number }

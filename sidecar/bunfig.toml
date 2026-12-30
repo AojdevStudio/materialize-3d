@@ -1,0 +1,3 @@
+[test]
+# Each run gets its own temp folder and removes it.
+preload = ["./test/temp-folder.ts"]
