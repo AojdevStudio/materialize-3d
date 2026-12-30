@@ -75,7 +75,8 @@ export function EngineSwitch(props: Props) {
         <span className="engine-switch" role="radiogroup" aria-label="Engine" data-testid="engine-switch">
           {(['manifold', 'blender'] as const).map((engine) => (
             <button type="button" key={engine} role="radio" aria-checked={props.engine === engine} onClick={() => props.onPick(engine)}>
-              {ENGINE_NAMES[engine]}
+              <b>{ENGINE_NAMES[engine]}</b>
+              <span>{ENGINE_HINTS[engine]}</span>
               {engine === 'blender' && props.missing && (
                 <span className="engine-warn" aria-label="needs setup">
                   !

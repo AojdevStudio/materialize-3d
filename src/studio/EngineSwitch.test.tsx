@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './dialogMock'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
@@ -33,6 +34,7 @@ describe('the Engine switch', () => {
   it('locks the prompt box with the one fix line while Blender is picked and missing, and Manifold unlocks it', async () => {
     mockSidecar(blenderCheck(() => true))
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await waitFor(() => expect(screen.getByTestId('engine-hint').textContent).toBe('Manifold: precise fit parts'))
     expect(engine('Manifold').getAttribute('aria-checked')).toBe('true')
@@ -56,6 +58,7 @@ describe('the Engine switch', () => {
   it('starts a chat on the picked engine, which the chat then shows locked', async () => {
     mockSidecar(blenderCheck(() => false))
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.click(engine('Blender'))
@@ -82,6 +85,7 @@ describe('the Engine switch', () => {
       },
     })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
@@ -98,6 +102,7 @@ describe('the Engine switch', () => {
     let missing = true
     mockSidecar(blenderCheck(() => missing))
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
@@ -116,6 +121,7 @@ describe('the Engine switch', () => {
       'setup.check': (params) => (params.engine !== 'blender' ? Promise.resolve([]) : fail ? Promise.reject(new Error('the sidecar restarted')) : Promise.resolve([missing])),
     })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })
@@ -135,6 +141,7 @@ describe('the Engine switch', () => {
       'setup.check': (params) => (params.engine !== 'blender' ? Promise.resolve([]) : fail ? Promise.reject(new Error('the sidecar restarted')) : Promise.resolve([])),
     })
     render(<StudioApp />)
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }))
     fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     await screen.findByTestId('engine-switch')
     fireEvent.change(prompt(), { target: { value: 'A vase' } })

@@ -1,53 +1,67 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
+import comb from '../assets/ideas/comb.webp'
+import stand from '../assets/ideas/stand.webp'
+import planter from '../assets/ideas/planter.webp'
+import knob from '../assets/ideas/knob.webp'
 import DesignTile from './DesignTile'
-import { lastActivity } from './sidebarGroups'
+import { groupOf, lastActivity } from './sidebarGroups'
 
-/** The suggestions under the prompt box. A click puts one in the box. */
-const SUGGESTIONS = ['A mount or bracket', 'A replacement part', 'A desk organizer', 'Something from a photo']
+const ideas = [
+  [comb, 'Keep my desk cables in place'],
+  [stand, 'Hold my phone upright'],
+  [planter, 'Make a pot for herbs'],
+  [knob, 'Replace a broken stove knob'],
+]
+
+export function Ideas({ onSuggest }: { onSuggest: (text: string) => void }) {
+  return (
+    <section className="ideas">
+      <h2>Starting ideas</h2>
+      {ideas.map(([picture, text]) => (
+        <button type="button" key={text} onClick={() => onSuggest(text)}>
+          <img src={picture} alt="" />{text}
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+        </button>
+      ))}
+    </section>
+  )
+}
 
 type Props = {
   projects: Project[]
   status: Record<string, ProjectStatus>
-  /** The prompt box, with Attach, the model picker, and Start. */
-  composer: ReactNode
   onSuggest: (text: string) => void
+  onDesigns: () => void
   onOpen: (project: Project) => void
   onError: (message: string) => void
 }
 
-/** The start screen: the question, the prompt box, suggestions, and the projects to pick up where the person left off. */
-export default function Start({ projects, status, composer, onSuggest, onOpen, onError }: Props) {
-  const stage = useRef<HTMLDivElement>(null)
-  const [places, setPlaces] = useState(2)
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      setPlaces(Math.max(2, Math.min(5, Math.floor(entry.contentRect.width / 256))))
-    })
-    if (stage.current) observer.observe(stage.current)
-    return () => observer.disconnect()
-  }, [])
-
-  const recent = [...projects].sort((a, b) => lastActivity(b, status[b.id]) - lastActivity(a, status[a.id])).slice(0, places)
-
+export default function Start({ projects, status, onSuggest, onDesigns, onOpen, onError }: Props) {
+  const newest = [...projects].sort((a, b) => lastActivity(b, status[b.id]) - lastActivity(a, status[a.id]))
+  const lead = newest.find(p => groupOf(status[p.id]) === 'ready') ?? newest.find(p => status[p.id]?.running) ?? newest[0]
+  const recent = newest.filter(p => p !== lead).slice(0, 4)
   return (
-    <div ref={stage} className="start" data-testid="start-screen">
-      <h1>What are we making?</h1>
-      {composer}
-      <div className="chips">
-        {SUGGESTIONS.map((s) => (
-          <button type="button" key={s} onClick={() => onSuggest(s)}>
-            {s}
-          </button>
-        ))}
-      </div>
-      {recent.length > 0 && (
-        <div className="recent" data-testid="recent">
-          <h2>Pick up where you left off</h2>
-          {recent.map((p) => (
-            <DesignTile key={p.id} recent project={p} status={status[p.id]} onOpen={onOpen} onError={onError} />
-          ))}
+    <div className="home" data-testid="start-screen">
+      {lead ? (
+        <DesignTile key={lead.id} layout="lead" project={lead} status={status[lead.id]} onOpen={onOpen} onError={onError} />
+      ) : (
+        <div className="first-design">
+          <h1>What would you like to make?</h1>
+          <Ideas onSuggest={onSuggest} />
         </div>
+      )}
+      {recent.length > 0 && (
+        <section className="recent" data-testid="recent">
+          <header>
+            <h2>Recent designs</h2>
+            <button type="button" onClick={onDesigns}>See all</button>
+          </header>
+          <div className="recent-row">
+            {recent.map(p => (
+              <DesignTile key={p.id} layout="recent" project={p} status={status[p.id]} onOpen={onOpen} onError={onError} />
+            ))}
+          </div>
+        </section>
       )}
     </div>
   )

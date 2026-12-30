@@ -1,18 +1,20 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useState } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import DesignTile from './DesignTile'
 import { designCategory, designLabels, lastActivity } from './sidebarGroups'
+import { SearchIcon } from './TopBar'
 
 type Props = {
   projects: Project[]
   status: Record<string, ProjectStatus>
-  composer: ReactNode
+  focusSearch: boolean
   onOpen: (project: Project) => void
-  onNew: () => void
   onError: (message: string) => void
 }
 
-export default function Designs({ projects, status, composer, onOpen, onNew, onError }: Props) {
+export default function Designs({ projects, status, focusSearch, onOpen, onError }: Props) {
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
   const [filter, setFilter] = useState('all')
   const [emptyAt, setEmptyAt] = useState<Record<string, number | undefined>>({})
   const onFolder = useCallback((id: string, activity: number, empty: boolean) => {
@@ -24,36 +26,39 @@ export default function Designs({ projects, status, composer, onOpen, onNew, onE
     const empty = emptyAt[project.id] === lastActivity(project, summary)
     return { project, empty, group: designCategory(summary, empty) }
   })
-  const visible = entries.filter(({ group }) => filter === 'all' || group === filter)
-    .sort((a, b) => lastActivity(b.project, status[b.project.id]) - lastActivity(a.project, status[a.project.id]))
+  const visible = entries.filter(({ group, project }) =>
+    (filter === 'all' || group === filter) && project.title.toLowerCase().includes(query),
+  ).sort((a, b) => lastActivity(b.project, status[b.project.id]) - lastActivity(a.project, status[a.project.id]))
 
   return (
-    <section className="start designs-list" aria-label="Designs">
-      <div className="design-scroll">
-        <div className="design-filters">
-          {Object.entries({ all: 'All', ...designLabels, drafts: 'Drafts' }).map(([key, label]) => {
+    <section className="library" aria-label="Designs">
+      <header>
+        <h1>All designs</h1>
+        <select aria-label="Design state" value={filter} onChange={e => setFilter(e.target.value)}>
+          {Object.entries({ all: 'All states', ...designLabels, drafts: 'Drafts' }).map(([key, label]) => {
             const count = key === 'all' ? projects.length : entries.filter(({ group }) => group === key).length
-            return (
-              <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                {label} <span>{count}</span>
-              </button>
-            )
+            return <option key={key} value={key}>{label} ({count})</option>
           })}
-        </div>
-        <div className="design-shelf">
-          {visible.map(({ project, empty }) => (
-            <DesignTile key={project.id} project={project} status={status[project.id]} empty={empty} onFolder={onFolder} onOpen={onOpen} onError={onError} />
-          ))}
-          <button type="button" className="recent-chip new-design" aria-label="Room for one more. Start a new design. New project" onClick={onNew}>
-            <span className="recent-part"><span className="empty-slot" /></span>
-            <span className="recent-text">
-              <span className="recent-title">Room for one more</span>
-              <span>Start a new design</span>
-            </span>
-          </button>
-        </div>
+        </select>
+        <label className="search-field">
+          <SearchIcon />
+          <input type="search" aria-label="Search designs" placeholder="Search designs" value={search}
+            autoFocus={focusSearch} onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Escape') setSearch('') }} />
+        </label>
+      </header>
+      <div className={query ? 'design-results' : 'design-grid'}>
+        {query && (
+          <div className="result-total" role="status">
+            {visible.length} {visible.length === 1 ? 'design' : 'designs'}
+          </div>
+        )}
+        {visible.length === 0 && <p>No projects match.</p>}
+        {visible.map(({ project, empty }) => (
+          <DesignTile key={project.id} layout="library" query={query} project={project} status={status[project.id]}
+            empty={empty} onFolder={onFolder} onOpen={onOpen} onError={onError} />
+        ))}
       </div>
-      {composer}
     </section>
   )
 }

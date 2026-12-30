@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../studio/dialogMock'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { emit, invokeMock, listeners, mockSidecar, projectA, projectB, resetSidecar, sidecarCalls, view } from '../studio/sidecarMock'
@@ -58,7 +59,7 @@ it.each(['studio', 'settings', 'composer'])('restores update focus after save fa
     : screen.getByTestId('update-now')
   button.focus()
   fireEvent.click(button)
-  if (surface === 'composer') screen.getByTestId('prompt').focus()
+  if (surface === 'composer') fireEvent.click(screen.getByRole('button', { name: 'New design' }))
   const focused = document.activeElement as HTMLElement
   if (surface === 'studio') expect(focused).toBe(screen.getByTestId('update-banner'))
   expect(focused).not.toBe(document.body)
@@ -84,7 +85,7 @@ it('one click waits for the other design, then reopens the same project with the
   const nav = () => within(screen.getByRole('navigation', { name: 'Projects' }))
   const prompt = () => screen.getByTestId('prompt') as HTMLTextAreaElement
   render(<StudioApp />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Designs' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'All designs' }))
   const designs = within(await screen.findByRole('region', { name: 'Designs' }))
   fireEvent.click(await designs.findByText(projectA.title))
   await screen.findByPlaceholderText('Reply, paste a link, or attach a file')
@@ -119,6 +120,7 @@ it.each(['before click', 'while waiting'])('refuses restart after a paste starte
   }, [projectA, projectB])
   offerUpdate()
   render(<StudioApp />)
+  fireEvent.click(screen.getByRole('button', { name: 'New design' }))
   const prompt = await screen.findByTestId('prompt')
   const paste = async () => {
     fireEvent.paste(prompt, { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
@@ -176,7 +178,7 @@ it('names the building design when another design is waiting for sign-in in the 
   }, [projectA, projectB])
   offerUpdate()
   render(<StudioApp />)
-  await screen.findByTestId('prompt')
+  await screen.findByTestId('start-screen')
   const chat = (seq: number, login: boolean) => emit({
     type: 'chat', ...view(projectA.id, { seq, running: true, waiting: login ? { kind: 'login' } : null }),
   })
@@ -184,7 +186,7 @@ it('names the building design when another design is waiting for sign-in in the 
   cleanup()
   useUpdateStore.setState(useUpdateStore.getInitialState(), true)
   render(<StudioApp />)
-  await screen.findByTestId('prompt')
+  await screen.findByTestId('start-screen')
   chat(2, true)
   fireEvent.click(screen.getByTestId('update-now'))
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
@@ -205,7 +207,7 @@ it('keeps a sign-in wait learned by opening a design when switching to the build
   }, [projectA, projectB])
   offerUpdate()
   render(<StudioApp />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Designs' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'All designs' }))
   const designs = within(await screen.findByRole('region', { name: 'Designs' }))
   fireEvent.click(await designs.findByText(projectA.title))
   await screen.findByTestId('setup-needed')

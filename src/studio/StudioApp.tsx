@@ -3,7 +3,7 @@ import { isPart } from '../../sidecar/src/fileKinds'
 import type { Setup } from '../../sidecar/src/protocol'
 import { fileUrl, sidecar } from './api'
 import { ChatView } from './Chat'
-import { Composer } from './Composer'
+import { Composer, NewDesignSheet } from './Composer'
 import { useDrafts } from './drafts'
 import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
@@ -14,7 +14,7 @@ import Settings, { type Section } from './Settings'
 import Start from './Start'
 import Designs from './Designs'
 import { formatSize, panelSelection } from './files'
-import { printerModel } from './presetNames'
+import { printerModel, printerAndNozzle, filamentName } from './presetNames'
 import TopBar from './TopBar'
 import {
   afterSetup,
@@ -41,6 +41,7 @@ import { UpdateBanner } from '../update/UpdateBanner'
 import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
 import './topBar.css'
+import './sheet.css'
 import './start.css'
 import './designs.css'
 import './look.css'
@@ -67,10 +68,13 @@ export default function StudioApp() {
     if (current) drafts.show(null)
     setHome(target)
   }
+  const [composing, setComposing] = useState(false)
+  if (current && composing) setComposing(false)
   const newProject = () => {
-    setHome('start')
-    drafts.show(null)
+    if (current) navigate('start')
+    setComposing(true)
   }
+  const closeSheet = () => setComposing(false)
 
   const items = useMemo(
     () => buildChat(view?.entries ?? [], view?.running ?? true, view?.handoffs ?? []),
@@ -89,7 +93,17 @@ export default function StudioApp() {
   }, [])
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
-  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit)
+  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit, setComposing)
+  useEffect(() => {
+    if (settings || fixing || (setup && !setup.done) || restarting || composing) return
+    const shortcut = (event: KeyboardEvent) => {
+      if (!event.metaKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'n') return
+      event.preventDefault()
+      newProject()
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
 
   const consent = useConsent(analytics)
   useEffect(() => analytics.track({ name: 'app_opened' }), [])
@@ -166,10 +180,17 @@ export default function StudioApp() {
     drafts.type(PRINT_REQUEST)
     send()
   }
+  const printer = savedSettings?.printer
   const composer = (
     <Composer
-      place={looking ? 'change' : current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
-      focusPrompt={!current && home === 'start'}
+      {...current ? { place: looking ? 'change' as const : 'chat' as const } : {
+        place: 'start' as const,
+        sheet: {
+          close: closeSheet,
+          printer: printer && `${printerAndNozzle(printer.machine)?.[0] ?? printer.machine}, ${filamentName(printer.filament)}`,
+          hint: <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} failed={start.engine === 'blender' && start.failed} onCheck={start.recheck} />,
+        },
+      }}
       text={shown.text}
       onText={drafts.type}
       attachments={attachments}
@@ -201,19 +222,12 @@ export default function StudioApp() {
           ) : (
             <EngineSwitch engine={start.engine} fixed={false} missing={(start.shown?.length ?? 0) > 0} onPick={start.pick} />
           )}
-          {gate.offerLead && <ModelPicker role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
-          <ModelPicker role="Helper" models={models} chosen={chosenHelper} onPick={rolePicks.pickHelper} />
+          {gate.offerLead && <ModelPicker sheet={!current} role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
+          <ModelPicker sheet={!current} role="Helper" models={models} chosen={chosenHelper} onPick={rolePicks.pickHelper} />
         </span>
       }
     />
   )
-  const startComposer = (
-    <>
-      {composer}
-      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} failed={start.engine === 'blender' && start.failed} onCheck={start.recheck} />
-    </>
-  )
-
   const errorBar = shownError && (
     <div className="error-bar" role="alert">
       <span>{shownError}</span>
@@ -284,6 +298,16 @@ export default function StudioApp() {
     )
   }
 
+  const notices = (
+    <>
+      <UpdateBanner />
+      {errorBar}
+      {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
+      {usageAsk}
+      {signInAsk}
+      {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
+    </>
+  )
   const actions = { onNew: newProject, onSettings: () => setSettings('agents') }
   const activity = running ? buildActivity(items) : null
   return (
@@ -325,12 +349,7 @@ export default function StudioApp() {
             <small>{formatSize(shownPart.size)}</small>
           </div>
         )}
-        <UpdateBanner />
-        {errorBar}
-        {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
-        {signInAsk}
-        {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
-        {usageAsk}
+        {!composing && notices}
         {current ? (
           <>
             {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}
@@ -349,20 +368,24 @@ export default function StudioApp() {
             )}
           </>
         ) : library ? (
-          <Designs projects={projects} status={status} composer={startComposer} onOpen={drafts.open} onNew={newProject} onError={setError} />
+          <Designs projects={projects} status={status} focusSearch={home === 'search'} onOpen={drafts.open} onError={setError} />
         ) : (
           <Start
             projects={projects}
             status={status}
-            composer={startComposer}
-            onSuggest={drafts.type}
+            onDesigns={() => navigate('designs')}
+            onSuggest={idea => {
+              if (!shown.text) drafts.type(idea)
+              newProject()
+            }}
             onOpen={drafts.open}
             onError={setError}
           />
         )}
       </main>
 
-      {current && <div className={looking ? 'start designs-list change-prompt' : 'chat-prompt'}>{composer}</div>}
+      {!current && composing && <NewDesignSheet close={closeSheet} inert={restarting}>{notices}{composer}</NewDesignSheet>}
+      {current && <div className={looking ? 'change-prompt' : 'chat-prompt'}>{composer}</div>}
       {current && (
         <RightPanel
           project={current.id}

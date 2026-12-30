@@ -103,7 +103,7 @@ export default function Sidebar({ rail, panel, projects, current, engine, printe
       <nav className="project-rail" aria-label="Projects">
         <button type="button" aria-label="New project" onClick={onNew} data-testid="new-project">+</button>
         {ordered.map((project) => (
-          <DesignTile key={project.id} project={project} status={status[project.id]} current={project.id === current} onOpen={onOpen} onError={setError} />
+          <DesignTile layout="rail" key={project.id} project={project} status={status[project.id]} current={project.id === current} onOpen={onOpen} onError={setError} />
         ))}
       </nav>
     )

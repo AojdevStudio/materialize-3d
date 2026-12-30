@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './dialogMock'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
@@ -261,6 +262,7 @@ describe('setup', () => {
       'state.get': (_, real) => new Promise((resolve) => (release = () => resolve(real()))),
     })
     render(<StudioApp />)
+    fireEvent.click(button('New design'))
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'A clip' } })
     await act(async () => {})
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
@@ -365,6 +367,8 @@ describe('setup: pick a model', () => {
     expect(await screen.findByText(`Claude, ${sonnet.name}.`)).toBeTruthy()
     fireEvent.click(button('Start a project'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
+    fireEvent.click(button('New design'))
+    fireEvent.click(button('Build options'))
     expect(screen.getByTestId('model-picker').textContent).toBe(sonnet.name)
   })
 

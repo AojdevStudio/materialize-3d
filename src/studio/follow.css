@@ -126,3 +126,29 @@
   .studio-follow .right-panel h1 { font-size: 24px; }
   .helper-step { margin-inline: 12px; }
 }
+
+.recent-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  font: 600 var(--text-xs)/1.3 var(--font-sans-b);
+  background: var(--color-soft-a);
+  border: 1px solid var(--color-line-a);
+  border-radius: var(--radius-pill);
+  color: var(--color-muted-a);
+}
+
+.recent-detail::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.recent-detail[data-state='working'] {
+  color: var(--color-working);
+  background: var(--color-working-soft);
+  border-color: var(--color-working-line);
+}

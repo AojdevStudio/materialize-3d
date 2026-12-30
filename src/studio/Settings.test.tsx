@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './dialogMock'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
@@ -187,6 +188,7 @@ describe('settings', () => {
     await waitFor(() => expect((screen.getByRole('radio', { name: /Sonnet 5.5/ }) as HTMLInputElement).checked).toBe(true))
     fireEvent.click(button('Close'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
+    fireEvent.click(button('New design'))
     fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
     expect(screen.getByRole('button', { name: /Sonnet 5.5/ })).toBeTruthy()
   }, 10_000)
