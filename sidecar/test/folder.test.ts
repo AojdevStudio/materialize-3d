@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { isPart, isPrintFile } from '../src/fileKinds'
+import { isPart, isPrintFile, modelMediaType } from '../src/fileKinds'
 import { chatFolder, folderSummary, modelFiles, openModelFile, openPhoto } from '../src/folder'
 import EXTENSIONS from '../../src/studio/extensions.json'
 
@@ -29,6 +29,7 @@ test('a part is any model file the desktop shows, outside refs/', () => {
     expect(isPart(`parts/arm.${ext.toUpperCase()}`)).toBe(true)
     expect(isPart(`refs/theirs.${ext}`)).toBe(false)
     expect(isPart(ext)).toBe(false)
+    expect(modelMediaType(`parts/arm.${ext}`)).toBeString()
   }
 })
 
@@ -75,6 +76,8 @@ describe('model files', () => {
     mkdirSync(join(folder, '.m3d'))
     writeFileSync(join(folder, 'part.STL'), 'solid part')
     utimesSync(join(folder, 'part.STL'), 1_000, 1_000)
+    writeFileSync(join(folder, 'scene.gltf'), '{"asset":{"version":"2.0"}}')
+    utimesSync(join(folder, 'scene.gltf'), 1_500, 1_500)
     writeFileSync(join(folder, 'print', 'plate.3mf'), 'PK3mf')
     writeFileSync(join(folder, 'notes.txt'), 'not a model')
     writeFileSync(join(folder, '.m3d', 'hidden.stl'), 'the app records')
@@ -97,9 +100,10 @@ describe('model files', () => {
   test('lists only real model files, newest first, and reads each with its type', async () => {
     const { real } = chatWithFiles()
     const files = modelFiles(real)
-    expect(files.map((file) => file.rel)).toEqual(['print/plate.3mf', 'part.STL'])
-    expect(files[1]).toEqual({ rel: 'part.STL', size: 'solid part'.length, modifiedMs: 1_000_000 })
+    expect(files.map((file) => file.rel)).toEqual(['print/plate.3mf', 'scene.gltf', 'part.STL'])
+    expect(files[2]).toEqual({ rel: 'part.STL', size: 'solid part'.length, modifiedMs: 1_000_000 })
     expect(await read(real, 'print/plate.3mf')).toEqual({ type: 'model/3mf', text: 'PK3mf' })
+    expect(await read(real, 'scene.gltf')).toEqual({ type: 'model/gltf+json', text: '{"asset":{"version":"2.0"}}' })
     expect(await read(real, 'part.STL')).toEqual({ type: 'model/stl', text: 'solid part' })
   })
 

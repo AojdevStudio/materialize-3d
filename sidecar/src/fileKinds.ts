@@ -14,6 +14,14 @@ import { REFS_DIR } from './protocol'
 const KINDS = ['html', 'model', 'image', 'text'] as const satisfies readonly (keyof typeof EXTENSIONS)[]
 export type FileKind = (typeof KINDS)[number] | 'other'
 
+/** Media types for every model extension in `src/studio/extensions.json`, matching Rust's file server. */
+const MODEL_MEDIA_TYPES: Record<string, string> = {
+  stl: 'model/stl',
+  '3mf': 'model/3mf',
+  glb: 'model/gltf-binary',
+  gltf: 'model/gltf+json',
+}
+
 /** A file's extension in lower case, without its dot. Empty when its name has none, as for `Makefile`, `stl`, or `.env`. */
 export function extensionOf(rel: string): string {
   const name = rel.slice(rel.lastIndexOf('/') + 1)
@@ -24,6 +32,10 @@ export function extensionOf(rel: string): string {
 export function fileKind(rel: string): FileKind {
   const ext = extensionOf(rel)
   return KINDS.find((kind) => EXTENSIONS[kind].includes(ext)) ?? 'other'
+}
+
+export function modelMediaType(rel: string): string | undefined {
+  return fileKind(rel) === 'model' ? MODEL_MEDIA_TYPES[extensionOf(rel)] : undefined
 }
 
 /** The sidecar saves the person's attachments in the top `refs/` folder. Every other file in a project is the agent's. */
