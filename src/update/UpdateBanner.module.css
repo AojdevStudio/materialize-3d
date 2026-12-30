@@ -71,6 +71,14 @@
   overflow-wrap: anywhere;
 }
 
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .settings:focus-visible,
 .header button:focus-visible,
 .settings button:focus-visible {
