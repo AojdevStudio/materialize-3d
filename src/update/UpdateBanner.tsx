@@ -1,4 +1,4 @@
-import { type MouseEventHandler, useEffect, useRef, useState } from 'react'
+import { type FocusEventHandler, type MouseEventHandler, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { UpdateProgress } from '../studio/api'
 import gear from '../assets/icons/settings.svg?raw'
 import { BrandRow, Icon } from '../studio/marks'
@@ -86,13 +86,27 @@ function Failure({ state, settings = false, onInstall = installUpdate }: {
   )
 }
 
-export function UpdateBanner() {
-  const state = useUpdateStore()
-  const focusPanel = useRef(false)
+function useUpdateFocus(phase: UpdateState['phase']) {
+  const panel = useRef<HTMLDivElement>(null)
+  const requested = useRef(false)
+  const onBlur: FocusEventHandler<HTMLDivElement> = (event) => {
+    // Saving makes the window inert. Only reclaim focus if that displaced this panel.
+    if (event.target === event.currentTarget && event.currentTarget.closest('[inert]')) requested.current = true
+  }
+  useLayoutEffect(() => {
+    if (requested.current) panel.current?.focus()
+    requested.current = false
+  }, [phase])
   const startInstall: MouseEventHandler<HTMLButtonElement> = (event) => {
-    focusPanel.current = event.detail === 0
+    requested.current = event.detail === 0
     void installUpdate()
   }
+  return { panel, onBlur, startInstall }
+}
+
+export function UpdateBanner() {
+  const state = useUpdateStore()
+  const { panel, onBlur, startInstall } = useUpdateFocus(state.phase)
   if (state.phase === 'idle' || state.phase === 'checking' || state.phase === 'upToDate') return null
   if (state.phase !== 'installing' && state.dismissed) return null
   return (
@@ -111,12 +125,8 @@ export function UpdateBanner() {
           tabIndex={0}
           role={state.phase === 'error' ? 'alert' : 'region'}
           aria-label="Updates"
-          ref={(panel) => {
-            if (panel && focusPanel.current) {
-              focusPanel.current = false
-              panel.focus()
-            }
-          }}
+          ref={panel}
+          onBlur={onBlur}
         >
           {state.phase === 'error' ? <Failure state={state} onInstall={startInstall} /> : (
             <>
@@ -157,11 +167,14 @@ function Checked({ checked, lastSuccess = false }: { checked: number; lastSucces
 
 export function UpdateSettings() {
   const state = useUpdateStore()
+  const { panel, onBlur } = useUpdateFocus(state.phase)
   const checking = state.phase === 'checking' && state.progress ? 'Downloading' : 'Checking for updates'
   const check = <button type="button" onClick={checkForUpdates}>{state.phase === 'idle' ? 'Check now' : 'Check again'}</button>
   return (
     <div
       className={styles.settings}
+      ref={panel}
+      onBlur={onBlur}
       role={state.phase === 'error' ? 'alert' : undefined}
       tabIndex={-1}
       onClickCapture={(event) => {

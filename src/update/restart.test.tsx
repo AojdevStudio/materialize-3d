@@ -34,14 +34,37 @@ afterEach(() => {
   resetSidecar()
 })
 
-function offerUpdate() {
+function offerUpdate(install = () => new Promise<never>(() => {})) {
   const native = invokeMock.getMockImplementation()!
   invokeMock.mockImplementation((cmd, args) => {
     if (cmd === 'update_check') return Promise.resolve({ status: 'available', currentVersion: '0.4.0', version: '9.9.9', packageId: 1 })
-    if (cmd === 'update_install') return new Promise(() => {})
+    if (cmd === 'update_install') return install()
     return native(cmd, args)
   })
 }
+
+it.each(['studio', 'settings', 'composer'])('restores update focus after save failure only if it held focus (%s)', async (surface) => {
+  mockSidecar()
+  let fail!: (error: Error) => void
+  offerUpdate(() => new Promise<never>((_, reject) => { fail = reject }))
+  render(<StudioApp />)
+  await screen.findByTestId('update-now')
+  if (surface === 'settings') {
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Updates' }))
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Update to 9.9.9' }))
+  if (surface === 'composer') screen.getByTestId('prompt').focus()
+  const focused = document.activeElement as HTMLElement
+  expect(focused).not.toBe(document.body)
+  await act(async () => events.get('update:save')!({ payload: 'update:saved:1' }))
+  expect(focused.closest('[inert]')).toBeTruthy()
+  // jsdom does not drop focus when the window becomes inert like a browser does.
+  focused.blur()
+  await act(async () => fail(new Error('Could not save')))
+  const alert = screen.getByRole('alert')
+  expect(document.activeElement).toBe(surface === 'composer' ? document.body : alert)
+})
 
 it('one click waits for the other design, then reopens the same project with the last edit and file', async () => {
   const store = mockSidecar({
