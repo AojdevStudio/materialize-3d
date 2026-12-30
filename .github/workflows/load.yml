@@ -6,8 +6,8 @@ on:
     - cron: '23 7 * * *'
 
 concurrency:
-  group: load-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: load-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,10 +22,10 @@ jobs:
       matrix:
         suite: [web, sidecar]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6.2.0
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: "24"
       - uses: ./.github/actions/setup-bun
