@@ -112,6 +112,7 @@ function mockApp(machine: Machine = ready, logins: Login[] = claudeOnly, waiting
     },
   }
   invokeMock.mockImplementation((command: string, args: { method: string; params: Record<string, unknown> }) => {
+    if (command === 'update_check') return Promise.resolve({ status: 'upToDate', currentVersion: '0.2.1' })
     if (command === 'studio_slicer') return slicerAnswer?.() ?? Promise.resolve(machine.slicer)
     if (command === 'studio_projects_folder') return Promise.resolve(FOLDER)
     if (command === 'studio_printers') return Promise.resolve(printers)
@@ -141,15 +142,23 @@ async function show(name: string) {
 }
 
 describe('settings', () => {
-  it('opens from the gear on the six sections, without Agent tools', async () => {
+  it('opens from the gear on the seven sections, without Agent tools', async () => {
     mockApp()
     render(<StudioApp />)
     await openSettings()
     const nav = within(screen.getByRole('navigation', { name: 'Settings' }))
-    expect(nav.getAllByRole('button').map((item) => item.textContent?.trim())).toEqual(['Agents and models', 'Slicer and printer', 'Build tools', 'Projects folder', 'Phone and tablet', 'Privacy'])
+    expect(nav.getAllByRole('button').map((item) => item.textContent?.trim())).toEqual(['Agents and models', 'Slicer and printer', 'Build tools', 'Projects folder', 'Phone and tablet', 'Updates', 'Privacy'])
     expect(nav.getByRole('button', { name: 'Agents and models' }).getAttribute('aria-current')).toBe('page')
     expect(screen.queryByText(/Agent tools/)).toBeNull()
+    const updates = within(await show('Updates'))
+    expect(await updates.findByRole('heading', { name: 'You’re up to date' })).toBeTruthy()
+    expect(updates.getByRole('status').textContent).toContain('Materialize 3D 0.2.1. Checked just now.')
+    fireEvent.click(updates.getByRole('button', { name: 'Check again' }))
+    expect(await updates.findByRole('button', { name: 'Check again' })).toBeTruthy()
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_check')).toHaveLength(2)
     expect(screen.queryByTestId('start-screen')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    expect(await screen.findByRole('region', { name: 'Designs' })).toBeTruthy()
   }, 20_000)
 
   it('shows each sign-in, and a missing one is fixed in setup, which Back leaves for Settings', async () => {

@@ -224,6 +224,11 @@ export default function StudioApp() {
         onSection={setSettings}
         onFix={openFix}
         onClose={() => setSettings(null)}
+        onDesigns={() => {
+          drafts.show(null)
+          setHome('designs')
+          setSettings(null)
+        }}
         onError={setError}
         error={errorBar}
         signIn={signInAsk}

@@ -9,6 +9,7 @@ source "$(dirname "$0")/tlc.env"
 
 # check | model | config | kind | property | expected verdict
 CHECKS='
+offline-offer-usable    UpdateRestart UpdateRestart            INVARIANT OfflineOfferUsable     holds
 stall-releases-check    UpdateRestart UpdateRestart            PROPERTY  StallReleasesCheck     holds
 prefetch-leaves-gate-open UpdateRestart UpdateRestart           INVARIANT PrefetchLeavesGateOpen  holds
 one-shutdown            UpdateRestart UpdateRestart            INVARIANT OneShutdown            holds
@@ -30,6 +31,7 @@ saved-stop-ends         PhoneRequests PhoneRequestsStop        PROPERTY  SavedSt
 
 # mutant | check it must fail
 MUTANTS='
+drop-offer     offline-offer-usable
 no-timeout     stall-releases-check
 block-prefetch prefetch-leaves-gate-open
 quit-during-update one-shutdown
