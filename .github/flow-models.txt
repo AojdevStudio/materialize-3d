@@ -220,6 +220,13 @@ Fails: src/mobile/flow/StartDesignAnother.cfg
 Fails: src/mobile/flow/StartDesignConflict.cfg
 Fails: src/mobile/flow/StartDesignRevoked.cfg
 
+# A failed Forget must report each accepted phone Start once (src/mobile/paired.ts).
+Model: src/mobile/flow/DesignAccess.tla
+Passes: src/mobile/flow/DesignAccessHolds.cfg
+Fails: src/mobile/flow/DesignAccessDrop.cfg
+Fails: src/mobile/flow/DesignAccessRetain.cfg
+Fails: src/mobile/flow/DesignAccessTwice.cfg
+
 # A normal quit can time out while Attach is still open.
 Model: src/studio/flow/QuitDraft.tla
 Passes: src/studio/flow/QuitDraftHolds.cfg
