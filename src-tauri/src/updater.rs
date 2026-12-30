@@ -8,22 +8,25 @@
 //! downloads the archive, which the updater refuses unless its minisign
 //! signature verifies against the public key in `tauri.conf.json` and was made
 //! for the announced version. Then it waits until no work holds the gate
-//! (issue #79): a sidecar turn or a slice. Only then does it replace the app
-//! and restart. No work starts from the end of that wait to the restart. Any
+//! (issue #79): a sidecar turn or a slice. It saves drafts before it replaces the app
+//! and restarts. No work starts from the end of that wait to the restart. Any
 //! failure leaves the running app as it was. The webview holds no updater
 //! plugin permission, so it cannot install around the gate.
 
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Emitter, Listener, Runtime, State};
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 
 use crate::build_gate::{BuildGate, Closed};
+use crate::studio::quit::{QuitFlush, Updating};
 
 /// The update the last check found, kept for `update_install`.
 #[derive(Default)]
 pub struct PendingUpdate(tokio::sync::Mutex<Option<Update>>);
+
+pub(crate) const SAVE_EVENT: &str = "update:save";
 
 /// What a check found, as the UI reads it.
 #[derive(Debug, PartialEq, Serialize)]
@@ -99,10 +102,28 @@ pub async fn update_check(app: AppHandle, pending: State<'_, PendingUpdate>) -> 
     Ok(check)
 }
 
+async fn save_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let reply = format!("update:saved:{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let listener = app.once(reply.clone(), move |event| {
+        let _ = tx.send(event.payload() == "true");
+    });
+    let saved = app.emit(SAVE_EVENT, reply).is_ok() && matches!(tokio::time::timeout(std::time::Duration::from_secs(60), rx).await, Ok(Ok(true)));
+    app.unlisten(listener);
+    if saved {
+        Ok(())
+    } else {
+        Err("Your draft could not be saved. The app stayed open.".into())
+    }
+}
+
 #[tauri::command]
 pub async fn update_install(
     app: AppHandle,
     gate: State<'_, Arc<BuildGate>>,
+    quit: State<'_, QuitFlush>,
     pending: State<'_, PendingUpdate>,
     version: String,
 ) -> Result<(), String> {
@@ -137,7 +158,11 @@ pub async fn update_install(
             log::warn!("updater: could not report the passes it waits for: {e}");
         }
     };
-    let _closed = install_when_idle(&gate, waiting, || update.install(&bytes).map_err(|e| format!("The update did not install: {e}"))).await?;
+    let _closed = install_when_idle(&gate, &quit, waiting, || async {
+        save_window(&app).await?;
+        update.install(&bytes).map_err(|e| format!("The update did not install: {e}"))
+    })
+    .await?;
     log::info!("updater: installed {}; restarting", update.version);
     app.restart()
 }
@@ -146,14 +171,16 @@ pub async fn update_install(
 /// many passes are held at each check. Work is refused from the end of the wait
 /// until `install` fails, or until the returned guard drops. The caller holds it
 /// through the restart.
-pub(crate) async fn install_when_idle(
-    gate: &BuildGate,
+async fn install_when_idle<'a, F: std::future::Future<Output = Result<(), String>>>(
+    gate: &'a BuildGate,
+    quit: &'a QuitFlush,
     waiting: impl FnMut(usize),
-    install: impl FnOnce() -> Result<(), String>,
-) -> Result<Closed<'_>, String> {
+    install: impl FnOnce() -> F,
+) -> Result<(Closed<'a>, Updating<'a>), String> {
     let closed = gate.close_when_idle(waiting).await;
-    install()?;
-    Ok(closed)
+    let updating = quit.begin_update()?;
+    install().await?;
+    Ok((closed, updating))
 }
 
 #[cfg(test)]
@@ -255,6 +282,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_quit_already_saving_prevents_installation() {
+        use tauri::Manager;
+        let app = app(KEY_A);
+        app.manage(QuitFlush::default());
+        let gate = BuildGate::default();
+        let quit = app.state::<QuitFlush>();
+        assert!(QuitFlush::hold(app.handle(), |_| {}));
+        let result = install_when_idle(&gate, &quit, |_| {}, || async {
+            panic!("must not install over an ordinary quit")
+        }).await;
+        assert!(result.is_err());
+        assert!(BuildGate::enter_owned(&gate).is_some());
+    }
+
+    #[tokio::test]
+    async fn quit_cannot_interrupt_install_and_can_try_again_after_failure() {
+        use tauri::Manager;
+        let app = app(KEY_A);
+        app.manage(QuitFlush::default());
+        let gate = BuildGate::default();
+        let quit = app.state::<QuitFlush>();
+        let result = install_when_idle(&gate, &quit, |_| {}, || async {
+            assert!(QuitFlush::hold(app.handle(), |_| panic!("quit interrupted installation")));
+            Err("disk full".into())
+        }).await;
+        assert!(matches!(result, Err(e) if e == "disk full"));
+        let (done, finished) = std::sync::mpsc::channel();
+        assert!(QuitFlush::hold(app.handle(), move |_| done.send(()).unwrap()));
+        crate::studio::quit::studio_flushed(app.state::<QuitFlush>());
+        finished.recv_timeout(std::time::Duration::from_secs(1)).expect("ordinary quit works after failure");
+    }
+
+    #[tokio::test]
+    async fn a_failed_save_stops_the_restart_and_reopens_the_gate() {
+        let app = app(KEY_A);
+        let handle = app.handle().clone();
+        app.once(SAVE_EVENT, move |event| {
+            let reply: String = serde_json::from_str(event.payload()).unwrap();
+            handle.emit(&reply, false).unwrap();
+        });
+        let gate = BuildGate::default();
+        let quit = QuitFlush::default();
+        let result = install_when_idle(
+            &gate,
+            &quit,
+            |_| {},
+            || async {
+                save_window(app.handle()).await?;
+                panic!("an unsaved draft must prevent installation")
+            },
+        )
+        .await;
+        assert!(result.err().expect("save fails").contains("draft"));
+        assert!(BuildGate::enter_owned(&gate).is_some());
+    }
+
+    #[tokio::test]
     async fn an_archive_signed_by_another_key_is_refused() {
         let app = app(KEY_B);
         let update = check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await.expect("offered");
@@ -305,9 +389,10 @@ mod tests {
     #[tokio::test]
     async fn running_work_holds_the_install_and_restart_until_it_ends() {
         let gate = BuildGate::default();
+        let quit = QuitFlush::default();
         let work = BuildGate::enter_owned(&gate).expect("work starts");
         let installed = AtomicBool::new(false);
-        let mut update = std::pin::pin!(install_when_idle(&gate, |_| {}, || {
+        let mut update = std::pin::pin!(install_when_idle(&gate, &quit, |_| {}, || async {
             installed.store(true, Ordering::SeqCst);
             Ok(())
         }));
@@ -323,7 +408,8 @@ mod tests {
     #[tokio::test]
     async fn no_work_starts_from_the_install_until_the_restart() {
         let gate = BuildGate::default();
-        let _installed = install_when_idle(&gate, |_| {}, || {
+        let quit = QuitFlush::default();
+        let _installed = install_when_idle(&gate, &quit, |_| {}, || async {
             assert!(BuildGate::enter_owned(&gate).is_none(), "no work starts between the idle check and the install");
             Ok(())
         })
@@ -335,7 +421,8 @@ mod tests {
     #[tokio::test]
     async fn a_failed_install_lets_work_start_again() {
         let gate = BuildGate::default();
-        let error = install_when_idle(&gate, |_| {}, || Err("disk full".into())).await.expect_err("install fails");
+        let quit = QuitFlush::default();
+        let error = install_when_idle(&gate, &quit, |_| {}, || async { Err("disk full".into()) }).await.err().expect("install fails");
         assert_eq!(error, "disk full");
         assert!(BuildGate::enter_owned(&gate).is_some(), "the app runs on and work starts again");
     }

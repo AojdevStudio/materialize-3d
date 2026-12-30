@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { type AppState, type Draft, type Engine, type Project, type SavedDraft, type SentRoles, type SidecarEvent, START } from '../../sidecar/src/protocol'
+import { takeResumeProject, useUpdateSave, useUpdateStore } from '../update/store'
 import { onFileDrop, onQuitFlush, onSidecarEvent, sidecar } from './api'
 import { releaseAttachment, savedAttachment, type Attachment, type PastedPicture } from './Composer'
 import { checkReady, onNextReady, reopen, setError, show as showProject, start, takeProject, useStudio } from './store'
@@ -64,6 +65,7 @@ export function createDrafts(clock: Clock) {
   const screens: Record<string, Screen> = {}
   let pending: { key: string; cancel: () => void } | null = null
   /** A picker or paste belongs to the screen where it started. Save it before quitting or restarting. */
+  let failedPastes = 0
   const attachmentsInFlight = new Set<Promise<void>>()
   const track = (landing: Promise<void>) => {
     attachmentsInFlight.add(landing)
@@ -231,6 +233,8 @@ export function createDrafts(clock: Clock) {
     send,
     attach,
 
+    get failedPastes() { return failedPastes },
+
     pick: (selection: Promise<string | null>) => {
       const key = openKey()
       track(selection.then((path) => {
@@ -268,7 +272,10 @@ export function createDrafts(clock: Clock) {
           for (const { path, file } of kept) previews.set(path, URL.createObjectURL(file))
           setPictures(key, [...draftOf(key).attachments, ...kept.map(({ path }) => path)])
         })
-        .catch((err: unknown) => setError(String(err)))
+        .catch((err: unknown) => {
+          failedPastes++
+          setError(String(err))
+        })
       track(landing)
     },
 
@@ -310,7 +317,7 @@ export function createDrafts(clock: Clock) {
      * engine refused, as while it restarts, is tried again once the engine is back or a pause passes. A draft that still
      * cannot be saved after a few tries calls the quit off.
      */
-    quit: async () => {
+    quit: async (reason: 'quit' | 'update' = 'quit') => {
       for (let failures = 0; ; ) {
         clearPause()
         await Promise.allSettled(Object.values(screens).map((screen) => screen.sending))
@@ -325,7 +332,7 @@ export function createDrafts(clock: Clock) {
         }
         if (!failed) continue
         if (++failures === QUIT_SAVE_TRIES) {
-          setError('A draft could not be saved, so Materialize 3D stayed open. Quit again once the engine is back.')
+          if (reason === 'quit') setError('A draft could not be saved, so Materialize 3D stayed open. Quit again once the engine is back.')
           throw new Error('a draft could not be saved')
         }
         await new Promise<void>((wake) => {
@@ -351,13 +358,33 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
   const [drafts] = useState(() => createDrafts(windowClock))
   useEffect(() => {
     void start()
-      .then(drafts.take)
+      .then((saved) => {
+        drafts.take(saved)
+        const id = takeResumeProject()
+        if (id === null) return
+        const project = saved.projects.find((p) => p.id === id)
+        if (project) drafts.open(project)
+      })
       .catch((err: unknown) => setError(String(err)))
   }, [drafts])
   useEffect(() => onSidecarEvent(drafts.heard).stop, [drafts])
   useEffect(() => drafts.close, [drafts])
   useEffect(() => onQuitFlush(() => quit(drafts.quit)).stop, [drafts])
-  // Files dropped anywhere on the window join the next message, as Attach adds them.
-  useEffect(() => onFileDrop(drafts.attach).stop, [drafts])
+  // The composer stays editable while we wait for builds. Count every failed paste from
+  // the click, even one that has already settled by the time Rust asks us to save.
+  const failuresAtClick = useRef(0)
+  useEffect(() => useUpdateStore.subscribe((update, before) => {
+    if (update.phase === 'installing' && before.phase !== 'installing') failuresAtClick.current = drafts.failedPastes
+  }), [drafts])
+  useUpdateSave(async () => {
+    const failed = failuresAtClick.current
+    await quit(() => drafts.quit('update'))
+    if (drafts.failedPastes !== failed) throw new Error('a pasted picture could not be saved')
+    return useStudio.getState().current?.id
+  })
+  useEffect(() => onFileDrop((paths) => {
+    const update = useUpdateStore.getState()
+    if (update.phase !== 'installing' || !update.saveReply) drafts.attach(paths)
+  }).stop, [drafts])
   return { drafts, ...useStore(drafts.state) }
 }

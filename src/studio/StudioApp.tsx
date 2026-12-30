@@ -35,7 +35,7 @@ import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
+import { checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
 import './start.css'
 import './designs.css'
@@ -69,6 +69,7 @@ export default function StudioApp() {
 
   useStudioEvents()
   useUpdateEvents()
+  const restarting = useUpdateStore((s) => s.phase === 'installing' && s.saveReply !== null)
   useWindowTheme()
   useEffect(() => {
     void checkForUpdatesAtLaunch()
@@ -228,7 +229,7 @@ export default function StudioApp() {
   }
 
   return (
-    <div className={`studio ${looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
+    <div inert={restarting} className={`studio ${looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
       {(!current || looking) && (
         <TopBar
           designs={!current && home === 'designs'}

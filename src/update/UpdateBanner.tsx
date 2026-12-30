@@ -1,6 +1,18 @@
+import { useStudio } from '../studio/store'
 import type { UpdateProgress } from '../studio/api'
-import { dismissUpdate, installUpdate, useUpdateStore, waitingMessage } from './store'
+import { dismissUpdate, installUpdate, useUpdateStore } from './store'
+import { useBuildViews } from './buildWaits'
 import styles from './UpdateBanner.module.css'
+
+export function Waiting({ count }: { count: number }) {
+  const projects = useStudio((s) => s.projects)
+  const status = useStudio((s) => s.status)
+  // A turn parked for sign-in still reports running. The gate counts passes, not project IDs.
+  const views = useBuildViews()
+  const running = projects.filter(({ id }) => views[id]?.building ?? status[id]?.running)
+  return running.length === 1 ? <>It waits for <b>{running[0].title}</b> to finish building before it restarts.</>
+    : <>Waiting for {count === 1 ? '1 build' : `${count} builds`} to finish. Then the update installs and the app restarts.</>
+}
 
 export function formatProgress(progress: UpdateProgress | null): string {
   if (!progress) return 'Downloading…'
@@ -48,7 +60,7 @@ export function UpdateBanner() {
         <span>You have {available.currentVersion}.</span>
         {installing && (
           <span data-testid="update-progress">
-            {waitingFor > 0 ? waitingMessage(waitingFor) : `${formatProgress(progress)} The app restarts when the update is installed.`}
+            {waitingFor > 0 ? <Waiting count={waitingFor} /> : `${formatProgress(progress)} The app restarts when the update is installed.`}
           </span>
         )}
         {available.notes && !installing && (

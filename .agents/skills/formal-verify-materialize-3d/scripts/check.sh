@@ -9,6 +9,10 @@ source "$(dirname "$0")/tlc.env"
 
 # check | model | config | kind | property | expected verdict
 CHECKS='
+one-shutdown            UpdateRestart UpdateRestart            INVARIANT OneShutdown            holds
+no-picker-cut-off       UpdateRestart UpdateRestart            INVARIANT NoPickerCutOff          holds
+no-stale-resume         UpdateRestart UpdateRestart            INVARIANT NoStaleResume           holds
+saved-before-install    UpdateRestart UpdateRestart            INVARIANT SavedBeforeInstall      holds
 no-build-cut-off        UpdateRestart UpdateRestart            INVARIANT NoBuildCutOff           holds
 gate-held-until-restart UpdateRestart UpdateRestart            INVARIANT GateHeldUntilRestart    holds
 failed-update-reopens   UpdateRestart UpdateRestart            INVARIANT FailedUpdateReopens     holds
@@ -24,6 +28,13 @@ saved-stop-ends         PhoneRequests PhoneRequestsStop        PROPERTY  SavedSt
 
 # mutant | check it must fail
 MUTANTS='
+quit-during-update one-shutdown
+update-during-quit one-shutdown
+stale-save     no-stale-resume
+skip-picker    no-picker-cut-off
+skip-save      saved-before-install
+ignore-paste   saved-before-install
+sample-late    saved-before-install
 split-close    gate-held-until-restart
 late-subscribe update-wakes
 ungated-slice  no-build-cut-off
