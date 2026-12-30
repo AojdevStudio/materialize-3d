@@ -73,6 +73,18 @@ Fails: sidecar/src/flow/StartEngineTrustRead.cfg
 Fails: sidecar/src/flow/StartEngineAlwaysFirst.cfg
 Fails: sidecar/src/flow/StartEngineCheckBeforeFirst.cfg
 
+# Local rebuilds exclude chat writes and publish checked params and models together.
+Model: sidecar/src/flow/Resize.tla
+Passes: sidecar/src/flow/ResizeHolds.cfg
+Fails: sidecar/src/flow/ResizeSend.cfg
+Fails: sidecar/src/flow/ResizeRetry.cfg
+Fails: sidecar/src/flow/ResizeReconcile.cfg
+Fails: sidecar/src/flow/ResizePreparing.cfg
+Fails: sidecar/src/flow/ResizeRunning.cfg
+Fails: sidecar/src/flow/ResizeDouble.cfg
+Fails: sidecar/src/flow/ResizeSplit.cfg
+Fails: sidecar/src/flow/ResizeStopped.cfg
+
 # The release split across two Macs: compile, transfer, check, and sign (scripts/release/build-macos.sh RELEASE_PHASE).
 Model: scripts/release/flow/SignOnly.tla
 Passes: scripts/release/flow/SignOnlyHolds.cfg

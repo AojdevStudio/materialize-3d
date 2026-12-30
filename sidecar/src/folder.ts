@@ -2,14 +2,11 @@
 import { closeSync, constants, createReadStream, type Dirent, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
-import { isPart, isPrintFile } from './fileKinds'
+import { fileKind, isPart, isPrintFile, modelMediaType } from './fileKinds'
 import { type ModelFile, SKIPPED } from './protocol'
 
 /** Whether the file list skips a folder or file of this name. Rust's file list skips the same names. */
 export const skipped = (name: string) => name.startsWith('.') || SKIPPED.some((skip) => skip === name)
-
-/** The model files a phone can list and read, by extension, with the content type each is sent as. */
-const MODEL_TYPES: Record<string, string> = { '.stl': 'model/stl', '.3mf': 'model/3mf', '.glb': 'model/gltf-binary' }
 
 /**
  * What a project's folder holds for the sidebar: how many print files (`isPrintFile`) and parts (`isPart`) it holds,
@@ -77,7 +74,7 @@ export function modelFiles(folder: { real: string }): ModelFile[] {
       const path = join(dir, entry.name)
       const name = rel === '' ? entry.name : `${rel}/${entry.name}`
       if (entry.isDirectory()) walk(path, name)
-      else if (entry.isFile() && MODEL_TYPES[extname(entry.name).toLowerCase()] !== undefined) {
+      else if (entry.isFile() && fileKind(entry.name) === 'model') {
         const found = lstatSync(path, { throwIfNoEntry: false })
         if (found?.isFile() === true && here(path)) files.push({ rel: name, size: found.size, modifiedMs: found.mtimeMs })
       }
@@ -93,7 +90,7 @@ export function modelFiles(folder: { real: string }): ModelFile[] {
  * reached through a link.
  */
 export function openModelFile(folder: { real: string }, rel: string): { bytes: ReadableStream<Uint8Array>; type: string } | undefined {
-  const type = MODEL_TYPES[extname(rel).toLowerCase()]
+  const type = modelMediaType(rel)
   return type === undefined ? undefined : openFile(folder, rel, type)
 }
 

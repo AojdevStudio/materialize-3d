@@ -17,6 +17,7 @@ import { Mobile, PhoneEvents } from './mobile'
 import type { Catalog } from './offered'
 import { sweepPictures } from './pictures'
 import { EXIT, FLAGS, MOBILE_PORT, PICTURES_FOLDER, type SidecarEvent } from './protocol'
+import { sweepRebuilds } from './rebuild'
 import { Store, StoreInUse } from './store'
 
 export interface SidecarOptions {
@@ -142,6 +143,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // A start screen send cut off after its project was made still sends the draft it moved, so that draft's pictures
   // stay too.
   sweepPictures(pictures, await store.keptDrafts())
+  sweepRebuilds(projects)
   const legacy = {
     blocked: () => oldChats.blocked,
     retry: async () => {
@@ -153,7 +155,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // waited-on login is there now.
   await chats.prepareStops()
   const mobile = new Mobile({ store, chats, logins, version, pictures, events: phones, emit, port: mobilePort, pairingTtlMs })
-  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, engines, emit }), process.stdin)
+  const serving = host.serve(handlers({ host, store, logins, chats, version, legacy, pictures, mobile, engines, emit }), process.stdin, () => chats.cancelRebuilds())
   // Work a crash cut off resumes only with the pass. Without it an update is installing, and the work resumes after
   // the restart.
   const resumable = await busy.watch(store.harness)
