@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Icon } from './marks'
-import mark from '../assets/brand/mark-small-32.svg'
+import mark from '../../src-tauri/icons/128x128.png'
 import gear from '../assets/icons/settings.svg?raw'
 
 type Actions = { onNew: () => void; onSettings: () => void }

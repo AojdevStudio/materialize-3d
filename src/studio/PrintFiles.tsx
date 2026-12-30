@@ -12,7 +12,7 @@ type Props = {
   onError: (message: string) => void
 }
 
-function duration(seconds: number) {
+export function duration(seconds: number) {
   const minutes = Math.round(seconds / 60)
   if (minutes === 0) return seconds === 0 ? undefined : '1 min'
   const hours = Math.floor(minutes / 60)
@@ -23,13 +23,16 @@ function duration(seconds: number) {
 
 const filament = (info: PrintInfo) => (info.filaments.length === 0 ? undefined : info.filaments.join(' + '))
 
+export function filamentWeight(grams: number) {
+  return `${grams < 10 ? grams.toFixed(1) : Math.round(grams)} g`
+}
+
 function fileSummary({ rel, print }: ProjectFile): string[] {
   const parts = [fileName(rel)]
   const time = print?.printSeconds === undefined ? undefined : duration(print.printSeconds)
   if (time !== undefined) parts.push(time)
   if (print?.filamentGrams !== undefined) {
-    const grams = print.filamentGrams < 10 ? print.filamentGrams.toFixed(1) : Math.round(print.filamentGrams)
-    parts.push([`${grams} g`, filament(print)].filter((part) => part !== undefined).join(' '))
+    parts.push([filamentWeight(print.filamentGrams), filament(print)].filter((part) => part !== undefined).join(' '))
   }
   return parts
 }

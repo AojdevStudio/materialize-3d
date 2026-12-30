@@ -64,6 +64,7 @@ type Props = {
   url: string
   ext: string
   studio?: boolean
+  still?: { fallback: ReactNode }
   reset?: number
   retry?: boolean
   /**
@@ -88,7 +89,8 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0, retry = false, mobile, studio = false }: Props) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false }: Props) {
+  const preview = still !== undefined
   const host = useRef<HTMLDivElement>(null)
   /** The viewer's controls, so a reset turns the same view back without loading the model again. */
   const controlling = useRef<OrbitControls | null>(null)
@@ -138,7 +140,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     interrupted.current = false
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: studio })
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: studio || preview })
     } catch (err) {
       setError(`This ${phone ? 'device' : 'Mac'} could not start 3D drawing. ${err instanceof Error ? err.message : String(err)}`)
       return
@@ -151,6 +153,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     scene.add(sun)
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100000)
     const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enabled = !preview
     controlling.current = controls
     const render = () => {
       sun.position.copy(camera.position)
@@ -176,7 +179,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     let step: number | undefined
     let grid: THREE.GridHelper | undefined
     const paint = (theme: Theme) => {
-      if (studio) return render()
+      if (studio || preview) return render()
       const colors = SCENE[theme]
       scene.background = new THREE.Color(phone && theme === 'light' ? 0xf0eee9 : colors.background)
       if (grid) {
@@ -208,7 +211,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       const print = phone && ext === '3mf' ? readPrintModel(data, clay()) : undefined
       const object = print ? zUp(print.object) : await parseModel(url, ext, data, studio)
       if (disposed) return disposeModel(object)
-      if (phone || studio) {
+      if (phone || studio || preview) {
         let measurements: ReturnType<typeof measureModel>
         try {
           measurements = measureModel(object, ext, print)
@@ -267,7 +270,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt, phone, keepCopy, studio])
+  }, [url, ext, attempt, phone, keepCopy, studio, preview])
 
   // Each new `reset` turns the view back to its first angle, and the model stays loaded. A model that failed to load
   // is loaded again.
@@ -280,7 +283,8 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
   return (
     <>
       <div className="model-view" ref={host} tabIndex={retry ? -1 : undefined} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
-        {error && (
+        {still && !loaded && still.fallback}
+        {!still && error && (
           <p className="preview-note">
             {away ?? `Could not show this model. ${error}`}
             {retry && !away && <button type="button" onClick={() => {
