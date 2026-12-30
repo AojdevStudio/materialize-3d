@@ -18,6 +18,8 @@ type StudioState = {
   /** The open project's chat. Null until its first load lands. */
   view: ChatView | null
   files: ProjectFile[]
+  /** The idle chat sequence at the start of this file read. A build can add a print file before its final read. */
+  filesAfter?: number
   /** The file open in the panel. Null shows the list of files. */
   selected: string | null
   /**
@@ -121,18 +123,18 @@ const fresh = (): Kept => ({
   }),
   files: projectFiles({
     list: (project) => studio.files(project),
-    show: (files, move) =>
+    show: (files, move, filesAfter) =>
       set(({ panelView, files: previous, selected }) => {
-        if (!move) return { files }
-        if ('opensOn' in move) return { files, panelView: panelView ?? move.opensOn }
+        if (!move) return { filesAfter, files }
+        if ('opensOn' in move) return { filesAfter, files, panelView: panelView ?? move.opensOn }
         // A revision can write its guide or drawing last. Keep the camera on the part.
         if (panelView === 'model' && move.takesOver !== 'model') {
           const model = panelFiles(files).model
           const prior = panelFiles(previous).model
-          if (model && (model.rel !== prior?.rel || model.modifiedMs !== prior.modifiedMs)) return { files, selected: null }
-          if (model || files.some((file) => file.rel === selected && viewOf(file.rel) === 'model')) return { files }
+          if (model && (model.rel !== prior?.rel || model.modifiedMs !== prior.modifiedMs)) return { filesAfter, files, selected: null }
+          if (model || files.some((file) => file.rel === selected && viewOf(file.rel) === 'model')) return { filesAfter, files }
         }
-        return { files, selected: null, panelView: move.takesOver }
+        return { filesAfter, files, selected: null, panelView: move.takesOver }
       }),
     fail: (message) => setError(message),
   }),
@@ -373,7 +375,7 @@ export async function importAgain() {
 
 /** Shows a project and loads its chat, or the start screen with null, from a clean slate. */
 export function show(project: Project | null) {
-  set({ current: project, view: null, files: [], selected: null, panelView: null, error: null })
+  set({ current: project, view: null, files: [], filesAfter: undefined, selected: null, panelView: null, error: null })
   kept.chat.open(project?.id ?? null)
   kept.files.open(project?.id ?? null)
 }
@@ -462,13 +464,14 @@ export function useStudioEvents() {
 
   const current = useStudio((s) => s.current)
   const running = useStudio((s) => s.view?.running ?? false)
+  const idleSeq = useStudio((s) => s.view?.running ? undefined : s.view?.seq)
   // While the agent works, new files show up within a couple of seconds.
   useEffect(() => {
     if (current === null) return
-    const refresh = () => void kept.files.refresh()
+    const refresh = () => void kept.files.refresh(idleSeq)
     refresh()
     if (!running) return
     const timer = window.setInterval(refresh, 1500)
     return () => window.clearInterval(timer)
-  }, [current, running])
+  }, [current, running, idleSeq])
 }
