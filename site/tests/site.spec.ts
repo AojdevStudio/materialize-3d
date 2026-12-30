@@ -137,10 +137,15 @@ test("keyboard reaches every link and the theme toggle with a visible focus ring
 for (const theme of ["light", "dark"] as const) {
   test(`axe reports no violations in ${theme} theme, on the still story`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // The first load in dark only presses the toggle. Its 3D view would hold the page for seconds in software
+    // WebGL, and the click would wait for it, so this load gets no models. The scan below reads the reload.
+    const models = "**/*.glb";
+    if (theme === "dark") await page.route(models, (route) => route.abort());
     await open(page);
     if (theme === "dark") {
       // Use the toggle, then reload: dark must be remembered and be pure black with white text.
       await page.getByRole("button", { name: "Dark mode" }).click();
+      await page.unroute(models);
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
       await expect(page.getByRole("button", { name: "Dark mode" })).toHaveAttribute("aria-pressed", "true");
