@@ -113,6 +113,7 @@ function Steps({ title, standing, steps, running, close, onError }: {
 }
 
 interface MessageProps {
+  build?: ReactNode
   title: string
   standing: ReactNode
   items: ChatItem[]
@@ -127,7 +128,7 @@ interface MessageProps {
   onError: OnError
 }
 
-export default function Messages({ title, standing, items, turns, running, online, waiting, hidden, onChoose, onError, children, notice }: MessageProps) {
+export default function Messages({ build, title, standing, items, turns, running, online, waiting, hidden, onChoose, onError, children, notice }: MessageProps) {
   /** The place of the turn whose Steps are open. Turns only come after it, since the chat is read whole first. */
   const [open, setOpen] = useState<number | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
@@ -158,6 +159,7 @@ export default function Messages({ title, standing, items, turns, running, onlin
               )}
               {answers.map((text, j) => <div key={j} className="msg-agent"><Markdown text={text} onError={onError} /></div>)}
               {interrupted && <Interruption waiting={interrupted} onChoose={onChoose} />}
+              {i === latest && build}
               {steps.length > 0 && (
                 <button
                   type="button"
@@ -174,7 +176,8 @@ export default function Messages({ title, standing, items, turns, running, onlin
             </Fragment>
           )
         })}
-        {running && online && !waiting && (
+        {latest < 0 && build}
+        {running && online && !waiting && !build && (
           <p className="chat-working">
             {banner
               ? 'This sample stays at work, so it takes no reply. The other three do.'

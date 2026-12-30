@@ -9,6 +9,7 @@ import ModelView, { type ModelCopy } from '../studio/ModelView'
 import { AWAY, DesignFiles, FileActions, FileProblem, LoadForShare, sameFile, ShareModel } from './DesignFiles'
 import { openChat, type OpenChat } from '../studio/openChat'
 import { buildChat } from '../studio/transcript'
+import { BuildRail, BuildStatus, StopBuild } from './FollowDesign'
 import Messages from './Messages'
 import ReplyBox, { ReplyStatus } from './ReplyBox'
 import { conversation, stepWords } from './conversation'
@@ -348,8 +349,9 @@ export default function ChatScreen({
   const saved = link === 'offline' && outbox.kind === 'draft' && outbox.reading === 0 && kept
   const pictures = outbox.kind === 'draft' ? outbox.message.pictures : []
 
+  const work = online && !demoBanner && !paused && view?.running && !error ? view.work : null
   const screen = (
-    <section className="mobile-chat" data-view={presentation}>
+    <section className="mobile-chat" data-view={presentation} data-follow={work && !full ? true : undefined}>
       <header className="mobile-chat-bar" inert={full}>
         <button ref={back} type="button" className="mobile-back mobile-nav mobile-nav-top" aria-label={from} onClick={onBack}>
           <BackIcon />
@@ -376,6 +378,7 @@ export default function ChatScreen({
           </button>
         )}
         {full && demoBanner}
+        {work && !full && <BuildRail steps={turns[turns.length - 1]?.steps ?? []} />}
         {full && file && !demoBanner && (
           <button type="button" className="viewer-share" aria-label="Share the model" aria-haspopup="dialog"
             onClick={(event) => openMenu({ share: file }, event.currentTarget)}><ShareIcon /></button>
@@ -443,6 +446,7 @@ export default function ChatScreen({
         )}
         {/* Until a view arrives the screen has no turn to show, though Send still waits on the turn the sender heard of. */}
         <Messages
+          build={work && <BuildStatus current={current} since={view?.turn?.startedMs} />}
           title={chat.title}
           standing={line}
           items={items}
@@ -453,7 +457,7 @@ export default function ChatScreen({
           hidden={full}
           onError={setError}
           onChoose={openMenu}
-          notice={`${missing.length}:${pictures.length}:${saved}:${!!print}:${outbox.kind}`}
+          notice={`${work}:${missing.length}:${pictures.length}:${saved}:${!!print}:${outbox.kind}`}
         >
           <ReplyStatus
             replies={missing}
@@ -463,7 +467,8 @@ export default function ChatScreen({
             print={requestPrint}
           />
         </Messages>
-        <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send} />
+        <ReplyBox composer={composer} sender={sender} outbox={outbox} link={link} writing={writing} running={running} send={send}
+          stop={work && <StopBuild key={`${reconnects}:${work}`} project={chat.id} work={work} />} />
       </div>
       {listOpen && (
         <DesignFiles title={chat.title} standing={line} banner={demoBanner} files={files ?? []} error={filesError}

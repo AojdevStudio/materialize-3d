@@ -92,6 +92,8 @@ type Setup = {
   holdList?: boolean
   preview?: string
   holdPreview?: boolean
+  work?: string
+  stop?: boolean
   holdPreviewPermission?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
@@ -139,6 +141,7 @@ function fakeDevice(setup: Setup) {
     },
     phone_requests: () => {
       const requests = ['new/draft', 'new/send']
+      if (setup.stop) requests.push('stop')
       if (setup.holdPreviewPermission) {
         setup.holdPreviewPermission = false
         return new Promise(resolve => Object.assign(window, { allowPreview: () => resolve([...requests, 'preview']) }))
@@ -170,7 +173,7 @@ function fakeDevice(setup: Setup) {
 
   const entries = [...setup.entries]
   let seq = 1
-  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, work: null, handoffs: [], seq })
+  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, work: setup.work ?? null, handoffs: [], seq })
   /** The link is cut: the window has heard so, and each read of the computer fails. */
   let cut = false
   let previewDeleted = false
@@ -211,6 +214,12 @@ function fakeDevice(setup: Setup) {
     const path = url.slice('m3dremote://localhost'.length)
     if (cut) throw new TypeError('The computer did not answer.')
     if (setup.holdList && path === '/api/v1/chats') return held
+    if (setup.stop && path.endsWith('/stop') && init?.method === 'POST') {
+      return new Promise<Response>(resolve => Object.assign(window, {
+        stoppedWork: JSON.parse(String(init.body)).work,
+        refuseStop: () => resolve(Response.json({ error: 'This work is no longer running.' }, { status: 409 })),
+      }))
+    }
     if (setup.sending && path.endsWith('/draft')) return held
     if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
@@ -247,6 +256,11 @@ function fakeDevice(setup: Setup) {
   }
   Object.assign(window, {
     m3dDrop: () => tell({ kind: 'offline', detail: 'The computer did not answer.' }),
+    m3dNextWork: (project: string, work: string) => {
+      setup.work = work
+      seq += 1
+      tell({ kind: 'event', event: { type: 'chat', ...view(project), entries: [] } })
+    },
     m3dStep: (project: string, step: ChatEntry) => {
       entries.push(step)
       seq += 1
@@ -1819,6 +1833,53 @@ for (const [what, list] of [['a design with a model', made], ['a design with onl
     await expect(page.getByText('No model in this chat yet.')).toHaveCount(0)
     await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
     await expect(page.getByText('Model files show when your computer is back.')).toBeVisible()
+  })
+}
+
+for (const stop of [true, false]) {
+  test(`Follow a design: keep drafts and target only the current work, stop support ${stop}`, async ({ page }) => {
+    const chat = { ...chats[0], status: { ...chats[0].status, running: true } }
+    await installKeyboard(page)
+    await open(page, sizes[0], { chats: [chat], draft: noPhoto, files: [plate], work: 'first', stop, entries: [
+      { id: 1, kind: 'user', text: 'Make it thicker.', images: [], files: [] },
+      { id: 2, kind: 'assistant', model: lead, text: '', calls: [{ id: '2', name: 'write', args: { path: 'part.py' } }] },
+    ] })
+    await openChat(page)
+    await expect(page.getByRole('heading', { name: 'Working on the model' })).toBeVisible()
+    const draft = page.getByRole('textbox', { name: 'Add something while it builds' })
+    await draft.fill('Keep the original height.')
+    const button = page.getByRole('button', { name: 'Stop building' })
+    await fold(page, cutoutOnSide)
+    await keyboard(page, 110, 0)
+    for (const target of [draft, page.getByRole('button', { name: 'Add photo' }), ...(stop ? [button] : [])]) {
+      await expect(target).toBeVisible()
+      const box = (await target.boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.y + box.height).toBeLessThanOrEqual(110)
+    }
+    await keyboard(page, cutoutOnSide.height, 0)
+    await fold(page, sizes[0])
+    if (stop) {
+      type Device = { stoppedWork: string; refuseStop(): void; m3dNextWork(project: string, work: string): void }
+      await tapInPlace(page, button)
+      await expect.poll(() => page.evaluate(() => (window as unknown as Device).stoppedWork)).toBe('first')
+      await expect(button).toBeDisabled()
+      await page.evaluate(id => (window as unknown as Device).m3dNextWork(id, 'second'), chat.id)
+      await expect(button).toBeEnabled()
+      await page.evaluate(() => (window as unknown as Device).refuseStop())
+      await expect(page.getByText('This work is no longer running.')).toHaveCount(0)
+      await tapInPlace(page, button)
+      await expect.poll(() => page.evaluate(() => (window as unknown as Device).stoppedWork)).toBe('second')
+      await page.evaluate(() => (window as unknown as Device).refuseStop())
+      await expect(page.getByRole('alert')).toContainText('This work is no longer running.')
+      await expect(button).toBeEnabled()
+    } else {
+      await expect(button).toHaveCount(0)
+    }
+    await expect(draft).toHaveValue('Keep the original height.')
+    await page.evaluate(() => (window as unknown as { m3dOffline(): void }).m3dOffline())
+    await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toHaveValue('Keep the original height.')
+    await expect(button).toHaveCount(0)
   })
 }
 
