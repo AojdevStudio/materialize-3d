@@ -77,7 +77,7 @@ export const gate: readonly Command[] = [
   { proof: 'types', run: 'bunx tsc --noEmit', paths: window },
   // A window test reads the mobile crate's source, and another holds the policy in the phone app to the privacy page.
   { proof: 'web', run: 'bun run test', paths: [...window, 'src-mobile/**', 'site/src/**'] },
-  { proof: 'sidecar', run: 'cd sidecar && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['sidecar/**', 'src/studio/extensions.json', 'src/assets/fonts/**'] },
+  { proof: 'sidecar', run: 'cd sidecar && bun install --frozen-lockfile && bunx tsc --noEmit && bun test', paths: ['sidecar/**', 'src/studio/extensions.json', 'src/assets/fonts/**', 'src/mobile/{outbox,remote}.ts', 'src/storage.ts'] },
   {
     proof: 'py', run: 'uv run --python 3.8 --with pytest --with manifold3d --with numpy --with pillow pytest sidecar/test/m3d_test.py',
     paths: ['sidecar/src/templates/**', 'sidecar/test/m3d_test.py'],

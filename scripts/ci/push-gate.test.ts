@@ -242,6 +242,13 @@ test('a suite runs for each file its code reaches, in any folder', () => {
   expect(missing).toEqual([])
 })
 
+test('changing the phone sender, its transport or storage runs the real sidecar test', () => {
+  const sidecar = command('cd sidecar && bun install --frozen-lockfile && bunx')
+  for (const file of ['src/mobile/outbox.ts', 'src/mobile/remote.ts', 'src/storage.ts']) {
+    expect(runs(file)).toContain(sidecar)
+  }
+})
+
 test('a change runs the commands of each part it touches, in the gate order', () => {
   const chosen = runs('site/index.html', 'sidecar/test/m3d_test.py', 'docs/releasing.md')
   expect(chosen).toEqual(all.filter((run) => light.includes(run) || run.startsWith('cd sidecar') || run.includes('m3d_test.py') || run.startsWith('cd site') || run.includes('/opt/google/chrome')))

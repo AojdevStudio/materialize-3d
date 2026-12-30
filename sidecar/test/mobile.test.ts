@@ -735,6 +735,23 @@ describe('a paired device', () => {
       }
     }, 60_000)
 
+    test('R7: two simultaneous starts with the same photo return the same design', async () => {
+      const { base } = await computer()
+      const call = as(base, (await pair(app, base)).token)
+      const saved = await call('/new/draft', put({ text: 'desk bracket', pictures: [picture] }))
+      expect(saved.status).toBe(200)
+      const { rev } = await saved.json() as { rev: number }
+      const send = () => call('/new/send', post({ rev }))
+      const replies = await Promise.all([send(), send()])
+      expect(replies.map((reply) => reply.status)).toEqual([200, 200])
+      const { project } = await replies[0]!.json() as { project: protocol.Project }
+      expect(await replies[1]!.json()).toEqual({ project })
+      await settled(app, project.id, 'answered by faux-a')
+      expect((await app.call('state.get') as StoredState).projects).toEqual([project])
+      const messages = (await read(project.id)).entries.filter((entry) => entry.kind === 'user')
+      expect(messages).toMatchObject([{ text: 'desk bracket', images: ['refs/draft-' + rev + '/sample.png'] }])
+    }, 60_000)
+
     test('R7: a revision belongs to its sender across overlap and reboot', async () => {
       const gate = scratch()
       const { base, restart } = await computer({ M3D_READ_GATE: gate })
