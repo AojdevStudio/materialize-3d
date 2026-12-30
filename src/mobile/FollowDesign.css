@@ -241,7 +241,7 @@
 
 .mobile-chat[data-follow] .reply-tools:not(:has(.composer)) {
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: stretch;
   max-height: 50%;
   box-sizing: border-box;
   overflow: auto;
@@ -252,7 +252,8 @@
 
 .mobile-chat[data-follow] .reply-delivery {
   max-height: none;
-  margin: 4px;
+  margin: 0;
+  padding: 4px;
 }
 
 .mobile-chat[data-follow] .composer .attach {

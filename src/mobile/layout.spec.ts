@@ -1886,6 +1886,27 @@ test('Follow a design: Stop stays available while the Mac confirms delivery', as
   await expect(stop).toBeDisabled()
 })
 
+test('Follow a design: a Stop refusal stays clear of delivery controls in landscape', async ({ page }) => {
+  await open(page, sizes[2], { ...building, holdDelivery: true, draft: { ...noPhoto, text: 'Make it thicker.', sent: { rev: 1 } } })
+  await openChat(page)
+  const checking = page.getByRole('button', { name: 'Checking delivery' })
+  const stop = page.getByRole('button', { name: 'Stop building' })
+  await expect(checking).toBeDisabled()
+  await expect(stop).toBeEnabled()
+  await tapInPlace(page, stop)
+  await page.waitForFunction(() => 'refuseStop' in window)
+  await page.evaluate(() => (window as unknown as { refuseStop(): void }).refuseStop())
+  const refusal = page.getByRole('alert')
+  await expect(refusal).toHaveText('This work is no longer running.')
+  const delivery = page.getByRole('status').filter({ has: checking })
+  expect((await onScreen(delivery)).bottom).toBeLessThanOrEqual((await onScreen(refusal)).top)
+  await swipeToTouch(page, delivery, checking)
+  await expect(checking).toBeInViewport({ ratio: 1 })
+  await expect(refusal).toBeInViewport({ ratio: 1 })
+  expect((await onScreen(checking)).bottom).toBeLessThanOrEqual((await onScreen(refusal)).top)
+  expect(await onScreen(stop)).toMatchObject(onScreenNow)
+})
+
 for (const stop of [true, false]) {
   test(`Follow a design: keep drafts and target only the current work, stop support ${stop}`, async ({ page }) => {
     const chat = { ...chats[0], status: { ...chats[0].status, running: true } }
