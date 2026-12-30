@@ -30,7 +30,7 @@ CONSTANTS
   MaxUpdates,  \* how many times update_install can run
   Mutant       \* "none" is the code. The others are broken variants.
 
-Mutants == {"none", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "sample-late", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
+Mutants == {"none", "no-timeout", "block-prefetch", "quit-during-update", "update-during-quit", "skip-picker", "ignore-paste", "sample-late", "stale-save", "skip-save", "split-close", "late-subscribe", "ungated-slice",
             "guard-dropped", "guard-leaked", "ungated-turn", "early-release"}
 ASSUME Mutant \in Mutants /\ Slice \in Builds /\ Turn \in Builds /\ Turn /= Slice /\ MaxStarts \in Nat
 
@@ -133,21 +133,35 @@ FinishWrite(b) ==
 (* update_install. It holds the PendingUpdate lock for the whole run, so   *)
 (* only one runs at a time.                                                *)
 
-Click ==
-  /\ upd = "idle" /\ updates < MaxUpdates
-  /\ upd' = "download" /\ updates' = updates + 1 /\ saved' = FALSE
-  /\ failedPaste' = "none"
-  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, late, picker>>
+\* A check runs in the background. Builds can start both during download
+\* and while the verified offer waits for a click.
+Prefetch ==
+  /\ upd = "idle" /\ upd' = "download"
+  /\ closed' = IF Mutant = "block-prefetch" THEN TRUE ELSE closed
+  /\ UNCHANGED <<quitting, running, unseen, build, starts, updates, saved, late, picker, failedPaste>>
+
+\* No further bytes arrive. The read deadline expires independently of builds.
+Stall ==
+  /\ upd = "download" /\ upd' = "stalled"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
+
+ReadTimeout ==
+  /\ upd = "stalled" /\ Mutant /= "no-timeout" /\ upd' = "idle"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
 DownloadFails ==
   /\ upd = "download" /\ upd' = "idle"
   /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
 
-\* The download verified. close_when_idle subscribes, which marks the
-\* channel's current version as seen.
 Downloaded ==
-  /\ upd = "download" /\ upd' = "top" /\ unseen' = FALSE
-  /\ UNCHANGED <<quitting, running, closed, build, starts, updates, saved, late, picker, failedPaste>>
+  /\ upd = "download" /\ upd' = "ready"
+  /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, updates, saved, late, picker, failedPaste>>
+
+Click ==
+  /\ upd = "ready" /\ updates < MaxUpdates
+  /\ upd' = "top" /\ unseen' = FALSE
+  /\ updates' = updates + 1 /\ saved' = FALSE /\ failedPaste' = "none"
+  /\ UNCHANGED <<quitting, running, closed, build, starts, late, picker>>
 
 \* Loop top: changes.borrow_and_update(). Mutant late-subscribe moves it
 \* after the idle check (MarkSeen).
@@ -228,7 +242,7 @@ Saved ==
 
 \* A paste can fail while a build is running, before the window even receives the save request.
 PasteFails ==
-  /\ upd \in Waiting \cup {"download", "claim", "save"} /\ picker /\ picker' = FALSE
+  /\ upd \in Waiting \cup {"claim", "save"} /\ picker /\ picker' = FALSE
   /\ failedPaste' = IF upd = "save" THEN "duringSave" ELSE "beforeSave"
   /\ UNCHANGED <<quitting, running, closed, unseen, build, starts, upd, updates, saved, late>>
 
@@ -273,13 +287,15 @@ Next ==
   \/ Claim
   \/ OpenPicker \/ FinishPicker
   \/ \E b \in Builds : Enter(b) \/ StartUngated(b) \/ Leave(b) \/ ReleaseEarly(b) \/ FinishWrite(b)
-  \/ Click \/ DownloadFails \/ Downloaded
+  \/ Stall \/ ReadTimeout
+  \/ Prefetch \/ DownloadFails \/ Downloaded \/ Click
   \/ Top \/ CheckAndClose \/ CheckOnly \/ CloseLate \/ CheckBusy \/ MarkSeen \/ Wake
   \/ Saved \/ PasteFails \/ SaveFails \/ LateSave \/ InstallOk \/ InstallFails \/ Exit
 
 \* The updater's wait loop and every running build make progress. Nothing
 \* forces a build or a click to start.
 Fairness ==
+  /\ WF_vars(ReadTimeout)
   /\ WF_vars(Top) /\ WF_vars(CheckAndClose) /\ WF_vars(CheckOnly)
   /\ WF_vars(CloseLate) /\ WF_vars(CheckBusy) /\ WF_vars(MarkSeen) /\ WF_vars(Wake)
   /\ \A b \in Builds : WF_vars(Leave(b)) /\ WF_vars(ReleaseEarly(b)) /\ WF_vars(FinishWrite(b))
@@ -297,6 +313,10 @@ NoBuildCutOff == upd = "exited" => \A b \in Builds : build[b] = "idle"
 GateHeldUntilRestart ==
   (upd = "claim" \/ Committing) =>
     closed /\ \A b \in Builds : build[b] = "idle"
+
+PrefetchLeavesGateOpen == upd \in {"download", "ready", "stalled"} => ~closed
+
+StallReleasesCheck == (upd = "stalled") ~> (upd = "idle")
 
 OneShutdown == ~(quitting /\ Committing)
 

@@ -56,6 +56,6 @@ print?: PrintInfo, };
 
 export type SlicerCheck = { "found": "ready", version: string, } | { "found": "none" } | { "found": "other", detail: string, };
 
-export type UpdateCheck = { "status": "upToDate", currentVersion: string, } | { "status": "available", currentVersion: string, version: string, notes: string | null, date: string | null, };
+export type UpdateCheck = { "status": "upToDate", currentVersion: string, } | { "status": "available", currentVersion: string, packageId: number, version: string, notes: string | null, date: string | null, };
 
 export type UpdateProgress = { downloaded: number, total: number | null, };

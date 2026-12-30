@@ -1,30 +1,44 @@
 //! In-app updates from the latest published GitHub release (issue #72).
 //!
-//! At launch the UI calls `update_check`. When the feed in `tauri.conf.json`
-//! names a newer version, the person chooses **Update now** or **Later**.
-//! Nothing installs without that click.
-//!
-//! `update_install` is the whole install, and the only way to install. It
-//! downloads the archive, which the updater refuses unless its minisign
-//! signature verifies against the public key in `tauri.conf.json` and was made
-//! for the announced version. Then it waits until no work holds the gate
-//! (issue #79): a sidecar turn or a slice. It saves drafts before it replaces the app
-//! and restarts. No work starts from the end of that wait to the restart. Any
-//! failure leaves the running app as it was. The webview holds no updater
-//! plugin permission, so it cannot install around the gate.
+//! The window checks at launch, on a timer, and on demand. A check returns
+//! an offer only after the plugin verifies the archive and signed version.
+//! Only an explicit click can install it. The build gate stays closed from
+//! the final draft save through restart, and reopens on any failure.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Listener, Runtime, State};
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
+use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 
 use crate::build_gate::{BuildGate, Closed};
 use crate::studio::quit::{QuitFlush, Updating};
 
 /// The update the last check found, kept for `update_install`.
 #[derive(Default)]
-pub struct PendingUpdate(tokio::sync::Mutex<Option<Update>>);
+pub struct PendingUpdate {
+    slot: Mutex<Option<Package>>,
+    next_id: AtomicU32,
+}
+
+impl PendingUpdate {
+    /// Keep the exact verified bytes locked until the install finishes, including the build wait.
+    fn claim(&self, version: &str, package_id: u32) -> Result<MappedMutexGuard<'_, Package>, &'static str> {
+        let slot = self.slot.try_lock().map_err(|_| "An update is already in progress.")?;
+        MutexGuard::try_map(slot, |slot| {
+            slot.as_mut().filter(|p| p.id == package_id && p.update.version == version)
+        })
+        .map_err(|_| "This update changed. Check for updates again.")
+    }
+}
+
+struct Package {
+    id: u32,
+    update: Update,
+    verified: Vec<u8>,
+}
 
 pub(crate) const SAVE_EVENT: &str = "update:save";
 
@@ -38,6 +52,7 @@ pub enum UpdateCheck {
     #[serde(rename_all = "camelCase")]
     Available {
         current_version: String,
+        package_id: u32,
         version: String,
         notes: Option<String>,
         date: Option<String>,
@@ -49,6 +64,7 @@ pub const PROGRESS_EVENT: &str = "update:progress";
 
 #[derive(Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "UpdateProgress"))]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Progress {
     downloaded: u64,
     total: Option<u64>,
@@ -60,11 +76,14 @@ pub const WAITING_EVENT: &str = "update:waiting";
 /// Bytes between two progress events, so a large archive does not flood the UI.
 const PROGRESS_STEP: u64 = 1 << 20;
 
-/// How long a feed check may take. The download has no deadline, because the archive is large.
+/// Bound the feed check and each archive read. A large download can keep making progress.
 const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<Updater, String> {
-    let builder = app.updater_builder().timeout(CHECK_TIMEOUT);
+    let builder = app
+        .updater_builder()
+        .timeout(CHECK_TIMEOUT)
+        .configure_client(|client| client.connect_timeout(CHECK_TIMEOUT).read_timeout(CHECK_TIMEOUT));
     // The verification harness points debug builds at a local test feed. Release builds never compile this.
     #[cfg(debug_assertions)]
     let builder = match std::env::var("M3D_E2E_UPDATE_FEED") {
@@ -76,10 +95,13 @@ fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<Updater, String> {
     builder.build().map_err(|e| format!("Could not set up the updater: {e}"))
 }
 
-pub(crate) fn describe(current_version: &str, found: Option<&Update>) -> UpdateCheck {
+fn describe(current_version: &str, found: Option<&Package>) -> UpdateCheck {
     match found {
-        None => UpdateCheck::UpToDate { current_version: current_version.to_owned() },
-        Some(update) => UpdateCheck::Available {
+        None => UpdateCheck::UpToDate {
+            current_version: current_version.to_owned(),
+        },
+        Some(Package { id, update, .. }) => UpdateCheck::Available {
+            package_id: *id,
             current_version: current_version.to_owned(),
             version: update.version.clone(),
             notes: update.body.clone().filter(|notes| !notes.trim().is_empty()),
@@ -90,16 +112,54 @@ pub(crate) fn describe(current_version: &str, found: Option<&Update>) -> UpdateC
 
 /// Asks the feed for a newer release. Only a version above the running one counts.
 #[tauri::command]
-pub async fn update_check(app: AppHandle, pending: State<'_, PendingUpdate>) -> Result<UpdateCheck, String> {
+pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, PendingUpdate>) -> Result<UpdateCheck, String> {
     let current_version = app.package_info().version.to_string();
-    let found = updater(&app)?
-        .check()
+    let mut slot = pending.slot.lock().await;
+    let Some(update) = updater(&app)?.check().await.map_err(|e| {
+        log::warn!("updater: check failed: {e}");
+        "Could not check for updates. Check your connection and try again."
+    })?
+    else {
+        *slot = None;
+        return Ok(describe(&current_version, None));
+    };
+    if let Some(p) = slot.as_mut() {
+        if p.update.version == update.version && p.update.signature == update.signature && p.update.download_url == update.download_url {
+            p.update = update;
+            return Ok(describe(&current_version, Some(p)));
+        }
+    }
+    let mut downloaded = 0u64;
+    let mut reported = 0u64;
+    let report = |downloaded, total| {
+        if let Err(e) = app.emit(PROGRESS_EVENT, Progress { downloaded, total }) {
+            log::warn!("updater: could not report download progress: {e}");
+        }
+    };
+    report(0, None);
+    let verified = update
+        .download(
+            |chunk, total| {
+                downloaded += chunk as u64;
+                if downloaded - reported >= PROGRESS_STEP || total == Some(downloaded) {
+                    reported = downloaded;
+                    report(downloaded, total);
+                }
+            },
+            || {},
+        )
         .await
-        .map_err(|e| format!("Could not check for updates: {e}"))?;
-    let check = describe(&current_version, found.as_ref());
-    log::info!("updater: checked the feed, {check:?}");
-    *pending.0.lock().await = found;
-    Ok(check)
+        .map_err(|e| {
+            log::warn!("updater: download or verification failed: {e}");
+            "Materialize 3D could not download or verify the update. Try again."
+        })?;
+    log::info!("updater: verified {}", update.version);
+    *slot = Some(Package {
+        id: pending.next_id.fetch_add(1, Ordering::Relaxed),
+        update,
+        verified,
+    });
+    Ok(describe(&current_version, slot.as_ref()))
 }
 
 async fn save_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
@@ -126,33 +186,9 @@ pub async fn update_install(
     quit: State<'_, QuitFlush>,
     pending: State<'_, PendingUpdate>,
     version: String,
+    package_id: u32,
 ) -> Result<(), String> {
-    // Held to the end, so a second click waits for this one instead of installing twice.
-    let slot = pending.0.lock().await;
-    let update = slot
-        .as_ref()
-        .filter(|update| update.version == version)
-        .ok_or_else(|| format!("Version {version} is not ready to install. Check for updates again."))?;
-    log::info!("updater: installing {} over {}", update.version, update.current_version);
-
-    let mut downloaded = 0u64;
-    let mut reported = 0u64;
-    let bytes = update
-        .download(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                if downloaded - reported >= PROGRESS_STEP || total == Some(downloaded) {
-                    reported = downloaded;
-                    if let Err(e) = app.emit(PROGRESS_EVENT, Progress { downloaded, total }) {
-                        log::warn!("updater: could not report download progress: {e}");
-                    }
-                }
-            },
-            || {},
-        )
-        .await
-        .map_err(|e| format!("The update did not download or its signature did not verify: {e}"))?;
-
+    let package = pending.claim(&version, package_id)?;
     let waiting = |passes: usize| {
         if let Err(e) = app.emit(WAITING_EVENT, passes) {
             log::warn!("updater: could not report the passes it waits for: {e}");
@@ -160,10 +196,13 @@ pub async fn update_install(
     };
     let _closed = install_when_idle(&gate, &quit, waiting, || async {
         save_window(&app).await?;
-        update.install(&bytes).map_err(|e| format!("The update did not install: {e}"))
+        package.update.install(&package.verified).map_err(|e| {
+            log::warn!("updater: install failed: {e}");
+            "The update could not be installed. Try again.".to_owned()
+        })
     })
     .await?;
-    log::info!("updater: installed {}; restarting", update.version);
+    log::info!("updater: installed {}; restarting", version);
     app.restart()
 }
 
@@ -202,6 +241,10 @@ mod tests {
 
     /// Serves `latest.json` announcing `version` for the `test` target, and the archive bytes.
     async fn feed(version: &str, archive: &'static [u8]) -> url::Url {
+        serve_feed(version, axum::routing::get(move || async move { archive })).await
+    }
+
+    async fn serve_feed(version: &str, archive: axum::routing::MethodRouter) -> url::Url {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let base = format!("http://{}", listener.local_addr().expect("addr"));
         let latest = serde_json::json!({
@@ -212,17 +255,29 @@ mod tests {
         });
         let router = axum::Router::new()
             .route("/latest.json", axum::routing::get(move || async move { axum::Json(latest) }))
-            .route("/archive.tar.gz", axum::routing::get(move || async move { archive }));
+            .route("/archive.tar.gz", archive);
         tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
         format!("{base}/latest.json").parse().expect("url")
     }
 
     /// A mock app whose updater runs with the shipped `plugins.updater` config, except for the key.
     fn app(pubkey: &str) -> tauri::App<MockRuntime> {
+        configured_app(pubkey, None)
+    }
+
+    fn configured_app(pubkey: &str, endpoint: Option<url::Url>) -> tauri::App<MockRuntime> {
         let shipped: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
         let mut context = mock_context(noop_assets());
-        context.config_mut().plugins.0.insert("updater".into(), shipped["plugins"]["updater"].clone());
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".into(), shipped["plugins"]["updater"].clone());
+        if let Some(endpoint) = endpoint {
+            context.config_mut().plugins.0.get_mut("updater").unwrap()["endpoints"] = serde_json::json!([endpoint]);
+        }
         mock_builder()
+            .manage(PendingUpdate::default())
             .plugin(tauri_plugin_updater::Builder::new().target("test").pubkey(pubkey).build())
             .build(context)
             .expect("mock app")
@@ -235,6 +290,71 @@ mod tests {
 
     fn current(app: &tauri::App<MockRuntime>) -> String {
         app.package_info().version.to_string()
+    }
+
+    #[tokio::test]
+    async fn a_stalled_archive_releases_the_slot_for_the_next_check() {
+        use tauri::Manager;
+        let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let archive = axum::routing::get(move || {
+            let stall = first.swap(false, Ordering::Relaxed);
+            async move {
+                if stall {
+                    std::future::pending::<()>().await;
+                }
+                ARCHIVE
+            }
+        });
+        let app = configured_app(KEY_A, Some(serve_feed(SIGNED_VERSION, archive).await));
+        let check = || update_check(app.handle().clone(), app.state());
+        let result = tokio::time::timeout(CHECK_TIMEOUT + std::time::Duration::from_secs(5), check())
+            .await
+            .expect("the updater must stop waiting for the stalled archive");
+        assert!(result.is_err());
+        assert!(app.state::<PendingUpdate>().slot.try_lock().unwrap().is_none());
+        assert!(matches!(check().await.unwrap(), UpdateCheck::Available { .. }));
+    }
+
+    #[tokio::test]
+    async fn checks_offer_only_verified_downloads_and_reuse_them() {
+        use tauri::Manager;
+        let app = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        let offer = update_check(app.handle().clone(), app.state()).await.expect("check");
+        assert!(matches!(offer, UpdateCheck::Available { .. }));
+        assert_eq!(app.state::<PendingUpdate>().slot.lock().await.as_ref().unwrap().verified, ARCHIVE);
+        assert_eq!(update_check(app.handle().clone(), app.state()).await.unwrap(), offer);
+        let rejected = configured_app(KEY_B, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        assert!(update_check(rejected.handle().clone(), rejected.state()).await.is_err());
+        assert!(rejected.state::<PendingUpdate>().slot.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn only_the_current_offer_can_claim_the_verified_bytes_once_at_a_time() {
+        use tauri::Manager;
+        let app = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        let pending = app.state::<PendingUpdate>();
+        let offered = |check| match check {
+            UpdateCheck::Available { package_id, .. } => package_id,
+            _ => panic!("expected a verified offer"),
+        };
+        let first = offered(update_check(app.handle().clone(), pending.clone()).await.unwrap());
+        assert!(pending.claim("0.0.1", first).is_err());
+        let held = pending.claim(SIGNED_VERSION, first).unwrap();
+        assert_eq!(held.verified, ARCHIVE);
+        assert_eq!(pending.claim(SIGNED_VERSION, first).err(), Some("An update is already in progress."));
+        drop(held);
+
+        // A second feed serves the same signed release at a different URL.
+        let moved = configured_app(KEY_A, Some(feed(SIGNED_VERSION, ARCHIVE).await));
+        let second = offered(update_check(moved.handle().clone(), pending.clone()).await.unwrap());
+        assert_ne!(first, second);
+        assert!(pending.claim(SIGNED_VERSION, first).is_err());
+        assert_eq!(pending.claim(SIGNED_VERSION, second).unwrap().verified, ARCHIVE);
+
+        let withdrawn = configured_app(KEY_A, Some(feed(&current(&app), ARCHIVE).await));
+        let check = update_check(withdrawn.handle().clone(), pending.clone()).await.unwrap();
+        assert!(matches!(check, UpdateCheck::UpToDate { .. }));
+        assert!(pending.claim(SIGNED_VERSION, second).is_err());
     }
 
     #[test]
@@ -252,10 +372,15 @@ mod tests {
     #[tokio::test]
     async fn a_newer_version_is_offered_with_its_notes_and_date() {
         let app = app(KEY_A);
-        let found = check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await;
+        let package = Package {
+            id: 1,
+            update: check(&app, feed(SIGNED_VERSION, ARCHIVE).await).await.unwrap(),
+            verified: ARCHIVE.to_vec(),
+        };
         assert_eq!(
-            describe(&current(&app), found.as_ref()),
+            describe(&current(&app), Some(&package)),
             UpdateCheck::Available {
+                package_id: package.id,
                 current_version: current(&app),
                 version: SIGNED_VERSION.into(),
                 notes: Some("What changed".into()),
@@ -270,7 +395,12 @@ mod tests {
         for version in [current(&app), "0.0.1".to_owned()] {
             let found = check(&app, feed(&version, ARCHIVE).await).await;
             assert!(found.is_none(), "{version} must not be offered over {}", current(&app));
-            assert_eq!(describe(&current(&app), None), UpdateCheck::UpToDate { current_version: current(&app) });
+            assert_eq!(
+                describe(&current(&app), None),
+                UpdateCheck::UpToDate {
+                    current_version: current(&app)
+                }
+            );
         }
     }
 

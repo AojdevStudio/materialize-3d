@@ -7,7 +7,7 @@ description: Model-check, with TLC, what the in-app update's restart can cut off
 
 A TLA+ model describes code where a bad order of events harms a user and tests rarely reach that order. TLC (the TLA+ model checker) tries every order of steps that the model allows.
 
-`models/UpdateRestart.tla`. **Update now** downloads and verifies the archive, waits for work, closes the build gate, saves the open chat and drafts, installs, and restarts. The sidecar's chat work and the slices Rust runs for it race against it.
+`models/UpdateRestart.tla`. **Update now** uses a verified download, waits for work, closes the build gate, saves the open chat and drafts, installs, and restarts. The sidecar's chat work and the slices Rust runs for it race against it.
 
 `models/PhoneRequests.tla`. A paired phone starts a design, stops its work, retries it, and marks it printed. A forgotten phone, a lost answer, a repeated or late request, and a sidecar restart race against it.
 
@@ -17,6 +17,8 @@ A TLA+ model describes code where a bad order of events harms a user and tests r
 
 | Check | Property | Harm if it breaks | Recorded |
 |---|---|---|---|
+| `stall-releases-check` | A stalled archive releases the check slot for the next tick. | Later checks never run. | holds |
+| `prefetch-leaves-gate-open` | Downloads and ready offers leave the build gate open. | A background check blocks new designs. | holds |
 | `no-picker-cut-off` | An open Attach dialog finishes before installation. | The restart loses the selected file. | holds |
 | `no-stale-resume` | A timed-out save cannot restore a project later. | A normal launch opens the wrong chat. | holds |
 | `saved-before-install` | The window confirms the save for this attempt before installation. | The restart loses the last edit. | holds |
@@ -55,10 +57,12 @@ Exit 0 means every verdict matches the recorded one. Exit 1 means at least one d
 
 `--mutants` runs each broken variant of the code, named by `Mutant` in `UpdateRestart.tla`. Each one must fail its check. This shows that the passing checks can fail.
 
-The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, from `.github/flow-models.txt`, with everystate instead of TLC, on each PR its job runs on (forks and Dependabot are skipped, as for every build job). everystate reads each config as it is, so `models/Flow*.cfg` hold what check.sh adds at run time: the `Mutant`, the property, and `CHECK_DEADLOCK FALSE` in place of `-deadlock`. The list has two entries. In the first, `FlowHolds.cfg` checks the six invariants and must hold, and each `Fails` config sets one mutant and the invariant check.sh pairs it with. In the second, `FlowWakes.cfg` checks `UpdateGoesAhead` with the `UpdateRestartBuildsStop` bounds and must hold, and `FlowLateSubscribe.cfg` must break it. A new invariant goes in `FlowHolds.cfg`. A new mutant gets its own config and a `Fails` line under the entry for the property it breaks.
+The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, from `.github/flow-models.txt`, with everystate instead of TLC, on each PR its job runs on (forks and Dependabot are skipped, as for every build job). everystate reads each config as it is, so `models/Flow*.cfg` hold what check.sh adds at run time: the `Mutant`, the property, and `CHECK_DEADLOCK FALSE` in place of `-deadlock`. The list has three updater entries. In the first, `FlowHolds.cfg` checks the invariants and must hold, and each `Fails` config sets one mutant and the invariant check.sh pairs it with. The second checks stall recovery with `FlowRetry.cfg` and breaks it with `FlowNoTimeout.cfg`. In the third, `FlowWakes.cfg` checks `UpdateGoesAhead` with the `UpdateRestartBuildsStop` bounds and must hold, and `FlowLateSubscribe.cfg` must break it. A new invariant goes in `FlowHolds.cfg`. A new mutant gets its own config and a `Fails` line under the entry for the property it breaks.
 
 | Mutant | The code change it stands for | Check it fails |
 |---|---|---|
+| `no-timeout` | The download keeps waiting for bytes that never arrive. | `stall-releases-check` |
+| `block-prefetch` | A check closes the build gate before the person chooses to install. | `prefetch-leaves-gate-open` |
 | `sample-late` | The window starts counting paste failures after the build wait. | `saved-before-install` |
 | `ignore-paste` | The window reports success when a pending paste fails during the save. | `saved-before-install` |
 | `skip-picker` | The window confirms its save while Attach is open. | `no-picker-cut-off` |
@@ -102,7 +106,8 @@ Then read each covered function that changed. Also look for new code that reache
 | `Top`, `CheckAndClose`, `CheckBusy`, `Wake` | `BuildGate::close_when_idle`. Its `subscribe`, `borrow_and_update`, one `send_if_modified`, and `changed().await`. |
 | Quit, CancelQuit, Claim | QuitFlush::hold and begin_update in studio/quit.rs claim the same shutdown slot. A normal quit already saving prevents an install. The updater keeps its claim through restart or drops it on failure. |
 | `Reopen` | `Drop for Closed`, on each error return of `install_when_idle`. |
-| `Downloaded`, `DownloadFails`, `Saved`, `PasteFails`, `SaveFails` | `update_install` verifies the archive before waiting for builds. Attachment selection must finish before the window confirms its save. Any paste that fails from the click through the save stops this attempt. After the gate closes, `save_window` waits for the reply from `useDrafts` or fails on timeout. |
+| `Stall`, `ReadTimeout` | A read timeout ends the archive request. Rust drops the lock and `runCheck` clears the pending promise. |
+| `Prefetch`, `Downloaded`, `DownloadFails`, `Saved`, `PasteFails`, `SaveFails` | `update_check` verifies the archive before offering it. Attachment selection must finish before the window confirms its save. Any paste that fails from the click through the save stops this attempt. After the gate closes, `save_window` waits for the reply from `useDrafts` or fails on timeout. |
 | `Click`, `InstallOk`, `InstallFails`, `Exit` | `update_install` and `install_when_idle` in `updater.rs`, then Tauri's `AppHandle::restart`, which ends in `process::exit(0)`. |
 | `ReadToken`, `Forget` | `Mobile.#device` in `mobile.ts`, and `Store.forgetDevice`. `Allowed` is the pairing check inside each commit a phone's request makes. |
 | `MakeDesign`, `SendMessage` | `Store.startProject`, then the commit in `Chats.#send`. |
