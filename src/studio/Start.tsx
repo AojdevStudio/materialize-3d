@@ -95,7 +95,7 @@ export default function Start({ projects, status, composer, onSuggest, onOpen, o
           <h2>Pick up where you left off</h2>
           {recent.map((p) => {
             const chip = chips[p.id]
-            const parts = status[p.id]?.parts
+            const parts = status[p.id]?.parts ?? 0
             return (
               <button type="button" key={p.id} className="recent-chip" onClick={() => onOpen(p)} data-testid={`recent-${p.id}`}>
                 <span className="recent-part">

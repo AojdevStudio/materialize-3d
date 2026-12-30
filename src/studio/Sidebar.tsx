@@ -114,7 +114,10 @@ export default function Sidebar({ showTopBar, projects, current, engine, printer
   const top = showTopBar && (
     <TopBar
       expanded={expanded}
-      onDesigns={() => setExpanded(!expanded)}
+      onDesigns={() => {
+        setExpanded(!expanded)
+        setCollapsed(false)
+      }}
       onSearch={() => {
         setExpanded(true)
         setCollapsed(false)
