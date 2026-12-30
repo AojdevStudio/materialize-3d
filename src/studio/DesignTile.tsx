@@ -23,7 +23,7 @@ export default function DesignTile({ project, status, recent, label, onOpen, onE
   const button = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<Preview>({})
   const group = groupOf(status)
-  const state = status && RECENT[group]
+  const state = recent ? status && RECENT[group] : status?.running ? 'working' : undefined
   const activity = lastActivity(project, status)
   const parts = status?.parts ?? 0
   const prints = status?.printFiles ?? 0

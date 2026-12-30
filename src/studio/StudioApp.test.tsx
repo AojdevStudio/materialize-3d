@@ -1552,7 +1552,7 @@ describe('StudioApp', () => {
     await waitFor(() => expect(list.getByTitle(projectA.title).querySelector('img')?.getAttribute('src')).toBe(`m3dfile://${projectA.id}/build/preview.png?v=2`))
     expect(prompt().value).toBe('A clip')
     type('A desk clip')
-    fireEvent.click(list.getByRole('button', { name: 'New project' }))
+    fireEvent.click(list.getByRole('button', { name: 'Room for one more. Start a new design. New project' }))
     expect(screen.getByTestId('start-screen')).toBeTruthy()
     expect(prompt().value).toBe('A desk clip')
   })

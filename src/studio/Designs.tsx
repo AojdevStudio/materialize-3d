@@ -11,7 +11,7 @@ const labels = {
   drafts: 'Drafts',
 }
 
-function category(status: ProjectStatus | undefined) {
+function category(status: ProjectStatus | undefined): keyof typeof labels | undefined {
   if (!status) return
   const group = groupOf(status)
   return group === 'drafts' && status.parts > 0 ? 'model' : group
@@ -47,9 +47,9 @@ export default function Designs({ projects, status, composer, onOpen, onNew, onE
         </div>
         <div className="design-shelf">
           {visible.map(({ project, group }) => (
-            <DesignTile key={project.id} project={project} status={status[project.id]} label={group && labels[group]} onOpen={onOpen} onError={onError} />
+            <DesignTile key={project.id} project={project} status={status[project.id]} label={group === 'drafts' ? 'Draft' : group && labels[group]} onOpen={onOpen} onError={onError} />
           ))}
-          <button type="button" className="recent-chip new-design" aria-label="New project" onClick={onNew}>
+          <button type="button" className="recent-chip new-design" aria-label="Room for one more. Start a new design. New project" onClick={onNew}>
             <span className="recent-part"><span className="empty-slot" /></span>
             <span className="recent-text">
               <span className="recent-title">Room for one more</span>
