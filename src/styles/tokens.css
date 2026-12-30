@@ -1,0 +1,104 @@
+@import './fonts.css';
+
+:root {
+  --color-bg-a: #fafaf8;
+  --color-side-a: #f5f4f1;
+  --color-surface-a: #ffffff;
+  --color-soft-a: #f0eee9;
+  --color-line-a: #e6e4df;
+  --color-line-strong-a: #d4d1c9;
+  --color-ink-a: #1b1b1b;
+  --color-muted-a: #5c5b57;
+  --color-accent-a: #c2410c;
+  --color-accent-soft-a: #fff2eb;
+  --color-brand-oxblood: #89272c;
+  --color-bg-b: #f4f5f7;
+  --color-stage-b: #e8ebf0;
+  --color-surface-b: #ffffff;
+  --color-soft-b: #eceef2;
+  --color-dock-b: #111318;
+  --color-line-b: #dde1e8;
+  --color-line-strong-b: #c5cbd6;
+  --color-ink-b: #111318;
+  --color-muted-b: #525866;
+  --color-accent-b: #d9381e;
+  --color-accent-soft-b: #fef1ee;
+  --color-white: #ffffff;
+  --color-working: #2563eb;
+  --color-working-soft: #eff6ff;
+  --color-working-line: #bfdbfe;
+  --color-ready: #217045;
+  --color-ready-soft: #eff8f2;
+  --color-ready-line: #c6e6d1;
+  --color-warn: #9a4a06;
+  --color-warn-soft: #fffbeb;
+  --color-warn-line: #fde68a;
+  --color-error: #b42318;
+  --color-error-soft: #fef3f2;
+  --color-error-line: #fecdca;
+
+  --font-sans-a: 'Inter', sans-serif;
+  --font-mono-a: 'JetBrains Mono', monospace;
+  --font-display-b: 'Space Grotesk', sans-serif;
+  --font-sans-b: 'DM Sans', sans-serif;
+  --font-mono-b: 'IBM Plex Mono', monospace;
+
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 26px;
+  --text-2xl: 34px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-5: 24px;
+  --spacing-6: 32px;
+}
+
+:root[data-theme='dark'] {
+  --color-bg-a: #000000;
+  --color-side-a: #090909;
+  --color-surface-a: #111111;
+  --color-soft-a: #1a1a1a;
+  --color-line-a: #262626;
+  --color-line-strong-a: #3a3a3a;
+  --color-ink-a: #ffffff;
+  --color-muted-a: #a3a3a3;
+  --color-accent-a: #ff7a1a;
+  --color-accent-soft-a: #261408;
+  --color-brand-oxblood: #c94b52;
+  --color-bg-b: #000000;
+  --color-stage-b: #0a0b0e;
+  --color-surface-b: #12141a;
+  --color-soft-b: #1b1e26;
+  --color-dock-b: #ffffff;
+  --color-line-b: #262933;
+  --color-line-strong-b: #3b4050;
+  --color-ink-b: #ffffff;
+  --color-muted-b: #a1a7b5;
+  --color-accent-b: #ff5c40;
+  --color-accent-soft-b: #2a110d;
+  --color-white: #000000;
+  --color-working: #60a5fa;
+  --color-working-soft: #0c192d;
+  --color-working-line: #1d3a68;
+  --color-ready: #4ade80;
+  --color-ready-soft: #07190e;
+  --color-ready-line: #134226;
+  --color-warn: #fbbf24;
+  --color-warn-soft: #211805;
+  --color-warn-line: #523b08;
+  --color-error: #f97066;
+  --color-error-soft: #240c0a;
+  --color-error-line: #591c18;
+}

@@ -1,4 +1,4 @@
-@import '../styles/fonts.css';
+@import '../styles/tokens.css';
 
 /*
  * Light by default. The theme toggle sets data-theme="dark" on the root, which swaps these for true black. The guide
