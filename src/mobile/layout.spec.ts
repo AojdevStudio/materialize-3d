@@ -3026,7 +3026,12 @@ test('Appearance preserves an old choice, follows iOS only on request and sets t
   await expect(page.getByRole('textbox')).toHaveCSS('color-scheme', 'light')
 })
 
-for (const size of sizes) {
+const startSizes: Size[] = [
+  ...sizes,
+  ...[741, 761].map(height => ({ ...phone, name: `phone at ${height}px`, height, safe: { top: 44, right: 0, bottom: 34, left: 0 } })),
+  { name: 'landscape at 520px', width: 667, height: 520, tablet: false },
+]
+for (const size of startSizes) {
   test(`${size.name}: start a design and reopen its draft`, async ({ page }) => {
     await open(page, size, { draft: noPhoto })
     const plus = page.getByRole('button', { name: 'New design' })
@@ -3035,7 +3040,7 @@ for (const size of sizes) {
     await tapInPlace(page, plus)
     const field = page.getByRole('textbox', { name: 'What are we making?' })
     await field.fill('A cable clip')
-    for (const name of ['Photo', 'Start', 'Close']) {
+    for (const name of ['A mount or bracket', 'Photo', 'Start', 'Close']) {
       expect(await onScreen(page.getByRole('button', { name, exact: true }))).toMatchObject(onScreenNow)
     }
     await page.getByRole('button', { name: 'Close', exact: true }).tap()

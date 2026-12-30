@@ -140,14 +140,14 @@ describe('starting a design', () => {
       '/api/v1/new/draft': () => Response.json({ rev: 17 }),
       '/api/v1/new/send': () => {
         fail = true
-        return Response.json({ error: 'Draft changed' }, { status: 409 })
+        return Response.json({ error: 'The draft changed before it went out. Send it again.' }, { status: 409 })
       },
     })
     const field = await start()
     fireEvent.change(field, { target: { value: 'A clip' } })
     fireEvent.click(button('Start'))
     const sheet = within(screen.getByRole('dialog', { name: 'New design' }))
-    await sheet.findByText('Draft changed')
+    await sheet.findByText('The draft changed before it went out. Send it again.')
     fireEvent.change(sheet.getByRole('textbox'), { target: { value: 'A clip for the desk' } })
     expect(button('Start').hasAttribute('disabled')).toBe(true)
     fail = false
@@ -176,16 +176,17 @@ describe('starting a design', () => {
 
   it.each([400, 401, 409, 413, 422, 423])('shows a %i refusal once and returns the words for editing', async (status) => {
     let sends = 0
+    const error = status === 409 ? 'The draft changed before it went out. Send it again.' : 'Request refused'
     computerAnswers(chats, {
       '/api/v1/new/draft': () => Response.json({ rev: 17 }),
       '/api/v1/new/send': () => {
         sends++
-        return Response.json({ error: 'Request refused' }, { status })
+        return Response.json({ error }, { status })
       },
     })
     fireEvent.change(await start(), { target: { value: 'A clip' } })
     fireEvent.click(button('Start'))
-    expect((await screen.findByRole('alert')).textContent).toBe('Request refused')
+    expect((await screen.findByRole('alert')).textContent).toBe(error)
     expect(sends).toBe(1)
     expect(screen.getByDisplayValue('A clip').hasAttribute('disabled')).toBe(false)
   })
@@ -211,14 +212,14 @@ describe('starting a design', () => {
       if (url.endsWith('/new/draft')) return Response.json({ rev: 13 })
       if (url.endsWith('/new/send')) {
         sends.push(JSON.parse(String(init?.body)).rev)
-        if (sends.length === 1) return Response.json({ error: 'Draft changed' }, { status: 409 })
+        if (sends.length === 1) return Response.json({ error: 'The draft changed before it went out. Send it again.' }, { status: 409 })
         return Response.json({ project: created })
       }
       if (url.endsWith('/chats/desk-clip')) return Response.json(deskClip)
       return Response.json([])
     })
     await start()
-    expect((await screen.findByRole('alert')).textContent).toBe('Draft changed')
+    expect((await screen.findByRole('alert')).textContent).toBe('The draft changed before it went out. Send it again.')
     expect(sends).toEqual([12])
     fireEvent.click(button('Start'))
     await screen.findByRole('button', { name: 'Design menu' })
@@ -1738,12 +1739,14 @@ describe('MobileApp', () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
     fireEvent.click(await screen.findByRole('button', { name: 'Help and privacy' }))
+    expect(screen.getByText('Start a design on your Mac for now. Open it in Designs to ask for changes here.')).toBeTruthy()
     fireEvent.click(button('Get pairing help'))
     expect(screen.getByText('Can’t see a code?')).toBeTruthy()
     fireEvent.click(button('Back'))
     fireEvent.click(button('Privacy'))
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.getByText(/Tailscale/)).toBeTruthy()
+    expect(screen.getByText(/Tailscale/).textContent).toContain('when you tap Send.')
     fireEvent.click(button('Read privacy policy'))
     expect(screen.getByRole('article').textContent).toContain('Like any internet service')
     fireEvent.click(button('Back'))

@@ -78,7 +78,7 @@
   display: grid;
   place-items: center;
   position: relative;
-  height: 190px;
+  height: clamp(82px, 100dvh - 660px, 190px);
   min-height: 82px;
   flex-shrink: 1;
   margin: 10px 0 22px;
@@ -250,8 +250,11 @@
   .start-ideas { margin-top: 16px }
 }
 
-@media (max-height: 520px) {
+@media (max-height: 640px) {
   .new-design .start-intro { display: none }
+}
+
+@media (max-height: 520px) {
   .start-ideas {
     flex-wrap: nowrap;
     overflow-x: auto;
