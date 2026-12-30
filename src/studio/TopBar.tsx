@@ -1,3 +1,4 @@
+import { UpdateBanner } from '../update/UpdateBanner'
 import { BrandRow, Icon } from './marks'
 import gear from '../assets/icons/settings.svg?raw'
 
@@ -14,7 +15,7 @@ export default function TopBar({ designs, searching, onDesigns, onSearch, onSett
     <header className="studio-top">
       <BrandRow />
       <button type="button" className="designs" aria-expanded={designs} onClick={onDesigns}>Designs</button>
-      <div className="update-slot" />
+      <div className="update-slot"><UpdateBanner /></div>
       <button type="button" aria-label="Search designs" aria-expanded={searching} onClick={onSearch}>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <circle cx="10" cy="10" r="7" />
