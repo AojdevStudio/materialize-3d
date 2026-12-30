@@ -124,7 +124,7 @@ fn carries_token(method: &Method, path: &str) -> bool {
     match (method.as_str(), segments.as_slice()) {
         ("PUT", ["api", "v1", "new", "draft"]) | ("POST", ["api", "v1", "new", "send"]) => true,
         ("GET", ["api", "v1", "chats"] | ["api", "v1", "models"]) => true,
-        ("GET", ["api", "v1", "chats", project] | ["api", "v1", "chats", project, "files"])
+        ("GET", ["api", "v1", "chats", project] | ["api", "v1", "chats", project, "files" | "preview"])
         | ("PUT", ["api", "v1", "chats", project, "draft"])
         | ("PUT", ["api", "v1", "chats", project, "roles"])
         | ("POST", ["api", "v1", "chats", project, "send"]) => !project.is_empty(),
@@ -264,6 +264,11 @@ mod tests {
         for path in ["/api/v1/chats", "/api/v1/chats/2026-11-08-cube", "/api/v1/chats/2026-11-08-cube/files", "/api/v1/chats/2026-11-08-cube/files/print/cube.3mf"] {
             assert!(sent(Method::GET, path), "{path}");
         }
+        assert!(sent(Method::GET, "/api/v1/chats/cube/preview"));
+        assert!(!sent(Method::POST, "/api/v1/chats/cube/preview"));
+        assert!(!sent(Method::GET, "/api/v1/chats//preview"));
+        assert!(!sent(Method::GET, "/api/v1/chats/cube/preview/extra"));
+        assert!(!sent(Method::GET, "/api/v1/chats/cube%2Fextra/preview"));
         assert!(sent(Method::PUT, "/api/v1/new/draft"));
         assert!(sent(Method::POST, "/api/v1/new/send"));
         assert!(sent(Method::PUT, "/api/v1/chats/2026-11-08-cube/draft"));

@@ -90,6 +90,9 @@ type Setup = {
   draftFails?: boolean
   sending?: boolean
   holdList?: boolean
+  preview?: string
+  holdPreview?: boolean
+  holdPreviewPermission?: boolean
 }
 /** Enough model files to fill the row over the viewer, the newest too large to show, so the viewer names it instead. */
 const files: ModelFile[] = Array.from({ length: 6 }, (_, i) => ({ rel: `parts/bracket-with-a-long-name-v${6 - i}.stl`, size: 100 * 1024 * 1024, modifiedMs: 6 - i }))
@@ -134,7 +137,14 @@ function fakeDevice(setup: Setup) {
       setTimeout(() => tell({ kind: 'connected' }))
       return null
     },
-    phone_requests: () => ['new/draft', 'new/send'],
+    phone_requests: () => {
+      const requests = ['new/draft', 'new/send']
+      if (setup.holdPreviewPermission) {
+        setup.holdPreviewPermission = false
+        return new Promise(resolve => Object.assign(window, { allowPreview: () => resolve([...requests, 'preview']) }))
+      }
+      return setup.preview ? [...requests, 'preview'] : requests
+    },
     draft_load: () => {
       if (setup.draftFails) throw new Error('Could not read the draft.')
       return setup.draft
@@ -199,6 +209,14 @@ function fakeDevice(setup: Setup) {
     if (setup.sending && path.endsWith('/draft')) return held
     if (setup.filesWait && path.endsWith('/files')) return new Promise(() => {})
     if (setup.filesFail && path.endsWith('/files')) return new Response('{"error":"The computer closed the connection."}', { status: 500 })
+    if (setup.preview && path.includes('/preview?')) {
+      if (!path.includes('/chat-1/')) return new Response('No preview in this chat.', { status: 404 })
+      if (setup.holdPreview) {
+        setup.holdPreview = false
+        await new Promise<void>(resolve => Object.assign(window, { releasePreview: resolve }))
+      }
+      return new Response(Uint8Array.from(atob(setup.preview), c => c.charCodeAt(0)), { headers: { 'content-type': 'image/png' } })
+    }
     if (path.includes('/files/')) {
       if (setup.modelFailsOnce) {
         setup.modelFailsOnce = false
@@ -424,7 +442,9 @@ for (const size of sizes) {
         } else if (sidebar) {
           expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.mobile-chats:visible').boundingBox())!.x)
         } else {
-          expect(box.y).toBeGreaterThan(size.height - 120)
+          const top = size.safe?.top ?? 0
+          expect(box.y).toBeGreaterThanOrEqual(top)
+          expect(box.y + box.height).toBeLessThanOrEqual(top + 60)
         }
       }
       await expect(nav.getByRole('button')).toHaveCount(sidebar ? 7 : 3)
@@ -437,8 +457,16 @@ for (const size of sizes) {
       await swipeToTouch(page, page.locator('.mobile-chats:visible'), last)
       const place = await onScreen(last)
       expect(place).toMatchObject(onScreenNow)
-      if (!sidebar && !strip) expect(place.bottom).toBeLessThanOrEqual((await designs.boundingBox())!.y)
+      const start = page.getByRole('button', { name: 'New design' })
+      expect(await onScreen(start)).toMatchObject(onScreenNow)
+      expect(place.bottom).toBeLessThanOrEqual((await start.boundingBox())!.y)
       await tapInPlace(page, settings)
+      if (!sidebar && !strip) {
+        for (const button of [designs, library, settings]) {
+          expect((await button.boundingBox())!.y).toBeGreaterThan(size.height - 120)
+          expect(await onScreen(button)).toMatchObject(onScreenNow)
+        }
+      }
       await expect(settings).toHaveAttribute('aria-current', 'page')
       await expect(page.getByRole('button', { name: 'Paired Mac' })).toBeVisible()
       await expect(page.getByText(computer.name)).toBeVisible()
@@ -3109,3 +3137,85 @@ for (const [size, height, offset] of [[narrowPhone, 250, 0], [safePhone, 417, 0]
     await controls()
   })
 }
+
+test('paired Designs puts two models on each phone shelf and opens Start from the free spot', async ({ page }) => {
+  await open(page, phone, { chats: made.slice(0, 3) })
+  const list = page.getByRole('list')
+  const boxes = await list.getByRole('button').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().toJSON()))
+  expect(boxes[0].top).toBe(boxes[1].top)
+  expect(boxes[0].right).toBe(boxes[1].left)
+  expect(boxes[2].top).toBeGreaterThan(boxes[0].bottom)
+  const room = page.getByRole('button', { name: 'Room for one more', exact: true })
+  await expect(room).toHaveAccessibleDescription('Start a new design')
+  await tapInPlace(page, room)
+  const field = page.getByRole('textbox', { name: 'What are we making?' })
+  await field.focus()
+  await expect(field).toHaveCSS('outline-style', 'none')
+  await expect(page.locator('dialog .composer')).toHaveCSS('outline-style', 'solid')
+  await page.keyboard.press('Escape')
+  await expect(room).toBeFocused()
+})
+
+test('the Start shelf runs edge to edge on a tablet while the writing stays centered', async ({ page }) => {
+  const tablet = sizes[3]
+  await open(page, tablet)
+  await tapInPlace(page, page.getByRole('button', { name: 'New design' }))
+  const shelf = page.locator('.start-ledge')
+  await expect(shelf).toBeVisible()
+  expect(await shelf.boundingBox()).toMatchObject({ x: 0, width: tablet.width })
+  const bar = (await page.locator('dialog .composer').boundingBox())!
+  expect(bar.width).toBeLessThanOrEqual(600)
+  expect(bar.x + bar.width / 2).toBe(tablet.width / 2)
+})
+
+test('Designs loads visible previews from a capable Mac and keeps the other designs usable', async ({ page }) => {
+  await open(page, phone, { chats: made, preview: draft.pictures[0].data })
+  const list = page.getByRole('list')
+  const first = list.getByRole('button', { name: 'Chat 1', exact: true })
+  await expect.poll(() => first.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+  const previews = () => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls.filter(url => url.includes('/preview?')))
+  await expect.poll(previews).toContain('m3dremote://localhost/api/v1/chats/chat-3/preview?v=0')
+  expect(await previews()).not.toContain('m3dremote://localhost/api/v1/chats/chat-2/preview?v=0')
+  expect(await previews()).not.toContain('m3dremote://localhost/api/v1/chats/chat-40/preview?v=0')
+  expect(await downloads(page)).toEqual([])
+  const third = list.getByRole('button', { name: 'Chat 3', exact: true })
+  await expect(third.getByRole('img')).toBeVisible()
+  await expect(third.locator('img')).toHaveCount(0)
+  await tapInPlace(page, third)
+  await expect(page.getByRole('heading', { name: 'Chat 3', exact: true })).toBeVisible()
+})
+
+test('Designs ignores late permission when the next Mac has no previews', async ({ page }) => {
+  await open(page, phone, { chats: [made[0]], holdPreviewPermission: true })
+  await page.waitForFunction(() => 'allowPreview' in window)
+  await cut(page, true)
+  await expect(page.getByText(/Mac offline/)).toBeVisible()
+  await cut(page, false)
+  const calls = () => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  await expect.poll(async () => (await calls()).filter(call => call === 'phone_requests').length).toBe(2)
+  await page.evaluate(async () => {
+    (window as unknown as { allowPreview(): void }).allowPreview()
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+  })
+  expect((await calls()).filter(url => url.includes('/preview?'))).toEqual([])
+  await tapInPlace(page, page.getByRole('button', { name: 'Chat 1', exact: true }))
+  await expect(page.getByRole('heading', { name: 'Chat 1', exact: true })).toBeVisible()
+})
+
+test('a delayed preview cannot replace the one loaded after reconnecting', async ({ page }) => {
+  await open(page, phone, { chats: [made[0]], preview: draft.pictures[0].data, holdPreview: true })
+  await page.waitForFunction(() => 'releasePreview' in window)
+  await cut(page, true)
+  await expect(page.getByText(/Mac offline/)).toBeVisible()
+  await cut(page, false)
+  const image = page.getByRole('list').locator('img')
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
+  const current = await image.getAttribute('src')
+  await page.evaluate(async () => {
+    (window as unknown as { releasePreview(): void }).releasePreview()
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+  })
+  await expect(image).toHaveAttribute('src', current!)
+})
