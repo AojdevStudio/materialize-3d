@@ -26,7 +26,11 @@ interface ChatViewProps {
 export function ChatView({ pictureUrl, items, running, buildTurn, startedMs = buildTurn?.startedMs, hidden = false, keepPlace = false, onError }: ChatViewProps) {
   const modelName = useModelName()
   const build = running ? buildTurn : null
-  const { list, end } = useChatScroll(items, running, { hidden, keepPlace, scrollWithinList: running && buildTurn !== undefined })
+  const { list, end } = useChatScroll(items, running, {
+    hidden,
+    keepPlace: keepPlace || !!build,
+    scrollWithinList: running && buildTurn !== undefined,
+  })
   // A running trace or handoff says the turn works, so the separate line would say it twice.
   const shownWorking = items.some((item) => (item.kind === 'trace' && item.running) || (item.kind === 'handoff' && item.state === 'running'))
   const messages = (
