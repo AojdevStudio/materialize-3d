@@ -141,8 +141,8 @@ impl BambuStudio {
     ///
     /// `BAMBU_STUDIO_CLI` (with optional `BAMBU_STUDIO_PROFILES`) comes first and is the only
     /// candidate when set. Otherwise the platform install locations are searched in order, the
-    /// newest validated build wins, and among equals the first found. There is no fallback to
-    /// an unvalidated build.
+    /// newest validated build that has its profiles wins, and among equals the first found. There
+    /// is no fallback to an unvalidated build.
     pub fn locate() -> Result<Self> {
         Sources::new().locate(discover_candidates)
     }
@@ -229,17 +229,21 @@ fn detect_version_with_clock(
     Ok(None)
 }
 
-/// Picks the newest validated candidate, the first of equals, or explains what was found instead.
+/// Picks the newest validated candidate that can slice, the first of equals, or explains what was found instead.
 fn select(mut probed: Vec<Probed>) -> Result<BambuStudio> {
     let chosen = probed
         .iter()
         .enumerate()
         .filter_map(|(index, p)| match &p.version {
-            Ok(Some(version)) => Some((version.rank()?, index)),
+            Ok(Some(version)) => {
+                // A build with no profiles cannot slice, so it never stands ahead of one that has them.
+                let bare = p.profiles_dir.is_none() && derive_profiles_dir(&p.exe).is_none();
+                Some((bare, version.rank()?, index))
+            }
             _ => None,
         })
         .min()
-        .map(|(_, index)| index);
+        .map(|(.., index)| index);
     let Some(index) = chosen else {
         let found = probed
             .into_iter()
@@ -567,6 +571,22 @@ mod tests {
         assert_eq!(select(vec![older()]).expect("validated").exe, Path::new("/older"));
         let first = select(vec![newer(), probed("/second", Some("02.09.02.65"), profiles)]).expect("validated");
         assert_eq!(first.exe, Path::new("/newer"), "the first of equals");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_newer_build_without_its_profiles_does_not_hide_a_working_one() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let whole = fake_app(root.path(), "Whole.app", "02.08.02.61");
+        let bare = fake_app(root.path(), "Bare.app", "02.09.02.65");
+        std::fs::remove_dir_all(bare.join("Contents/Resources")).expect("no profiles");
+        let found = || Sources { env_cli: None, env_profiles: None };
+        let studio = found()
+            .locate(|| [&bare, &whole].map(|app| Candidate { exe: exe_of(app), profiles_dir: None }).into())
+            .expect("the build that can slice");
+        assert_eq!(studio.exe, exe_of(&whole));
+        let error = found().locate(discovers(&bare)).expect_err("nothing else to use");
+        assert!(matches!(error, BambuError::ProfilesNotFound { .. }), "{error}");
     }
 
     #[test]
