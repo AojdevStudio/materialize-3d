@@ -42,7 +42,7 @@ type Screen = {
 }
 
 /** What the open screen's composer shows, and the sends that failed, by project. */
-type Shown = { shown: Draft; attachments: Attachment[]; sending: boolean; sendErrors: Record<string, string> }
+type Shown = { shown: Draft; attachments: Attachment[]; attaching: boolean; sending: boolean; sendErrors: Record<string, string> }
 
 /** Each change makes a new draft object. */
 const changed = (screen: Screen) => screen.draft !== (screen.saved?.draft ?? EMPTY)
@@ -61,7 +61,7 @@ function toBase64(bytes: Uint8Array): string {
  * store takes in each project a send went to.
  */
 export function createDrafts(clock: Clock) {
-  const state = createStore<Shown>()(() => ({ shown: EMPTY, attachments: [], sending: false, sendErrors: {} }))
+  const state = createStore<Shown>()(() => ({ shown: EMPTY, attachments: [], attaching: false, sending: false, sendErrors: {} }))
   const screens: Record<string, Screen> = {}
   let pending: { key: string; cancel: () => void } | null = null
   /** A picker or paste belongs to the screen where it started. Save it before quitting or restarting. */
@@ -69,7 +69,11 @@ export function createDrafts(clock: Clock) {
   const attachmentsInFlight = new Set<Promise<void>>()
   const track = (landing: Promise<void>) => {
     attachmentsInFlight.add(landing)
-    void landing.finally(() => attachmentsInFlight.delete(landing))
+    state.setState({ attaching: true })
+    void landing.finally(() => {
+      attachmentsInFlight.delete(landing)
+      state.setState({ attaching: attachmentsInFlight.size > 0 })
+    })
   }
   /** The previews of pasted pictures, by path, freed when the window closes. */
   const previews = new Map<string, string>()

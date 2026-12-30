@@ -201,6 +201,27 @@
   border-radius: var(--radius-pill);
 }
 .showing-part small { grid-column: 2; color: var(--color-muted-b); }
+.print-request {
+  flex: none;
+  margin: 0 24px 24px;
+  border-top: 1px solid var(--color-line-b);
+  padding-top: 20px;
+}
+.print-request p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--color-muted-b);
+}
+.print-request button {
+  width: 100%;
+  padding: 12px 18px;
+  color: var(--color-white);
+  background: var(--color-dock-b);
+  border: 1px solid var(--color-dock-b);
+  border-radius: var(--radius-pill);
+  font: 600 14px/1.2 var(--font-sans-b);
+}
+.print-request button:hover { background: var(--color-accent-b); }
 .studio-look .messages > :first-child { margin-top: 0; }
 .studio-look .msg-user { align-self: stretch; align-items: flex-start; max-width: 100%; }
 .studio-look :is(.msg-images, .msg-files) { justify-content: flex-start; }
@@ -260,6 +281,10 @@
   .studio-look .messages { padding: 12px 16px; }
   .studio-look .chat:has(.showing-part) .messages { min-height: 0; padding: 0; }
   .showing-part { margin: 16px; }
+  .studio-look .chat:has(.print-request) { position: relative; }
+  .studio-look .chat:has(.print-request) > h2 { margin: 24px 208px 12px 16px; }
+  .print-request { position: absolute; top: 12px; right: 16px; margin: 0; padding: 0; border: none; }
+  .print-request p { display: none; }
   .studio-look .change-prompt { padding: 16px 0; }
   .change-prompt .composer { width: calc(100% - 48px); }
 }
@@ -282,4 +307,9 @@
   .studio-look .tabs button { padding-inline: 6px; }
   .change-prompt .composer { width: calc(100% - 16px); }
   .model-size { font-size: 11px; }
+}
+
+@media (max-width: 520px) {
+  .studio-look .chat:has(.print-request) > h2 { margin: 12px 16px 0; }
+  .print-request { position: static; margin: 0 16px 12px; }
 }

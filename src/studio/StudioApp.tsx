@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isPart } from '../../sidecar/src/fileKinds'
 import type { Setup } from '../../sidecar/src/protocol'
 import { fileUrl, sidecar } from './api'
 import { ChatView } from './Chat'
@@ -13,6 +14,7 @@ import Settings, { type Section } from './Settings'
 import Start from './Start'
 import Designs from './Designs'
 import { formatSize, panelSelection } from './files'
+import { printerModel } from './presetNames'
 import TopBar from './TopBar'
 import {
   afterSetup,
@@ -43,8 +45,10 @@ import './designs.css'
 import './look.css'
 import './follow.css'
 
+const PRINT_REQUEST = 'Make the print file.'
+
 export default function StudioApp() {
-  const { projects, current, view, files, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
+  const { projects, current, view, files, filesAfter, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -80,7 +84,7 @@ export default function StudioApp() {
   }, [])
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
-  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit)
+  const { drafts, shown, attachments, attaching, sending, sendErrors } = useDrafts(rolePicks.quit)
 
   const consent = useConsent(analytics)
   useEffect(() => analytics.track({ name: 'app_opened' }), [])
@@ -119,7 +123,34 @@ export default function StudioApp() {
   const [wasLooking, setWasLooking] = useState(false)
   const looking = current !== null && (running || (panelView === null ? wasLooking : panelView === 'model'))
   if (looking !== wasLooking) setWasLooking(looking)
-  const shownPart = looking && view && !running && !items.length ? panelSelection(files, selected).fileOf('model') : undefined
+  const selection = looking && view && !running ? panelSelection(files, selected) : undefined
+  const model = selection?.fileOf('model')
+  const shownPart = !items.length ? model : undefined
+  const [sentAt, setSentAt] = useState<number>()
+  const last = view?.entries[view.entries.length - 1]
+  const canRequest = current && panelView === 'model' && view && !running && !waiting && view.seq !== sentAt &&
+    filesAfter === view.seq && !status[current.id]?.running && !status[current.id]?.printFiles &&
+    model && isPart(model.rel) && !selection?.prints.length &&
+    gate.ready && chosenModel && slicerFound && !sending && !attaching && !shown.text && !attachments.length &&
+    !(last?.kind === 'user' && last.text === PRINT_REQUEST)
+  const send = () => {
+    if (running || !gate.ready || chosenModel === null) return
+    rolePicks.send((pair) =>
+      drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
+        // A message counts once the sidecar took it.
+        if (project !== undefined) {
+          setSentAt(view?.seq)
+          analytics.track({ name: 'feature_used', feature: 'message_sent' })
+        }
+        return project
+      }),
+    )
+  }
+  const requestPrint = () => {
+    if (!canRequest) return
+    drafts.type(PRINT_REQUEST)
+    send()
+  }
   const composer = (
     <Composer
       place={looking ? 'change' : current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
@@ -130,16 +161,7 @@ export default function StudioApp() {
       onAttach={drafts.pick}
       onPaste={drafts.paste}
       onRemove={(index) => drafts.remove(attachments[index], index)}
-      onSend={() => {
-        if (running || !gate.ready || chosenModel === null) return
-        rolePicks.send((pair) =>
-          drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
-            // A message counts once the sidecar took it.
-            if (project !== undefined) analytics.track({ name: 'feature_used', feature: 'message_sent' })
-            return project
-          }),
-        )
-      }}
+      onSend={send}
       onError={setError}
       onStop={current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined}
       busy={sending || running || !gate.ready}
@@ -299,6 +321,12 @@ export default function StudioApp() {
               buildTurn={view?.turn ?? null}
               onError={setError}
             />
+            {canRequest && (
+              <footer className="print-request">
+                {savedSettings?.printer && <p>Happy with it? Ask for a file for your {printerModel(savedSettings.printer.machine)}. This won’t start a print.</p>}
+                <button type="button" onClick={requestPrint}>Make the print file</button>
+              </footer>
+            )}
           </>
         ) : home === 'designs' ? (
           <Designs projects={projects} status={status} composer={startComposer} onOpen={drafts.open} onNew={newProject} onError={setError} />
