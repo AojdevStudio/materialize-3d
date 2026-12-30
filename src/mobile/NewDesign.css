@@ -1,4 +1,9 @@
-.design-heading .design-new {
+.design-heading:has(.design-new) h1 {
+  margin-right: auto;
+}
+
+.design-heading .design-new:last-child {
+  margin-left: 0;
   background: var(--color-accent-b);
   color: var(--color-white);
   border-radius: 50%;
@@ -92,8 +97,8 @@
   color: var(--color-muted-b);
   opacity: .65;
   position: absolute;
-  height: min(60%, 112px);
-  bottom: 23%;
+  height: min(60%, 100% - 50px, 112px);
+  bottom: max(46px, 23%);
 }
 
 .start-ledge::after {
@@ -126,6 +131,11 @@
 .new-design > p, .new-design > .msg-user, .new-design > .reply-delivery {
   padding: 0 20px;
   margin-block: 8px;
+}
+
+.new-design > .msg-user {
+  align-self: center;
+  max-width: none;
 }
 
 .new-design .start-privacy {
