@@ -1,4 +1,5 @@
 import type { MobileChat } from '../../sidecar/src/protocol'
+import { DesignPicture } from './DemoGuide'
 import { standingLine } from './designs'
 import { libraryViews, type LibraryView } from './find'
 import { ModelIcon, standingIcons } from './icons'
@@ -31,7 +32,7 @@ export default function LibraryScreen({ chats, online, choice, choose, onOpen, o
             return (
               <li key={id}>
                 <button type="button" aria-label={title} aria-describedby={`model-${id}`} onClick={() => onOpen(id)}>
-                  <span className="design-tile" role="img" aria-label={title}><ModelIcon /></span>
+                  <span className="design-tile" role="img" aria-label={title}><DesignPicture id={id} /></span>
                   <strong>{title}</strong>
                   <span id={`model-${id}`} className="design-standing" data-tone={line.tone}>
                     {standingIcons[line.icon]} {line.label}

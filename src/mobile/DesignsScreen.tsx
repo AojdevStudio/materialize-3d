@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import type { MobileChat } from '../../sidecar/src/protocol'
 import { standingLine, standings, when, type Standing } from './designs'
 import { libraryViews, matches, shown, type LibraryView } from './find'
+import { DemoBanner, DesignPicture, FeaturedDesign } from './DemoGuide'
 import LibraryScreen from './LibraryScreen'
 import {
   BackIcon, CheckIcon, CloseIcon, DesignsIcon, FilterIcon, ListIcon, MacIcon, ModelIcon, NextIcon, RefreshIcon, SearchIcon, SettingsIcon, standingIcons,
@@ -23,8 +24,7 @@ export type Navigation = { tab: (typeof tabs)[number]['id']; open: { id: string;
 type Props = {
   view: PairedView
   tab: Navigation['tab']
-  /** The demo has no Mac, so it says nothing of a connection. */
-  demo: boolean
+  notice?: string
   sidebar: boolean
   inert: boolean
   title: Ref<HTMLHeadingElement>
@@ -36,6 +36,7 @@ type Props = {
 
 function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: boolean; now?: number; onOpen: Props['onOpen'] }) {
   const line = standingLine(chat.status, online)
+  const checking = useContext(DemoBanner) && chat.status.running
   const recent = now === undefined
   const id = useId()
   return (
@@ -47,7 +48,7 @@ function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: bo
       onClick={() => onOpen(chat.id)}
     >
       <span className="design-tile" role="img" aria-label={chat.title} aria-hidden={recent}>
-        <ModelIcon />
+        <DesignPicture id={chat.id} />
       </span>
       <span className="design-copy">
         <span className="design-title">
@@ -56,7 +57,7 @@ function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: bo
         </span>
         <span id={recent ? undefined : `standing-${id}`} className="design-standing" data-tone={line.tone}>
           {!recent && standingIcons[line.icon]}
-          {recent ? line.label : line.text}
+          {recent ? line.label : checking ? 'Working · checking the walls' : line.text}
         </span>
       </span>
       {!recent && <NextIcon />}
@@ -65,9 +66,10 @@ function DesignRow({ chat, online, now, onOpen }: { chat: MobileChat; online: bo
 }
 
 function Loading() {
+  const demo = useContext(DemoBanner)
   return (
     <>
-      <p role="status">Loading designs from your Mac</p>
+      <p role="status">{demo ? 'Loading the sample designs' : 'Loading designs from your Mac'}</p>
       <div aria-hidden="true" className="design-loading">
         <span /><span /><span /><span />
       </div>
@@ -156,6 +158,7 @@ const choices = [null, 'working', 'made', 'ready', 'printed', 'empty'] as const
 
 function FilterSheet({ standing, close, apply }: { standing: Standing | null; close: () => void; apply: (choice: Standing | null) => void }) {
   const [choice, setChoice] = useState(standing)
+  const banner = useContext(DemoBanner)
   const sheet = useRef<HTMLDialogElement>(null)
   // The browser's own modal: it closes on Escape wherever the focus is, and nothing behind it can be reached.
   useEffect(() => openSheet(sheet.current), [])
@@ -165,6 +168,7 @@ function FilterSheet({ standing, close, apply }: { standing: Standing | null; cl
         <button type="button" aria-label="Close" onClick={close}><CloseIcon /></button>
         <h2 id="filter-title">Filter designs</h2>
       </div>
+      {banner}
       <h3 id="filter-options">Show designs</h3>
       <div role="radiogroup" aria-labelledby="filter-options">
         {choices.map((value) => (
@@ -259,6 +263,7 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
   showAll: () => void
   offline: boolean
 }) {
+  const banner = useContext(DemoBanner)
   if (!chats.length) {
     return (
       <div className="design-state">
@@ -268,10 +273,11 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
       </div>
     )
   }
-  const results = shown(chats, standing)
+  const featured = banner && !standing ? chats[0] : null
+  const results = featured ? chats.slice(1) : shown(chats, standing)
   return (
     <>
-      {!standing && !offline && (
+      {featured ? <FeaturedDesign chat={featured} now={now} open={onOpen} /> : !standing && !offline && (
         <div className="design-card">
           <h2>Start new designs on your Mac</h2>
           <p>For now, designs start on your Mac. They show up here, and you can reply from this {deviceName()}.</p>
@@ -285,7 +291,7 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
             </button>
             <span role="status">{count(results.length)}</span>
           </>
-        ) : <h2>{offline ? 'As your Mac left them' : 'Recent designs'}</h2>}
+        ) : <h2>{featured ? 'Other designs' : offline ? 'As your Mac left them' : 'Recent designs'}</h2>}
         {filter}
       </div>
       {standing && !results.length ? <p>{noDesigns[standing]}</p> : <DesignRows chats={results} now={now} online={online} onOpen={onOpen} />}
@@ -295,7 +301,8 @@ function DesignList({ chats, online, now, onOpen, standing, filter, showAll, off
 }
 
 /** Keep the list mounted under Settings so the browser holds its scroll position. */
-export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
+export default function DesignsScreen({ view, tab, notice, sidebar, inert, title, onTab, onOpen, refresh, children }: Props) {
+  const demo = useContext(DemoBanner)
   const { chats, link, reading, readMs, error, forgetError } = view
   const [standing, setStanding] = useState<Standing | null>(null)
   const [library, setLibrary] = useState<LibraryView>(libraryViews[0])
@@ -370,7 +377,8 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
       </nav>
       <section className="mobile-chats" hidden={tab !== 'designs'}>
         <Browse {...rows} failure={failure} heading={<h1 ref={title} tabIndex={-1}>Designs</h1>} onSearch={showAll}>
-          <div className="design-sync">
+          {notice && <p role="status">{notice}</p>}
+          {!demo && <div className="design-sync">
             {/* The sidebar's foot says it on a tablet. Offline it is said here too, beside what to do about it. */}
             {(!sidebar || offline) && connection}
             {!offline && (
@@ -379,7 +387,7 @@ export default function DesignsScreen({ view, tab, demo, sidebar, inert, title, 
                 {reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}
               </button>
             )}
-          </div>
+          </div>}
           {offlineCard}
           {tab === 'designs' && forgetFailure}
           <DesignRead view={view} refresh={refresh}>

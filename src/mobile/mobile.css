@@ -1,5 +1,6 @@
 @import './ChatScreen.css';
 @import './Pairing.css';
+@import './Settings.css';
 
 /*
  * The iPhone and iPad window. A design has its own layout in `ChatScreen.css`.
@@ -89,6 +90,17 @@ body,
   color: var(--s-accent);
   font: inherit;
   padding: 8px 0;
+}
+
+/* The browser's tap tint drops the selected tab below 4.5:1. Underline the press without tinting the text. */
+.mobile-link,
+.mobile-nav {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-link:active,
+.mobile-nav:active {
+  text-decoration: underline;
 }
 
 /* The destinations stay outside each tab's scroll box. */
@@ -267,7 +279,7 @@ body,
 }
 
 .design-row:active,
-.mobile-actions button:active {
+.mobile-actions button:not([aria-current]):active {
   background: var(--s-soft);
 }
 
@@ -832,10 +844,9 @@ body,
   }
 }
 
-/* A Duo on its side keeps each row and each Settings section on one side of the hinge. */
+/* A Duo on its side keeps each row on one side of the hinge. */
 @media (min-width: 900px) and (min-height: 600px) {
-  [data-strip] .mobile-chats ul,
-  [data-strip] .mobile-settings {
+  [data-strip] .mobile-chats ul {
     display: grid;
     grid-template-columns: calc(50vw - max(16px, var(--left)) - 22px) minmax(0, 1fr);
     column-gap: 32px;
@@ -855,10 +866,6 @@ body,
     margin-inline: 0;
     max-width: calc(50vw - var(--left) - 40px);
   }
-
-  [data-strip] .mobile-settings h1 {
-    grid-column: 1 / -1;
-  }
 }
 
 /* With the keyboard up, the home indicator is under it. */
@@ -874,25 +881,6 @@ body,
 .mobile-demo {
   margin: 8px 0 0;
   font-size: 14px;
-}
-
-/* Settings: the usage data switch, then the paired computer with Forget. */
-.mobile-settings h2 {
-  font-size: 13px;
-  font-weight: 600;
-  margin: 20px 0 4px;
-}
-
-.mobile-settings .setup-switch {
-  margin-top: 8px;
-}
-
-.mobile-setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid var(--s-line);
 }
 
 /* The usage data ask: a sheet over the foot of the chat list, which stays until it is answered. */

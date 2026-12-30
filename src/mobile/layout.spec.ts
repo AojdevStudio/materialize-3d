@@ -122,6 +122,7 @@ function fakeDevice(setup: Setup) {
     pairing_attempt: () => 1,
     // Every code the fake is still waiting on has left the device. The Cancel stays on its way until `m3dStopped`.
     cancel_pair: () => new Promise((resolve) => Object.assign(window, { m3dStopped: () => resolve({ computer: null, codeSent: true }) })),
+    'plugin:opener|open_url': ({ url }) => calls.push(String(url)),
     pair: ({ link }) => {
       if (link === 'waiting') return new Promise(() => {})
       if (setup.scanResults) throw { kind: link, message: 'The computer refused to pair (500).' }
@@ -158,7 +159,7 @@ function fakeDevice(setup: Setup) {
 
   const entries = [...setup.entries]
   let seq = 1
-  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, handoffs: [], seq })
+  const view = (project: string): ChatView => ({ project, entries, running: setup.chats.some((chat) => chat.id === project && chat.status.running), waiting: null, turn: null, work: null, handoffs: [], seq })
   /** The link is cut: the window has heard so, and each read of the computer fails. */
   let cut = false
   const answers: [RegExp, (path: string) => unknown][] = [
@@ -177,6 +178,7 @@ function fakeDevice(setup: Setup) {
         setup.files![0].modifiedMs += 1
         setup.files![0].size += grow
       },
+      m3dRemoveFile: (rel: string) => (setup.files = setup.files!.filter((file) => file.rel !== rel)),
       m3dFailFiles: (fail = true) => (setup.filesFail = fail),
       m3dCut: (away: boolean) => {
         cut = away
@@ -242,6 +244,12 @@ async function fold(page: Page, { width, height, safe = { top: 0, right: 0, bott
   // Too new for Playwright's types.
   await chrome.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top, topMax: top, right, rightMax: right, bottom, bottomMax: bottom, left, leftMax: left } } as never)
   await page.setViewportSize({ width, height })
+  // Playwright makes headless Chrome's window as large as the viewport, but that window keeps part of its height for a
+  // toolbar. Chrome then scrolls nothing for a finger below what is left, though the page lays out, paints and takes
+  // taps right down to its own edge. Whether a navigation undoes it is a race. A phone has no such window, so give this
+  // one more height than any toolbar takes.
+  const { windowId } = await chrome.send('Browser.getWindowForTarget')
+  await chrome.send('Browser.setWindowBounds', { windowId, bounds: { width, height: height + 200 } })
 }
 
 async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
@@ -331,6 +339,16 @@ async function swipeToTouch(page: Page, scroller: Locator, target: Locator) {
   }
 }
 
+// No navigation after the fold, so nothing can hide a screen that takes a finger only part of the way down.
+test('the test screen scrolls under a finger right down to its bottom edge', async ({ page }) => {
+  await fold(page, sizes[2])
+  await page.setContent(`<meta name="viewport" content="width=device-width"><body style="margin: 0">
+    <div id="list" style="position: fixed; bottom: 0; width: 100%; height: 60px; overflow: auto">
+      <p style="margin: 0; height: 60px">first</p><p style="margin: 0; height: 60px">second</p>
+    </div>`)
+  await swipeToTouch(page, page.locator('#list'), page.getByText('second'))
+})
+
 async function openRow(page: Page, name: string) {
   const list = page.locator('.mobile-chats:visible')
   const row = list.getByRole('button', { name, exact: true })
@@ -397,7 +415,7 @@ for (const size of sizes) {
       if (!sidebar && !strip) expect(place.bottom).toBeLessThanOrEqual((await designs.boundingBox())!.y)
       await tapInPlace(page, settings)
       await expect(settings).toHaveAttribute('aria-current', 'page')
-      await expect(page.getByRole('heading', { name: 'Paired Mac' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Paired Mac' })).toBeVisible()
       await expect(page.getByText(computer.name)).toBeVisible()
       await page.screenshot({ path: test.info().outputPath('settings.png') })
       expect(await onScreen(designs)).toMatchObject(onScreenNow)
@@ -604,8 +622,8 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await page.goto('./')
   await page.getByRole('button', { name: 'Try a demo' }).tap()
   await visitLibrary(page)
-  await tapInPlace(page, page.getByRole('button', { name: 'Shelf bracket', exact: true }))
-  const model = page.getByRole('img', { name: '3D model bracket.stl' })
+  await tapInPlace(page, page.getByRole('button', { name: 'Twist planter', exact: true }))
+  const model = page.getByRole('img', { name: '3D model planter.3mf' })
   await expect(model).toBeVisible()
   const original = await model.locator('canvas').elementHandle()
   await tapInPlace(page, closeModel(page))
@@ -636,7 +654,7 @@ test('folding, unfolding and turning keep the chat, the draft and the turned mod
   await message.fill('Make the arm 5 mm thicker')
   for (const size of [duo.closedOnSide, duo.closedOnOtherSide, duo.closed, duo.open, duo.openOnSide, duo.closed]) {
     await fold(page, size)
-    await expect(page.getByRole('heading', { name: 'Shelf bracket' }), size.name).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Twist planter' }), size.name).toBeVisible()
     await expect(message, size.name).toHaveValue('Make the arm 5 mm thicker')
     await expect.poll(() => onScreen(message), { message: size.name }).toMatchObject(onScreenNow)
     expect(await model.locator('canvas').evaluate((node, first) => node === first, original), size.name).toBe(true)
@@ -730,9 +748,9 @@ const made = chats.map((chat, i) => ({
   status: { ...chat.status, parts: i === 0 ? 1 : 0, printFiles: i > 1 ? 2 : 0, printed: i === 3 || i === 4, running: i === 4 },
 }))
 
-test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in light and dark', async ({ page }) => {
+for (const size of [sizes[0], sizes[3]]) test(`${size.name} › words keep a contrast of 4.5 to 1 on every ground of the Designs page, in light and dark`, async ({ page }) => {
   const standings = [{ running: true }, { printFiles: 1 }, { printed: true }, { parts: 1 }]
-  await open(page, sizes[3], { chats: chats.map((chat, i) => ({ ...chat, status: { ...chat.status, ...standings[i % 4] } })) })
+  await open(page, size, { chats: chats.map((chat, i) => ({ ...chat, status: { ...chat.status, ...standings[i % 4] } })) })
   const low = () =>
     page.evaluate(() => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
@@ -763,6 +781,13 @@ test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in 
       return [...found]
     })
   const look = async (when: string) => expect(await low(), when).toEqual([])
+  const press = async (target: Locator, when: string) => {
+    const box = (await target.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await look(when)
+    await page.mouse.up()
+  }
   await look('light')
   await tapInPlace(page, page.getByRole('button', { name: 'Filter designs' }))
   await tapInPlace(page, page.getByRole('dialog').getByText('Ready to print', { exact: true }))
@@ -771,7 +796,12 @@ test('words keep a contrast of 4.5 to 1 on every ground of the Designs page, in 
   await look('light, with a filter')
   const dark = async (on: boolean) => {
     await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Settings' }))
-    await page.getByRole('switch', { name: 'Dark mode' }).setChecked(on)
+    await look('Settings')
+    await press(page.getByRole('navigation').getByRole('button', { name: 'Settings' }), 'the current tab, pressed')
+    await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+    await tapInPlace(page, page.getByRole('radio', { name: on ? 'Dark' : 'Light' }))
+    await look('Appearance')
+    await press(page.locator('.setting-row:has(:checked)'), 'the picked appearance, pressed')
     await tapInPlace(page, page.getByRole('navigation').getByRole('button', { name: 'Designs' }))
   }
   await dark(true)
@@ -1109,11 +1139,16 @@ test('the message box and Send stay above the keyboard on every Duo screen and o
 })
 
 /** The pairing screen, then the demo's chat list, a chat, and its model, then back to pairing. Shots land in test-results. */
-for (const size of sizes) {
-  test(`${size.name} ${size.width}x${size.height}: the demo shows its banner on every screen, reaches nothing, and leaves to pairing`, async ({ page }) => {
+for (const size of [...sizes, cutoutOnSide, desktop]) for (const theme of ['light', 'dark']) {
+  test(`${size.name} ${size.width}x${size.height}: ${theme} demo shows its banner on every screen, reaches nothing, and leaves to pairing`, async ({ page }) => {
     const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
     await fold(page, size)
     await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+    const external: string[] = []
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => {
+      external.push(route.request().url())
+      return route.abort()
+    })
     await page.goto('./')
     const pairing = page.getByRole('heading', { name: /Design a 3D print/ })
     await expect(pairing).toBeVisible()
@@ -1123,7 +1158,25 @@ for (const size of sizes) {
     await swipeToTouch(page, page.locator('.mobile-pair'), demo)
     expect(await onScreen(demo)).toMatchObject(onScreenNow)
     await tapInPlace(page, demo)
-    const banner = page.getByRole('status').filter({ hasText: 'Demo with sample chats.' })
+    const banner = page.getByRole('status').filter({ hasText: 'Demo · Resets on exit' })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const setting = async (name: string) => {
+      const panel = page.locator('.mobile-settings')
+      await swipeToTouch(page, panel, button(name))
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await tapInPlace(page, button(name))
+    }
+    await expect(banner).toBeVisible()
+    if (theme === 'dark') {
+      await tapInPlace(page, button('Settings'))
+      await setting('Appearance')
+      const dark = page.getByRole('radio', { name: 'Dark' })
+      await swipeToTouch(page, page.locator('.mobile-settings'), dark)
+      await tapInPlace(page, dark)
+      await tapInPlace(page, button('Designs'))
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await page.addStyleTag({ content: 'html { font-size: 150% } * { letter-spacing: 0.5px !important }' })
     await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
     // Its first word too, which a sidebar that runs to the top of the screen could cover.
@@ -1135,50 +1188,126 @@ for (const size of sizes) {
       return document.elementFromPoint(left + width / 2, top + height / 2) === el
     })
     expect(await firstWord, 'the banner’s first word is in sight').toBe(true)
+    // The banner runs to the screen's sides, or to a cutout, in one color everywhere.
+    const look = (at: Locator) => at.evaluate((el) => {
+      const safe = document.body.appendChild(document.createElement('div'))
+      safe.style.cssText = 'position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right)'
+      const [room, mine] = [safe.getBoundingClientRect(), el.getBoundingClientRect()]
+      safe.remove()
+      return { left: Math.round(mine.left - room.left), right: Math.round(mine.right - room.right), color: getComputedStyle(el).backgroundColor }
+    })
+    const lists = await look(banner)
+    expect(lists).toMatchObject({ left: 0, right: 0 })
     await shot('2-demo-chats')
     await visitLibrary(page)
-    await expect(page.getByRole('listitem')).toHaveCount(1)
-    await expect(page.getByRole('list').getByRole('button', { name: 'Shelf bracket' })).toBeVisible()
+    await expect(page.getByRole('listitem')).toHaveCount(4)
+    await expect(page.getByRole('list').getByRole('button', { name: 'Twist planter' })).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
+    const pictures = page.getByRole('list').locator('img')
+    await expect(pictures).toHaveCount(4)
+    await expect.poll(() => pictures.evaluateAll((images) => new Set(images.filter((image) => (image as HTMLImageElement).naturalWidth).map((image) => image.getAttribute('src'))).size)).toBe(4)
     await shot('demo-library')
 
     await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-    await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Appearance' })).toBeVisible()
     // No Mac is paired in the demo, so nothing there says one is.
     await expect(page.getByText(/Paired Mac|Sample computer|Forget/)).toHaveCount(0)
     expect(await onScreen(banner.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
-    await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
-    await openRow(page, 'Shelf bracket')
-    await expect(page.getByRole('heading', { name: 'Shelf bracket' })).toBeVisible()
+    await shot('demo-settings')
+    await setting('Privacy')
+    await expect(page.getByText('Nothing leaves the demo')).toBeVisible()
+    await expect(page.getByRole('switch')).toHaveCount(0)
+    await shot('demo-privacy')
+    await setting('Back')
+    await setting('Demo guide')
+    await expect(page.getByText('Try a sample design')).toBeVisible()
+    await shot('demo-guide')
+    await setting('Open sample designs')
+    await tapInPlace(page, button('Settings'))
+    await setting('Reset sample designs')
+    await expect(page.getByText('Sample designs reset.')).toBeVisible()
+    await openRow(page, 'Twist planter')
+    await expect(page.getByRole('heading', { name: 'Twist planter' })).toBeVisible()
     await expect(page.getByText('Connected', { exact: true })).toHaveCount(0)
-    await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
+    await expect(page.getByText(/drain hole/)).toBeVisible()
     expect(await onScreen(banner)).toMatchObject(onScreenNow)
-    expect(await onScreen(page.getByRole('button', { name: 'Send reply' }))).toMatchObject(onScreenNow)
-    await expect(page.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
+    expect(await onScreen(button('Send reply'))).toMatchObject(onScreenNow)
+    await expect(page.getByRole('img', { name: '3D model planter.3mf' })).toBeVisible()
     await shot('3-demo-chat-and-model')
+    await tapInPlace(page, button('View files'))
+    const files = page.getByRole('dialog', { name: 'Files' })
+    await expect(files.getByRole('button', { name: 'planter.3mf' })).toBeVisible()
+    expect(await onScreen(files.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
+    expect((await look(files.locator('.mobile-demo'))).color).toBe(lists.color)
+    await shot('demo-files')
+    await tapInPlace(page, files.getByRole('button', { name: 'Back' }))
     const messages = page.getByTestId('messages')
     await expect(messages.getByText('Materialize 3D', { exact: true })).toHaveCount(1)
-    await expect(messages).not.toContainText('bracket.py')
+    await expect(messages).not.toContainText('planter.py')
     const steps = messages.getByRole('button', { name: 'See the steps' })
     await swipeToTouch(page, messages, steps)
     await tapInPlace(page, steps)
     const dialog = page.getByRole('dialog', { name: 'Steps' })
     await expect(dialog.getByText('Worked on the model')).toBeVisible()
     await expect(dialog.getByText('Built and checked')).toBeVisible()
+    await expect(dialog.getByText('Made the print file')).toBeVisible()
+    expect(await onScreen(dialog.getByRole('button', { name: 'Leave demo' }))).toMatchObject(onScreenNow)
     await page.keyboard.press('Escape')
     await expect(steps).toBeFocused()
-    await tapInPlace(page, viewModel(page))
-    await expect(closeModel(page)).toBeVisible()
-    await expect(page.getByText('60 wide × 20 deep × 60 high, in mm')).toBeVisible()
-    await shot('4-demo-model')
-    await tapInPlace(page, closeModel(page))
+    const message = page.getByRole('textbox', { name: 'Ask for a change' })
+    await message.fill('Make it thicker')
+    await tapInPlace(page, button('Send reply'))
+    await expect(messages.getByText(/no agent ran/)).toBeVisible()
+    await shot('demo-reply')
     await tapInPlace(page, banner.getByRole('button', { name: 'Leave demo' }))
     await expect(pairing).toBeVisible()
     await shot('5-back-to-pairing')
     // Only the launch's read of the pairing reached Rust, and the page fetched nothing but the model the demo holds.
     const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
     expect(calls[0]).toBe('paired_computer')
-    expect(calls.slice(1).filter((call) => !call.startsWith('data:model/stl;'))).toEqual([])
+    expect(calls.slice(1).map((call) => call.split(';')[0])).toEqual(['data:model/stl', 'data:model/3mf', 'data:model/stl'])
+    expect(external).toEqual([])
+  })
+}
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name} ${size.width}x${size.height}: the demo opens its print file part by part, with the way out beside Close`, async ({ page }) => {
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const files = page.getByRole('dialog', { name: 'Files' })
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    await swipeToTouch(page, page.locator('.mobile-pair'), button('Try a demo'))
+    await tapInPlace(page, button('Try a demo'))
+    await openRow(page, 'Twist planter')
+    await expect(page.getByRole('img', { name: '3D model planter.3mf' })).toBeVisible()
+    await tapInPlace(page, button('View files'))
+    const printFile = files.getByRole('button', { name: 'planter.3mf' })
+    await swipeToTouch(page, files.getByRole('region'), printFile)
+    await tapInPlace(page, printFile)
+    await expect(closeModel(page)).toBeVisible()
+    await expect(page.getByText('120 wide × 120 deep × 92 high, in mm')).toBeVisible()
+    await expect(page.locator('canvas')).toHaveCount(1)
+    await expect(button('Ask for a change')).toBeVisible()
+    expect(await onScreen(button('planter.3mf'))).toMatchObject(onScreenNow)
+    expect(await onScreen(button('Leave demo'))).toMatchObject(onScreenNow)
+    const words = (await page.locator('.mobile-model-pane .mobile-demo').boundingBox())!
+    const close = (await closeModel(page).boundingBox())!
+    expect(close.x + close.width, 'Close stands beside the banner, not on its words').toBeLessThanOrEqual(words.x)
+    if (size === duo.openOnSide) expect(words.x + words.width, 'the banner ends before the hinge').toBeLessThanOrEqual(size.width / 2)
+    await shot('4-demo-model')
+    const tools = page.getByRole('region', { name: 'Model tools' })
+    await swipeToTouch(page, tools, button('Saucer'))
+    await tapInPlace(page, button('Saucer'))
+    await expect(page.getByText('Saucer: 120 wide × 120 deep × 14 high, in mm')).toBeVisible()
+    await swipeToTouch(page, tools, button('Planter'))
+    await tapInPlace(page, button('Planter'))
+    await expect(page.getByText('Planter: 120 wide × 120 deep × 88 high, in mm')).toBeVisible()
+    await swipeToTouch(page, tools, button('Ask for a change'))
+    await tapInPlace(page, button('Ask for a change'))
+    const message = page.getByRole('textbox', { name: 'Ask for a change' })
+    await expect(message).toBeFocused()
   })
 }
 
@@ -1186,7 +1315,8 @@ test('large type in dark mode keeps the design, standing and destinations within
   const clip = { ...chats[0], title: 'Desk cable clip '.repeat(8).trim(), status: { ...chats[0].status, printFiles: 2 } }
   await open(page, sizes[0], { chats: [clip, ...chats.slice(1)], files: [plate], draft: noPhoto })
   await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-  await page.getByRole('switch', { name: 'Dark mode' }).check()
+  await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+  await tapInPlace(page, page.getByRole('radio', { name: 'Dark' }))
   await page.addStyleTag({ content: 'html { font-size: 150% }' })
   const designs = page.getByRole('button', { name: 'Designs', exact: true })
   await expect(designs).toBeVisible()
@@ -1253,8 +1383,8 @@ test.describe('usage data', () => {
     await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
     await page.goto('./')
     await page.getByRole('button', { name: 'Try a demo' }).tap()
-    await page.getByRole('button', { name: 'Shelf bracket', exact: true }).tap()
-    await expect(page.getByText('The bracket is ready. Open the model to turn it around.')).toBeVisible()
+    await page.getByRole('button', { name: 'Twist planter', exact: true }).tap()
+    await expect(page.getByText(/drain hole/)).toBeVisible()
     await page.getByRole('button', { name: 'Leave demo' }).tap()
 
     await page.getByRole('button', { name: 'Pair your Mac' }).tap()
@@ -1277,9 +1407,14 @@ test.describe('usage data', () => {
     // Focus goes back to the chat list, not to the page behind it.
     await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeFocused()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await expect(page.getByRole('switch', { name: 'Share usage data' })).not.toBeChecked()
-    expect(await onScreen(page.getByRole('button', { name: 'Forget', exact: true }))).toMatchObject(onScreenNow)
+    expect(await onScreen(page.getByRole('button', { name: 'Read privacy policy', exact: true }))).toMatchObject(onScreenNow)
     await shot('2-settings-off')
+    await tapInPlace(page, page.getByRole('button', { name: 'Read privacy policy' }))
+    // It is below the policy, so this scrolls to it first.
+    await page.getByRole('button', { name: 'Open the policy online' }).tap()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)).toContain('https://materialize-3d.pages.dev/privacy')
     await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await openChat(page)
     // A launch after Don't share keeps the answer.
@@ -1311,6 +1446,7 @@ test.describe('usage data', () => {
     await tapInPlace(page, page.getByRole('button', { name: 'Show results' }))
     await expect(page.getByText('40 designs')).toBeVisible()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     const share = page.getByRole('switch', { name: 'Share usage data' })
     await expect(share).toBeChecked()
     await visitLibrary(page)
@@ -1333,6 +1469,7 @@ test.describe('usage data', () => {
     expect(ids.size).toBe(1)
 
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await share.uncheck()
     await expect(share).not.toBeChecked()
     await settle(page)
@@ -1346,6 +1483,7 @@ test.describe('usage data', () => {
     expect(posthog.requests).toBe(atOff)
 
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await share.check()
     await page.getByRole('button', { name: 'Designs', exact: true }).tap()
     await expect.poll(() => posthog.requests).toBe(atOff + 1)
@@ -1381,6 +1519,7 @@ test.describe('usage data', () => {
     await expect.poll(() => posthog.requests).toBe(2)
     posthog.status = 503
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await expect.poll(() => posthog.requests).toBe(3)
     await page.getByRole('switch', { name: 'Share usage data' }).uncheck()
     // The SDK's first retry comes 3 to 6 seconds after a failure.
@@ -1426,6 +1565,7 @@ test.describe('usage data', () => {
     // The answer did not stay, so the app asks again. Share sends under a new id.
     await ask.getByRole('button', { name: 'Share', exact: true }).tap()
     await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+    await tapInPlace(page, page.getByRole('button', { name: 'Privacy' }))
     await expect.poll(() => posthog.events.length).toBeGreaterThan(0)
     expect(posthog.events.map(({ properties }) => properties.distinct_id)).not.toContain('old-device-id')
   })
@@ -1623,7 +1763,8 @@ for (const size of [sizes[0], sizes[2], sizes[3], duo.openOnSide, desktop]) {
     ] })
     if (size === sizes[0]) {
       await tapInPlace(page, page.getByRole('button', { name: 'Settings', exact: true }))
-      await page.getByRole('switch', { name: 'Dark mode' }).check()
+      await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+      await tapInPlace(page, page.getByRole('radio', { name: 'Dark' }))
       await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
       await page.addStyleTag({ content: 'html { font-size: 150% }' })
     }
@@ -1905,25 +2046,75 @@ for (const size of [...sizes, cutoutOnSide]) {
   })
 }
 
+test('each sample in Library opens its own model and chat and returns to Library', async ({ page }) => {
+  await fold(page, phone)
+  await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
+  await page.goto('./')
+  await tapInPlace(page, page.getByRole('button', { name: 'Try a demo' }))
+  await visitLibrary(page)
+  for (const [title, file, size] of [
+    ['Twist planter', 'planter.3mf', '120 wide × 120 deep × 92 high'],
+    ['Bud vase', 'vase.stl', '84 wide × 84 deep × 96 high'],
+    ['Pencil cup', 'cup.stl', '76 wide × 76 deep × 100 high'],
+    ['Ripple bowl', 'bowl.stl', '144 wide × 144 deep × 48 high'],
+  ]) {
+    await openRow(page, title)
+    const viewer = page.getByRole('dialog', { name: title })
+    await expect(viewer.getByRole('img', { name: '3D model ' + file })).toBeVisible()
+    await expect(viewer.getByText(size + ', in mm')).toBeVisible()
+    await expect(viewer.getByRole('button', { name: /Share/ })).toHaveCount(0)
+    await tapInPlace(page, viewer.getByRole('button', { name: 'Top', exact: true }))
+    await expect(viewer.getByRole('button', { name: 'Top', pressed: true })).toBeVisible()
+    if (title === 'Twist planter') {
+      for (const name of ['planter.3mf', 'planter.stl', 'saucer.stl'])
+        expect.soft(await viewer.getByRole('button', { name }).count(), name).toBe(1)
+    }
+    const back = viewer.getByRole('button', { name: 'Ask for a change' })
+    if (title === 'Bud vase') {
+      // It stays at work and takes no reply, so its full view asks for none.
+      await expect(viewer.getByRole('button', { name: 'Reset view' })).toBeVisible()
+      await expect(back).toHaveCount(0)
+      await tapInPlace(page, closeModel(page))
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    } else {
+      await expect(back).toBeVisible()
+      await swipeToTouch(page, viewer.getByRole('region'), back)
+      await tapInPlace(page, back)
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      await expect(page.getByRole('textbox', { name: 'Ask for a change' })).toBeFocused()
+    }
+    if (title === 'Bud vase') {
+      await expect(page.getByText(/prepared example/)).toBeVisible()
+      await tapInPlace(page, page.getByRole('button', { name: 'See the steps so far' }))
+      await expect(page.getByRole('dialog').getByText(/Checking the walls/)).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+    await tapInPlace(page, page.getByRole('button', { name: 'Library', exact: true }))
+  }
+})
+
 test('the demo lists and opens its file with the banner and no way to share', async ({ page }) => {
   await fold(page, phone)
   await page.addInitScript(fakeDevice, { computer: null, chats, entries, models, draft } satisfies Setup)
   await page.goto('./')
   await tapInPlace(page, page.getByRole('button', { name: 'Try a demo' }))
-  await openRow(page, 'Shelf bracket')
+  await openRow(page, 'Twist planter')
   await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
   const menu = page.getByRole('dialog')
   await expect(menu.getByText('View files')).toBeVisible()
   await expect(menu.getByText(/Share the model|Mark as printed/)).toHaveCount(0)
   await tapInPlace(page, menu.getByRole('button', { name: 'View files' }))
+  for (const name of ['planter.3mf', 'planter.stl', 'saucer.stl']) await expect(menu.getByRole('button', { name })).toBeVisible()
   // Leave demo stands out from the banner's sentence, as on the main screens.
   const colors = () => menu.locator('.mobile-demo').evaluate((banner) => [getComputedStyle(banner).color, getComputedStyle(banner.querySelector('button')!).color])
   const [words, leave] = await colors()
   expect(words).not.toBe(leave)
-  await tapInPlace(page, menu.getByRole('button', { name: 'bracket.stl' }))
-  await expect(menu.getByRole('img', { name: '3D model bracket.stl' })).toBeVisible()
+  await tapInPlace(page, menu.getByRole('button', { name: 'saucer.stl' }))
+  await expect(menu.getByRole('img', { name: '3D model saucer.stl' })).toBeVisible()
   await expect(menu.getByRole('button', { name: /Share/ })).toHaveCount(0)
   await expect(menu.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+  await tapInPlace(page, menu.getByRole('button', { name: 'planter.3mf' }))
+  await expect(menu.getByRole('img', { name: '3D model planter.3mf' })).toBeVisible()
   const [viewerWords, viewerLeave] = await colors()
   expect(viewerWords).not.toBe(viewerLeave)
 })
@@ -2035,7 +2226,7 @@ test('Reload files checks for a replacement before retrying a failed download', 
   const list = page.getByRole('dialog', { name: 'Files' })
   await tapInPlace(page, list.getByRole('button', { name: 'plate.stl' }))
   await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
-  expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'plate.stl?v=2'])
+  expect((await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1&size=10485760', 'plate.stl?v=2&size=10485760'])
 })
 
 const cut = (page: Page, away: boolean) => page.evaluate((away) => (window as unknown as { m3dCut(away: boolean): void }).m3dCut(away), away)
@@ -2109,7 +2300,7 @@ const holdReads = (page: Page) => page.evaluate(() => {
     return read(input, init)
   }
 })
-type Holds = { finishModel(): void; holdFiles(): void; landFiles(): void; m3dFailFiles(on: boolean): void; m3dReplaceFile(grow?: number): void; m3dReply(project: string, text: string): void }
+type Holds = { finishModel(): void; holdFiles(): void; landFiles(): void; m3dFailFiles(on: boolean): void; m3dReplaceFile(grow?: number): void; m3dRemoveFile(rel: string): void; m3dReply(project: string, text: string): void }
 const fake = <K extends keyof Holds>(page: Page, name: K, ...args: Parameters<Holds[K]>) =>
   page.evaluate(([name, args]) => (window as unknown as Record<string, (...a: unknown[]) => void>)[name](...args), [name, args as unknown[]] as const)
 
@@ -2216,7 +2407,7 @@ test('a file picked from the kept list is not asked for before the new list', as
   await expect(page.getByRole('heading', { name: /Can’t open/ })).toHaveCount(0)
   expect(await downloads(page)).toHaveLength(1)
   await fake(page, 'landFiles')
-  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1', 'parts.3mf?v=1'])
+  await expect.poll(async () => (await downloads(page)).map((url) => url.split('/files/')[1])).toEqual(['plate.stl?v=1&size=10485760', 'parts.3mf?v=1&size=10485760'])
 })
 
 test('a share open when the Mac comes back prepares its copy from the new list', async ({ page }) => {
@@ -2233,6 +2424,168 @@ test('a share open when the Mac comes back prepares its copy from the new list',
   await expect(sheet.getByRole('button', { name: 'Share a copy' })).toBeEnabled()
   expect(await downloads(page)).toHaveLength(2)
 })
+
+const downloaded = async (page: Page) => (await downloads(page)).map((url) => url.split('/files/')[1])
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: a picked file gone after a reconnect is said to be gone, and no other takes its place unsaid`, async ({ page }) => {
+    await open(page, size, { files: [{ ...plate, rel: 'other/plate.stl' }, { ...plate, rel: 'chosen/plate.stl' }], draft: noPhoto })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    const list = page.getByRole('dialog', { name: 'Files' })
+    await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+    await tapInPlace(page, list.getByRole('button', { name: 'chosen/plate.stl' }))
+    await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+    await expect.poll(() => downloaded(page)).toContain('chosen/plate.stl?v=1&size=10485760')
+    const before = await downloaded(page)
+    await cut(page, true)
+    await fake(page, 'm3dRemoveFile', 'chosen/plate.stl')
+    await cut(page, false)
+
+    const gone = list.getByText('chosen/plate.stl is no longer on your Mac.')
+    await expect(gone).toBeVisible()
+    expect(await onScreen(gone)).toMatchObject(onScreenNow)
+    // The one left has the same name, so it says which folder it is in.
+    await expect(list.getByRole('button', { name: 'other/plate.stl', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Can’t open|Mac offline/ })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('gone.png') })
+    expect(await downloaded(page)).toEqual(before)
+
+    // Having seen it, the person goes back, and the chat shows the model it would show by itself.
+    await tapInPlace(page, list.getByRole('button', { name: 'Back' }))
+    await expect(list).toHaveCount(0)
+    await expect.poll(() => downloaded(page)).toEqual([...before, 'other/plate.stl?v=1&size=10485760'])
+  })
+}
+
+test('a share of a picked file that is gone gives way to the list that says so', async ({ page }) => {
+  await open(page, phone, { files: [plate, { ...plate, rel: 'lid.stl' }] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  await tapInPlace(page, page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'lid.stl' }))
+  await expect(page.getByRole('img', { name: '3D model lid.stl' })).toBeVisible()
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  await expect(page.getByRole('dialog', { name: 'Share model' })).toBeVisible()
+  await fake(page, 'm3dRemoveFile', 'lid.stl')
+  await fake(page, 'm3dReply', chats[0].id, 'Removed the lid.')
+  await expect(page.getByRole('dialog', { name: 'Files' }).getByText('lid.stl is no longer on your Mac.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /Share model|Model preview/ })).toHaveCount(0)
+})
+
+test('a file looked at before and gone now does not open the list over the chat', async ({ page }) => {
+  await open(page, phone, { files: [plate, { ...plate, rel: 'lid.stl' }] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  await tapInPlace(page, page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'lid.stl' }))
+  await expect(page.getByRole('img', { name: '3D model lid.stl' })).toBeVisible()
+  await tapInPlace(page, page.getByRole('button', { name: 'Close', exact: true }))
+  await page.getByLabel('Ask for a change').fill('Make it')
+  await fake(page, 'm3dRemoveFile', 'lid.stl')
+  await fake(page, 'm3dReply', chats[0].id, 'Removed the lid.')
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByLabel('Ask for a change')).toBeFocused()
+  await tapInPlace(page, page.getByRole('button', { name: 'View model' }))
+  await expect(page.getByRole('dialog', { name: 'Files' })).toHaveCount(0)
+})
+
+/** Makes the next share sheets close as a person closing them does. */
+const dismissShares = (page: Page) => page.evaluate(() => {
+  Object.assign(window, { m3dShared: 0 })
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+  Object.defineProperty(navigator, 'share', { configurable: true, value: () => {
+    ;(window as unknown as { m3dShared: number }).m3dShared += 1
+    return Promise.reject(new DOMException('Share canceled', 'AbortError'))
+  } })
+})
+
+test('after a dismissed share, a file replaced on the Mac does not go out again', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await dismissShares(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  await tapInPlace(page, send)
+  // Nothing changed, so the check after the dismissal lets the copy go again.
+  await expect(send).toBeEnabled()
+  // The Mac replaces the file and no news of it reaches the phone.
+  await fake(page, 'm3dReplaceFile')
+  await tapInPlace(page, send)
+  await expect(page.getByRole('button', { name: 'Reload files' })).toBeVisible()
+  await expect(send).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { m3dShared: number }).m3dShared)).toBe(2)
+})
+
+test('a share checks its file again when the file list changes', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+  await tapInPlace(page, page.getByRole('button', { name: 'Share the model' }))
+  const send = page.getByRole('button', { name: 'Share a copy' })
+  await expect(send).toBeEnabled()
+  // The screen's read of the list lands, and the one the sheet then asks for is held.
+  await page.evaluate(() => {
+    const read = window.fetch
+    let reads = 0
+    const held = new Promise<void>((resolve) => Object.assign(window, { landCheck: resolve }))
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith('/files') && ++reads === 2) await held
+      return read(input, init)
+    }
+  })
+  await page.evaluate((project) => (window as unknown as Holds).m3dReply(project, 'Done.'), chats[0].id)
+  await expect(send).toBeDisabled()
+  await page.evaluate(() => (window as unknown as { landCheck(): void }).landCheck())
+  await expect(send).toBeEnabled()
+})
+
+test('a download begun before the link dropped that fails after it is back is tried once more', async ({ page }) => {
+  await open(page, phone, { files: [plate] })
+  // The first download waits for the test to fail it, and every later one is the real one.
+  await page.evaluate(() => {
+    const read = window.fetch
+    let first = true
+    window.fetch = async (input, init) => {
+      const response = await read(input, init)
+      if (!String(input).includes('/files/') || !first) return response
+      first = false
+      return new Promise<Response>((resolve) => Object.assign(window, { failModel: () => resolve(new Response('The link broke.', { status: 502 })) }))
+    }
+  })
+  await openChat(page)
+  await expect.poll(() => downloads(page)).toHaveLength(1)
+  await cut(page, true)
+  await cut(page, false)
+  await tapInPlace(page, page.getByRole('button', { name: 'View files' }))
+  // The list is read again before the old download gives up.
+  await expect(page.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'plate.stl' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => (window as unknown as { failModel(): void }).failModel())
+  await expect(page.getByRole('img', { name: '3D model plate.stl' })).toBeVisible()
+  expect(await downloads(page)).toHaveLength(2)
+})
+
+for (const size of [...sizes, cutoutOnSide]) {
+  test(`${size.name}: a design with no file keeps View files, which opens the empty list`, async ({ page }) => {
+    await open(page, size, { files: [] })
+    await openChat(page)
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' })
+    await tapInPlace(page, page.getByRole('button', { name: 'Design menu' }))
+    const menu = page.getByRole('dialog', { name: chats[0].title })
+    const view = menu.getByRole('button', { name: 'View files' })
+    await expect(view).toContainText('None yet')
+    await expect(menu.getByRole('button', { name: 'Share the model' })).toHaveCount(0)
+    expect(await onScreen(view)).toMatchObject(onScreenNow)
+    expect((await view.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await tapInPlace(page, view)
+    const empty = page.getByRole('dialog', { name: 'Files' }).getByText('No model in this chat yet.')
+    await expect(empty).toBeVisible()
+    expect(await onScreen(empty)).toMatchObject(onScreenNow)
+    await page.screenshot({ path: test.info().outputPath('empty-files.png') })
+  })
+}
 
 test('a large model offers no download while the Mac is offline', async ({ page }) => {
   await open(page, phone, { files: [{ ...assembly, size: plate.size + 1 }] })
@@ -2503,4 +2856,169 @@ test('the iPad still offers pairing and the demo at large type without a 3D draw
     }
   }
   await expect(page.getByRole('button', { name: 'Leave demo' })).toBeVisible()
+})
+
+/** A finger on the Settings pages: it swipes to a control, checks that it is in reach, and taps it. */
+function settingsFinger(page: Page, size: Size) {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const panel = page.locator('.mobile-settings, .mobile-pair')
+  const reach = async (control: Locator) => {
+    await expect(control).toBeVisible()
+    await swipeToTouch(page, panel, control)
+    expect(await onScreen(control)).toMatchObject(onScreenNow)
+    const { x, y, width, height } = (await control.boundingBox())!
+    if (await control.evaluate((el) => el.matches('button, input'))) expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+    expect(x).toBeGreaterThanOrEqual(size.safe?.left ?? 0)
+    expect(x + width).toBeLessThanOrEqual(size.width - (size.safe?.right ?? 0))
+    expect(y + height).toBeLessThanOrEqual(size.height - (size.safe?.bottom ?? 0))
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    if (size === duo.openOnSide) expect(x + width <= size.width / 2 || x >= size.width / 2).toBe(true)
+  }
+  const tap = async (name: string) => {
+    await reach(button(name))
+    await tapInPlace(page, button(name))
+  }
+  return { button, reach, tap }
+}
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name}: the whole policy can be read before pairing, down to its link`, async ({ page }) => {
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
+    await page.goto('./')
+    const { button, reach, tap } = settingsFinger(page, size)
+    await expect(button('Try a demo')).toBeVisible()
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px !important }' })
+    await tap('Help and privacy')
+    await tap('Privacy')
+    await tap('Read privacy policy')
+    await expect(page.getByText(/Like any internet service/)).toBeVisible()
+    await reach(button('Open the policy online'))
+    await tap('Back')
+    await expect(button('Read privacy policy')).toBeFocused()
+  })
+}
+
+for (const size of [...sizes, cutoutOnSide, desktop]) {
+  test(`${size.name}: Settings pages and welcome help stay in reach`, async ({ page }) => {
+    await fold(page, size)
+    await page.addInitScript(fakeDevice, { computer: null, pairs: computer, chats, entries, models, draft } satisfies Setup)
+    await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
+    await page.goto('./')
+    const { button, reach, tap } = settingsFinger(page, size)
+    const shot = (name: string) => page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' })
+    await expect(button('Try a demo')).toBeVisible()
+    await shot('welcome')
+    await page.addStyleTag({ content: '* { letter-spacing: 0.5px !important }' })
+    await tap('Help and privacy')
+    await tap('Privacy')
+    await reach(button('Read privacy policy'))
+    await tap('Back')
+    await expect(button('Privacy')).toBeFocused()
+    await tap('Back')
+    await expect(button('Help and privacy')).toBeFocused()
+    await tap('Try a demo')
+    await tapInPlace(page, button('Settings'))
+    await shot('demo-settings')
+    await tap('Privacy')
+    await shot('demo-privacy')
+    await tap('Read privacy policy')
+    await expect(page.getByText(/Like any internet service/)).toBeVisible()
+    await tap('Back')
+    await expect(button('Read privacy policy')).toBeFocused()
+    await tap('Back')
+    await expect(button('Privacy')).toBeFocused()
+    await tap('Pair your Mac')
+    await tap('Scan pairing code')
+    await expect(button('Settings')).toBeVisible()
+    await tapInPlace(page, button('Settings'))
+    await expect(button('Paired Mac')).toHaveAccessibleDescription('Workshop computer · Connected')
+    await shot('settings')
+    await tap('Paired Mac')
+    await expect(page.getByRole('heading', { name: computer.name })).toBeVisible()
+    await page.evaluate(() => (window as unknown as { m3dDrop(): void }).m3dDrop())
+    await tap('Check connection')
+    await shot('computer')
+    await tap('Get pairing help')
+    await expect(page.getByText('Can’t see a code?')).toBeVisible()
+    await tap('Back')
+    await tap('Forget this Mac')
+    await shot('forget')
+    await reach(button('Forget this Mac'))
+    await tap('Keep pairing')
+    await expect(button('Forget this Mac')).toBeFocused()
+    await tap('Back')
+    await tap('Appearance')
+    await shot('appearance')
+    const dark = page.getByRole('radio', { name: 'Dark' })
+    await reach(dark)
+    await tapInPlace(page, dark)
+    await expect(dark).toBeChecked()
+    await tap('Back')
+    await expect(button('Appearance')).toHaveAccessibleDescription('Dark')
+    await shot('dark-settings')
+    if (size === sizes[0]) await page.addStyleTag({ content: 'html { font-size: 150% }' })
+    await tap('Privacy')
+    await shot('privacy')
+    const share = page.getByRole('switch', { name: 'Share usage data' })
+    await reach(share)
+    await tapInPlace(page, share)
+    await expect(share).toBeChecked()
+    await reach(button('Read privacy policy'))
+    await tap('Back')
+    await expect(button('Privacy')).toHaveAccessibleDescription('Usage data on')
+    await tap('About Materialize 3D')
+    await shot('about')
+    await reach(button('Privacy'))
+    await tap('Help')
+    await shot('help')
+    await reach(page.getByText(/Start a design on your Mac/))
+    await tap('Get pairing help')
+    await expect(page.getByText('Can’t see a code?')).toBeVisible()
+    await tap('Back')
+    await expect(button('Get pairing help')).toBeFocused()
+    await tap('Back')
+    await expect(button('Help')).toBeFocused()
+  })
+}
+
+test('Appearance preserves an old choice, follows iOS only on request and sets the keyboard color scheme', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('started')) {
+      localStorage.setItem('materialize-3d.theme', 'dark')
+      sessionStorage.setItem('started', '1')
+    }
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPad' })
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+    Object.assign(window, { webkit: { messageHandlers: { appearance: { postMessage: (choice: string) => Object.assign(window, { nativeStyle: choice }) } } } })
+  })
+  const appearance = async () => {
+    await tapInPlace(page, page.getByRole('button', { name: 'Settings' }))
+    await tapInPlace(page, page.getByRole('button', { name: 'Appearance' }))
+  }
+  const check = async (native: string, color: string) => {
+    await expect(page.locator('html')).toHaveCSS('color-scheme', color)
+    expect(await page.evaluate(() => (window as unknown as { nativeStyle: string }).nativeStyle)).toBe(native)
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await open(page, sizes[3])
+  await check('dark', 'dark')
+  await openChat(page)
+  await expect(page.getByRole('textbox')).toHaveCSS('color-scheme', 'dark')
+  await tapInPlace(page, page.getByRole('button', { name: 'Designs' }))
+  await appearance()
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  const match = page.getByRole('radio', { name: 'Match this iPad' })
+  await tapInPlace(page, match)
+  await check('system', 'light')
+  await page.reload()
+  await appearance()
+  await expect(match).toBeChecked()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await check('system', 'dark')
+  await tapInPlace(page, page.getByRole('radio', { name: 'Light' }))
+  await check('light', 'light')
+  await tapInPlace(page, page.getByRole('button', { name: 'Designs' }))
+  await openChat(page)
+  await expect(page.getByRole('textbox')).toHaveCSS('color-scheme', 'light')
 })

@@ -94,11 +94,20 @@ export interface Picture {
   data: string
 }
 
-/** A draft as this device keeps it (`src-mobile/src/drafts.rs`). `sent` is a send that went out but was not confirmed. */
-export interface DeviceDraft {
+/**
+ * Only the sending pairing can settle a revision. A new pairing can only warn that the message may have arrived, until
+ * the person edits it or a new send of it arrives.
+ */
+export type Delivery = {
+  /** `after` is the last chat entry on screen at the tap (`LocalReply`), absent when the chat was not read yet. */
+  sent: { rev: number; after?: number } | null
+  mayHaveArrived?: true
+}
+
+/** A draft as this device keeps it (`src-mobile/src/drafts.rs`). */
+export type DeviceDraft = Delivery & {
   text: string
   pictures: Picture[]
-  sent: { rev: number } | null
 }
 
 export const deviceDrafts = {
@@ -119,6 +128,8 @@ export const watchLink = (heard: (message: LinkMessage) => void) => device.watch
 export const PREVIEW_LIMIT = 64 * 1024 * 1024
 
 export const remoteUrl = (path: string) => device.url(path)
+
+export const NO_ANSWER = 'Your Mac did not answer. Open Materialize 3D on it, and check that Tailscale is on.'
 
 /** The computer did not answer, so whether the request reached it is not known. Rust answers 502 for this. */
 export class Unreachable extends Error {}
@@ -152,7 +163,7 @@ export async function remoteJson<T>(path: string, write?: { method: 'PUT' | 'POS
   } catch (err) {
     throw new Unreachable(`The computer did not answer. ${err instanceof Error ? err.message : String(err)}`)
   }
-  if (response.status === 502) throw new Unreachable((await response.text()) || 'The computer did not answer.')
+  if (response.status === 502) throw new Unreachable((await response.text()) || NO_ANSWER)
   if (!response.ok) {
     const body = await response.text()
     const words = errorWords(body)

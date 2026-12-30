@@ -7,18 +7,8 @@ import { BackIcon, CloseIcon, MacIcon } from './icons'
 import { deviceName } from './live'
 import { readQrPicture } from './qr'
 import { errorText, pairing, type Computer } from './remote'
-
-const steps = [
-  ['Connect both devices', 'Tailscale links them privately. Sign in to the same account on both.'],
-  ['Open Materialize 3D on your Mac', 'In Settings, select Phone and tablet. Look for Pair a device.'],
-  ['Find the square code', 'It works once for 5 minutes. Choose New code if it has expired.'],
-]
-const help = [
-  ['Check your Mac', 'Open Materialize 3D on a Mac with Apple silicon. Leave it open.'],
-  ['Install Tailscale on both devices', 'Get it from the App Store and sign in on both devices with the same account.'],
-  ['Let this device reach your Mac', 'If Pair a device shows a line to run, copy it into Terminal on your Mac and press Return. This one-time step lets devices on your Tailscale network reach Materialize 3D. Go back and choose Check again.'],
-  ['Still no code?', 'Quit Materialize 3D on your Mac, then open it again.'],
-]
+import Settings from './Settings'
+import PairingSteps from './PairingSteps'
 
 const failures = {
   denied: ['Camera access is off', 'Allow camera access for Materialize 3D in Settings, or choose a picture of the pairing code from Photos.'],
@@ -34,7 +24,7 @@ const progress = { reading: 'Reading the picture', connecting: 'Connecting to yo
 
 type Failure = keyof typeof failures
 type Step =
-  | { kind: 'welcome' | 'pair' | 'scan' | 'reading' | 'connecting' | 'cancelling' }
+  | { kind: 'welcome' | 'information' | 'pair' | 'scan' | 'reading' | 'connecting' | 'cancelling' }
   | { kind: 'help'; from: 'pair' | 'unreachable' }
   | { kind: 'failure'; reason: Failure }
   | { kind: 'other'; message: string }
@@ -56,10 +46,10 @@ function failure(err: unknown): Step {
  */
 type Attempt = { sent?: number }
 
-type Props = { savedError: string | null; onDemo: () => void; onPaired: (computer: Computer) => void }
+type Props = { startPairing?: boolean; savedError: string | null; onDemo: () => void; onPaired: (computer: Computer) => void }
 
-export default function Pairing({ savedError, onDemo, onPaired }: Props) {
-  const [step, setStep] = useState<Step>({ kind: 'welcome' })
+export default function Pairing({ startPairing, savedError, onDemo, onPaired }: Props) {
+  const [step, setStep] = useState<Step>({ kind: startPairing ? 'pair' : 'welcome' })
   const panel = useRef<HTMLElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const focus = useRef<string | null>(null)
@@ -73,6 +63,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   const cancelling = useRef<Promise<boolean> | null>(null)
 
   useLayoutEffect(() => {
+    if (step.kind === 'information') return
     const page = panel.current!
     page.scrollTop = 0
     const target = focus.current ? page.querySelector<HTMLElement>(`[data-action="${focus.current}"]`) : null
@@ -147,6 +138,7 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
   }
 
   useEffect(() => {
+    if (step.kind === 'information') return
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') back()
     }
@@ -248,10 +240,17 @@ export default function Pairing({ savedError, onDemo, onPaired }: Props) {
     return <>{scanButton}{photoButton}</>
   }
 
+  if (step.kind === 'information') {
+    return <Settings access={{ kind: 'welcome', back: () => {
+      focus.current = 'information'
+      setStep({ kind: 'welcome' })
+    } }} />
+  }
+
   return (
     <section ref={panel} className={scanning ? 'mobile-scan' : 'mobile-pair'} data-step={step.kind}>
       {step.kind === 'welcome' ? (
-        <Welcome savedError={savedError} onDemo={onDemo} onStart={() => setStep({ kind: 'pair' })} />
+        <Welcome onHelp={() => setStep({ kind: 'information' })} savedError={savedError} onDemo={onDemo} onStart={() => setStep({ kind: 'pair' })} />
       ) : (
         <>
           <header className="design-bar">
@@ -295,23 +294,14 @@ function Content({ step, helpButton, macMayList }: { step: Step; helpButton: Rea
     case 'pair':
     case 'help':
       return (
-        <div className="pair-steps">
-          <h1 tabIndex={-1}>{step.kind === 'pair' ? 'Show the pairing code' : 'Can’t see a code?'}</h1>
-          {step.kind === 'pair' && macMayList && (
+        <PairingSteps
+          helpButton={step.kind === 'pair' ? helpButton : undefined}
+          note={step.kind === 'pair' && macMayList && (
             <p className="pair-listed" role="alert">
               Your Mac may list this {deviceName()}. In Settings on your Mac, select Phone and tablet, choose Forget beside it, then New code.
             </p>
           )}
-          <ol role="list">
-            {(step.kind === 'pair' ? steps : help).map(([label, detail], index) => (
-              <li key={label}>
-                <span aria-hidden>{index + 1}</span>
-                <div><strong>{label}</strong><p>{detail}</p></div>
-              </li>
-            ))}
-          </ol>
-          {step.kind === 'pair' && helpButton}
-        </div>
+        />
       )
     case 'failure':
     case 'other': {
@@ -338,7 +328,7 @@ function FailureIcon({ reason }: { reason: Failure | null }) {
   )
 }
 
-function Welcome({ savedError, onDemo, onStart }: Omit<Props, 'onPaired'> & { onStart: () => void }) {
+function Welcome({ savedError, onDemo, onStart, onHelp }: Pick<Props, 'savedError' | 'onDemo'> & { onStart: () => void; onHelp: () => void }) {
   return (
     <>
       <div className="welcome-example">
@@ -356,6 +346,7 @@ function Welcome({ savedError, onDemo, onStart }: Omit<Props, 'onPaired'> & { on
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden><path fill="none" stroke="currentColor" strokeWidth="1.6" d="M4 3Q4 1 6 2L18 10 6 18Q4 19 4 17Z" /></svg>
             Try a demo
           </button>
+          <button className="mobile-link" data-action="information" onClick={onHelp}>Help and privacy</button>
         </div>
       </div>
     </>

@@ -1,5 +1,5 @@
 /** A project folder as the sidebar sees it, and the model files a paired phone can list and read in it. */
-import { closeSync, constants, createReadStream, type Dirent, existsSync, fstatSync, lstatSync, openSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, constants, createReadStream, type Dirent, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import { extname, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { isPart, isPrintFile } from './fileKinds'
@@ -94,7 +94,28 @@ export function modelFiles(folder: { real: string }): ModelFile[] {
  */
 export function openModelFile(folder: { real: string }, rel: string): { bytes: ReadableStream<Uint8Array>; type: string } | undefined {
   const type = MODEL_TYPES[extname(rel).toLowerCase()]
-  if (type === undefined || rel.split('/').some(skipped)) return undefined
+  return type === undefined ? undefined : openFile(folder, rel, type)
+}
+
+const PHOTO_TYPES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.heic': 'image/heic', '.heif': 'image/heif', '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff',
+}
+
+export function openPhoto(folder: { real: string }, rel: string) {
+  const type = PHOTO_TYPES[extname(rel).toLowerCase()]
+  return type === undefined ? undefined : openFile(folder, rel, type)
+}
+
+/** What a preview must be: the first bytes of every PNG, and far more than the 2000 pixel picture the helper draws needs. */
+const PREVIEW = { starts: Buffer.from('89504e470d0a1a0a', 'hex'), most: 4 * 1024 * 1024 }
+
+/** The picture the app's modeling helper drew of the design last (`render_preview` in `templates/m3d.py`). */
+export function openPreview(folder: { real: string }) {
+  return openFile(folder, 'build/preview.png', 'image/png', PREVIEW)
+}
+
+function openFile(folder: { real: string }, rel: string, type: string, only?: typeof PREVIEW) {
+  if (rel.split('/').some(skipped)) return undefined
   const named = join(folder.real, rel)
   try {
     // The list leaves links out, so a read takes only a regular file inside the folder whose name spells its real path.
@@ -106,19 +127,23 @@ export function openModelFile(folder: { real: string }, rel: string): { bytes: R
   // The bytes stream from the file opened here, checked to be the one named, so a swap after the check serves
   // nothing, and a large model is never held in memory whole. The stream closes the file when it ends.
   // Opened without waiting, so a pipe put in the file's place cannot hold the sidecar before the check refuses it.
-  const fd = openSync(named, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-  let same: boolean
+  let fd: number | undefined
   try {
+    fd = openSync(named, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     const opened = fstatSync(fd)
     const there = lstatSync(named)
-    same = opened.isFile() && opened.ino === there.ino && opened.dev === there.dev && realpathSync.native(named) === named
-  } catch (error) {
-    closeSync(fd)
-    throw error
-  }
-  if (!same) {
-    closeSync(fd)
+    if (!opened.isFile() || opened.ino !== there.ino || opened.dev !== there.dev || realpathSync.native(named) !== named) return undefined
+    if (only !== undefined) {
+      const header = Buffer.alloc(only.starts.length)
+      readSync(fd, header, 0, header.length, 0)
+      if (opened.size > only.most || !header.equals(only.starts)) return undefined
+    }
+    const stream = createReadStream(named, { fd, start: 0, ...(only === undefined ? {} : { end: only.most - 1 }) })
+    fd = undefined
+    return { bytes: Readable.toWeb(stream) as ReadableStream<Uint8Array>, type }
+  } catch {
     return undefined
+  } finally {
+    if (fd !== undefined) closeSync(fd)
   }
-  return { bytes: Readable.toWeb(createReadStream(named, { fd })) as ReadableStream<Uint8Array>, type }
 }

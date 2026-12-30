@@ -11,6 +11,8 @@ import { spawnSidecar } from './sidecar'
 const TOKEN = 'sk-proxy-SENTINEL-7f3a9c'
 
 describe('logins', () => {
+  const saved = { type: 'api_key', key: TOKEN, env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317' } }
+
   test('a proxy token goes to the Keychain only, never to the store or the log', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'm3d-login-'))
     const keychain = new Map<string, string>()
@@ -19,7 +21,7 @@ describe('logins', () => {
     const status = await app.call('auth.setKey', { provider: 'anthropic', key: TOKEN, baseUrl: 'http://127.0.0.1:8317' })
     expect(status).toContainEqual({ provider: 'anthropic', name: 'Anthropic', login: 'api_key', kinds: ['api_key', 'oauth'] })
     expect(await app.next()).toEqual({ kind: 'event', event: { type: 'login', provider: 'anthropic', step: 'done' } })
-    expect(JSON.parse(keychain.get('anthropic') ?? '{}')).toEqual({ type: 'api_key', key: TOKEN, env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8317' } })
+    expect(JSON.parse(keychain.get('anthropic') ?? '{}')).toEqual(saved)
     await app.quit()
 
     const stderr = await app.stderr()
@@ -27,13 +29,17 @@ describe('logins', () => {
     const files = readdirSync(join(dir, 'state'))
     expect(files).toContain('store.sqlite')
     for (const file of files) expect(readFileSync(join(dir, 'state', file)).includes(TOKEN)).toBe(false)
+  })
 
-    const reopened = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), keychain)
-    await reopened.next()
-    expect(await reopened.call('auth.status')).toContainEqual({ provider: 'anthropic', name: 'Anthropic', login: 'api_key', kinds: ['api_key', 'oauth'] })
-    await reopened.call('auth.logout', { provider: 'anthropic' })
+  test('a saved login is there at the next start, and signing out removes it from the Keychain', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm3d-login-'))
+    const keychain = new Map([['anthropic', JSON.stringify(saved)]])
+    const app = spawnSidecar(join(dir, 'state'), join(dir, 'projects'), keychain)
+    await app.next()
+    expect(await app.call('auth.status')).toContainEqual({ provider: 'anthropic', name: 'Anthropic', login: 'api_key', kinds: ['api_key', 'oauth'] })
+    await app.call('auth.logout', { provider: 'anthropic' })
     expect(keychain.has('anthropic')).toBe(false)
-    await reopened.quit()
+    await app.quit()
   })
 
   test('a login removed from the Keychain outside the app is missing at the next start, before any send', async () => {

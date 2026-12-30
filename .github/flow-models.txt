@@ -69,11 +69,27 @@ Model: bakeoff/flow/ObserverAppend.tla
 Passes: bakeoff/flow/ObserverAppendHolds.cfg
 Fails: bakeoff/flow/ObserverAppendPartialLine.cfg
 
-# Forget on the iPhone and iPad app drops the list and read time together: iOS can stop it at any step, and the next launch finishes what the Keychain says is forgotten (src/mobile/paired.ts, src/mobile/MobileApp.tsx).
+# Reset, Leave demo and Pair your Mac while a photo or a reply of the demo is still on its way (src/mobile/MobileApp.tsx, paired.ts, outbox.ts, remote.ts).
+Model: src/mobile/flow/DemoEnds.tla
+Passes: src/mobile/flow/DemoEndsHolds.cfg
+Fails: src/mobile/flow/DemoEndsSwapFirst.cfg
+Fails: src/mobile/flow/DemoEndsNoClose.cfg
+Fails: src/mobile/flow/DemoEndsFirstTap.cfg
+
+# Pairing, draft moves and Forget on iOS, including a stop between any two disk steps (src-mobile/src/paired.rs, drafts.rs, src/mobile/paired.ts).
 Model: src/mobile/flow/Forget.tla
 Passes: src/mobile/flow/ForgetHolds.cfg
 Fails: src/mobile/flow/ForgetNoLaunchDrop.cfg
 Fails: src/mobile/flow/ForgetNoLaunchSweep.cfg
+Fails: src/mobile/flow/ForgetMoveFirst.cfg
+Fails: src/mobile/flow/ForgetSweepFirst.cfg
+Fails: src/mobile/flow/ForgetReplaceFirst.cfg
+Fails: src/mobile/flow/ForgetMixMacs.cfg
+Fails: src/mobile/flow/ForgetReuseForgotten.cfg
+Fails: src/mobile/flow/ForgetLatePair.cfg
+Fails: src/mobile/flow/ForgetSettleOld.cfg
+Fails: src/mobile/flow/ForgetLoseSender.cfg
+Fails: src/mobile/flow/ForgetSkipConfirmation.cfg
 
 # A design's row on the phone: a turn's event can overtake a list read asked for before it, and reads can fail (src/mobile/paired.ts).
 Model: src/mobile/flow/DesignRow.tla
@@ -108,13 +124,16 @@ Passes: src/studio/flow/SlicerLookHolds.cfg
 Fails: src/studio/flow/SlicerLookOwnAnswer.cfg
 Fails: src/studio/flow/SlicerLookStaleAnswer.cfg
 
-# The model above a design's chat on the phone: a retry, another file, a download that ends late, and a link that drops (src/mobile/ChatScreen.tsx, src/studio/ModelView.tsx).
+# The model above a design's chat on the phone: a retry, another file, a file replaced on the computer, a download that ends late, and a link that drops (src/mobile/ChatScreen.tsx, src/studio/ModelView.tsx, src-mobile/src/remote.rs).
 Model: src/mobile/flow/ModelPreview.tla
 Passes: src/mobile/flow/ModelPreviewHolds.cfg
 Fails: src/mobile/flow/ModelPreviewLate.cfg
 Fails: src/mobile/flow/ModelPreviewAnyFile.cfg
 Fails: src/mobile/flow/ModelPreviewNoReturn.cfg
 Fails: src/mobile/flow/ModelPreviewEarly.cfg
+Fails: src/mobile/flow/ModelPreviewLateFailure.cfg
+Fails: src/mobile/flow/ModelPreviewAnySize.cfg
+Fails: src/mobile/flow/ModelPreviewSilentCut.cfg
 
 # A reply and its Mac copy can reach the phone in either order (src/mobile/outbox.ts and ChatScreen.tsx).
 Model: src/mobile/flow/Reply.tla
@@ -125,6 +144,12 @@ Fails: src/mobile/flow/ReplyOld.cfg
 Fails: src/mobile/flow/ReplyOverwrite.cfg
 Fails: src/mobile/flow/ReplyDouble.cfg
 Fails: src/mobile/flow/ReplyResend.cfg
+Fails: src/mobile/flow/ReplyForget.cfg
+
+# The phone offers a print file while its file list can be older than the turn that made one (src/mobile/ChatScreen.tsx).
+Model: src/mobile/flow/PrintOffer.tla
+Passes: src/mobile/flow/PrintOfferHolds.cfg
+Fails: src/mobile/flow/PrintOfferAnyList.cfg
 
 # Share only the file selected and checked on the phone (src/mobile/DesignFiles.tsx, ChatScreen.tsx, src/studio/ModelView.tsx).
 Model: src/mobile/flow/ShareModel.tla
@@ -133,6 +158,7 @@ Fails: src/mobile/flow/ShareModelUnchecked.cfg
 Fails: src/mobile/flow/ShareModelSwitched.cfg
 Fails: src/mobile/flow/ShareModelStale.cfg
 Fails: src/mobile/flow/ShareModelDouble.cfg
+Fails: src/mobile/flow/ShareModelKept.cfg
 
 # A second scan or photo, and Cancel from its tap to its landing, before and while the Mac answers (src/mobile/Pairing.tsx, src-mobile/src/paired.rs).
 Model: src/mobile/flow/Pairing.tla
@@ -152,3 +178,22 @@ Fails: scripts/ci/flow/MainAlertCancelled.cfg
 Fails: scripts/ci/flow/MainAlertEvent.cfg
 Fails: scripts/ci/flow/MainAlertTimeout.cfg
 Fails: scripts/ci/flow/MainAlertRetry.cfg
+
+# Phone requests: a revoke, a lost answer, a repeat, or a restart can land between any two steps of a start, a stop, or a retry.
+Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneHolds.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneTokenOnce.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMadeUnrecorded.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneMessageAgain.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneWordsTwice.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneAnyTurnCounts.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnnamed.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopUnsaved.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopTwice.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetryUnnamed.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneRetrySplit.cfg
+
+# Liveness: a saved stop is always carried out, also across a restart, so it never leaves a chat blocked.
+Model: .agents/skills/formal-verify-materialize-3d/models/PhoneRequests.tla
+Passes: .agents/skills/formal-verify-materialize-3d/models/PhoneStopEnds.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/PhoneStopForgotten.cfg

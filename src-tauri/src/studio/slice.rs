@@ -328,8 +328,13 @@ mod tests {
         let cache = tempfile::tempdir().expect("cache");
         let printers = printer_choices(&studio.profiles_dir).expect("lists");
         let names: Vec<_> = printers.iter().map(|choice| choice.printer.as_str()).collect();
-        assert_eq!(names.len(), 14, "{names:?}");
-        assert_eq!(printers.iter().map(|choice| choice.nozzles.len()).sum::<usize>(), 56);
+        // 02.09.02.65 adds the H3C and the P3C, with four nozzles each.
+        let expected = match studio.version.as_str() {
+            "02.09.02.65" => (16, 64),
+            "02.08.02.61" => (14, 56),
+            other => panic!("no printer counts are recorded for Bambu Studio {other}"),
+        };
+        assert_eq!((names.len(), printers.iter().map(|choice| choice.nozzles.len()).sum::<usize>()), expected, "{names:?}");
 
         let p2s = printers.iter().find(|choice| choice.printer == "Bambu Lab P2S").expect("the P2S");
         assert_eq!(p2s.default_plate, Plate::TexturedPei);

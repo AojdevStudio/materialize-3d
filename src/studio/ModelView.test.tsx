@@ -68,6 +68,42 @@ describe('ModelView', () => {
     await waitFor(() => expect(screen.getByRole('img', { name: '3D model parts.stl' })).toBe(screen.getByTestId('model-view')))
   })
 
+  it.each([['the phone', { full: false, tools: () => null }], ['the desktop', undefined]])('keeps the focus in the viewer after Try again on %s', async (_, mobile) => {
+    const answers: ((response: Response) => void)[] = []
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
+    render(<ModelView url="m3dfile://2026-11-06-dock/parts.stl" ext="stl" retry mobile={mobile} />)
+    answers[0](new Response('The file could not be read.', { status: 500 }))
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    again.focus()
+    fireEvent.click(again)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByTestId('model-view'))
+    // The next failure offers the button again, inside what holds the focus.
+    answers[1](new Response('The file could not be read.', { status: 500 }))
+    const offered = await screen.findByRole('button', { name: 'Try again' })
+    expect(document.activeElement).toBe(screen.getByTestId('model-view'))
+    expect(document.activeElement).toContain(offered)
+  })
+
+  // Tailscale answers with an empty 502 for a Mac with the app closed.
+  it('says so and offers Try again when the answer for a model is empty', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 502 })))
+    render(<ModelView url="m3dfile://2026-11-06-dock/parts.stl" ext="stl" retry mobile={{ full: false, tools: () => null }} />)
+    expect(await screen.findByText(/Could not show this model\. There was no answer\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('says nothing of a changed file once another one is shown', async () => {
+    let answer = (_: Response) => {}
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { answer = resolve }))
+    const changed = vi.fn()
+    const { unmount } = render(<ModelView url="m3dfile://2026-11-06-dock/parts.stl" ext="stl" retry mobile={{ full: false, tools: () => null, changed }} />)
+    unmount()
+    answer(new Response('This file changed on your computer.', { status: 412 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(changed).not.toHaveBeenCalled()
+  })
+
   it('matches the phone panel and draws inch models with the stated spacing only in full screen', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(partsFile('inch')))))
     const viewer = (full: boolean) => <ModelView url="parts.3mf" ext="3mf" mobile={{ full, tools: () => null }} />

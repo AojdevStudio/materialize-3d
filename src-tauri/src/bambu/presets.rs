@@ -116,6 +116,9 @@ impl PresetKind {
     }
 }
 
+/// Bambu Studio 02.09 added this plate. The app does not offer it, so a printer that cannot use it needs no record.
+const NOT_OFFERED_PLATE: &str = "3D Effect Plate";
+
 /// The plates a printer model takes: the one Bambu Studio starts it with, and the ones it cannot use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plates {
@@ -513,7 +516,7 @@ impl Resolver {
         let unsupported = optional_str(raw.get("not_support_bed_type"), &format!("{model} not_support_bed_type"))?
             .unwrap_or_default()
             .split(';')
-            .filter(|label| !label.is_empty())
+            .filter(|label| !label.is_empty() && *label != NOT_OFFERED_PLATE)
             .map(|label| plate(Plate::from_label(label), "not_support_bed_type", label))
             .collect::<Result<Vec<_>>>()?;
         Ok(Plates {
@@ -978,6 +981,25 @@ mod tests {
             filament["filament_extruder_variant"],
             json!(["Direct Drive Standard", "Direct Drive High Flow"])
         );
+    }
+
+    #[test]
+    fn a_printer_that_cannot_use_the_3d_effect_plate_keeps_its_other_plates() {
+        let profiles = fixture_profiles();
+        let cannot_use = |plates: &str| {
+            write(
+                profiles.path(),
+                "machine/model.json",
+                json!({ "type": "machine_model", "name": "Test Printer", "default_bed_type": "Textured PEI Plate", "not_support_bed_type": plates }),
+            );
+        };
+        cannot_use("Cool Plate;3D Effect Plate");
+        let plates = resolve(profiles.path()).expect("resolves").plates;
+        assert_eq!(plates.taken(), [Plate::Engineering, Plate::HighTemp, Plate::TexturedPei, Plate::Supertack]);
+
+        cannot_use("Cool Plate;Glass Plate");
+        let err = resolve(profiles.path()).expect_err("a plate nothing knows");
+        assert!(err.to_string().contains(r#"not_support_bed_type "Glass Plate" is not a build plate"#), "{err}");
     }
 
     #[test]

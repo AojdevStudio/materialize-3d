@@ -1,6 +1,6 @@
 ---
 name: formal-verify-materialize-3d
-description: Model-check, with TLC, what the in-app update's restart can cut off: the sidecar's turns and the slices Rust runs for them. Prove, with Kani, bounded properties of the helpers that read a 3MF's print info: the metadata size cap, the plate time and gram sums, and the filament slot lookup. Use when a change touches the build gate, update_install or install_when_idle, how a turn or a slice takes its pass, `src-tauri/src/studio/print_info.rs`, or when asked to recheck these models or proofs.
+description: Model-check, with TLC, what the in-app update's restart can cut off: the sidecar's turns and the slices Rust runs for them. Model-check what a paired phone can start, stop, retry, and mark, across a revoke, a lost answer, a repeat, and a restart. Prove, with Kani, bounded properties of the helpers that read a 3MF's print info: the metadata size cap, the plate time and gram sums, and the filament slot lookup. Use when a change touches the build gate, update_install or install_when_idle, how a turn or a slice takes its pass, the phone service's routes, pairing, how a turn starts, stops, or goes on, `src-tauri/src/studio/print_info.rs`, or when asked to recheck these models or proofs.
 ---
 
 # Formal verification for Materialize 3D
@@ -8,6 +8,8 @@ description: Model-check, with TLC, what the in-app update's restart can cut off
 A TLA+ model describes code where a bad order of events harms a user and tests rarely reach that order. TLC (the TLA+ model checker) tries every order of steps that the model allows.
 
 `models/UpdateRestart.tla`. **Update now** waits for work, closes the build gate, installs, and restarts. The sidecar's chat work and the slices Rust runs for it race against it.
+
+`models/PhoneRequests.tla`. A paired phone starts a design, stops its work, retries it, and marks it printed. A forgotten phone, a lost answer, a repeated or late request, and a sidecar restart race against it.
 
 ## Checks
 
@@ -20,6 +22,12 @@ A TLA+ model describes code where a bad order of events harms a user and tests r
 | `failed-update-reopens` | A failed update lets work start again. | The app refuses every send until it is quit. | holds |
 | `update-wakes` | When work stops starting, a waiting update goes ahead. | **Update now** hangs with no work running. | holds |
 | `update-not-starved` | A waiting update goes ahead even while work keeps starting. | **Update now** waits with no limit. | fails (F2) |
+| `phone-paired-only` | No phone the computer does not list saves a change, even when it is forgotten mid-request. | A stranger or a lost phone runs the agent. | holds |
+| `draft-one-design` | One draft makes at most one design and starts at most one job. | A repeat after a lost answer makes a second design. | holds |
+| `yes-means-sent` | A start is answered yes only once its words are in the chat, or the person at the computer took them over. | The phone drops a message that never went out. | holds |
+| `late-tap-harmless` | A stop or a retry acts only on the work it names. | A late tap kills newer work. | holds |
+| `retry-runs-once` | Failed work runs again at most once, however often the retry is repeated. | A lost answer doubles the work. | holds |
+| `saved-stop-ends` | A saved stop is always carried out, also across a restart. | The chat refuses every message. | holds |
 
 ## Findings
 
@@ -55,6 +63,19 @@ The `Flow models` CI job (`scripts/ci/flow-models.ts`) also runs this model, fro
 | `early-release` | The sidecar gives its pass back while a task is still live. | `no-build-cut-off` |
 | `guard-dropped` | `update_install` binds the `Closed` guard to `_`, which drops it before the restart. | `no-build-cut-off` |
 | `guard-leaked` | An error path keeps the `Closed` guard alive. | `failed-update-reopens` |
+| `token-once` | A commit trusts the token read when the request arrived. | `phone-paired-only` |
+| `made-unrecorded` | The project is made in one commit and recorded for its draft in the next. | `draft-one-design` |
+| `message-again` | A send does not look for a message it already committed. | `draft-one-design` |
+| `words-twice` | A phone's repeat sends the words of a cut-off start that the person already sent at the computer. | `draft-one-design` |
+| `any-turn-counts` | A repeat takes any turn in the design, as another phone's, for its own message. | `yes-means-sent` |
+| `stop-unnamed` | A stop ends whatever runs, as when it took only the project. | `late-tap-harmless` |
+| `stop-unsaved` | A stop checks the work, then aborts, and saves nothing in between. | `late-tap-harmless` |
+| `stop-twice` | A second stop of the same work aborts again. | `late-tap-harmless` |
+| `stop-forgotten` | A restart does not carry out a saved stop. | `saved-stop-ends` |
+| `retry-unnamed` | A retry runs whatever waits, as when it took only the project. | `late-tap-harmless` |
+| `retry-split` | The run starts in one commit and gets its new id in the next. | `retry-runs-once` |
+
+`FlowHolds.cfg` and its siblings belong to `UpdateRestart.tla`. For `PhoneRequests.tla`, `PhoneHolds.cfg` checks the five invariants and `PhoneStopEnds.cfg` checks `SavedStopEnds`, each with its own entry in the list.
 
 ## Does my change touch the models?
 
@@ -73,6 +94,14 @@ Then read each covered function that changed. Also look for new code that reache
 | `Downloaded`, `Top`, `CheckAndClose`, `CheckBusy`, `Wake` | `BuildGate::close_when_idle`. Its `subscribe`, `borrow_and_update`, one `send_if_modified`, and `changed().await`. |
 | `Reopen` | `Drop for Closed`, on each error return of `install_when_idle`. |
 | `Click`, `DownloadFails`, `InstallOk`, `InstallFails`, `Exit` | `update_install` and `install_when_idle` in `updater.rs`, then Tauri's `AppHandle::restart`, which ends in `process::exit(0)`. |
+| `ReadToken`, `Forget` | `Mobile.#device` in `mobile.ts`, and `Store.forgetDevice`. `Allowed` is the pairing check inside each commit a phone's request makes. |
+| `MakeDesign`, `SendMessage` | `Store.startProject`, then the commit in `Chats.#send`. |
+| `SaveStop`, `Abort`, `ClearStop`, `JoinedStop` | `Chats.stop`: the commit that saves the stop, the abort, and the commit that clears it. |
+| `Retry` | The commit in `Chats.#continue`. |
+| `Mark` | `Chats.markPrinted`. It also stands for the phone's other single commits: a chat draft, a role change, and settling a send. |
+| `SendWordsHere` | A send at the computer of the draft a cut-off start left in its project. |
+| `Boot`, `FinishStop` | `Chats.prepareStops`, which `app.ts` runs before it serves anything, then `Chats.reconcile`, which carries out each saved stop before any other work goes on. |
+| `NextMessage` | A send from the window or from another phone, and a turn a sign-in lets go on. |
 
 Record new hashes only after you confirm that the models describe the code at HEAD:
 
@@ -96,6 +125,8 @@ Keep each model action one indivisible step in the code. When the code changes o
 ## Scope
 
 - Bounds: two tasks (a slice and a Studio turn), each holding at most one pass. Two update runs. `update-wakes` limits each task to two starts, so that work stops. It also assumes that each running task ends, and that the updater's wait loop keeps getting scheduled (the `Fairness` conjuncts in `UpdateRestart.tla`). The other checks have no limit on starts.
+- Bounds for `PhoneRequests.tla`: one draft and its design, one paired phone and one stranger, two requests in flight, four in all, three pieces of work, and one restart. `saved-stop-ends` uses three requests and two pieces of work.
+- Not covered in `PhoneRequests.tla`: turns an older app version left running, which `Chats.reconcile` holds before it finishes a stop, file reads, pairing codes, refusals for a retired model or an engine that cannot run, and the Keychain.
 - Not covered: the download and its signature check, writes to the sidecar's store after the install (the store survives an exit), and the UI in `src/update/store.ts`. The check of a printer setting (the `printer.check` request, `slice_requests::check`) holds no pass. A restart may cut it off, because the setting is saved only after it answers and its preset cache is written whole or not at all.
 
 ## Kani proofs of the 3MF print info helpers

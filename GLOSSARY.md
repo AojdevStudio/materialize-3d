@@ -33,6 +33,13 @@ The one live entry a handoff has in the main chat. It names both roles and their
 **Project status**:
 What the sidebar and the start screen show for a project: whether its turn is working, whether the person marked it printed, how many print files it has, and its last activity. It puts the project in one sidebar group: Working, Ready to print, Printed, or Drafts. While the app runs, a turn that starts or ends moves the project at once, before the status is read again.
 
+**Work**:
+One run of the agent on a message. Trying a failed message again is new work. Stop and Try again name one piece of work, and leave any that started since alone.
+_Avoid_: job, task (a helper gets a task)
+
+**Printed mark**:
+The person's own label on a project they printed. They can set it and take it off. No printer hears of it.
+
 ### Model versions
 
 **Saved version**:
@@ -44,7 +51,7 @@ A saved version that its provider has retired. A missing login or temporary prov
 ### Phones and tablets
 
 **Paired device**:
-An iPhone or iPad that redeemed a pairing code on one computer. It can open, read, and send to that computer's chats until the computer forgets it.
+An iPhone or iPad that redeemed a pairing code on one computer. It can start, open, read, and send to that computer's chats, stop and retry their work, and set the printed mark, until the computer forgets it.
 
 **Pairing code**:
 The code the computer shows as a QR image in Settings. It works once, for 5 minutes, and pairs one device.

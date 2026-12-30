@@ -165,7 +165,7 @@ Do not rotate or rewrite user credentials to satisfy these limits. If existing c
 
    The last command passes only after the release is published as Latest.
 
-7. Point the site at the published release. In `site/src/release.ts`, set `version` to the new version and `sha256` to the DMG SHA-256 from the release body. If the release changed the Bambu Studio build or the minimum macOS, also set `bambuStudio` and `minimumMacOS` there, and the Bambu Studio build in `site/index.html`. Then run:
+7. Point the site at the published release. In `site/src/release.ts`, set `version` to the new version and `sha256` to the DMG SHA-256 from the release body. If the release changed the Bambu Studio build or the minimum macOS, also set `bambuStudio` and `minimumMacOS` there, and the Bambu Studio build in `site/index.html` and `docs/install-macos.md`. Then run:
 
    ```bash
    bun scripts/release/release-facts.ts --published
@@ -179,7 +179,7 @@ The completed record is a publication gate. Store it in the meta repo's cycle fo
 
 Record the exact source tag and commit, DMG filename and full SHA-256, and installed bundle version. Identify each machine, macOS version, chip, isolation option, effective HOME and `PATH`, and whether that machine built the DMG.
 
-Include every result required by the [installed GUI checklist](verify-on-mac.md): the provider and model, the prompt and its follow-ups, the sliced 3MF's path and full SHA-256, Bambu Studio 02.08.02.61 P2S 0.4 mm proof, and each persistence, interruption, failure, and recovery result. Report failures and unrun checks with reasons. State all remaining limits.
+Include every result required by the [installed GUI checklist](verify-on-mac.md): the provider and model, the prompt and its follow-ups, the sliced 3MF's path and full SHA-256, Bambu Studio 02.09.02.65 P2S 0.4 mm proof, and each persistence, interruption, failure, and recovery result. Report failures and unrun checks with reasons. State all remaining limits.
 
 ## Complete installed GUI acceptance
 

@@ -15,7 +15,7 @@ const today = (file: string, pattern: RegExp) => {
   return value;
 };
 const version = today("package.json", /"version": "([^"]+)"/);
-const bambu = today("src-tauri/src/bambu/locate.rs", /VALIDATED_VERSIONS: &\[&str\] = &\["([^"]+)"\]/);
+const bambu = today("src-tauri/src/bambu/locate.rs", /VALIDATED_VERSIONS: &\[&str\] = &\[\s*"([^"]+)"/);
 const bun = today(".github/actions/setup-bun/action.yml", /bun-version: "([^"]+)"/);
 const macos = today("src-tauri/tauri.conf.json", /"minimumSystemVersion": "([^"]+)"/);
 const identifier = today("src-tauri/tauri.conf.json", /"identifier": "([^"]+)"/);
@@ -54,7 +54,6 @@ describe("release facts", () => {
   });
 
   test.each([
-    ["a Bambu build index.html does not name", { bambuStudio: { ...release.bambuStudio, version: "99.99.99.99" } }, "site Bambu Studio build: site/index.html says"],
     ["a DMG link with a .zip suffix", { dmgUrl: `${release.dmgUrl}.zip` }, "site DMG: site/src/release.ts links"],
     ["a DMG link without the tag's v", { dmgUrl: release.dmgUrl.replace(`/v${release.version}/`, `/${release.version}/`) }, "site DMG: site/src/release.ts links"],
     ["a DMG link in a folder under the release", { dmgUrl: `${download}folder/${dmg}` }, "site DMG: site/src/release.ts links"],
@@ -65,14 +64,56 @@ describe("release facts", () => {
     expect(problems[0]).toContain(problem);
   });
 
+  test("the site offering a Bambu build its copies do not name fails for each copy", () => {
+    const problems = check(readRepo, offering({ bambuStudio: { ...release.bambuStudio, version: "99.99.99.99" } }));
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain("site Bambu Studio build: site/index.html says");
+    expect(problems[1]).toContain("site Bambu Studio build: docs/install-macos.md says");
+  });
+
+  const mac = ".agents/skills/verify-materialize-3d/scripts/mac.ts";
+  test.each([
+    ["AGENTS.md", bambu],
+    ["scripts/ci/install-bambu-linux.sh", bambu],
+    ["docs/verify-on-mac.md", bambu],
+    ["docs/install-macos.md", release.bambuStudio.version],
+    [mac, today(mac, /(\d{2}\.\d{2}\.\d{2}\.\d{2})/)],
+  ])("a Bambu build in neither locate.rs nor release.ts fails in %s", (file, named) => {
+    const problems = check((path) => (path === file ? readRepo(path).replaceAll(named, "99.99.99.99") : readRepo(path)));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(`${file} says 99.99.99.99`);
+  });
+
+  const accepting = (...list: string[]) =>
+    changing("src-tauri/src/bambu/locate.rs", /(VALIDATED_VERSIONS: &\[&str\] = &)\[[^\]]*\]/, `$1[${list.map((v) => `"${v}"`).join(", ")}]`);
+
+  test("an installed copy may be any accepted build, not only the newest", () => {
+    const named = [mac, ".agents/skills/verify-materialize-3d/features/README.md"].map((file) => today(file, /(\d{2}\.\d{2}\.\d{2}\.\d{2})/));
+    const problems = check(accepting("99.99.99.99", ...named));
+    expect(problems.filter((problem) => problem.startsWith("installed"))).toEqual([]);
+  });
+
+  test("--published reads the newest build from a tag that accepts two", () => {
+    const tag = published();
+    const two = (list: string): Published => ({
+      ...tag,
+      atTag: (file) => (file === "src-tauri/src/bambu/locate.rs" ? `pub const VALIDATED_VERSIONS: &[&str] = &[${list}];` : tag.atTag(file)),
+    });
+    expect(checkPublished(two(`"${release.bambuStudio.version}", "01.00.00.00"`))).toEqual([]);
+    expect(checkPublished(two(`\n    "${release.bambuStudio.version}",\n    "01.00.00.00",\n`))).toEqual([]);
+    expect(checkPublished(two(`"99.99.99.99", "${release.bambuStudio.version}"`))).toHaveLength(1);
+  });
+
   test("the source moves to a new Bambu build and minimum macOS while the site still offers the published release", () => {
-    const next = (text: string) =>
-      text
-        .replaceAll(bambu, "99.99.99.99")
+    const next = (path: string) => {
+      const text = readRepo(path)
         .replaceAll(`macOS ${macos} or later`, "macOS 99.0 or later")
         .replace(`"minimumSystemVersion": "${macos}"`, '"minimumSystemVersion": "99.0"')
         .replace(`--minimum-deployment-target ${macos}`, "--minimum-deployment-target 99.0");
-    expect(check((path) => (path.startsWith("site/") ? readRepo(path) : next(readRepo(path))))).toEqual([]);
+      // The install guide's Bambu build stays with the site, on the published download.
+      return path === "docs/install-macos.md" ? text : text.replaceAll(bambu, "99.99.99.99");
+    };
+    expect(check((path) => (path.startsWith("site/") ? readRepo(path) : next(path)))).toEqual([]);
   });
 
   test("the site describes the Latest release and the source at its tag", () => {

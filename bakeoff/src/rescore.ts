@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { bambuCli, SCRATCH } from './batch'
+import { bambuCli, frozenStudio, SCRATCH } from './batch'
 import { prompt as promptById } from './frozen'
 import { readRecords, writeRecord } from './record'
 import { scoreAttempt } from './score'
@@ -20,6 +20,8 @@ async function main() {
   if (values.records === undefined) throw new Error('usage: rescore.ts --records <folder>')
   const dir = resolve(values.records)
   const cli = bambuCli()
+  // Before any record is rewritten: a saved run is sliced again only by the build it was recorded on.
+  await frozenStudio(cli, join(SCRATCH, 'rescore', 'preset-cache'))
   for (const record of readRecords(dir)) {
     const { outcome } = record
     const { ended } = outcome

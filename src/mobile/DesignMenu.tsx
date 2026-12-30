@@ -1,8 +1,9 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
-import type { MobileChat, ModelChoice, ModelOption, Retired, Role } from '../../sidecar/src/protocol'
+import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react'
+import type { MobileChat, ModelChoice, ModelOption, Role } from '../../sidecar/src/protocol'
 import { sameModel } from '../studio/agents'
 import { useModelName } from '../studio/ModelName'
 import type { Roles } from './ChatScreen'
+import { DemoBanner } from './DemoGuide'
 import { BackIcon, CheckIcon, CloseIcon, NextIcon, SettingsIcon } from './icons'
 import './DesignMenu.css'
 
@@ -22,7 +23,6 @@ type Props = {
   children?: ReactNode
   start: MenuPage
   chat: MobileChat
-  retired?: Retired
   models: ModelOption[]
   error: string | null
   loading: boolean
@@ -32,7 +32,8 @@ type Props = {
   close: () => void
 }
 
-export default function DesignMenu({ children, start, chat, retired, models, error, loading, online, retry, onPick, close }: Props) {
+export default function DesignMenu({ children, start, chat, models, error, loading, online, retry, onPick, close }: Props) {
+  const banner = useContext(DemoBanner)
   const name = useModelName()
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLElement>(null)
@@ -47,10 +48,10 @@ export default function DesignMenu({ children, start, chat, retired, models, err
   const choosing = page === 'lead' || page === 'helper'
   const title = page === 'menu' ? chat.title : choosing ? 'Choose an AI' : 'Who does the work'
   const offered = (model: ModelChoice) => models.some((item) => sameModel(model, item))
-  const changed = (role: Role, model: ModelChoice) =>
-    !chat[role] || !sameModel(chat[role], model) || (retired?.role === role && sameModel(retired.model, model))
-  const saveLead = edits.lead && changed('lead', lead)
-  const saveHelper = edits.helper !== undefined && (helper === null ? chat.helper !== null : changed('helper', helper))
+  // Done saves an AI even when it is the one in use: the Mac can have retired it without this device hearing, and only a
+  // save lets that go. A helper switched off that was never on has nothing to save.
+  const saveLead = edits.lead !== undefined
+  const saveHelper = edits.helper !== undefined && (helper !== null || chat.helper !== null)
   const canSave = online && (!saveLead || offered(lead)) && (!saveHelper || !helper || offered(helper))
 
   useLayoutEffect(() => {
@@ -96,6 +97,7 @@ export default function DesignMenu({ children, start, chat, retired, models, err
         </button>
         <h2 id="design-menu-heading">{title}</h2>
       </header>
+      {banner}
       {page === 'menu' ? (
         <section aria-label={title}>
           {children}
@@ -124,11 +126,11 @@ export default function DesignMenu({ children, start, chat, retired, models, err
                     </label>
                   )
                 })}
-                {models.length > 0 && <p>Your Mac is signed in to these. Each one uses your own account with its maker.</p>}
+                {!banner && models.length > 0 && <p>Your Mac is signed in to these. Each one uses your own account with its maker.</p>}
               </>
             ) : (
               <>
-                <p>Your Mac uses an AI to answer you and make the model.</p>
+                {!banner && <p>Your Mac uses an AI to answer you and make the model.</p>}
                 <h3>Makes the model and answers you</h3>
                 {row('lead', lead)}
                 <h3>Helps with smaller jobs</h3>

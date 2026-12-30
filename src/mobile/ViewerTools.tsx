@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { angles, type Inspection } from '../studio/modelInspection'
 import { RefreshIcon } from './icons'
 import './ViewerTools.css'
@@ -13,12 +12,12 @@ function ZoomIcon({ plus = false }: { plus?: boolean }) {
   )
 }
 
-export default function ViewerTools({ view, title, ask, banner }: { view: Inspection; title: string; ask: () => void; banner?: ReactNode }) {
+/** `ask` goes back to the message box. A design that takes no message has none. */
+export default function ViewerTools({ view, title, ask }: { view: Inspection; title: string; ask?: () => void }) {
   return (
     <>
       <header className="viewer-title">
         <h2>{title}</h2>
-        {banner}
         {view.line && <p aria-live="polite">{view.line}</p>}
       </header>
       <section className="viewer-tools" aria-label="Model tools">
@@ -43,12 +42,12 @@ export default function ViewerTools({ view, title, ask, banner }: { view: Inspec
           <button type="button" aria-disabled={!view.zoomIn} onClick={view.zoomIn}><ZoomIcon plus /> Zoom in</button>
           <button type="button" aria-disabled={!view.zoomOut} onClick={view.zoomOut}><ZoomIcon /> Zoom out</button>
         </div>
-        <button type="button" className="primary" onClick={ask}>
+        {ask && <button type="button" className="primary" onClick={ask}>
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
             <path d="M3 14a8 8 0 1 1 3 3l-4 1z" />
           </svg>
           Ask for a change
-        </button>
+        </button>}
       </section>
     </>
   )

@@ -1,5 +1,6 @@
-import { useRef, type RefObject } from 'react'
+import { useContext, useRef, type RefObject } from 'react'
 import { extensionOf } from '../../sidecar/src/fileKinds'
+import { DemoBanner } from './DemoGuide'
 import { CheckIcon, standingIcons } from './icons'
 import { deviceName } from './live'
 import { canSend, type Link, type LocalReply, type Outbox, type Sender } from './outbox'
@@ -26,6 +27,7 @@ export function ReplyStatus({ replies, outbox, saved, remove, print }: {
   remove: (index: number) => void
   print?: () => void
 }) {
+  const demo = useContext(DemoBanner)
   const uncertain = outbox.kind === 'checking' || outbox.kind === 'unconfirmed' ? outbox.rev : undefined
   const photos = outbox.kind === 'draft' ? outbox.message.pictures : []
   return (
@@ -34,7 +36,7 @@ export function ReplyStatus({ replies, outbox, saved, remove, print }: {
         <div className="msg-user" key={rev ?? 'sending'}>
           {photos.length > 0 && <ul className="msg-files">{photos.map((file, i) => <li key={i}>{file}</li>)}</ul>}
           {text && <div className="bubble">{text}</div>}
-          {rev !== uncertain && (
+          {!demo && rev !== uncertain && (
             <span className="reply-sending" role="status">{standingIcons.progress}Sending to your Mac</span>
           )}
         </div>
@@ -61,7 +63,7 @@ export function ReplyStatus({ replies, outbox, saved, remove, print }: {
             ))}
           </ul>
           <p>{photos.length} {photos.length === 1 ? 'photo' : 'photos'} attached</p>
-          <p>Your photo goes to your Mac when you send the reply.</p>
+          {!demo && <p>Your photo goes to your Mac when you send the reply.</p>}
         </div>
       )}
       {saved && (
@@ -69,6 +71,9 @@ export function ReplyStatus({ replies, outbox, saved, remove, print }: {
           <span><CheckIcon />Reply saved on this {deviceName()}</span>
           Send it when your Mac is back.
         </div>
+      )}
+      {outbox.kind === 'draft' && outbox.mayHaveArrived && (
+        <p className="mobile-error">This may have reached your Mac before you paired again. Check the chat before you send it.</p>
       )}
       {outbox.kind === 'draft' && outbox.refused && <p className="mobile-error" role="alert">{outbox.refused}</p>}
     </>
