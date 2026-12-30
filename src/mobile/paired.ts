@@ -1,6 +1,6 @@
 import { chatEvent, type ChatListener } from './live'
 import { Sender, type Link } from './outbox'
-import { errorText, pairing, remoteJson, storage, Unreachable, watchLink, type Computer } from './remote'
+import { errorText, pairing, remoteJson, storage, Unreachable, watchLink, type Computer, type Sent } from './remote'
 import type { Roles } from './ChatScreen'
 import { START, type MobileChat } from '../../sidecar/src/protocol'
 
@@ -92,6 +92,7 @@ export class PairedComputer {
   #forgets = 0
   /** Set the moment the person taps Forget. From then on the old pairing opens no chat, keeps no list, and hears no chat event. */
   #closing = false
+  #startDuringForget: Sent['created']
   /** Counts list reads. Each read takes the next number. */
   #lists = 0
   /** The list reads still on their way. A read leaves as it settles, before anything else hears of it. */
@@ -324,6 +325,16 @@ export class PairedComputer {
     })
   }
 
+  #recordSend(created: Sent['created']) {
+    const sends = this.#view.sends + 1
+    if (created) {
+      const { id, title, createdMs, model: lead, helper, printed } = created
+      const status = { running: this.#turns.get(id)?.running ?? false, printed: !!printed, printFiles: 0, parts: 0, lastMs: createdMs }
+      this.#set({ sends, created: id, opening: { id, title, createdMs, lead, helper, status } })
+    } else this.#set({ sends })
+    this.#sent()
+  }
+
   /** The chat's one outbox for this pairing, the same each time the chat opens. */
   sender = (project: string) => {
     let sender = this.#senders.get(project)
@@ -334,15 +345,12 @@ export class PairedComputer {
         project,
         project === START ? 'connecting' : this.#view.link,
         ({ created }) => {
-          if (created && this.#closing) return
-          const sends = this.#view.sends + 1
-          if (created) {
-            const { id, title, createdMs, model: lead, helper, printed } = created
-            const status = { running: this.#turns.get(id)?.running ?? false, printed: !!printed, printFiles: 0, parts: 0, lastMs: createdMs }
-            this.#set({ sends, created: id, opening: { id, title, createdMs, lead, helper, status } })
-            if (this.#finished === this.#started) this.refresh()
-          } else this.#set({ sends })
-          this.#sent()
+          if (created && this.#closing) {
+            if (this.#senders.has(START)) this.#startDuringForget = created
+            return
+          }
+          this.#recordSend(created)
+          if (created && this.#finished === this.#started) this.refresh()
         },
         (work) => this.#write(work),
       )
@@ -374,18 +382,22 @@ export class PairedComputer {
       await pairing.forget()
     } catch (err) {
       this.#closing = false
+      const created = this.#startDuringForget
+      this.#startDuringForget = undefined
       for (const sender of paused) sender.resume()
       // A pick this Forget dropped never went out, and a list the computer sent while Forget waited was dropped, so Send
       // waits for the read that shows the pairs the computer kept.
       // The error shown before the Forget goes now. One a write still in the lane gives later stays.
       this.#set({ forgetError: errorText(err), error: null })
       this.#hold(true)
+      if (created) this.#recordSend(created)
       // The read starts after every write still in the lane, since a read that overlaps a write is dropped. It then
       // follows the lane's own read, so either one that works lets Send go.
       void this.#lane.then(this.refresh)
       return
     }
     dropKeptChats()
+    this.#startDuringForget = undefined
     for (const sender of paused) sender.close()
     this.#senders.clear()
     this.#forgot()
