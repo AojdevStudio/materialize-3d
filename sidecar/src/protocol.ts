@@ -341,6 +341,10 @@ export type Size = {
 
 export type Sizes = { sizes: Size[]; reason?: never } | { sizes: []; reason: string }
 
+export type AppliedSizes =
+  | { ok: true; sizes: Size[]; files: ModelFile[]; checks: string[]; printStale: true }
+  | { ok: false; reason: string }
+
 /** What the window can ask the sidecar, by method name. */
 export interface Methods {
   'app.ping': { params: Record<string, never>; result: { version: string } }
@@ -374,6 +378,7 @@ export interface Methods {
   'auth.answer': { params: { provider: ProviderId; text: string }; result: null }
   'auth.logout': { params: { provider: ProviderId }; result: Login[] }
   'sizes.get': { params: { project: string }; result: Sizes }
+  'sizes.apply': { params: { project: string; values: Record<string, number> }; result: AppliedSizes }
   'chat.open': { params: { project: string }; result: ChatView }
   /**
    * Sends the draft saved as revision `rev` under `key`, and answers the project it went to. From the start screen it

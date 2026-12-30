@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:
 import { tmpdir } from 'node:os'
 import { extname, join, relative } from 'node:path'
 import type { Context } from '@earendil-works/chord'
-import { awaitWithContext, BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { awaitWithContext, BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context'
 import type { ImageContent, Models, TextContent } from '@earendil-works/pi-ai'
 import {
   type Conversation,
@@ -32,6 +32,7 @@ import { folderSummary } from './folder'
 import { copyAttachments } from './pictures'
 import { modelName, newest } from './offered'
 import {
+  type AppliedSizes,
   ASTRA,
   ASTRA_MODEL,
   type ChatEntry,
@@ -52,6 +53,7 @@ import {
 } from './protocol'
 import { isLoginFailure, isRetired } from './inference'
 import { deviceDraft, DraftChanged, EngineChanged, RoleRetired, sendName, type Store } from './store'
+import { rebuild, sizeNote } from './rebuild'
 import { chatEntry } from './transcript'
 
 const context: Context = BACKGROUND_CONTEXT
@@ -226,6 +228,9 @@ type DeviceSend = { sent: Project } | { refused: 'changed' | 'working' | 'retire
 
 export class Chats {
   readonly #o: ChatsOptions
+  /** A send writes attachments before its live run appears in Pi. Replays can prepare the same draft together. */
+  readonly #preparing = new Map<string, number>()
+  readonly #rebuilds = new Map<string, { cancel(): void; done: Promise<boolean> }>()
   /** One abort per saved stop. Other stops of the same run wait for it. */
   readonly #stops = new Map<string, Promise<void>>()
   readonly #boot = Promise.withResolvers<void>()
@@ -245,6 +250,35 @@ export class Chats {
 
   constructor(options: ChatsOptions) {
     this.#o = options
+  }
+
+  async applySizes(id: string, values: Record<string, number>): Promise<AppliedSizes> {
+    const { store, busy } = this.#o
+    if (this.#preparing.has(id) || this.#rebuilds.has(id)) return { ok: false, reason: 'This design is busy. Try again when it finishes.' }
+    const job = withCancel(context)
+    const done = Promise.withResolvers<boolean>()
+    let rebuilding = false
+    this.#rebuilds.set(id, { cancel: job.cancel, done: done.promise })
+    try {
+      const project = await store.project(id)
+      const conversation = project.conversation as ConversationId
+      // A retry or sign-in can only start from a wait. Read the wait and run in one commit so neither can slip through.
+      const active = await store.harness.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversation)
+        const waiting = await tx.doc(WaitingDoc, conversation)
+        const record = await tx.doc(TurnDoc, conversation)
+        const unread = live.runFailure && live.runFailure.reason !== 'aborted' && waiting.failure !== live.runFailure.taskId
+        return Boolean(live.run || record.stopping || waiting.waiting || unread)
+      }, context)
+      if (active) return { ok: false, reason: 'Finish the current chat turn before changing sizes.' }
+      rebuilding = true
+      return await busy.during(() => rebuild(store.projectsDir, project, values, job.context))
+    } catch {
+      return { ok: false, reason: job.context.abortSignal?.aborted ? 'The rebuild stopped.' : 'Could not rebuild this design. The original files are unchanged.' }
+    } finally {
+      this.#rebuilds.delete(id)
+      done.resolve(rebuilding)
+    }
   }
 
   async #conversation(project: string): Promise<Conversation> {
@@ -578,11 +612,12 @@ export class Chats {
     const fresh = started !== undefined && ((await store.harness.snapshot(TurnDoc, conversation.id, context))?.turn ?? null) === null
     const runs = fresh ? engine : project.engine
     const { tools: engineTools, workflow } = checked?.engine === runs ? checked.kit : await this.#ready(runs)
-    const folder = store.projectFolder(project.id)
-    const attachments = await copyAttachments(folder, rev, draft.attachments)
-    // The chat entry keeps the split the model got: a picture it could not read is shown as a file, by its path.
-    const { content, shown, named } = userContent(folder, draft.text, attachments)
+    if (this.#rebuilds.has(project.id)) throw new SendRefused('Wait for the size change to finish.', 'working')
+    this.#preparing.set(project.id, (this.#preparing.get(project.id) ?? 0) + 1)
     try {
+      const folder = store.projectFolder(project.id)
+      const attachments = await copyAttachments(folder, rev, draft.attachments)
+      const { content, shown, named } = userContent(folder, draft.text + sizeNote(store.projectsDir, project), attachments)
       await busy.during(() => store.harness.commit(async (tx) => {
         await store.requireDevice(tx, device)
         if (await done(tx)) return
@@ -623,6 +658,10 @@ export class Chats {
       if (error instanceof RoleRetired) throw new SendRefused(error.message, 'retired')
       if (error instanceof EngineChanged) throw new SendRefused(error.message, 'engine')
       throw error
+    } finally {
+      const remaining = this.#preparing.get(project.id)! - 1
+      if (remaining) this.#preparing.set(project.id, remaining)
+      else this.#preparing.delete(project.id)
     }
     await this.#watch(project.id, conversation)
     const made = await store.project(project.id)
@@ -795,6 +834,11 @@ export class Chats {
 
   /** Save the stop before aborting. No send or continuation may cross it, even if the run ends by itself. */
   async stop(project: string, request?: DeviceWork): Promise<boolean> {
+    const rebuild = this.#rebuilds.get(project)
+    if (!request && rebuild) {
+      rebuild.cancel()
+      if (await rebuild.done) return true
+    }
     const { store } = this.#o
     const conversation = await this.#conversation(project)
     const saved = await store.harness.commit(async (tx) => {

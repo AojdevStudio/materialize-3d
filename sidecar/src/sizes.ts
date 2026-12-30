@@ -10,16 +10,18 @@ const size = obj({
   label: str({ pattern: '\\S', maxLength: 100 }),
   path: arr(str({ minLength: 1 }), { minItems: 1 }),
   unit: lit('mm'),
-  min: num(), max: num(), step: num({ exclusiveMinimum: 0 }),
+  min: num(),
+  max: num(),
+  step: num({ exclusiveMinimum: 0 }),
   points: opt(tuple([point, point])),
 })
 const manifest = compile(obj({ version: lit(1), sizes: arr(size, { minItems: 1 }) }))
 
-export function fits({ min, max, step }: Pick<Size, 'min' | 'max' | 'step'>, value: number): boolean {
-  if (value < min || value > max) return false
+function fits({ min, max, step }: Pick<Size, 'min' | 'max' | 'step'>, value: number): boolean {
+  if (!Number.isFinite(value) || value < min || value > max) return false
   const steps = (value - min) / step
   // Decimal steps such as 0.1 seldom divide exactly in binary.
-  return Math.abs(steps - Math.round(steps)) <= 1e-8
+  return Number.isSafeInteger(Math.round(steps)) && Math.abs(steps - Math.round(steps)) <= 1e-8
 }
 
 function regular(folder: string, name: string) {
@@ -28,7 +30,7 @@ function regular(folder: string, name: string) {
 }
 
 function json(folder: string, name: string): unknown {
-  if (!regular(folder, name)) throw new Error()
+  if (!regular(folder, name) || lstatSync(join(folder, name)).size > 1024 * 1024) throw new Error()
   return JSON.parse(readFileSync(join(folder, name), 'utf8'))
 }
 
@@ -36,6 +38,7 @@ function parameter(params: unknown, path: string[]) {
   let parent = params
   for (const [index, key] of path.entries()) {
     if (typeof parent !== 'object' || parent === null || !Object.hasOwn(parent, key)) break
+    if (Array.isArray(parent) && key === 'length') break
     const object = parent as Record<string, unknown>
     const value = object[key]
     if (index === path.length - 1 && typeof value === 'number') return { object, key, value }
@@ -44,7 +47,7 @@ function parameter(params: unknown, path: string[]) {
   throw new Error()
 }
 
-export function readSizes(projects: string, project: Project) {
+function readSizes(projects: string, project: Project) {
   if (project.engine === 'blender') return { reason: 'Blender designs do not support adjustable sizes yet.' }
   try {
     const folder = chatFolder(projects, project.id)
@@ -59,7 +62,8 @@ export function readSizes(projects: string, project: Project) {
     for (const item of input.sizes) {
       const path = JSON.stringify(item.path)
       const { value } = parameter(params, item.path)
-      if (ids.has(item.id) || paths.has(path) || item.min >= item.max || !fits(item, item.max) || !fits(item, value)) {
+      const steps = Math.round((item.max - item.min) / item.step)
+      if (ids.has(item.id) || paths.has(path) || steps < 1 || !fits(item, item.max) || !fits(item, value)) {
         return { reason: 'Each size needs its own number and a valid range and step.' }
       }
       ids.add(item.id)
@@ -75,4 +79,39 @@ export function readSizes(projects: string, project: Project) {
 export function getSizes(projects: string, project: Project): Sizes {
   const read = readSizes(projects, project)
   return read.reason === undefined ? { sizes: read.sizes } : { sizes: [], reason: read.reason }
+}
+
+export function changedSizes(projects: string, project: Project, values: Record<string, number>) {
+  const read = readSizes(projects, project)
+  if (read.reason !== undefined) return read
+  const { params, sizes, folder } = read
+  let changed = false
+  for (const [id, value] of Object.entries(values)) {
+    const item = sizes.find((s) => s.id === id)
+    if (!item) return { reason: 'This size is no longer adjustable. Open the sizes again.' }
+    if (!fits(item, value)) return { reason: `Choose ${item.label} between ${item.min} and ${item.max} mm in steps of ${item.step} mm.` }
+    if (value === item.value) continue
+    const { object, key } = parameter(params, item.path)
+    object[key] = value
+    item.value = value
+    changed = true
+  }
+  if (!changed) return { reason: 'Choose a different size first.' }
+  return { folder, sizes, params: JSON.stringify(params, null, 2) + '\n' }
+}
+
+/** Keep only measurement points the rebuilt model still supports. The script cannot change the allowed ranges. */
+export function rebuiltSizes(stage: string, sizes: Size[], params: string): Size[] {
+  if (!regular(stage, 'params.json') || readFileSync(join(stage, 'params.json'), 'utf8') !== params) {
+    throw new Error('The build changed its inputs.')
+  }
+  const input = json(stage, 'sizes.json')
+  if (!manifest.check(input)) throw new Error('The build produced invalid size definitions.')
+  return sizes.map(({ points, ...item }) => {
+    const fresh = input.sizes.find((s) => s.id === item.id)?.points
+    if (!fresh) return item
+    const [[x, y, z], [u, v, w]] = fresh
+    const distance = Math.hypot(x - u, y - v, z - w)
+    return Math.abs(distance - item.value) < 1e-6 ? { ...item, points: fresh } : item
+  })
 }

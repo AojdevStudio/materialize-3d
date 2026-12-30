@@ -1,4 +1,4 @@
-import { arr, bool, compile, int, lit, nullable, obj, opt, str, union } from '@earendil-works/pi-schema'
+import { arr, bool, compile, int, lit, map, nullable, num, obj, opt, str, union } from '@earendil-works/pi-schema'
 import { toolchain } from './agent'
 import { type Chats, model, roles } from './chat'
 import type { Engines } from './engines'
@@ -118,6 +118,10 @@ export function handlers(services: Services) {
     'sizes.get': {
       params: compile(obj({ project: str() })),
       run: async ({ project }) => getSizes(store.projectsDir, await store.project(project)),
+    },
+    'sizes.apply': {
+      params: compile(obj({ project: str(), values: map(num()) })),
+      run: ({ project, values }) => chats.applySizes(project, values),
     },
     'chat.open': { params: compile(obj({ project: str() })), run: ({ project }) => chats.open(project) },
     'chat.send': {

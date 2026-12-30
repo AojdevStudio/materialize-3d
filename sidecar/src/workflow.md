@@ -21,6 +21,20 @@ Files the user attaches are saved in `refs/`, and their message names each path.
 
 Keep each step's script, so a change to `params.json` rebuilds everything.
 
+## Adjustable sizes
+
+Give the person safe adjustments they can make on this Mac without another chat turn. Write `sizes.json` beside `params.json`. For example, if `params.json` holds `{"hook":{"opening":36}}`, use this structure.
+
+```json
+{"version":1,"sizes":[{"id":"opening","label":"Opening","path":["hook","opening"],"unit":"mm","min":20,"max":60,"step":1,"points":[[0,0,0],[36,0,0]]}]}
+```
+
+Use the design's real numbers. Give each size a stable id starting with a letter, using letters, digits, hyphens and underscores. Give it a short plain label and a unique path of keys to one number. Use mm. Choose a safe range. The current value and maximum must fall on steps from the minimum. Leave out guesses, TBD measurements and anything unsafe to vary. Omit the file if nothing is adjustable.
+
+The app runs only `build/model.py` with the packages in step 2. Read the current `params.json` every time. Never reset it or depend on old outputs. Derive dimensions and expected sizes from those values. Run `check`, verify the fit, and exit with an error if a check fails. Print each extra fit result on a line starting with `fit `. Export every part to the same STL or GLB path and draw the preview in that script. If you include `points`, regenerate them in `sizes.json` on every build. They are two [x, y, z] points across the measurement in model mm, Z up. Omit them when you cannot place them accurately.
+
+After a local change, earlier print files need a new slice. Read the latest parameters before further edits. Keep the person's sizes unless they ask to change them.
+
 ## Modeling helpers
 
 `.m3d/m3d.py` holds the app's helpers over manifold3d. Import them with `sys.path.insert(0, ".m3d")` and `from m3d import *`. Sizes are in mm with Z up. Each primitive is centered on the Z axis with its bottom at `z0=`, which, like every option, is passed by name. Each helper's docstring in the file gives the details.
