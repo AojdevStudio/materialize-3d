@@ -169,6 +169,7 @@ Fails: src/mobile/flow/ReplyForget.cfg
 Model: src/mobile/flow/PrintOffer.tla
 Passes: src/mobile/flow/PrintOfferHolds.cfg
 Fails: src/mobile/flow/PrintOfferAnyList.cfg
+Fails: src/mobile/flow/PrintOfferReconnect.cfg
 
 # Share only the file selected and checked on the phone (src/mobile/DesignFiles.tsx, ChatScreen.tsx, src/studio/ModelView.tsx).
 Model: src/mobile/flow/ShareModel.tla
@@ -244,11 +245,12 @@ Fails: src/mobile/flow/DesignAccessRetain.cfg
 Fails: src/mobile/flow/DesignAccessTwice.cfg
 Fails: src/mobile/flow/DesignAccessPostForget.cfg
 
-# A late capability or preview must not cross connections (src/mobile/DesignShelf.tsx).
+# Late previews cannot cross connections or undo a deletion (src/mobile/DesignShelf.tsx).
 Model: src/mobile/flow/DesignPreview.tla
 Passes: src/mobile/flow/DesignPreviewHolds.cfg
 Fails: src/mobile/flow/DesignPreviewPermission.cfg
 Fails: src/mobile/flow/DesignPreviewImage.cfg
+Fails: src/mobile/flow/DesignPreviewActivity.cfg
 
 # A normal quit can time out while Attach is still open.
 Model: src/studio/flow/QuitDraft.tla

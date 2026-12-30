@@ -109,7 +109,7 @@ describe('starting a design', () => {
   async function start() {
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we make? New design' }))
     return screen.findByRole('textbox', { name: 'What are we making?' })
   }
 
@@ -119,14 +119,14 @@ describe('starting a design', () => {
     try {
       await act(async () => { render(<MobileApp />) })
       await linkIs({ kind: 'connected' })
-      const plus = screen.getByLabelText('New design', { selector: 'button' })
+      const plus = screen.getByLabelText('What should we make? New design', { selector: 'button' })
       await forget()
       expect(screen.getByText('Forgetting…')).toBeTruthy()
       expect(plus.isConnected).toBe(false)
       const designs = screen.getByText('Designs', { selector: 'button' })
       fireEvent.click(designs)
       expect(designs.getAttribute('aria-current')).toBe('page')
-      expect(screen.queryByRole('button', { name: 'New design' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'What should we make? New design' })).toBeNull()
     } finally {
       await act(async () => { release() })
       device.forgetWaits = null
@@ -160,7 +160,7 @@ describe('starting a design', () => {
     answer({ paired_computer: null })
     render(<MobileApp />)
     await screen.findByRole('button', { name: 'Pair your Mac' })
-    expect(screen.queryByRole('button', { name: 'New design' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'What should we make? New design' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
   })
 
@@ -169,7 +169,7 @@ describe('starting a design', () => {
     fireEvent.change(field, { target: { value: 'A clip' } })
     fireEvent.click(button('Close'))
     await linkIs({ kind: 'offline', detail: 'Disconnected' })
-    fireEvent.click(button('New design'))
+    fireEvent.click(button('What should we make? New design'))
     expect(await screen.findByDisplayValue('A clip')).toBeTruthy()
     expect(button('Start').hasAttribute('disabled')).toBe(true)
   })
@@ -275,7 +275,7 @@ describe('starting a design', () => {
     fireEvent.click(button('Close'))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByText('What are we making? Describe it and your Mac builds it.')).toBeTruthy()
-    fireEvent.click(button('New design'))
+    fireEvent.click(button('What should we make? New design'))
     expect(await screen.findByDisplayValue('A cable clip')).toBeTruthy()
     expect(screen.getByRole('img', { name: 'clip.png' })).toBeTruthy()
     expect(button('Start')).toBeTruthy()
@@ -342,7 +342,7 @@ describe('starting a design', () => {
     answerWithDrafts({ paired_computer: computer, phone_requests: [] })
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we make? New design' }))
     expect(await screen.findByText('Update Materialize 3D on your Mac to start designs here.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
   })
@@ -395,7 +395,7 @@ describe('starting a design', () => {
     online = recover = true
     render(<MobileApp />)
     await linkIs({ kind: 'connected' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'What should we make? New design' }))
     await screen.findByRole('button', { name: 'Design menu' })
     expect(await screen.findAllByText(deskClip.entries[0].text)).toHaveLength(1)
     expect(revisions).toEqual([1, 1])
@@ -737,7 +737,7 @@ describe('MobileApp', () => {
     const nav = screen.getByRole('navigation')
     expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual(['Designs', 'Library', 'Settings'])
     expect(within(nav).getByText('Designs').closest('button')?.getAttribute('aria-current')).toBe('page')
-    expect(button('New design')).toBeTruthy()
+    expect(button('What should we make? New design')).toBeTruthy()
     expect(screen.queryByText('Start new designs on your Mac')).toBeNull()
     expect(screen.queryByText(/designs start on your Mac/i)).toBeNull()
     fireEvent.click(within(nav).getByText('Settings'))

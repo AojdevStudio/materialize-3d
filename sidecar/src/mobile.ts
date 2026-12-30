@@ -5,7 +5,8 @@
  * phone only `chat` and `project` events.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
 import { hostname } from 'node:os'
 import { arr, bool, compile, int, obj, str, type Validator } from '@earendil-works/pi-schema'
 import type { Server } from 'bun'
@@ -18,6 +19,21 @@ import { savePicture } from './pictures'
 import type { Computer, MobileChat, MobilePairing, PairedDevice, PhoneRequest, SidecarEvent } from './protocol'
 import { readServe } from './serve'
 import { deviceDraft, DeviceForgotten, RoleRetired, type Store } from './store'
+
+// The PNG can predate both the first export and the latest activity. The list only
+// advertises its timestamp. The preview route checks the bytes before serving it.
+function previewMs(projects: string, id: string) {
+  try {
+    const folder = chatFolder(projects, id)
+    if (typeof folder === 'string') return null
+    const path = join(folder.real, 'build', 'preview.png')
+    if (realpathSync.native(path) !== path) return null
+    const file = lstatSync(path)
+    return file.isFile() ? file.mtimeMs : null
+  } catch {
+    return null
+  }
+}
 
 /** Where Tailscale's command line lives in the Mac app, for a Mac that has no `tailscale` on its PATH. */
 const MAC_TAILSCALE = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
@@ -300,10 +316,10 @@ export class Mobile {
         path: '/api/v1/chats',
         run: async () => {
           const status = await chats.status()
-          const listed = (await store.projects()).flatMap(({ id, title, createdMs, model, helper }): MobileChat[] => {
+          const listed = (await store.projects()).flatMap(({ id, title, createdMs, model, helper }): (MobileChat & { previewMs: number | null })[] => {
             // A project made after the status was read is listed next time.
             const of = status[id]
-            return of === undefined ? [] : [{ id, title, createdMs, lead: model, helper, status: of }]
+            return of === undefined ? [] : [{ id, title, createdMs, lead: model, helper, status: of, previewMs: previewMs(store.projectsDir, id) }]
           })
           return json(listed.sort((a, b) => b.status.lastMs - a.status.lastMs))
         },

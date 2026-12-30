@@ -1,5 +1,6 @@
-import { angles, type Inspection } from '../studio/modelInspection'
-import { RefreshIcon } from './icons'
+import { useState } from 'react'
+import type { Inspection } from '../studio/modelInspection'
+import { Icon, RefreshIcon } from './icons'
 import './ViewerTools.css'
 
 function ZoomIcon({ plus = false }: { plus?: boolean }) {
@@ -13,15 +14,23 @@ function ZoomIcon({ plus = false }: { plus?: boolean }) {
 }
 
 /** `ask` goes back to the message box. A design that takes no message has none. */
-export default function ViewerTools({ view, title, ask }: { view: Inspection; title: string; ask?: () => void }) {
+export default function ViewerTools({ view, title, ask, print }: {
+  view: Inspection
+  title: string
+  ask?: () => void
+  print?: () => void
+}) {
+  const [sizes, setSizes] = useState(true)
+  const angleButton = (angle: Inspection['angle']) => (
+    <button type="button" key={angle} aria-pressed={view.angle === angle} onClick={() => view.turn(angle)}>{angle}</button>
+  )
   return (
     <>
       <header className="viewer-title">
         <h2>{title}</h2>
-        {view.line && <p aria-live="polite">{view.line}</p>}
+        {sizes && view.line && <p aria-live="polite">{view.line}</p>}
       </header>
       <section className="viewer-tools" aria-label="Model tools">
-        <p>Drag to turn. Pinch to zoom.{view.square && ` Each square is ${view.square} mm.`}</p>
         {view.parts.length > 1 && (
           <div className="viewer-options" role="group" aria-label="Parts">
             <button type="button" aria-pressed={view.part === null} onClick={() => view.select(null)}>
@@ -33,20 +42,25 @@ export default function ViewerTools({ view, title, ask }: { view: Inspection; ti
           </div>
         )}
         <div className="viewer-options" role="group" aria-label="Angles">
-          {angles.map((angle) => (
-            <button type="button" key={angle} aria-pressed={view.angle === angle} onClick={() => view.turn(angle)}>{angle}</button>
-          ))}
+          {angleButton('Turn')}
+          {angleButton('Front')}
+          {angleButton('Side')}
+          {angleButton('Top')}
+          {view.line && <button className="viewer-sizes" type="button" aria-pressed={sizes} onClick={() => setSizes(!sizes)}>Sizes</button>}
         </div>
+        <p>Drag to turn. Pinch to zoom.{view.square && ` Each square is ${view.square} mm.`}</p>
         <div className="viewer-actions">
-          <button type="button" onClick={() => view.turn('Turn')}><RefreshIcon /> Reset view</button>
-          <button type="button" aria-disabled={!view.zoomIn} onClick={view.zoomIn}><ZoomIcon plus /> Zoom in</button>
-          <button type="button" aria-disabled={!view.zoomOut} onClick={view.zoomOut}><ZoomIcon /> Zoom out</button>
+          {angleButton('Back')}
+          {angleButton('Under')}
+          <button type="button" aria-label="Reset view" onClick={() => view.turn('Turn')}><RefreshIcon /></button>
+          <button type="button" aria-label="Zoom in" aria-disabled={!view.zoomIn} onClick={view.zoomIn}><ZoomIcon plus /></button>
+          <button type="button" aria-label="Zoom out" aria-disabled={!view.zoomOut} onClick={view.zoomOut}><ZoomIcon /></button>
         </div>
-        {ask && <button type="button" className="primary" onClick={ask}>
-          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-            <path d="M3 14a8 8 0 1 1 3 3l-4 1z" />
-          </svg>
-          Ask for a change
+        {print && <button type="button" className="viewer-print" onClick={print}>Make print file</button>}
+        {ask && <button type="button" className="viewer-change" onClick={ask}>
+          <Icon><path d="M3 14a8 8 0 1 1 3 3l-4 1z" /></Icon>
+          What should change?
+          <span><Icon><path d="M3 10h14m-6-6 6 6-6 6" /></Icon></span>
         </button>}
       </section>
     </>

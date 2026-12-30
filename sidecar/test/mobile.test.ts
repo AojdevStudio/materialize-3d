@@ -897,6 +897,26 @@ describe('a paired device', () => {
       await settled(app, id, 'answered by faux-a')
     }, 60_000)
 
+    test('the list tracks a preview before export and its removal under a newer file', async () => {
+      const { base, projects } = await computer()
+      const call = as(base, (await pair(app, base)).token)
+      const id = await chat(app)
+      const folder = join(projects, id)
+      const file = preview(folder)
+      utimesSync(file, 1, 1)
+      writeFileSync(join(folder, 'notes.txt'), 'newer')
+      const list = async () => (await (await call('/chats')).json() as (MobileChat & { previewMs: number | null })[]).find(chat => chat.id === id)!
+      const before = await list()
+      expect(before.status.parts).toBe(0)
+      expect(before.previewMs).toBe(1000)
+      rmSync(file)
+      const after = await list()
+      expect(after.status.lastMs).toBe(before.status.lastMs)
+      expect(after.previewMs).toBeNull()
+      symlinkSync(join(folder, 'notes.txt'), file)
+      expect((await list()).previewMs).toBeNull()
+    }, 5_000)
+
     test('R9: image reads stay with the selected entry and project', async () => {
       const { base, projects } = await computer()
       const { token } = await pair(app, base)
