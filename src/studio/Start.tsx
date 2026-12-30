@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import { fileUrl, studio, type ProjectFile } from './api'
 import { isAgentFile } from '../../sidecar/src/fileKinds'
@@ -7,9 +7,6 @@ import { groupOf, lastActivity, type Group } from './sidebarGroups'
 
 /** The suggestions under the prompt box. A click puts one in the box. */
 const SUGGESTIONS = ['A mount or bracket', 'A replacement part', 'A desk organizer', 'Something from a photo']
-
-/** How many recent projects the start screen offers: as many as fit on one row beside the label. */
-const RECENT = 2
 
 /** A recent project's state under its title, by its sidebar group. */
 const STATE: Record<Group, string> = { working: 'working', ready: '3MF ready', printed: 'printed', drafts: 'draft' }
@@ -36,7 +33,17 @@ type Props = {
 export default function Start({ projects, status, composer, onSuggest, onOpen, onError }: Props) {
   const [chips, setChips] = useState<Partial<Record<string, Chip>>>({})
 
-  const recent = [...projects].sort((a, b) => lastActivity(b, status[b.id]) - lastActivity(a, status[a.id])).slice(0, RECENT)
+  const stage = useRef<HTMLDivElement>(null)
+  const [places, setPlaces] = useState(2)
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      setPlaces(Math.max(2, Math.min(5, Math.floor(entry.contentRect.width / 256))))
+    })
+    if (stage.current) observer.observe(stage.current)
+    return () => observer.disconnect()
+  }, [])
+
+  const recent = [...projects].sort((a, b) => lastActivity(b, status[b.id]) - lastActivity(a, status[a.id])).slice(0, places)
   /**
    * Each recent project's id, when it last changed, and its state as its sidebar group says it, empty while its status
    * has not come. A file a turn writes moves the time on. A change to any of them reads the folder again.
@@ -73,7 +80,7 @@ export default function Start({ projects, status, composer, onSuggest, onOpen, o
   }, [reads, onError])
 
   return (
-    <div className="start" data-testid="start-screen">
+    <div ref={stage} className="start" data-testid="start-screen">
       <h1>What are we making?</h1>
       {composer}
       <div className="chips">
@@ -85,15 +92,23 @@ export default function Start({ projects, status, composer, onSuggest, onOpen, o
       </div>
       {recent.length > 0 && (
         <div className="recent" data-testid="recent">
-          <span className="recent-label">Pick up where you left off</span>
+          <h2>Pick up where you left off</h2>
           {recent.map((p) => {
             const chip = chips[p.id]
+            const parts = status[p.id]?.parts
             return (
               <button type="button" key={p.id} className="recent-chip" onClick={() => onOpen(p)} data-testid={`recent-${p.id}`}>
-                {chip?.render !== undefined && <img src={fileUrl(p.id, chip.render.rel, chip.render.modifiedMs)} alt="" />}
+                <span className="recent-part">
+                  {chip?.render !== undefined && (
+                    <span className={chip.render.rel === 'build/preview.png' ? 'part-isometric' : 'part-picture'}>
+                      <img src={fileUrl(p.id, chip.render.rel, chip.render.modifiedMs)} alt="" />
+                    </span>
+                  )}
+                </span>
                 <span className="recent-text">
                   <span className="recent-title">{p.title}</span>
-                  {chip?.line !== undefined && <span className="recent-detail">{chip.line}</span>}
+                  {chip?.line !== undefined && <span className="recent-detail" data-state={chip.line}>{chip.line}</span>}
+                  {parts > 0 && <span>{parts} {parts === 1 ? 'part' : 'parts'}</span>}
                 </span>
               </button>
             )
