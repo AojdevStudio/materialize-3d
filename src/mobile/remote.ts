@@ -148,6 +148,7 @@ export class Refused extends Error {
 }
 
 const REFUSALS = new Set([409, 422, 423])
+const DRAFT_CHANGED = 'The draft changed before it went out. Send it again.'
 
 /** The words of the computer's `{ error }` answer, or null for a body that is not one, as Rust's and Tailscale's plain text. */
 function errorWords(body: string): string | null {
@@ -174,12 +175,14 @@ export async function remoteJson<T>(path: string, write?: { method: 'PUT' | 'POS
   if (!response.ok) {
     const body = await response.text()
     const words = errorWords(body)
-    // Only a 409 with the computer's error body retires a revision. A proxy conflict leaves delivery unknown.
-    if (words !== null && REFUSALS.has(response.status)) throw new Refused(words, response.status)
-    if (path === '/api/v1/new/send' && response.status !== 409 && response.status >= 400 && response.status < 500) {
-      throw new Refused(words || body || `The computer answered ${response.status}.`, response.status)
+    const message = words || body || `The computer answered ${response.status}.`
+    if (path === '/api/v1/new/send' && response.status >= 400 && response.status < 500) {
+      // A proxy can return a JSON 409 after the Mac accepted the start. Only DraftChanged retires its revision.
+      if (response.status === 409 && words !== DRAFT_CHANGED) throw new Error(message)
+      throw new Refused(message, response.status)
     }
-    throw new Error(words || body || `The computer answered ${response.status}.`)
+    if (words !== null && REFUSALS.has(response.status)) throw new Refused(words, response.status)
+    throw new Error(message)
   }
   return (await response.json()) as T
 }

@@ -583,7 +583,7 @@ describe('a paired device', () => {
       expect(operations).toEqual([])
     }, 60_000)
 
-    for (const recovery of ['immediate replay', 'proxy conflict', 'offline relaunch', 'refusal and relaunch']) {
+    for (const recovery of ['immediate replay', 'proxy conflict', 'offline relaunch', 'JSON conflict and relaunch', 'refusal and relaunch']) {
       test(`R7: the phone Sender starts one design after a double tap and lost reply (${recovery})`, async () => {
         const { base, dir } = await computer()
         const { token } = await pair(app, base)
@@ -619,7 +619,8 @@ describe('a paired device', () => {
             if (path === '/api/v1/new/send' && response.ok && lost === undefined) {
               lost = ((await response.json()) as { project: protocol.Project }).project.id
               if (recovery === 'proxy conflict') return new Response('Conflict', { status: 409 })
-              if (recovery === 'offline relaunch') sender.link('offline')
+              if (recovery === 'offline relaunch' || recovery === 'JSON conflict and relaunch') sender.link('offline')
+              if (recovery === 'JSON conflict and relaunch') return Response.json({ error: 'Upstream conflict' }, { status: 409 })
               if (recovery === 'refusal and relaunch') authorized = false
               throw new Error('Lost the first send reply')
             }
@@ -634,7 +635,7 @@ describe('a paired device', () => {
           const expected = ['PUT /api/v1/new/draft 200', 'POST /api/v1/new/send 200']
           expect(replies.slice(0, 2)).toEqual(expected)
           if (!lost) throw new Error('The first send returned no project ID')
-          if (recovery === 'offline relaunch' || recovery === 'refusal and relaunch') {
+          if (recovery.endsWith('relaunch')) {
             if (recovery === 'refusal and relaunch') expected.push('POST /api/v1/new/send 401')
             expect(replies).toEqual(expected)
             expect(opened).toEqual([])
@@ -642,7 +643,11 @@ describe('a paired device', () => {
             sender.close()
             authorized = true
             sender = launch()
-            if (recovery === 'offline relaunch') {
+            if (recovery === 'JSON conflict and relaunch') {
+              await eventually('the phone finished reloading the draft', () => sender.outbox().kind === 'draft')
+              await sender.send(null)
+              expect(((await app.call('state.get')) as StoredState).projects.map((p) => p.id)).toEqual([lost])
+            } else if (recovery === 'offline relaunch') {
               await eventually('the phone recovered its unconfirmed start', () => opened.length > 0)
             } else {
               await eventually('the phone reloaded the refused start', () => sender.outbox().kind !== 'loading')
@@ -760,7 +765,9 @@ describe('a paired device', () => {
       const stale = await save(call, 'before')
       const draft = await save(call, 'bracket')
       const send = () => call('/new/send', post(draft))
-      expect((await call('/new/send', post(stale))).status).toBe(409)
+      const changed = await call('/new/send', post(stale))
+      expect(changed.status).toBe(409)
+      expect(await changed.json()).toEqual({ error: 'The draft changed before it went out. Send it again.' })
       expect((await other('/new/send', post(draft))).status).toBe(409)
       const [lost, seen] = await Promise.all([send(), send()])
       expect([lost.status, seen.status]).toEqual([200, 200])

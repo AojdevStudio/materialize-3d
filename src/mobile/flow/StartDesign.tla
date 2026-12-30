@@ -36,6 +36,12 @@ Lose == /\ box \in {"sending", "answer"}
         /\ box' = "checking"
         /\ UNCHANGED <<saved, rev, received, paired, visible, words>>
 
+\* A proxy answers 409 after acceptance. Losing the saved revision here
+\* lets a restart turn the accepted message back into a fresh draft.
+Conflict == /\ box = "answer" /\ box' = "checking"
+            /\ saved' = IF Mutant = "conflict" THEN 0 ELSE saved
+            /\ UNCHANGED <<rev, received, paired, visible, words>>
+
 Restart == /\ box \in {"sending", "answer", "checking"}
            /\ box' = IF saved = 0 THEN "draft" ELSE "checking"
            /\ UNCHANGED <<saved, rev, received, paired, visible, words>>
@@ -50,7 +56,7 @@ Revoke == /\ paired /\ paired' = FALSE
 Done == /\ box = "answer" /\ box' = "done" /\ words' = FALSE /\ saved' = 0
         /\ UNCHANGED <<rev, received, paired, visible>>
 
-Spec == Init /\ [][Toggle \/ Make \/ Save \/ Accept \/ Refuse \/ Retry \/ Lose \/ Restart \/ Recover \/ Revoke \/ Done]_vars
+Spec == Init /\ [][Toggle \/ Make \/ Save \/ Accept \/ Refuse \/ Retry \/ Lose \/ Conflict \/ Restart \/ Recover \/ Revoke \/ Done]_vars
 Authorized == [][~paired => UNCHANGED received]_vars
 OneDesign == Cardinality(received) <= 1
 Kept == box = "done" \/ words
