@@ -354,11 +354,10 @@ describe('settings', () => {
     expect(store.settings.printer.machine).toBe(A1_MINI.machine)
   }, 10_000)
 
-  it('saves a new printer through setup\'s printer step, and Settings and the sidebar show it', async () => {
+  it('saves a new printer through setup\'s printer step, and Settings and Build options show it', async () => {
     const store = mockApp()
     render(<StudioApp />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Projects' }))
-    expect(await screen.findByTestId('printer')).toBeTruthy()
+    await screen.findByTestId('start-screen')
     await openSettings()
     const slicer = await show('Slicer and printer')
     fireEvent.click(within(await within(slicer).findByTestId('settings-printer')).getByRole('button', { name: 'Change' }))
@@ -367,7 +366,9 @@ describe('settings', () => {
     expect(await row.findByText(A1_MINI.machine)).toBeTruthy()
     expect(store.settings.printer.machine).toBe(A1_MINI.machine)
     fireEvent.click(button('Close'))
-    expect((await screen.findByTestId('printer')).getAttribute('title')).toBe(A1_MINI.machine)
+    fireEvent.click(screen.getByRole('button', { name: 'New design' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
+    expect(screen.getByText(/Bambu Lab A1 mini/)).toBeTruthy()
   })
 
   it('shows a missing slicer with its fix in setup', async () => {

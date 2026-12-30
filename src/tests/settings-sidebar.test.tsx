@@ -8,7 +8,6 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}
 
 import Settings, { type Section } from '../studio/Settings'
 import TopBar from '../studio/TopBar'
-import Sidebar from '../studio/Sidebar'
 
 function Open({ from }: { from: Section }) {
   const [section, setSection] = useState<Section>(from)
@@ -78,23 +77,15 @@ function sidebars(from: Section) {
   return { main: screen.getByRole('navigation', { name: 'Projects' }), nav: screen.getByRole('navigation', { name: 'Settings' }) }
 }
 
-/** The real main sidebar beside Settings. */
+/** The window title bar beside Settings. */
 function realSidebars() {
   render(
     <>
       <TopBar mode="plain" />
-      <Sidebar
-        projects={[]}
-        current={null}
-        engine=""
-        printer={null}
-        onOpen={() => {}}
-        onNew={() => {}}
-      />
       <Open from="agents" />
     </>,
   )
-  return { main: screen.getByRole('navigation', { name: 'Projects' }), nav: screen.getByRole('navigation', { name: 'Settings' }) }
+  return { nav: screen.getByRole('navigation', { name: 'Settings' }) }
 }
 
 describe('Settings sidebar', () => {
@@ -130,25 +121,24 @@ describe('Settings sidebar', () => {
   })
 
   it('shares one title bar with the main window instead of repeating the brand in each sidebar', () => {
-    const { main, nav } = realSidebars()
+    const { nav } = realSidebars()
     const [brand, settingsBrand] = screen.getAllByTestId('brand')
-    expect(main.contains(brand) || nav.contains(settingsBrand)).toBe(false)
+    expect(nav.contains(settingsBrand)).toBe(false)
     expect(settingsBrand.outerHTML).toBe(brand.outerHTML)
     expect(looks(settingsBrand.parentElement as Element, header)).toEqual(looks(brand.parentElement as Element, header))
   })
 
-  it('puts an icon before each item, set like the main sidebar icons', () => {
-    const { main, nav } = realSidebars()
-    const projectsRow = within(main).getByTestId('projects-row')
-    const mainIcon = placed(projectsRow.firstElementChild as Element)
+  it('puts an icon before each item, aligned with the row text', () => {
+    const { nav } = realSidebars()
     const items = within(nav).getAllByRole('button')
     expect(items.map((item) => item.textContent?.trim())).toEqual(['Agents and models', 'Slicer and printer', 'Build tools', 'Projects folder', 'Phone and tablet', 'Updates', 'Privacy'])
+    const firstPlaced = placed(items[0]!.firstElementChild as Element)
     for (const item of items) {
       const first = item.firstElementChild as Element
       expect(item.firstChild).toBe(first)
       expect(first.getAttribute('aria-hidden')).toBe('true')
       expect(first.querySelector('svg')).not.toBeNull()
-      expect(placed(first)).toEqual(mainIcon)
+      expect(placed(first)).toEqual(firstPlaced)
     }
   })
 })

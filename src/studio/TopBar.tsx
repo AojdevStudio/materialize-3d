@@ -15,7 +15,7 @@ type Actions = { onNew: () => void; onSettings: () => void }
 type Mode =
   | { mode: 'plain' }
   | { mode: 'settings'; onClose: () => void; updates?: ReactNode }
-  | (Actions & { mode: 'home'; onDesigns: () => void; onSearch: () => void; onProjects: () => void; expanded: boolean })
+  | (Actions & { mode: 'home'; onDesigns: () => void; onSearch: () => void })
   | (Actions & { mode: 'library'; onHome: () => void })
   | {
       mode: 'project'
@@ -39,12 +39,7 @@ export default function TopBar(props: Mode) {
   const brand = <span className="brand" data-testid="brand"><img src={mark} alt="" width={23} height={23} />Materialize 3D</span>
   return (
     <header className="studio-top" data-tauri-drag-region="" data-mac={navigator.userAgent.includes('Mac')}>
-      {props.mode === 'home' ? (
-        <button type="button" aria-label="Projects" title="Projects" aria-expanded={props.expanded} onClick={props.onProjects}>
-          {brand}
-          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-        </button>
-      ) : brand}
+      {brand}
       {'onHome' in props && (
         <button type="button" className="back-home" onClick={props.onHome}>
           <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>

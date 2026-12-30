@@ -15,7 +15,6 @@ type Props = {
   onError: (message: string) => void
 } & (
   | { layout: 'lead' | 'recent' }
-  | { layout: 'rail'; current: boolean }
   | { layout: 'library'; query: string; empty: boolean; onFolder: (id: string, activity: number, empty: boolean) => void }
 )
 
@@ -126,7 +125,7 @@ export default function DesignTile(props: Props) {
   const query = layout === 'library' ? props.query : ''
   const detail = [line, !home && stamp, query && weight].filter(Boolean).join(', ')
   return (
-    <button type="button" ref={button} className="recent-chip" aria-current={layout === 'rail' ? props.current : undefined}
+    <button type="button" ref={button} className="recent-chip"
       onClick={open} title={title} data-testid={home ? `recent-${id}` : undefined}>
       <span className="recent-part" data-empty={settled && !picture || undefined}>{picture}</span>
       <span className="recent-text" data-group={group}>

@@ -511,8 +511,9 @@ describe('setup: your printer', () => {
     ])
     expect(await screen.findByText('Bambu Lab A1 mini, 0.4 mm, PETG Basic')).toBeTruthy()
     fireEvent.click(button('Start a project'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Projects' }))
-    expect((await screen.findByTestId('printer')).querySelector('.printer-name')?.textContent).toBe('A1 mini')
+    fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
+    expect(screen.getByText(/Bambu Lab A1 mini/)).toBeTruthy()
   })
 
   it('opens the pick on the saved printer when Bambu Studio never ran, and Back goes to Pick a model', async () => {

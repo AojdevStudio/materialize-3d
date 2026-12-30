@@ -29,7 +29,6 @@ import {
 } from './store'
 import { buildChat } from './transcript'
 import { buildActivity } from './buildActivity'
-import Sidebar, { type ProjectPanel } from './Sidebar'
 import { useWindowTheme } from './theme'
 import { local } from '../storage'
 import { sendGate } from './sendGate'
@@ -60,8 +59,7 @@ export default function StudioApp() {
   /** The Settings section on screen. Closing it shows the screen it was opened from. */
   const [settings, setSettings] = useState<Section | null>(null)
 
-  const [home, setHome] = useState<'start' | 'designs' | 'search' | ProjectPanel>('start')
-  const panel = typeof home === 'object' ? home : null
+  const [home, setHome] = useState<'start' | 'designs' | 'search'>('start')
   const library = home === 'designs' || home === 'search'
   const navigate = (target: 'start' | 'designs' | 'search') => {
     if (current) drafts.show(null)
@@ -344,21 +342,7 @@ export default function StudioApp() {
       ) : library ? (
         <TopBar mode="library" {...actions} onHome={() => navigate('start')} />
       ) : (
-        <TopBar mode="home" {...actions} onDesigns={() => navigate('designs')} onSearch={() => navigate('search')}
-          expanded={!!panel && !panel.collapsed}
-          onProjects={() => setHome(panel && !panel.collapsed ? 'start' : { collapsed: false, search: panel?.search ?? '' })}
-        />
-      )}
-      {!current && panel && (
-        <Sidebar
-          panel={[panel, setHome]}
-          projects={projects}
-          current={null}
-          engine={engine}
-          printer={savedSettings?.printer ?? null}
-          onOpen={drafts.open}
-          onNew={newProject}
-        />
+        <TopBar mode="home" {...actions} onDesigns={() => navigate('designs')} onSearch={() => navigate('search')} />
       )}
 
       {current && projectScreen ? (
