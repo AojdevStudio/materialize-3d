@@ -8,6 +8,9 @@ Fails: .agents/skills/formal-verify-materialize-3d/models/FlowUngatedTurn.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowEarlyRelease.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardDropped.cfg
 Fails: .agents/skills/formal-verify-materialize-3d/models/FlowGuardLeaked.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSkipSave.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowSkipPicker.cfg
+Fails: .agents/skills/formal-verify-materialize-3d/models/FlowStaleSave.cfg
 
 # Liveness: a pending update always goes ahead once builds stop (check.sh update-wakes).
 Model: .agents/skills/formal-verify-materialize-3d/models/UpdateRestart.tla
@@ -204,3 +207,9 @@ Model: scripts/ci/flow/LocalProof.tla
 Passes: scripts/ci/flow/LocalProofHolds.cfg
 Fails: scripts/ci/flow/LocalProofStale.cfg
 Fails: scripts/ci/flow/LocalProofBase.cfg
+
+# A normal quit can time out while Attach is still open.
+Model: src/studio/flow/QuitDraft.tla
+Passes: src/studio/flow/QuitDraftHolds.cfg
+Fails: src/studio/flow/QuitDraftWaitFirst.cfg
+Fails: src/studio/flow/QuitDraftSkipSecond.cfg

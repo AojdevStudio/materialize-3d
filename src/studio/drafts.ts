@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { type AppState, type Draft, type Engine, type Project, type SavedDraft, type SentRoles, type SidecarEvent, START } from '../../sidecar/src/protocol'
+import { takeResumeProject, useUpdateSave, useUpdateStore } from '../update/store'
 import { onFileDrop, onQuitFlush, onSidecarEvent, sidecar } from './api'
 import { releaseAttachment, savedAttachment, type Attachment, type PastedPicture } from './Composer'
 import { checkReady, onNextReady, reopen, setError, show as showProject, start, takeProject, useStudio } from './store'
@@ -63,8 +64,12 @@ export function createDrafts(clock: Clock) {
   const state = createStore<Shown>()(() => ({ shown: EMPTY, attachments: [], sending: false, sendErrors: {} }))
   const screens: Record<string, Screen> = {}
   let pending: { key: string; cancel: () => void } | null = null
-  /** Pastes whose pictures are still being kept, so a quit waits for them. */
-  const pastes = new Set<Promise<void>>()
+  /** A picker or paste belongs to the screen where it started. Save it before quitting or restarting. */
+  const attachmentsInFlight = new Set<Promise<void>>()
+  const track = (landing: Promise<void>) => {
+    attachmentsInFlight.add(landing)
+    void landing.finally(() => attachmentsInFlight.delete(landing))
+  }
   /** The previews of pasted pictures, by path, freed when the window closes. */
   const previews = new Map<string, string>()
   /** A second click can use the same row before the composer redraws. */
@@ -227,6 +232,13 @@ export function createDrafts(clock: Clock) {
     send,
     attach,
 
+    pick: (selection: Promise<string | null>) => {
+      const key = openKey()
+      track(selection.then((path) => {
+        if (path) setPictures(key, [...draftOf(key).attachments, path])
+      }))
+    },
+
     type: (text: string) => edit(openKey(), { ...draftOf(openKey()), text }),
 
     remove: (attachment: Attachment, index: number) => {
@@ -258,8 +270,7 @@ export function createDrafts(clock: Clock) {
           setPictures(key, [...draftOf(key).attachments, ...kept.map(({ path }) => path)])
         })
         .catch((err: unknown) => setError(String(err)))
-      pastes.add(landing)
-      void landing.finally(() => pastes.delete(landing))
+      track(landing)
     },
 
     /** Takes the saved drafts. They fill only the screens this window has not changed, since what it changed is newer. */
@@ -294,24 +305,27 @@ export function createDrafts(clock: Clock) {
     dismissSendError: (project: string) => state.setState(({ sendErrors: { [project]: _, ...rest } }) => ({ sendErrors: rest })),
 
     /**
-     * A quit or the window's close waits for pasted pictures still being kept and each send on its way, then saves every
-     * screen, those a send just made included. Rust holds the quit meanwhile. It is done only when no screen sends and
+     * Save every screen before waiting for Attach or a paste. Rust can allow a normal quit after 60 seconds even
+     * if the picker is still open. Save again when the selection lands. It is done only when no screen sends and
      * each holds what the store holds, so a send or an edit that came while it saved means another round. A save the
      * engine refused, as while it restarts, is tried again once the engine is back or a pause passes. A draft that still
      * cannot be saved after a few tries calls the quit off.
      */
-    quit: async () => {
-      clearPause()
-      await Promise.allSettled([...pastes])
+    quit: async (reason: 'quit' | 'update' = 'quit') => {
       for (let failures = 0; ; ) {
+        clearPause()
         await Promise.allSettled(Object.values(screens).map((screen) => screen.sending))
         const saves = await Promise.allSettled(Object.keys(screens).map((key) => flush(key)))
         const failed = saves.some((save) => save.status === 'rejected')
         const settled = Object.values(screens).every((screen) => screen.sending === undefined && !changed(screen))
-        if (!failed && settled) return
+        if (!failed && settled) {
+          if (attachmentsInFlight.size === 0) return
+          await Promise.allSettled(attachmentsInFlight)
+          continue
+        }
         if (!failed) continue
         if (++failures === QUIT_SAVE_TRIES) {
-          setError('A draft could not be saved, so Materialize 3D stayed open. Quit again once the engine is back.')
+          if (reason === 'quit') setError('A draft could not be saved, so Materialize 3D stayed open. Quit again once the engine is back.')
           throw new Error('a draft could not be saved')
         }
         await new Promise<void>((wake) => {
@@ -337,13 +351,25 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
   const [drafts] = useState(() => createDrafts(windowClock))
   useEffect(() => {
     void start()
-      .then(drafts.take)
+      .then((saved) => {
+        drafts.take(saved)
+        const id = takeResumeProject()
+        if (id === null) return
+        const project = saved.projects.find((p) => p.id === id)
+        if (project) drafts.open(project)
+      })
       .catch((err: unknown) => setError(String(err)))
   }, [drafts])
   useEffect(() => onSidecarEvent(drafts.heard).stop, [drafts])
   useEffect(() => drafts.close, [drafts])
   useEffect(() => onQuitFlush(() => quit(drafts.quit)).stop, [drafts])
-  // Files dropped anywhere on the window join the next message, as Attach adds them.
-  useEffect(() => onFileDrop(drafts.attach).stop, [drafts])
+  useUpdateSave(async () => {
+    await quit(() => drafts.quit('update'))
+    return useStudio.getState().current?.id
+  })
+  useEffect(() => onFileDrop((paths) => {
+    const update = useUpdateStore.getState()
+    if (update.phase !== 'installing' || !update.saveReply) drafts.attach(paths)
+  }).stop, [drafts])
   return { drafts, ...useStore(drafts.state) }
 }

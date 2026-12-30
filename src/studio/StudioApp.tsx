@@ -32,7 +32,7 @@ import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkForUpdatesAtLaunch, useUpdateEvents } from '../update/store'
+import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
 
 export default function StudioApp() {
@@ -55,9 +55,12 @@ export default function StudioApp() {
 
   useStudioEvents()
   useUpdateEvents()
+  const restarting = useUpdateStore((s) => s.phase === 'installing' && s.saveReply !== null)
   useWindowTheme()
   useEffect(() => {
     void checkForUpdatesAtLaunch()
+    const timer = window.setInterval(() => void checkOnTimer(), 4 * 60 * 60 * 1000)
+    return () => window.clearInterval(timer)
   }, [])
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
@@ -102,7 +105,7 @@ export default function StudioApp() {
       text={shown.text}
       onText={drafts.type}
       attachments={attachments}
-      onAttach={(more) => drafts.attach(more.map((a) => a.path))}
+      onAttach={drafts.pick}
       onPaste={drafts.paste}
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={() => {
@@ -208,7 +211,7 @@ export default function StudioApp() {
   }
 
   return (
-    <div className={`studio ${current ? 'studio-work' : 'studio-start'}`}>
+    <div inert={restarting} className={`studio ${current ? 'studio-work' : 'studio-start'}`}>
       <Sidebar
         projects={projects}
         current={current?.id ?? null}
