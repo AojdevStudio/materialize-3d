@@ -7,21 +7,28 @@
  */
 :root {
   color-scheme: light;
-  --s-bg: #fafaf8;
-  --s-side: #f5f4f1;
-  --s-panel: #fafaf8;
+  --s-bg: #ffffff;
+  --s-stage: #f5f5f7;
+  --s-stroke: #d6d6dc;
+  --s-select: #d9eaff;
+  --s-options: #fafafb;
+  --s-overlay: rgb(228 228 232 / 84%);
+  --font-sans-b: -apple-system, 'Inter', sans-serif;
+  --font-display-b: var(--font-sans-b);
+  --s-side: #f5f5f7;
+  --s-panel: #ffffff;
   --s-raised: #ffffff;
-  --s-line: #e6e4df;
-  --s-soft: #f0eee9;
-  --s-text: #1b1b1b;
-  --s-muted: #6b6b6b;
-  --s-primary: #1b1b1b;
+  --s-line: #e9e9ed;
+  --s-soft: #e6e6eb;
+  --s-text: #1d1d1f;
+  --s-muted: #66666c;
+  --s-primary: #0066d6;
   --s-primary-text: #ffffff;
-  --s-accent: #c2410c;
+  --s-accent: #0066d6;
   --s-user: var(--s-soft);
-  --s-error: #b42318;
-  --s-working: #2563eb;
-  --s-ready: #2f7d4f;
+  --s-error: #b3261e;
+  --s-working: #0066d6;
+  --s-ready: #1a7f37;
   --s-ready-tint: #f2f8f4;
   --s-ready-line: #cfe6d6;
   --s-code: var(--s-soft);
@@ -33,14 +40,19 @@
   --border: var(--s-line);
   --text-primary: var(--s-text);
   --text-secondary: var(--s-muted);
-  --accent-blue: #2563eb;
-  --accent-blue-dim: #2563eb1a;
+  --accent-blue: #0066d6;
+  --accent-blue-dim: #0066d61a;
   --accent-red: var(--s-error);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
   --s-bg: #000000;
+  --s-stage: #161618;
+  --s-stroke: #45454a;
+  --s-select: #12355f;
+  --s-options: #101012;
+  --s-overlay: rgb(28 28 30 / 84%);
   --s-side: #000000;
   --s-panel: #000000;
   --s-raised: #000000;
@@ -48,9 +60,9 @@
   --s-soft: #1a1a1a;
   --s-text: #ffffff;
   --s-muted: #a3a3a3;
-  --s-primary: #ffffff;
+  --s-primary: #60a5fa;
   --s-primary-text: #000000;
-  --s-accent: #ff7a1a;
+  --s-accent: #60a5fa;
   --s-error: #f97066;
   --s-working: #60a5fa;
   --s-ready: #4ade80;
@@ -76,7 +88,7 @@ body,
 body {
   background: var(--s-bg);
   color: var(--s-text);
-  font: 14px/1.5 'Inter', system-ui, sans-serif;
+  font: 14px/1.5 var(--font-sans-b);
 }
 
 button,
@@ -1332,7 +1344,7 @@ pre {
 
 .setup,
 .settings {
-  --setup-warn: #8a5300;
+  --setup-warn: #9a5b00;
 }
 
 .setup {
