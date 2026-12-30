@@ -31,7 +31,7 @@ interface ComposerProps {
   text: string
   onText: (text: string) => void
   attachments: Attachment[]
-  onAttach: (files: Attachment[]) => void
+  onAttach: (selection: Promise<string | null>) => void
   /** Pictures pasted into the composer, with their previews, for the screen they were pasted on to keep. */
   onPaste: (pictures: PastedPicture[]) => void
   onRemove: (index: number) => void
@@ -69,11 +69,12 @@ export function Composer({ place, focusPrompt, text, onText, attachments, onAtta
   }
 
   // Any file: a photo, a PDF, a 3MF, an STL, or anything else the agent can read.
-  const pick = () =>
-    pickFile().then(
-      (path) => path && onAttach([savedAttachment(path)]),
-      (err: unknown) => onError(String(err)),
-    )
+  const pick = () => {
+    onAttach(pickFile().catch((err: unknown) => {
+      onError(String(err))
+      return null
+    }))
+  }
 
   return (
     <div className={locked === undefined ? 'composer' : 'composer locked'}>
