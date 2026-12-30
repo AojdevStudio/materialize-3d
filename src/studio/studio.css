@@ -203,6 +203,11 @@ pre {
   font: inherit;
 }
 
+.side-search::placeholder {
+  color: var(--s-muted);
+  opacity: 1;
+}
+
 .side-search:focus {
   outline: none;
   border-color: var(--s-muted);
@@ -864,12 +869,6 @@ pre {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.attach-icon {
-  display: inline-grid;
-  width: 16px;
-  height: 16px;
 }
 
 .composer-hint {

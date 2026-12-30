@@ -12,6 +12,9 @@
 (*   Close    close(), from reset() when the window closes or opens again. *)
 (* A list carries the folder as it was when the list started, abstracted   *)
 (* to how many files the agent wrote by then.                              *)
+(* For a DesignTile, Open mounts the tile and Close filters it away.       *)
+(* Refresh starts when it reaches the viewport. A status change cancels   *)
+(* the previous read but keeps the last picture until the next answer.    *)
 (***************************************************************************)
 EXTENDS Integers
 
@@ -67,6 +70,12 @@ Open(p) == Switch(p)
 
 Close == Switch(None)
 
+InvalidatePreview ==
+  /\ open /= None /\ since < lists
+  /\ since' = lists
+  /\ landed' = IF Mutant = "switch-keeps-lists" THEN landed ELSE lists
+  /\ UNCHANGED <<open, lists, reads, screen, error, written, answered>>
+
 Refresh ==
   /\ open /= None /\ lists < MaxLists
   /\ lists' = lists + 1
@@ -96,6 +105,7 @@ Fail(r) ==
 Next ==
   \/ \E p \in Projects \cup {None} : Open(p)
   \/ Close
+  \/ InvalidatePreview
   \/ Refresh
   \/ \E p \in Projects : Write(p)
   \/ \E r \in reads : Answer(r) \/ Fail(r)
@@ -111,6 +121,9 @@ ErrorOfOpenProject == error \in {None, open}
 \* Once a list for the open project answered, the screen shows the newest folder any of its lists answered with. An
 \* older list never puts back files a newer one showed, and a failure never hides an older list's answer.
 NewestShown == answered = -1 \/ (screen.of = open /\ screen.seen = answered)
+
+\* A cancelled read cannot populate a blank tile before its replacement answers.
+NoCancelledPreview == answered = -1 => screen = NoScreen
 
 TypeOK ==
   /\ open \in Projects \cup {None}
