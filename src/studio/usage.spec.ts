@@ -92,7 +92,7 @@ test('technical details keep the latest step in view unless the reader scrolled 
     }))
   }, model)
   await page.goto('./')
-  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await page.getByTitle(project.title).click()
   const list = page.getByTestId('messages')
   const filename = list.locator('summary').getByText('clip.py', { exact: true })
@@ -118,7 +118,7 @@ test('technical details keep the latest step in view unless the reader scrolled 
 
 test('no request reaches PostHog before Share, through the start screen, a chat, the first built part, and Don\'t share', async ({ page, posthog }) => {
   await page.goto('./')
-  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await page.getByTitle(project.title).click()
   await expect(page.getByRole('main', { name: 'Chat' })).toBeVisible()
   await expect(ask(page)).toBeHidden()
@@ -126,7 +126,7 @@ test('no request reaches PostHog before Share, through the start screen, a chat,
   // The agent builds the first part. The next status read finds it, and the bar asks.
   await page.evaluate(() => (window as unknown as { m3dBuild: () => void }).m3dBuild())
   await page.reload()
-  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await page.getByTitle(project.title).click()
   await expect(ask(page)).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('1-usage-bar.png') })
@@ -163,7 +163,7 @@ test('Share sends only the allowed fields, and Off stops new events and changes 
   await settle(page)
   const atOff = posthog.requests
   await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await page.getByTitle(project.title).click()
   await page.reload()
   await expect(page.getByRole('main', { name: 'Chat' })).toBeVisible()
@@ -184,13 +184,13 @@ test('Share sends only the allowed fields, and Off stops new events and changes 
  */
 test('the bar asks after a part built in a chat the person never opened, from the start screen after a relaunch', async ({ page }) => {
   await page.goto('./')
-  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await expect(page.getByRole('button', { name: 'New project' })).toBeVisible()
   await expect(ask(page)).toBeHidden()
   await page.evaluate(() => sessionStorage.setItem('m3d.fake.model', '1'))
   await page.reload()
   await expect(ask(page)).toBeVisible()
-  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(ask(page)).toBeVisible()
 })
@@ -205,7 +205,7 @@ test('a full storage keeps the window up and the bar asking when the first part 
     }
   })
   await page.goto('./')
-  await page.getByRole('button', { name: 'Designs', exact: true }).click()
+  await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await expect(page.getByRole('button', { name: 'New project' })).toBeVisible()
   await expect(ask(page)).toBeVisible()
 })

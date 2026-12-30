@@ -507,7 +507,7 @@ describe('setup: your printer', () => {
     ])
     expect(await screen.findByText('Bambu Lab A1 mini, 0.4 mm, PETG Basic')).toBeTruthy()
     fireEvent.click(button('Start a project'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Projects' }))
     expect((await screen.findByTestId('printer')).querySelector('.printer-name')?.textContent).toBe('A1 mini')
   })
 

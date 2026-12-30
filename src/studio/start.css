@@ -8,60 +8,6 @@
   container-type: inline-size;
 }
 
-.studio-top {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 16px 0 24px;
-  background: var(--color-surface-b);
-  border-bottom: 1px solid var(--color-line-b);
-  color: var(--color-ink-b);
-  font: 700 var(--text-base) var(--font-display-b);
-}
-
-.studio-top .side-header,
-.studio-top .brand {
-  padding: 0;
-  font-weight: inherit;
-  letter-spacing: -.02em;
-}
-
-.studio-top .brand img,
-.studio-top .side-icon {
-  width: 22px;
-  height: 22px;
-}
-
-.studio-top button {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: none;
-  padding: 0;
-  background: transparent;
-  border-radius: 50%;
-}
-
-.studio-top .designs {
-  height: 64px;
-  width: auto;
-  border-radius: 0;
-  border-bottom: 3px solid var(--color-accent-b);
-  margin-left: 32px;
-  font-size: 17px;
-  letter-spacing: -.02em;
-}
-
-.studio-top .update-slot {
-  margin-left: auto;
-}
-
-.studio-top button:hover {
-  background: var(--color-soft-b);
-}
-
 .start {
   background: linear-gradient(var(--color-bg-b), var(--color-stage-b) 60%) bottom / 100% calc(100% + 64px);
   isolation: isolate;

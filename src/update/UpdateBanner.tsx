@@ -1,7 +1,5 @@
 import { type FocusEventHandler, type MouseEventHandler, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { UpdateProgress } from '../studio/api'
-import gear from '../assets/icons/settings.svg?raw'
-import { BrandRow, Icon } from '../studio/marks'
 import { formatSize } from '../studio/files'
 import { useStudio } from '../studio/store'
 import { useBuildViews } from './buildWaits'
@@ -154,17 +152,13 @@ export function UpdateBanner() {
   )
 }
 
-export function UpdateHeader({ onClose, onDesigns }: { onClose: () => void; onDesigns: () => void }) {
+export function UpdateHeader({ onDesigns }: { onDesigns: () => void }) {
   const current = useUpdateStore((s) => s.phase === 'upToDate')
   return (
-    <header className={`studio-top ${styles.header}`}>
-      <BrandRow />
-      <button type="button" className={styles.designs} onClick={onDesigns}>Designs</button>
-      <div className="update-slot">{current && <span className={styles.badge}>Up to date</span>}</div>
-      <button type="button" className={styles.close} onClick={onClose} title="Close" aria-label="Close">
-        <Icon className="side-icon" svg={gear} />
-      </button>
-    </header>
+    <div className={styles.header}>
+      <button type="button" onClick={onDesigns}>All designs</button>
+      {current && <span className={styles.badge}>Up to date</span>}
+    </div>
   )
 }
 

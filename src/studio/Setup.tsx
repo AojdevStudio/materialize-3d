@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { Setup } from '../../sidecar/src/protocol'
+import TopBar from './TopBar'
 import SetupCheck from './SetupCheck'
 import SetupModel from './SetupModel'
 import SetupPrinter from './SetupPrinter'
@@ -53,28 +54,31 @@ export function SetupStep({ step, onDone, ...shared }: Shared & { step: Setup['s
 function SetupCard({ at, next, back, reopened, error, ...shared }: StepProps & { at: number; error: ReactNode }) {
   const { step, name, numbered, Screen } = STEPS[at]
   return (
-    <main className="setup" data-testid="setup">
-      {error}
-      {reopened && (
-        <div className="setup-back">
-          <button type="button" onClick={back}>
-            Back
-          </button>
-        </div>
-      )}
-      <section className="setup-card" aria-label={name}>
-        {numbered && (
-          <ol className="setup-steps">
-            {NUMBERED.map((entry, index) => (
-              <li key={entry.step} aria-current={entry.step === step ? 'step' : undefined}>
-                <span>{index + 1}</span> {entry.name}
-              </li>
-            ))}
-          </ol>
+    <>
+      <TopBar mode="plain" />
+      <main className="setup" data-testid="setup">
+        {error}
+        {reopened && (
+          <div className="setup-back">
+            <button type="button" onClick={back}>
+              Back
+            </button>
+          </div>
         )}
-        <Screen next={next} back={back} reopened={reopened} {...shared} />
-      </section>
-    </main>
+        <section className="setup-card" aria-label={name}>
+          {numbered && (
+            <ol className="setup-steps">
+              {NUMBERED.map((entry, index) => (
+                <li key={entry.step} aria-current={entry.step === step ? 'step' : undefined}>
+                  <span>{index + 1}</span> {entry.name}
+                </li>
+              ))}
+            </ol>
+          )}
+          <Screen next={next} back={back} reopened={reopened} {...shared} />
+        </section>
+      </main>
+    </>
   )
 }
 

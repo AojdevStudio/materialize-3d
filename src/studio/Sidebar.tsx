@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Printer, Project } from '../../sidecar/src/protocol'
-import { BrandRow, Icon, WorkingRing } from './marks'
+import { Icon, WorkingRing } from './marks'
 import { printerModel } from './presetNames'
 import { ago, detail, type Group, groupProjects, lastActivity } from './sidebarGroups'
 import { markPrinted, setError, useStudio } from './store'
@@ -13,7 +13,6 @@ import layers from '../assets/icons/layers-stacked.svg?raw'
 import layoutLeft from '../assets/icons/layout-left.svg?raw'
 import loading from '../assets/icons/loading-half.svg?raw'
 import star from '../assets/icons/rating-star.svg?raw'
-import gear from '../assets/icons/settings.svg?raw'
 
 const HEADERS: Record<Group, { name: string; icon: string }> = {
   working: { name: 'Working', icon: loading },
@@ -72,11 +71,10 @@ type Props = {
   printer: Printer | null
   onOpen: (project: Project) => void
   onNew: () => void
-  onSettings: () => void
 }
 
 /** The projects sidebar: projects grouped by status, newest first in each group, with the time of their last activity. */
-export default function Sidebar({ rail, panel, projects, current, engine, printer, onOpen, onNew, onSettings }: Props) {
+export default function Sidebar({ rail, panel, projects, current, engine, printer, onOpen, onNew }: Props) {
   const status = useStudio((s) => s.status)
   const [now, setNow] = useState(() => Date.now())
   const [menuFor, setMenuFor] = useState<string | null>(null)
@@ -128,7 +126,7 @@ export default function Sidebar({ rail, panel, projects, current, engine, printe
     <nav className="sessions collapsed" aria-label="Projects">{panelToggle}</nav>
   ) : (
     <nav className="sessions" aria-label="Projects">
-      <BrandRow>{panelToggle}</BrandRow>
+      <div className="side-header">{panelToggle}</div>
       <div className="side-actions">
         <button type="button" className="new-project primary" onClick={onNew} data-testid="new-project">
           <span aria-hidden="true">+</span>
@@ -226,11 +224,6 @@ export default function Sidebar({ rail, panel, projects, current, engine, printe
         ))}
       </div>
       <footer className="sessions-footer">
-        {current !== null && (
-          <button type="button" className="icon-button" aria-label="Settings" onClick={onSettings} data-testid="settings-open">
-            <Icon className="side-icon" svg={gear} />
-          </button>
-        )}
         <ThemeToggle />
         <p className="engine" data-testid="engine" title={engine}>
           {engine}

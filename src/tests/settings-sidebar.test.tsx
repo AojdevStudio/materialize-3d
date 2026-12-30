@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: () => new Promise(() => {}) }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }))
 
 import Settings, { type Section } from '../studio/Settings'
+import TopBar from '../studio/TopBar'
 import Sidebar from '../studio/Sidebar'
 
 function Open({ from }: { from: Section }) {
@@ -81,6 +82,7 @@ function sidebars(from: Section) {
 function realSidebars() {
   render(
     <>
+      <TopBar mode="plain" />
       <Sidebar
         projects={[]}
         current={null}
@@ -88,7 +90,6 @@ function realSidebars() {
         printer={null}
         onOpen={() => {}}
         onNew={() => {}}
-        onSettings={() => {}}
       />
       <Open from="agents" />
     </>,
@@ -128,10 +129,10 @@ describe('Settings sidebar', () => {
     expect(items.map((each) => looks(each, row))).toEqual(items.map((each) => (each === item ? open : closed)))
   })
 
-  it('has the main sidebar brand row', () => {
+  it('shares one title bar with the main window instead of repeating the brand in each sidebar', () => {
     const { main, nav } = realSidebars()
-    const brand = within(main).getByTestId('brand')
-    const settingsBrand = within(nav).getByTestId('brand')
+    const [brand, settingsBrand] = screen.getAllByTestId('brand')
+    expect(main.contains(brand) || nav.contains(settingsBrand)).toBe(false)
     expect(settingsBrand.outerHTML).toBe(brand.outerHTML)
     expect(looks(settingsBrand.parentElement as Element, header)).toEqual(looks(brand.parentElement as Element, header))
   })

@@ -31,7 +31,7 @@ afterEach(reset)
 
 /** The sidebar's project list. The start screen's recent chips name the same projects. */
 const projectList = () => {
-  if (!screen.queryByRole('navigation', { name: 'Projects' })) fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+  if (!screen.queryByRole('navigation', { name: 'Projects' })) fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
   return within(screen.getByRole('navigation', { name: 'Projects' }))
 }
 function showBuildOptions() {
@@ -317,7 +317,7 @@ describe('StudioApp', () => {
     mockSidecar({ 'projects.status': () => Promise.resolve({ [projectA.id]: status }) }, [projectA])
     render(<StudioApp />)
     await screen.findByTestId(`recent-${projectA.id}`)
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
     await waitFor(() => expect(screen.getByTitle(projectA.title).textContent).toMatch(/draft/i))
     expect(screen.getByRole('button', { name: /^Model ready / }).textContent).toContain('0')
     fireEvent.click(screen.getByRole('button', { name: 'Drafts 1' }))
@@ -540,10 +540,10 @@ describe('StudioApp', () => {
     expect(second.nextElementSibling?.textContent).toBe('The 3x3 grid is ready.')
   })
 
-  it('shows the small mark and the app name at the top of the sidebar', async () => {
+  it('shows the small mark and the app name at the top of the window', async () => {
     mockSidecar()
     render(<StudioApp />)
-    const brand = await projectList().findByTestId('brand')
+    const brand = await screen.findByTestId('brand')
     expect(brand.textContent).toBe('Materialize 3D')
     expect(brand.querySelector('img')?.getAttribute('src')).toBe(mark)
   })
@@ -559,7 +559,7 @@ describe('StudioApp', () => {
       }),
     }, [projectA, projectB, projectC])
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     const working = await screen.findByTestId('group-working')
     expect(within(working).getByRole('heading').textContent?.trim()).toBe('Working1')
     expect(within(working).getByTestId(`project-${projectA.id}`).textContent).toBe('Project ABuilding parts2m')
@@ -579,7 +579,7 @@ describe('StudioApp', () => {
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: true, printed: false, printFiles: 0, lastMs: Date.now() } }),
     }, [projectA, projectB, projectC])
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     await screen.findByTestId('group-working')
     expect(projectList().getByTestId('projects-row').textContent?.trim()).toBe('Projects3')
   })
@@ -591,8 +591,9 @@ describe('StudioApp', () => {
       'projects.status': () => Promise.resolve({ [projectA.id]: { running: false, printed: false, printFiles: 1, lastMs: Date.now() } }),
     }, [projectA, projectB, clip])
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     await screen.findByTestId('group-ready')
+    fireEvent.click(projectList().getByRole('button', { name: 'Search projects' }))
     const titles = () => projectList().queryAllByRole('listitem').map((row) => row.querySelector('.row-title')?.textContent)
     const field = projectList().getByRole('searchbox')
     return { titles, field }
@@ -615,10 +616,10 @@ describe('StudioApp', () => {
 
   it('reopens Search with one click after Escape or hiding the sidebar', async () => {
     const { field } = await searching()
-    const search = screen.getByRole('button', { name: 'Search designs' })
+    const search = screen.getByRole('button', { name: 'Projects' })
     fireEvent.keyDown(field, { key: 'Escape' })
-    expect(search.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(search)
+    expect(projectList().queryByRole('searchbox')).toBeNull()
+    fireEvent.click(projectList().getByRole('button', { name: 'Search projects' }))
     expect(document.activeElement).toBe(screen.getByRole('searchbox'))
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'clip' } })
     fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
@@ -666,7 +667,7 @@ describe('StudioApp', () => {
       },
     })
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     const ready = await screen.findByTestId('group-ready')
     fireEvent.click(within(ready).getByRole('button', { name: 'Project B menu' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as printed' }))
@@ -721,7 +722,7 @@ describe('StudioApp', () => {
       },
     }, [project])
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     const ready = await screen.findByTestId('group-ready')
     fireEvent.click(within(ready).getByRole('button', { name: 'Project B menu' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as printed' }))
@@ -736,7 +737,7 @@ describe('StudioApp', () => {
     let running = false
     mockSidecar({ 'projects.status': () => Promise.resolve({ [projectB.id]: { running, printed: false, printFiles: 0, lastMs: Date.now() } }) })
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     await screen.findByTestId('group-drafts')
     running = true
     await emit({ type: 'chat', ...view(projectB.id, { running: true, seq: 2 }) })
@@ -772,7 +773,7 @@ describe('StudioApp', () => {
   it('shows the engine version the sidecar answers with', async () => {
     mockSidecar()
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     expect((await screen.findByText('Engine 1.2.3')).dataset.testid).toBe('engine')
   })
 
@@ -780,7 +781,7 @@ describe('StudioApp', () => {
     let answerPing: (value: unknown) => void = () => {}
     mockSidecar({ 'app.ping': () => new Promise((resolve) => (answerPing = resolve)) })
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     await waitFor(() => expect(sidecarCalls('app.ping')).toHaveLength(1))
     await emit({ type: 'engine', state: 'stopped', detail: 'The engine stopped.' })
     await act(async () => answerPing({ version: '1.2.3' }))
@@ -1072,7 +1073,7 @@ describe('StudioApp', () => {
       { new: { text: '', attachments: ['/Users/me/a.jpg'] } },
     )
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     await screen.findByText('Engine 1.2.3')
     type('A clip')
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
@@ -1810,7 +1811,7 @@ describe('StudioApp', () => {
     render(<StudioApp />)
     const recent = await screen.findByTestId(`recent-${projectA.id}`)
     await waitFor(() => expect(recent.textContent).toContain('Model ready'))
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
     expect(screen.getByTitle(projectA.title).textContent).toContain('Model ready')
   })
 
@@ -1826,7 +1827,7 @@ describe('StudioApp', () => {
     })
     render(<StudioApp />)
     type('A clip')
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
     const list = within(screen.getByRole('region', { name: 'Designs' }))
     const model = await list.findByRole('button', { name: 'Model ready 1' })
     expect(list.getByRole('button', { name: 'All 2' }).getAttribute('aria-pressed')).toBe('true')
@@ -1854,7 +1855,7 @@ describe('StudioApp', () => {
     invokeMock.mockImplementation((command: string, args: { project?: string }) =>
       command === 'studio_files' ? new Promise((resolve) => reads.push(resolve)) : invoke(command, args),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
     await waitFor(() => expect(reads).toHaveLength(1))
     running = true
     await emit({ type: 'chat', ...view(projectB.id, { running, seq: 2 }) })
@@ -1870,13 +1871,13 @@ describe('StudioApp', () => {
     mockSidecar({}, [projectA, projectB])
     render(<StudioApp />)
     type('A clip')
-    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
     const field = screen.getByRole('searchbox')
     expect(document.activeElement).toBe(field)
     fireEvent.change(field, { target: { value: 'Project B' } })
     expect(await projectList().findByText('Project B')).toBeTruthy()
     expect(projectList().queryByText('Project A')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
     expect(screen.queryByRole('navigation', { name: 'Projects' })).toBeNull()
     expect(prompt().value).toBe('A clip')
   })

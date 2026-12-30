@@ -40,6 +40,7 @@ import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Wa
 import { UpdateBanner } from '../update/UpdateBanner'
 import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
+import './topBar.css'
 import './start.css'
 import './designs.css'
 import './look.css'
@@ -59,9 +60,13 @@ export default function StudioApp() {
   /** The Settings section on screen. Closing it shows the screen it was opened from. */
   const [settings, setSettings] = useState<Section | null>(null)
 
-  const [home, setHome] = useState<'start' | 'designs' | ProjectPanel>('start')
+  const [home, setHome] = useState<'start' | 'designs' | 'search' | ProjectPanel>('start')
   const panel = typeof home === 'object' ? home : null
-  const searching = panel !== null && !panel.collapsed && panel.search !== null
+  const library = home === 'designs' || home === 'search'
+  const navigate = (target: 'start' | 'designs' | 'search') => {
+    if (current) drafts.show(null)
+    setHome(target)
+  }
   const newProject = () => {
     setHome('start')
     drafts.show(null)
@@ -279,22 +284,18 @@ export default function StudioApp() {
     )
   }
 
+  const actions = { onNew: newProject, onSettings: () => setSettings('agents') }
   const activity = running ? buildActivity(items) : null
   return (
     <div inert={restarting} className={`studio ${running ? 'studio-look studio-follow' : looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
-      {(!current || looking) && (
-        <TopBar
-          designs={!current && home === 'designs'}
-          searching={!current && searching}
-          onDesigns={() => {
-            if (current) drafts.show(null)
-            setHome(!current && home === 'designs' ? 'start' : 'designs')
-          }}
-          onSearch={() => {
-            if (current) drafts.show(null)
-            setHome(!current && searching ? 'start' : { collapsed: false, search: panel?.search ?? '' })
-          }}
-          onSettings={() => setSettings('agents')}
+      {current ? (
+        <TopBar mode="project" {...actions} onHome={() => navigate('start')} onDesigns={() => navigate('designs')} onSearch={() => navigate('search')} />
+      ) : library ? (
+        <TopBar mode="library" {...actions} onHome={() => navigate('start')} />
+      ) : (
+        <TopBar mode="home" {...actions} onDesigns={() => navigate('designs')} onSearch={() => navigate('search')}
+          expanded={!!panel && !panel.collapsed}
+          onProjects={() => setHome(panel && !panel.collapsed ? 'start' : { collapsed: false, search: panel?.search ?? '' })}
         />
       )}
       {(current || panel) && (
@@ -307,7 +308,6 @@ export default function StudioApp() {
           printer={savedSettings?.printer ?? null}
           onOpen={drafts.open}
           onNew={newProject}
-          onSettings={() => setSettings('agents')}
         />
       )}
 
@@ -348,7 +348,7 @@ export default function StudioApp() {
               </footer>
             )}
           </>
-        ) : home === 'designs' ? (
+        ) : library ? (
           <Designs projects={projects} status={status} composer={startComposer} onOpen={drafts.open} onNew={newProject} onError={setError} />
         ) : (
           <Start

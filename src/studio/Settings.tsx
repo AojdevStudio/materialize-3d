@@ -4,7 +4,8 @@ import type { Methods, Setup } from '../../sidecar/src/protocol'
 import { astraSignedIn, sameModel, withSaved } from './agents'
 import { projectsFolder } from './api'
 import { agentRows, buildRows, forgetRefused, type Row, slicerRow } from './checkRows'
-import { BrandRow, Icon } from './marks'
+import TopBar from './TopBar'
+import { Icon } from './marks'
 import Phones from './Phones'
 import { AstraSwitch, CheckGroup, ModelRow, useFound } from './setupRows'
 import { checkReady, saveSettings, useStudio } from './store'
@@ -168,9 +169,8 @@ export default function Settings({ section, onSection, onFix, onClose, onDesigns
   const restarting = useUpdateStore((s) => s.phase === 'installing' && s.saveReply !== null)
   return (
     <div className="settings" data-testid="settings" inert={restarting}>
-      {section === 'updates' && <UpdateHeader onClose={onClose} onDesigns={onDesigns} />}
+      <TopBar mode="settings" onClose={onClose} updates={section === 'updates' && <UpdateHeader onDesigns={onDesigns} />} />
       <nav className="sessions" aria-label="Settings">
-        {section !== 'updates' && <BrandRow />}
         {ORDER.map((id) => (
           <button key={id} type="button" className="row-open" aria-current={id === section ? 'page' : undefined} onClick={() => onSection(id)}>
             <Icon className="side-icon" svg={SECTIONS[id].icon} />
@@ -181,11 +181,6 @@ export default function Settings({ section, onSection, onFix, onClose, onDesigns
       <main className="settings-main">
         {error}
         {signIn}
-        {section !== 'updates' && <div className="settings-close">
-          <button type="button" onClick={onClose}>
-            Close
-          </button>
-        </div>}
         <section className="settings-section" aria-label={SECTIONS[section].name}>
           {SECTIONS[section].about && (
             <>

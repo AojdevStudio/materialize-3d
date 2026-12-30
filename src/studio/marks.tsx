@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react'
-import mark from '../assets/brand/mark-small-32.svg'
 import claude from '../assets/icons/claude.svg?raw'
 import openai from '../assets/icons/openai.svg?raw'
 
@@ -27,17 +25,4 @@ function markOf(modelId: string): string | undefined {
 export function Mark({ modelId }: { modelId: string }) {
   const svg = markOf(modelId)
   return <span className="model-mark" aria-hidden="true" dangerouslySetInnerHTML={svg === undefined ? undefined : { __html: svg }} />
-}
-
-/** The top row of a sidebar: the Materialize 3D mark and name, with any controls at its end. */
-export function BrandRow({ children }: { children?: ReactNode }) {
-  return (
-    <div className="side-header">
-      <div className="brand" data-testid="brand">
-        <img src={mark} alt="" width={20} height={20} />
-        Materialize 3D
-      </div>
-      {children}
-    </div>
-  )
 }

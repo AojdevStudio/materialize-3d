@@ -247,11 +247,11 @@
 .change-prompt .composer-bar .stop { width: auto; padding-inline: 12px; }
 .change-prompt .composer:has(.stop) { grid-template-columns: 44px minmax(0, 1fr) auto auto; }
 .change-prompt .composer.locked textarea::placeholder { color: inherit; }
-.studio-work { grid-template-rows: minmax(0, 1fr) auto; }
+.studio-work { grid-template-rows: 64px minmax(0, 1fr) auto; grid-template-columns: auto minmax(360px, 1fr) minmax(400px, 1.25fr); }
 .studio-work .sessions,
-.studio-work .right-panel { grid-row: 1 / -1; }
+.studio-work .right-panel { grid-row: 2 / -1; }
 .studio-work .right-panel { grid-column: 3; }
-.studio-work .chat-prompt { grid-area: 2 / 2; min-width: 0; }
+.studio-work .chat-prompt { grid-area: 3 / 2; min-width: 0; }
 .studio-work .composer textarea::placeholder { color: var(--s-muted); opacity: 1; }
 .studio-work .composer .primary:disabled { background: var(--s-soft); color: var(--s-muted); opacity: 1; border-color: var(--s-line); }
 

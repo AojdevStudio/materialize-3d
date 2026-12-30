@@ -1,29 +1,71 @@
-import { BrandRow, Icon } from './marks'
+import type { ReactNode } from 'react'
+import { Icon } from './marks'
+import mark from '../assets/brand/mark-small-32.svg'
 import gear from '../assets/icons/settings.svg?raw'
 
-type Props = {
-  designs: boolean
-  searching: boolean
-  onDesigns: () => void
-  onSearch: () => void
-  onSettings: () => void
+type Actions = { onNew: () => void; onSettings: () => void }
+type Mode =
+  | { mode: 'plain' }
+  | { mode: 'settings'; onClose: () => void; updates?: ReactNode }
+  | (Actions & { mode: 'home'; onDesigns: () => void; onSearch: () => void; onProjects: () => void; expanded: boolean })
+  | (Actions & { mode: 'library'; onHome: () => void })
+  | (Actions & { mode: 'project'; onHome: () => void; onDesigns: () => void; onSearch: () => void })
+
+export function SearchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+    </svg>
+  )
 }
 
-export default function TopBar({ designs, searching, onDesigns, onSearch, onSettings }: Props) {
+export default function TopBar(props: Mode) {
+  const brand = <span className="brand" data-testid="brand"><img src={mark} alt="" width={23} height={23} />Materialize 3D</span>
   return (
-    <header className="studio-top">
-      <BrandRow />
-      <button type="button" className="designs" aria-expanded={designs} onClick={onDesigns}>Designs</button>
-      <div className="update-slot" />
-      <button type="button" aria-label="Search designs" aria-expanded={searching} onClick={onSearch}>
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" />
-          <path d="m15 15 6 6" />
-        </svg>
-      </button>
-      <button type="button" aria-label="Settings" onClick={onSettings} data-testid="settings-open">
-        <Icon className="side-icon" svg={gear} />
-      </button>
+    <header className="studio-top" data-tauri-drag-region="" data-mac={navigator.userAgent.includes('Mac')}>
+      {props.mode === 'home' ? (
+        <button type="button" aria-label="Projects" title="Projects" aria-expanded={props.expanded} onClick={props.onProjects}>
+          {brand}
+          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+      ) : brand}
+      {'onHome' in props && (
+        <button type="button" className="back-home" onClick={props.onHome}>
+          <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          Home
+        </button>
+      )}
+      {props.mode === 'settings' && (
+        <>
+          {props.updates}
+          <button type="button" className="done" onClick={props.onClose}>Close</button>
+        </>
+      )}
+      {'onNew' in props && (
+        <>
+          <button type="button" className="make" aria-label="New design" aria-keyshortcuts="Meta+N" onClick={props.onNew}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg>
+            What would you like to make?
+            <kbd>⌘N</kbd>
+          </button>
+          <div className="top-actions">
+            {'onDesigns' in props && (
+              <>
+                <button type="button" onClick={props.onDesigns}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                    {[3, 14].flatMap(x => [3, 14].map(y => <rect key={x + '-' + y} x={x} y={y} width="7" height="7" rx="1" />))}
+                  </svg>
+                  All designs
+                </button>
+                <button type="button" aria-label="Search designs" onClick={props.onSearch}><SearchIcon /></button>
+              </>
+            )}
+            <button type="button" aria-label="Settings" onClick={props.onSettings} data-testid="settings-open">
+              <Icon className="side-icon" svg={gear} />
+            </button>
+          </div>
+        </>
+      )}
     </header>
   )
 }

@@ -219,23 +219,7 @@
   border-color: currentColor;
 }
 
-.header .designs {
-  width: auto;
-  margin-left: 12px;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  font-size: 17px;
-  color: var(--color-muted-b);
-}
-
-.header .close {
-  background: var(--color-ink-b);
-  color: var(--color-surface-b);
-}
-
-.header button.close:hover {
-  background: var(--color-muted-b);
-}
+.header { display: flex; align-items: center; gap: 18px; }
 
 .badge {
   display: flex;
@@ -337,15 +321,4 @@
     padding: 12px;
   }
 
-}
-
-@media (max-width: 520px) {
-  .header :global(.brand) {
-    font-size: 0;
-    gap: 0;
-  }
-
-  .header .designs {
-    margin-left: 0;
-  }
 }
