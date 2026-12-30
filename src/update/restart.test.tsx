@@ -34,14 +34,37 @@ afterEach(() => {
   resetSidecar()
 })
 
-function offerUpdate() {
+function offerUpdate(install = () => new Promise<never>(() => {})) {
   const native = invokeMock.getMockImplementation()!
   invokeMock.mockImplementation((cmd, args) => {
     if (cmd === 'update_check') return Promise.resolve({ status: 'available', currentVersion: '0.4.0', version: '9.9.9', packageId: 1 })
-    if (cmd === 'update_install') return new Promise(() => {})
+    if (cmd === 'update_install') return install()
     return native(cmd, args)
   })
 }
+
+it.each(['studio', 'settings', 'composer'])('restores update focus after save failure only if it held focus (%s)', async (surface) => {
+  mockSidecar()
+  let fail!: (error: Error) => void
+  offerUpdate(() => new Promise<never>((_, reject) => { fail = reject }))
+  render(<StudioApp />)
+  await screen.findByTestId('update-now')
+  if (surface === 'settings') {
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Updates' }))
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Update to 9.9.9' }))
+  if (surface === 'composer') screen.getByTestId('prompt').focus()
+  const focused = document.activeElement as HTMLElement
+  expect(focused).not.toBe(document.body)
+  await act(async () => events.get('update:save')!({ payload: 'update:saved:1' }))
+  expect(focused.closest('[inert]')).toBeTruthy()
+  // jsdom does not drop focus when the window becomes inert like a browser does.
+  focused.blur()
+  await act(async () => fail(new Error('Could not save')))
+  const alert = screen.getByRole('alert')
+  expect(document.activeElement).toBe(surface === 'composer' ? document.body : alert)
+})
 
 it('one click waits for the other design, then reopens the same project with the last edit and file', async () => {
   const store = mockSidecar({
@@ -60,7 +83,7 @@ it('one click waits for the other design, then reopens the same project with the
   const designs = within(await screen.findByRole('region', { name: 'Designs' }))
   fireEvent.click(await designs.findByText(projectA.title))
   await screen.findByPlaceholderText('Reply, paste a link, or attach a file')
-  fireEvent.click(screen.getByTestId('update-now'))
+  fireEvent.click(screen.getByRole('button', { name: 'Update to 9.9.9' }))
   expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toHaveLength(1)
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
   expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
@@ -97,7 +120,8 @@ it.each(['before click', 'while waiting'])('refuses restart after a paste starte
     await waitFor(() => expect(sidecarCalls('drafts.picture')).toHaveLength(1))
   }
   if (when === 'before click') await paste()
-  fireEvent.click(screen.getByTestId('update-now'))
+  const top = within(screen.getByRole('banner'))
+  fireEvent.click(top.getByRole('button', { name: 'Update to 9.9.9' }))
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
   expect(screen.getByTestId('update-progress').textContent).toContain('Waiting for 1 build')
   if (when === 'while waiting') {
@@ -193,4 +217,14 @@ it('keeps a sign-in wait learned by opening a design when switching to the build
   emit({ type: 'chat', ...view(projectB.id, { seq: 19, running: false }) })
   expect(screen.getByTestId('stop')).toBeTruthy()
   expect(screen.getByTestId('update-progress').textContent).toContain('Waiting for 1 build')
+})
+
+it('offers the update only once in the Model view header', async () => {
+  mockSidecar({}, [projectA], {}, { [projectA.id]: [{ rel: 'part.stl', size: 20, modifiedMs: 2 }] })
+  offerUpdate()
+  render(<StudioApp />)
+  fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
+  await screen.findByText('Your changes')
+  const button = screen.getByRole('button', { name: 'Update to 9.9.9' })
+  expect(screen.getByRole('banner').contains(button)).toBe(true)
 })
