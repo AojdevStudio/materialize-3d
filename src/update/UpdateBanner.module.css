@@ -71,13 +71,14 @@
   overflow-wrap: anywhere;
 }
 
+.settings:focus-visible,
 .header button:focus-visible,
 .settings button:focus-visible {
   outline: 3px solid var(--color-working);
   outline-offset: 3px;
 }
 
-.actions button.install,
+.settings .actions button.install,
 .actions .install:hover {
   background: var(--color-accent-b);
   border-color: var(--color-accent-b);
@@ -96,12 +97,13 @@
 
 :global(.settings-section) .settings h1 {
   margin: 0;
-  font: 700 26px/1.08 var(--font-display-b);
+  font: 700 42px/1.08 var(--font-display-b);
   letter-spacing: -0.035em;
 }
 
 :global(.settings-section) .settings h1 + p {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
+  font-size: 16px;
   color: var(--color-muted-b);
 }
 
@@ -147,7 +149,7 @@
   .progress:not([aria-valuenow]) .fill {
     animation: none;
     width: 100%;
-    background: repeating-linear-gradient(120deg, transparent 0 10px, #d9381e66 10px 20px);
+    background: repeating-linear-gradient(120deg, transparent 0 10px, color-mix(in srgb, var(--color-accent-b) 40%, transparent) 10px 20px);
   }
 }
 
@@ -188,7 +190,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: 28px;
 }
 
 .settings .actions button {
@@ -206,7 +208,9 @@
 
 .header .designs {
   width: auto;
-  margin-left: 20px;
+  margin-left: 12px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
   font-size: 17px;
   color: var(--color-muted-b);
 }
@@ -251,6 +255,8 @@
   font: 600 16px/20px var(--font-sans-b);
 }
 
+:global(.settings):has(.header) :global(.row-open:hover) { background: var(--color-soft-b); }
+
 :global(.settings):has(.header) :global(.row-open[aria-current='page']) {
   color: var(--color-ink-b);
   background: var(--color-surface-b);
@@ -263,19 +269,6 @@
 :global(.settings-main):has(.settings) {
   padding: 32px 40px 32px 20px;
   background: transparent;
-}
-
-:global(.settings-section) .settings h1 {
-  font-size: 42px;
-}
-
-:global(.settings-section) .settings h1 + p {
-  font-size: 16px;
-  margin-top: 8px;
-}
-
-.settings .actions {
-  margin-top: 28px;
 }
 
 .current {

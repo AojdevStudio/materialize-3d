@@ -182,6 +182,8 @@ describe('updates', () => {
     render(<UpdateBanner />)
     await act(() => checkForUpdatesAtLaunch())
     expect(screen.getByTestId('update-error').textContent).toBe('Could not check for updates: error sending request')
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     fireEvent.click(screen.getByText('Dismiss'))
     expect(screen.queryByTestId('update-banner')).toBeNull()
   })

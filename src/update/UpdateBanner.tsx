@@ -58,17 +58,24 @@ function Installing({ available, waitingFor }: Extract<UpdateState, { phase: 'in
   )
 }
 
-function Failure({ failed, available, error, dismissed }: Extract<UpdateState, { phase: 'error' }>) {
+function Failure({ state, settings = false }: { state: Extract<UpdateState, { phase: 'error' }>; settings?: boolean }) {
+  const { failed, available, error, dismissed } = state
+  const Title = settings ? 'h1' : 'strong'
+  const Line = settings ? 'p' : 'span'
   return (
     <>
-      <h1>{failed === 'install' ? `Materialize 3D ${available.version} did not install.` : 'Could not check for updates.'}</h1>
-      <p className={styles.error} data-testid="update-error">{error}</p>
-      <p>The current version keeps running.</p>
-      <div className={styles.actions}>
-        {failed === 'check' && available && (
-          <button type="button" className={styles.install} onClick={installUpdate}>Update to {available.version}</button>
+      <div className={settings ? undefined : styles.text}>
+        <Title>{failed === 'install' ? `Materialize 3D ${available.version} did not install.` : 'Could not check for updates.'}</Title>
+        <Line className={styles.error} data-testid="update-error">{error}</Line>
+        <Line>The current version keeps running.</Line>
+      </div>
+      <div className={settings ? styles.actions : styles.buttons}>
+        {available && (
+          <button type="button" className={settings ? styles.install : styles.primary} onClick={installUpdate}>
+            {failed === 'install' ? 'Try again' : `Update to ${available.version}`}
+          </button>
         )}
-        <button type="button" onClick={failed === 'install' ? installUpdate : checkForUpdates}>Try again</button>
+        {settings && <button type="button" onClick={checkForUpdates}>{failed === 'check' ? 'Try again' : 'Check again'}</button>}
         {!dismissed && <button type="button" onClick={dismissUpdate}>{available ? 'Later' : 'Dismiss'}</button>}
       </div>
     </>
@@ -86,7 +93,7 @@ export function UpdateBanner() {
   if (state.phase === 'error') {
     return (
       <div className={styles.banner} role="alert" data-testid="update-banner">
-        <div className={styles.settings}><Failure {...state} /></div>
+        <Failure state={state} />
       </div>
     )
   }
@@ -150,9 +157,17 @@ export function UpdateSettings() {
   const state = useUpdateStore()
   const check = <button type="button" onClick={checkForUpdates}>{state.phase === 'idle' ? 'Check now' : 'Check again'}</button>
   return (
-    <div className={styles.settings} role={state.phase === 'error' ? 'alert' : 'status'}>
+    <div
+      className={styles.settings}
+      role={state.phase === 'error' ? 'alert' : undefined}
+      tabIndex={-1}
+      onClickCapture={(event) => {
+        // Keyboard actions replace their buttons. Keep Tab inside the panel.
+        if (event.detail === 0 && event.target instanceof HTMLButtonElement) event.currentTarget.focus()
+      }}
+    >
       {state.phase === 'upToDate' && (
-        <div className={styles.current}>
+        <div className={styles.current} role="status">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -168,8 +183,10 @@ export function UpdateSettings() {
       )}
       {state.phase === 'available' && (
         <>
-          <h1 data-testid="update-version">Materialize 3D {state.available.version} is available.</h1>
-          <p>You have {state.available.currentVersion}.</p>
+          <div role="status">
+            <h1 data-testid="update-version">Materialize 3D {state.available.version} is available.</h1>
+            <p>You have {state.available.currentVersion}.</p>
+          </div>
           <div className={styles.actions}>
             <button type="button" className={styles.install} onClick={installUpdate}>Update to {state.available.version}</button>
             {!state.dismissed && <button type="button" onClick={dismissUpdate} data-testid="update-later">Later</button>}
@@ -179,8 +196,8 @@ export function UpdateSettings() {
         </>
       )}
       {state.phase === 'installing' && <Installing {...state} />}
-      {state.phase === 'error' && <Failure {...state} />}
-      {(state.phase === 'idle' || state.phase === 'upToDate' || (state.phase === 'error' && state.failed === 'install')) && (
+      {state.phase === 'error' && <Failure state={state} settings />}
+      {(state.phase === 'idle' || state.phase === 'upToDate') && (
         <div className={styles.actions}>{check}</div>
       )}
     </div>
