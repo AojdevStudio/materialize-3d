@@ -151,8 +151,9 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     renderer.setPixelRatio(window.devicePixelRatio)
     element.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b4ac, studio ? 1.6 : 2.2))
-    const sun = new THREE.DirectionalLight(0xffffff, studio ? 2.6 : 1.6)
+    // A still has no turn to show its shape by, so its faces take clearly different light.
+    scene.add(preview ? new THREE.HemisphereLight(0xffffff, 0x77736b, 1.3) : new THREE.HemisphereLight(0xffffff, 0xb8b4ac, studio ? 1.6 : 2.2))
+    const sun = new THREE.DirectionalLight(0xffffff, preview ? 3 : studio ? 2.6 : 1.6)
     scene.add(sun)
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100000)
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -160,7 +161,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     controlling.current = controls
     const render = () => {
       sun.position.copy(camera.position)
-      if (studio) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
+      if (studio || preview) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
       renderer.render(scene, camera)
     }
     controls.addEventListener('change', render)

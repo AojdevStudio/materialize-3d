@@ -9,9 +9,14 @@
   min-width: 216px;
   height: 34px;
   border: 1px solid var(--s-stroke);
-  padding: 0 11px;
+  padding: 0 34px 0 11px;
   border-radius: 7px;
-  background: var(--s-bg);
+  appearance: none;
+  /* The picker's own arrow. Two edges draw it, so it takes the text color in both themes. */
+  background:
+    linear-gradient(45deg, transparent 50%, currentColor 50% 64%, transparent 64%) right 16px center / 6px 6px no-repeat,
+    linear-gradient(-45deg, transparent 50%, currentColor 50% 64%, transparent 64%) right 11px center / 6px 6px no-repeat,
+    var(--s-bg);
   box-shadow: 0 1px 2px #0001;
   font: inherit;
   font-size: 14px;
