@@ -14,8 +14,8 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=2048
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Install Tauri system libraries
@@ -99,7 +99,7 @@ jobs:
       # with the Rust cache, so a pull request restores main's entry and adds no copy.
       - name: Restore the pinned Blender and rust-blender-mcp downloads
         id: blender-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cache/m3d-ci/blender
@@ -113,7 +113,7 @@ jobs:
         run: BAKEOFF_SLICER="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/src-tauri/target}/debug/bakeoff-slice" bun test test/blender-engine.test.ts test/engine.test.ts test/workflow-blender-smoke.test.ts
       - name: Save the pinned Blender and rust-blender-mcp downloads
         if: github.ref == 'refs/heads/main' && steps.blender-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cache/m3d-ci/blender
@@ -128,19 +128,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Install Tauri system libraries
         if: ${{ !contains(needs.mac-paths.outputs.proved, ',phone,') }}
         run: scripts/ci/install-tauri-libs.sh
-      - uses: actions/setup-node@v6.2.0
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: "24"
       - uses: ./.github/actions/setup-bun
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.100.1
         if: ${{ !contains(needs.mac-paths.outputs.proved, ',phone,') }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ !contains(needs.mac-paths.outputs.proved, ',phone,') }}
         with:
           workspaces: src-mobile
@@ -176,8 +178,9 @@ jobs:
     outputs:
       needed: ${{ steps.decide.outputs.needed }}
       proved: ${{ steps.proof.outputs.proved }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # A pull request checks out its merge commit, so HEAD^1 is the base branch's tip.
           fetch-depth: 2
@@ -218,7 +221,7 @@ jobs:
       # Node's default heap limit can be too small for the production frontend build.
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/shared-checks
@@ -251,7 +254,7 @@ jobs:
       run:
         working-directory: site
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun

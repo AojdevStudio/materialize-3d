@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { pickFile } from '../lib/fileDialog'
-import attachIcon from '../assets/icons/attach.svg?raw'
 import { fileName } from './files'
 
 /**
@@ -21,12 +20,14 @@ export function releaseAttachment(attachment: Attachment): void {
 
 /** What the composer says on the start screen and in a chat. */
 const PLACES = {
-  start: { placeholder: 'Describe the part, paste a link, or attach a file', autoFocus: true, hint: 'Photo, PDF, 3MF, STL', sendLabel: 'Start' },
-  chat: { placeholder: 'Reply, paste a link, or attach a file', autoFocus: false, hint: undefined, sendLabel: 'Send' },
+  start: { placeholder: 'Describe the part, paste a link, or attach a file', hint: 'Photo, PDF, 3MF, STL', sendLabel: 'Start' },
+  designs: { placeholder: 'What should we make?', hint: 'Photo, PDF, 3MF, STL', sendLabel: 'Start' },
+  chat: { placeholder: 'Reply, paste a link, or attach a file', hint: undefined, sendLabel: 'Send' },
 }
 
 interface ComposerProps {
   place: keyof typeof PLACES
+  focusPrompt?: boolean
   text: string
   onText: (text: string) => void
   attachments: Attachment[]
@@ -47,8 +48,8 @@ interface ComposerProps {
   picker: ReactNode
 }
 
-export function Composer({ place, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
-  const { placeholder, autoFocus, hint, sendLabel } = PLACES[place]
+export function Composer({ place, focusPrompt, text, onText, attachments, onAttach, onPaste, onRemove, onSend, onError, onStop, busy, running, locked, picker }: ComposerProps) {
+  const { placeholder, hint, sendLabel } = PLACES[place]
   const [expanded, setExpanded] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
   const empty = !text.trim() && attachments.length === 0
@@ -92,7 +93,7 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
         rows={2}
         aria-label={placeholder}
         placeholder={locked ?? placeholder}
-        autoFocus={autoFocus}
+        autoFocus={focusPrompt ?? place === 'start'}
         data-testid="prompt"
         onChange={(e) => onText(e.target.value)}
         onPaste={paste}
@@ -104,12 +105,16 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
         }}
       />
       <div className="composer-bar">
-        <button type="button" className="attach" onClick={pick} data-testid="attach">
-          <span className="attach-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: attachIcon }} />
-          Attach
+        <button type="button" className="attach" aria-label="Attach" onClick={pick} data-testid="attach">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="3" />
+            <circle cx="9" cy="10" r="1.6" />
+            <path d="M4 17l5-4 4 3 3-2 4 3" />
+          </svg>
+          {place !== 'designs' && 'Attach'}
         </button>
         {hint !== undefined && <span className="composer-hint">{hint}</span>}
-        {place === 'start' && (
+        {place !== 'chat' && (
           <button type="button" className="build-options" ref={options} aria-expanded={expanded} aria-controls="build-options" onClick={() => setExpanded(!expanded)}>
             <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
@@ -128,9 +133,9 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
             Stop
           </button>
         ) : (
-          <button type="button" className="primary" onClick={onSend} data-testid="send" disabled={off}>
-            {sendLabel}
-            {place === 'start' && (
+          <button type="button" className="primary" onClick={onSend} aria-label={sendLabel} data-testid="send" disabled={off}>
+            {place !== 'designs' && sendLabel}
+            {place !== 'chat' && (
               <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 20V4m-7 7 7-7 7 7" />
               </svg>
@@ -138,7 +143,7 @@ export function Composer({ place, text, onText, attachments, onAttach, onPaste, 
           </button>
         )}
       </div>
-      {place === 'start' && (
+      {place !== 'chat' && (
         <div id="build-options" hidden={!expanded} onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.currentTarget.querySelector('[role="menu"]')) return
           setExpanded(false)

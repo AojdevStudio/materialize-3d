@@ -151,14 +151,14 @@ describe('the Engine switch', () => {
   it('shows a chat from before engines as Manifold, locked', async () => {
     mockSidecar(blenderCheck(() => true), [projectB])
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
   })
   it("follows the open chat's engine when a send changes it, as a start screen retry on another engine does", async () => {
     mockSidecar(blenderCheck(() => false), [projectB])
     render(<StudioApp />)
-    fireEvent.click(screen.getByRole('button', { name: 'Designs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
     fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText(projectB.title))
     await waitFor(() => expect(screen.getByTestId('engine-fixed').textContent).toBe('Manifold'))
     emit({ type: 'project', project: { ...projectB, engine: 'blender', roles: projectB.roles + 1 } })
