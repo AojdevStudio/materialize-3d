@@ -219,3 +219,9 @@ Fails: src/mobile/flow/StartDesignUnsaved.cfg
 Fails: src/mobile/flow/StartDesignAnother.cfg
 Fails: src/mobile/flow/StartDesignConflict.cfg
 Fails: src/mobile/flow/StartDesignRevoked.cfg
+
+# A normal quit can time out while Attach is still open.
+Model: src/studio/flow/QuitDraft.tla
+Passes: src/studio/flow/QuitDraftHolds.cfg
+Fails: src/studio/flow/QuitDraftWaitFirst.cfg
+Fails: src/studio/flow/QuitDraftSkipSecond.cfg
