@@ -109,7 +109,6 @@ pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, Pend
             return Ok(describe(&current_version, Some(p)));
         }
     }
-    *slot = None;
     let mut downloaded = 0u64;
     let mut reported = 0u64;
     let report = |downloaded, total| {
@@ -134,7 +133,6 @@ pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, Pend
             log::warn!("updater: download or verification failed: {e}");
             "Materialize 3D could not download or verify the update. Try again."
         })?;
-    // A new signed package can replace an earlier one at the same version.
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(1);
     log::info!("updater: verified {}", update.version);
@@ -146,8 +144,6 @@ pub async fn update_check<R: Runtime>(app: AppHandle<R>, pending: State<'_, Pend
     Ok(describe(&current_version, slot.as_ref()))
 }
 
-/// Ask only once the gate is closed, so edits during the download and running builds count too.
-/// Each attempt has its own reply. An old or missing reply can never authorize a restart.
 async fn save_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);

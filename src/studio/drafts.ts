@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { type AppState, type Draft, type Engine, type Project, type SavedDraft, type SentRoles, type SidecarEvent, START } from '../../sidecar/src/protocol'
-import { local } from '../storage'
-import { RESUME_PROJECT, useUpdateStore } from '../update/store'
-import { useTauriEvent } from '../update/useTauriEvent'
-import { onFileDrop, onQuitFlush, onSidecarEvent, sidecar, updater } from './api'
+import { takeResumeProject, useUpdateSave, useUpdateStore } from '../update/store'
+import { onFileDrop, onQuitFlush, onSidecarEvent, sidecar } from './api'
 import { releaseAttachment, savedAttachment, type Attachment, type PastedPicture } from './Composer'
 import { checkReady, onNextReady, reopen, setError, show as showProject, start, takeProject, useStudio } from './store'
 
@@ -314,8 +312,8 @@ export function createDrafts(clock: Clock) {
      * cannot be saved after a few tries calls the quit off.
      */
     quit: async (reason: 'quit' | 'update' = 'quit') => {
-      clearPause()
       for (let failures = 0; ; ) {
+        clearPause()
         await Promise.allSettled(Object.values(screens).map((screen) => screen.sending))
         const saves = await Promise.allSettled(Object.keys(screens).map((key) => flush(key)))
         const failed = saves.some((save) => save.status === 'rejected')
@@ -355,9 +353,8 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
     void start()
       .then((saved) => {
         drafts.take(saved)
-        const id = local.get(RESUME_PROJECT)
+        const id = takeResumeProject()
         if (id === null) return
-        local.remove(RESUME_PROJECT)
         const project = saved.projects.find((p) => p.id === id)
         if (project) drafts.open(project)
       })
@@ -366,24 +363,9 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
   useEffect(() => onSidecarEvent(drafts.heard).stop, [drafts])
   useEffect(() => drafts.close, [drafts])
   useEffect(() => onQuitFlush(() => quit(drafts.quit)).stop, [drafts])
-  useTauriEvent('update:save', async (reply) => {
-    // The build gate is closed. Keep the last edit stable until restart or an install failure.
-    if (useUpdateStore.getState().phase !== 'installing') return
-    useUpdateStore.setState({ waitingFor: 0, saveReply: reply })
-    try {
-      await quit(() => drafts.quit('update'))
-      // A timeout or a retry invalidates the old save, even if the write eventually succeeds.
-      const update = useUpdateStore.getState()
-      if (update.phase !== 'installing' || update.saveReply !== reply) return
-      const id = useStudio.getState().current?.id
-      if (id) {
-        local.set(RESUME_PROJECT, id)
-        if (local.get(RESUME_PROJECT) !== id) throw new Error('Could not save the open project')
-      }
-      await updater.saved(reply, true)
-    } catch {
-      await updater.saved(reply, false)
-    }
+  useUpdateSave(async () => {
+    await quit(() => drafts.quit('update'))
+    return useStudio.getState().current?.id
   })
   useEffect(() => onFileDrop((paths) => {
     const update = useUpdateStore.getState()

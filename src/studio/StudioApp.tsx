@@ -32,7 +32,7 @@ import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkForUpdates, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
+import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
 
 export default function StudioApp() {
@@ -59,7 +59,7 @@ export default function StudioApp() {
   useWindowTheme()
   useEffect(() => {
     void checkForUpdatesAtLaunch()
-    const timer = window.setInterval(() => void checkForUpdates(), 4 * 60 * 60 * 1000)
+    const timer = window.setInterval(() => void checkOnTimer(), 4 * 60 * 60 * 1000)
     return () => window.clearInterval(timer)
   }, [])
 

@@ -135,7 +135,7 @@ export function mockSidecar(overrides: Calls = {}, projects: Project[] = [projec
     }
   }
   invokeMock.mockImplementation((command: string, args: { method: string; params: Params; project?: string }) => {
-    if (command === 'update_check') return Promise.resolve({ status: 'upToDate' })
+    if (command === 'update_check') return Promise.resolve({ status: 'upToDate', currentVersion: '0.4.0' })
     if (command === 'studio_files') return Promise.resolve(files[String(args.project)] ?? [])
     if (command === 'studio_slicer') {
       const found = () => Promise.resolve({ found: 'ready', version: '02.08.02.61' })

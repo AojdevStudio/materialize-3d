@@ -13,14 +13,22 @@ type UpdateState =
   | { phase: 'error'; available: Offer | null; error: string; dismissed: boolean }
 
 export const useUpdateStore = create<UpdateState>()(() => ({ phase: 'idle' }))
-export const RESUME_PROJECT = 'update.resumeProject'
-let checkedAtLaunch = false
+const RESUME_PROJECT = 'update.resumeProject'
 let inFlight: Promise<void> | null = null
 
 /** A check includes the background download. Both entry points wait for the same verified offer. */
 export function checkForUpdates(): Promise<void> {
+  return runCheck(false)
+}
+
+export function checkOnTimer(): Promise<void> {
+  return runCheck(true)
+}
+
+function runCheck(background: boolean): Promise<void> {
   if (inFlight) return inFlight
   const before = useUpdateStore.getState()
+  if (background && 'available' in before && before.available) return Promise.resolve()
   if (before.phase === 'installing') return Promise.resolve()
   useUpdateStore.setState({ phase: 'checking', progress: null }, true)
   inFlight = updater.check()
@@ -32,19 +40,17 @@ export function checkForUpdates(): Promise<void> {
         useUpdateStore.setState({ phase: 'upToDate', currentVersion: check.currentVersion, checked: Date.now() }, true)
       }
     })
-    .catch((error) => useUpdateStore.setState({ phase: 'error', available: null, error: String(error), dismissed: false }, true))
+    .catch((error) => useUpdateStore.setState({ phase: 'error', available: null, error: String(error), dismissed: background }, true))
     .finally(() => { inFlight = null })
   return inFlight
 }
 
 export function checkForUpdatesAtLaunch(): Promise<void> {
-  if (checkedAtLaunch) return Promise.resolve()
-  checkedAtLaunch = true
-  return checkForUpdates()
+  return useUpdateStore.getState().phase === 'idle' ? checkForUpdates() : inFlight ?? Promise.resolve()
 }
 
 export function dismissUpdate(): void {
-  useUpdateStore.setState({ dismissed: true })
+  if ('dismissed' in useUpdateStore.getState()) useUpdateStore.setState({ dismissed: true })
 }
 
 export async function installUpdate(): Promise<void> {
@@ -66,5 +72,30 @@ export function useUpdateEvents() {
   })
   useTauriEvent('update:waiting', (waitingFor) => {
     if (useUpdateStore.getState().phase === 'installing') useUpdateStore.setState({ waitingFor })
+  })
+}
+
+export function takeResumeProject() {
+  const id = local.get(RESUME_PROJECT)
+  if (id !== null) local.remove(RESUME_PROJECT)
+  return id
+}
+
+export function useUpdateSave(save: () => Promise<string | undefined>) {
+  useTauriEvent('update:save', async (reply) => {
+    if (useUpdateStore.getState().phase !== 'installing') return
+    useUpdateStore.setState({ waitingFor: 0, saveReply: reply })
+    try {
+      const id = await save()
+      const update = useUpdateStore.getState()
+      if (update.phase !== 'installing' || update.saveReply !== reply) return
+      if (id) {
+        local.set(RESUME_PROJECT, id)
+        if (local.get(RESUME_PROJECT) !== id) throw new Error('Could not save the open project')
+      }
+      await updater.saved(reply, true)
+    } catch {
+      await updater.saved(reply, false)
+    }
   })
 }
