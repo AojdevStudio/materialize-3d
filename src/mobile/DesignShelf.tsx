@@ -69,7 +69,7 @@ function Tile({ chat, now, online, previews, onOpen }: Omit<Props, 'chats' | 'st
   const line = standingLine(status, online)
   const category = designCategory(status)
   const title = category === 'model' || (category === 'working' && online) ? designLabels[category] : line.label
-  const visible = status.printFiles > 1 ? line.text : title
+  const visible = category === 'ready' && status.printFiles > 1 ? line.text : title
   return (
     <button type="button" className="shelf-tile" aria-labelledby={id} aria-describedby={`${id}-state ${id}-time`} onClick={() => onOpen(chat.id)}>
       <span className="shelf-part" role="img" aria-label={chat.title}>
@@ -95,22 +95,22 @@ type Props = {
 export default function DesignShelf({ chats, start, ...props }: Props) {
   const room = useId()
   return (
-    <div className="shelf-grid">
-      <ul role="list">
-        {chats.map(chat => <li key={chat.id}><Tile chat={chat} {...props} /></li>)}
-      </ul>
+    <ul className="shelf-grid" role="list">
+      {chats.map(chat => <li key={chat.id}><Tile chat={chat} {...props} /></li>)}
       {start && (
-        <button type="button" className="shelf-tile shelf-empty" aria-haspopup="dialog"
-          aria-labelledby={room} aria-describedby={`${room}-detail`} onClick={event => start(event.currentTarget)}>
-          <span className="shelf-part">
-            <svg width="114" height="62" viewBox="0 0 114 62" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M1 18V1H18M96 1H113V18M113 44V61H96M18 61H1V44" />
-            </svg>
-          </span>
-          <strong id={room}>Room for one more</strong>
-          <span id={`${room}-detail`} className="shelf-detail">Start a new design</span>
-        </button>
+        <li role="presentation">
+          <button type="button" className="shelf-tile shelf-empty" aria-haspopup="dialog"
+            aria-labelledby={room} aria-describedby={`${room}-detail`} onClick={event => start(event.currentTarget)}>
+            <span className="shelf-part">
+              <svg width="114" height="62" viewBox="0 0 114 62" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M1 18V1H18M96 1H113V18M113 44V61H96M18 61H1V44" />
+              </svg>
+            </span>
+            <strong id={room}>Room for one more</strong>
+            <span id={`${room}-detail`} className="shelf-detail">Start a new design</span>
+          </button>
+        </li>
       )}
-    </div>
+    </ul>
   )
 }

@@ -278,7 +278,12 @@ async function open(page: Page, size: Size, more: Partial<Setup> = {}) {
   await page.addInitScript(() => localStorage.setItem('m3d.analytics.consent', '0'))
   await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Designs', exact: true })).toBeVisible()
-  if (!more.holdList) await expect(page.locator('.mobile-chats li')).toHaveCount((more.chats ?? chats).length)
+  if (!more.holdList) {
+    const count = (more.chats ?? chats).length
+    await expect(page.locator('.mobile-chats').getByRole('listitem')).toHaveCount(count)
+    await expect(page.locator('.mobile-chats li')).toHaveCount(count ? count + 1 : 0)
+    await expect(page.getByRole('button', { name: 'Room for one more', exact: true })).toHaveCount(count ? 1 : 0)
+  }
 }
 
 /**
@@ -452,6 +457,15 @@ for (const size of sizes) {
         await expect(nav.getByText('Materialize 3D')).toBeVisible()
         await expect(nav.getByText('Mac connected')).toBeVisible()
         await expect(nav.getByText('No model yet')).toHaveCount(4)
+      }
+      const room = page.getByRole('button', { name: 'Room for one more', exact: true })
+      await swipeToTouch(page, page.locator('.mobile-chats:visible'), room)
+      expect(await onScreen(room)).toMatchObject(onScreenNow)
+      const box = (await room.boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('.shelf-start').boundingBox())!.y)
+      if (size.clock) {
+        const [left, , right, bottom] = size.clock
+        expect(box.y >= bottom || box.x >= right || box.x + box.width <= left).toBe(true)
       }
       const last = page.getByRole('button', { name: chats[chats.length - 1].title, exact: true })
       await swipeToTouch(page, page.locator('.mobile-chats:visible'), last)
@@ -3178,6 +3192,8 @@ test('Designs loads visible previews from a capable Mac and keeps the other desi
   expect(await previews()).not.toContain('m3dremote://localhost/api/v1/chats/chat-2/preview?v=0')
   expect(await previews()).not.toContain('m3dremote://localhost/api/v1/chats/chat-40/preview?v=0')
   expect(await downloads(page)).toEqual([])
+  await expect(list.getByRole('button', { name: 'Chat 4', exact: true }).locator('.shelf-state')).toHaveText('Printed')
+  await expect(list.getByRole('button', { name: 'Chat 5', exact: true }).locator('.shelf-state')).toHaveText('Building')
   const third = list.getByRole('button', { name: 'Chat 3', exact: true })
   await expect(third.getByRole('img')).toBeVisible()
   await expect(third.locator('img')).toHaveCount(0)

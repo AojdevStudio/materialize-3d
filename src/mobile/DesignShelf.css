@@ -29,6 +29,7 @@
 }
 
 [data-shelves] .shelf-list:not(:has(.design-search)) {
+  --s-accent: color-mix(in srgb, var(--color-accent-b) 85%, var(--color-ink-b));
   padding: 0;
   margin-right: calc(var(--right) - max(16px, var(--right)));
 }
@@ -76,6 +77,7 @@
 }
 
 [data-shelves] .design-sync button {
+  color: var(--color-muted-b);
   flex: none;
   display: grid;
   place-items: center;
@@ -90,6 +92,10 @@
 
 [data-shelves] .design-sync button:first-of-type {
   margin-left: auto;
+}
+
+[data-shelves] .design-heading > span {
+  color: var(--color-muted-b);
 }
 
 [data-shelves] .design-heading:has(> h2) {
@@ -160,16 +166,12 @@
   }
 }
 
-.shelf-grid {
+.mobile-chats .shelf-grid {
   display: grid;
   overflow: clip;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 0;
   padding: 4px 0 18px;
-}
-
-[data-shelves] .shelf-grid > ul {
-  display: contents;
 }
 
 .shelf-tile {
@@ -330,14 +332,14 @@
 }
 
 @media (min-width: 900px) and (min-height: 600px) {
-  [data-strip] .shelf-grid {
+  [data-strip] .mobile-chats .shelf-grid {
     grid-template-columns: calc(50vw - var(--left) - 16px) minmax(0, 1fr);
     column-gap: 32px;
   }
 }
 
 @media (min-width: 1000px) {
-  .shelf-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .mobile-chats .shelf-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 }
 
 @media (max-height: 480px) {

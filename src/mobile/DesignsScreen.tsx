@@ -416,7 +416,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
                 {reading ? 'Refreshing' : elapsed ? `Synced ${elapsed}` : 'Refresh'}
               </button>
             )}
-            {!!chats?.length && filter}
+            {!!chats?.length && !standing && filter}
           </div>}
           {offlineCard}
           {tab === 'designs' && forgetFailure}
@@ -428,7 +428,7 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
               previews={hasModels && previewConnection === view.reconnects}
               standing={standing}
               showAll={showAll}
-              filter={demo && filter}
+              filter={(demo || standing) && filter}
             />
           </DesignRead>
         </Browse>
