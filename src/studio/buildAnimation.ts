@@ -27,7 +27,6 @@ export type BuildAnimationState = {
 
 export type BuildAnimatorOptions = {
   element: HTMLElement
-  renderer: THREE.WebGLRenderer
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
   controls: OrbitControls
@@ -206,7 +205,6 @@ export function evaluateLongBuildMotion(
 }
 
 type DimDomNode = {
-  key: 'width' | 'depth' | 'height'
   g: SVGGElement
   main: SVGLineElement
   tickA: SVGLineElement
@@ -222,8 +220,7 @@ function createDimsOverlay(host: HTMLElement) {
   svg.setAttribute('class', 'build-dims-svg')
   layer.appendChild(svg)
 
-  const keys: ('width' | 'depth' | 'height')[] = ['width', 'depth', 'height']
-  const nodes: DimDomNode[] = keys.map((key) => {
+  const nodes: DimDomNode[] = ['width', 'depth', 'height'].map(() => {
     const g = document.createElementNS('http://www.w3.org/2000/svg', 'g')
     const main = document.createElementNS('http://www.w3.org/2000/svg', 'line')
     const tickA = document.createElementNS('http://www.w3.org/2000/svg', 'line')
@@ -233,7 +230,7 @@ function createDimsOverlay(host: HTMLElement) {
     const pill = document.createElement('span')
     pill.className = 'build-dim-pill'
     layer.appendChild(pill)
-    return { key, g, main, tickA, tickB, pill }
+    return { g, main, tickA, tickB, pill }
   })
 
   host.appendChild(layer)
@@ -767,9 +764,13 @@ export function createBuildAnimator({
 
       if (target.mode === 'settling') {
         if (!rigReady) {
-          state = { ...target, mode: 'idle' }
-          target.onSettled?.()
-          return
+          if (camera.position.distanceTo(settledPos) < 1e-3) {
+            state = { ...target, mode: 'idle' }
+            target.onSettled?.()
+            return
+          }
+          // This part came in while the camera was away from its place, so only the camera moves back.
+          activateBuildMaterials()
         }
         controls.enabled = false
         settleElapsedSec = 0

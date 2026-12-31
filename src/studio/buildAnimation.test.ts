@@ -40,10 +40,8 @@ function makeRig(triangles: number) {
   controls.target.set(25, 20, 15)
   controls.update()
   const renderBase = vi.fn()
-  const renderer = { domElement: document.createElement('canvas') } as unknown as THREE.WebGLRenderer
   const animator = createBuildAnimator({
     element: host,
-    renderer,
     scene,
     camera,
     controls,

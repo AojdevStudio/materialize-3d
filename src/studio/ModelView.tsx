@@ -26,6 +26,13 @@ const FOV = 40
 
 const clay = () => new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.65, metalness: 0.05 })
 
+/** The file a URL names, without its version: a rebuilt part is the same file. A saved version is a file of its own. */
+function sourceOf(url: string) {
+  const [path, query = ''] = url.split('?')
+  const saved = /(?:^|&)saved=\d+(?=&|$)/.exec(query)?.[0]?.replace(/^&/, '')
+  return saved ? `${path}?${saved}` : path
+}
+
 async function parseModel(url: string, ext: string, data: ArrayBuffer): Promise<THREE.Object3D> {
   const material = clay()
   if (ext === 'stl') {
@@ -214,6 +221,16 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     if (away) interrupted.current = true
   }, [away])
   const [loaded, setLoaded] = useState(false)
+  // A new version of the part on screen comes into the same view, so the camera and a build's animation go on. Anything
+  // else starts a new view.
+  const swap = useRef<((url: string) => void) | null>(null)
+  /** A new version is on its way in. The animation waits for it, so it does not start again on the old part first. */
+  const swapping = useRef(false)
+  const [wanted, setWanted] = useState(url)
+  if (wanted !== url) {
+    setWanted(url)
+    if (!(studio && loaded && error === null && sourceOf(url) === sourceOf(wanted))) setAttempt((n) => n + 1)
+  }
   const [copy, setCopy] = useState<ModelCopy>('loading')
   const keepCopy = !!mobile?.panel
   const [view, setView] = useState<Inspection>()
@@ -251,9 +268,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     setView(undefined)
     setDimLines([])
     setSizeLines([])
-    const [cleanPath, queryStr = ''] = url.split('?')
-    const savedKey = /(?:^|&)saved=\d+(?=&|$)/.exec(queryStr)?.[0]?.replace(/^&/, '')
-    const baseUrl = savedKey ? `${cleanPath}?${savedKey}` : cleanPath
+    const baseUrl = sourceOf(url)
     let modelMatrix: THREE.Matrix4 | null = null
     let modelReady = false
     let baseRadius = 0
@@ -285,9 +300,11 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     const sun = new THREE.DirectionalLight(0xffffff, lit ? 3 : 1.6)
     scene.add(sun)
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100000)
-    const controls = new OrbitControls(camera, renderer.domElement)
+    let controls = new OrbitControls(camera, renderer.domElement)
     controls.enabled = !preview
     controlling.current = controls
+    /** The model in the scene now. */
+    let shown: THREE.Object3D | undefined
     const updateSizesOverlay = () => {
       if (!studio || !showControlsRef.current) return
       const overlay = sizeOverlayRef.current
@@ -362,20 +379,22 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     const unsubscribe = useTheme.subscribe(({ theme }) => paint(theme))
 
     let disposed = false
-    const load = async () => {
-      const response = await fetch(url)
-      if (disposed) return
+    /** The version asked for last. An older one that answers late is dropped. */
+    let asked = url
+    const load = async (from: string) => {
+      const response = await fetch(from)
+      if (disposed || asked !== from) return
       if (!response.ok) {
         // The phone's answer for a file that is not the listed size (`src-mobile/src/remote.rs`).
         if (response.status === 412) mobile?.changed?.()
         throw new Error((await response.text()) || 'There was no answer.')
       }
       const data = await response.arrayBuffer()
-      if (disposed) return
+      if (disposed || asked !== from) return
       // The phone reads a 3MF itself: it gives sizes to print by, so it must know what is printed and how large.
       const print = phone && ext === '3mf' ? readPrintModel(data, clay()) : undefined
-      const object = print ? zUp(print.object) : await parseModel(url, ext, data)
-      if (disposed) return disposeModel(object)
+      const object = print ? zUp(print.object) : await parseModel(from, ext, data)
+      if (disposed || asked !== from) return disposeModel(object)
       if (phone || studio || preview) {
         let measurements: ReturnType<typeof measureModel>
         try {
@@ -384,6 +403,23 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
           disposeModel(object)
           throw err
         }
+        const building = buildRef.current !== undefined && buildRef.current.mode !== 'idle'
+        const pose = shown && building ? { position: camera.position.clone(), target: controls.target.clone() } : undefined
+        if (shown) {
+          animatorRef.current?.dispose()
+          animatorRef.current = null
+          unsubSync?.()
+          unsubSync = undefined
+          scene.remove(shown)
+          disposeModel(shown)
+          // The old controls still report the old part's size.
+          controls.dispose()
+          controls = new OrbitControls(camera, renderer.domElement)
+          controls.addEventListener('change', render)
+          controlling.current = controls
+          modelReady = false
+        }
+        shown = object
         scene.add(object)
         present.current = inspect(object, measurements, camera, controls, full.current, (size, cell) => {
           span = size
@@ -427,7 +463,6 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
         if (studio) {
           const animator = createBuildAnimator({
             element,
-            renderer,
             scene,
             camera,
             controls,
@@ -437,6 +472,12 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
             renderBase: render,
           })
           animatorRef.current = animator
+          if (pose) {
+            camera.position.copy(pose.position)
+            controls.target.copy(pose.target)
+            camera.lookAt(pose.target)
+          }
+          swapping.current = false
           animator.sync(buildRef.current)
         }
         if (keepCopy) {
@@ -465,8 +506,10 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       resize()
       setLoaded(true)
     }
-    load().catch((err: unknown) => {
-      if (disposed) return
+    const start = (from: string) => load(from).catch((err: unknown) => {
+      if (disposed || asked !== from) return
+      swapping.current = false
+      setLoaded(false)
       // A download the link cut can give up only after the link is back, so nothing else would ask for it again.
       if (interrupted.current && !unreachable.current) setAttempt((n) => n + 1)
       else {
@@ -474,9 +517,18 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
         onStillFail.current?.()
       }
     })
+    void start(url)
+    swap.current = (next) => {
+      if (next === asked) return
+      asked = next
+      swapping.current = true
+      void start(next)
+    }
 
     return () => {
       disposed = true
+      swap.current = null
+      swapping.current = false
       unsubSync?.()
       animatorRef.current?.dispose()
       animatorRef.current = null
@@ -494,10 +546,14 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt, phone, keepCopy, studio, preview])
+  }, [ext, attempt, phone, keepCopy, studio, preview])
 
   useEffect(() => {
-    animatorRef.current?.sync(build)
+    swap.current?.(url)
+  }, [url])
+
+  useEffect(() => {
+    if (!swapping.current) animatorRef.current?.sync(build)
   }, [build])
 
   useEffect(() => {

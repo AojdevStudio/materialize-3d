@@ -210,23 +210,6 @@ function currentTurnItems(items: ChatItem[]): ChatItem[] {
   return items.slice(start)
 }
 
-/** Whether the current turn ended with a stopped or failed step. */
-export function hasStoppedOrFailedTurn(items: ChatItem[]): boolean {
-  const turn = currentTurnItems(items)
-  for (let i = turn.length - 1; i >= 0; i--) {
-    const item = turn[i]
-    if (item.kind === 'handoff') {
-      if (item.state === 'stopped' || item.state === 'failed') return true
-    }
-    if (item.kind === 'trace') {
-      for (const line of item.lines) {
-        if (line.kind === 'tool' && (line.state === 'stopped' || line.state === 'failed')) return true
-      }
-    }
-  }
-  return false
-}
-
 export type DeriveOptions = {
   /** Whether the build turn is still running. */
   running?: boolean
@@ -249,6 +232,16 @@ export function deriveBuildProgress(
   const turn = currentTurnItems(items)
 
   let highest: BuildStageKind = 'getting-started'
+  // The headline says what happens now: the step that runs, or else the last one. The bar keeps the furthest stage.
+  let latest: BuildStageKind = 'getting-started'
+  let runningStage: BuildStageKind | undefined
+  const follow = (stage: BuildStageKind, isRunning: boolean) => {
+    highest = maxStage(highest, stage)
+    // Reading a file again, as the sizes, is part of the work around it.
+    if (stage === 'getting-started') return
+    latest = stage
+    if (isRunning) runningStage = stage
+  }
   const seen = new Set<Milestone>()
   const done = new Set<Milestone>()
   const active = new Set<Milestone>()
@@ -291,7 +284,7 @@ export function deriveBuildProgress(
       }
       const classified = classifyHandoff(entry)
       if (classified) {
-        highest = maxStage(highest, classified.stage)
+        follow(classified.stage, entry.state === 'running')
         if (classified.milestone) {
           seen.add(classified.milestone)
           if (entry.state === 'done') done.add(classified.milestone)
@@ -306,7 +299,7 @@ export function deriveBuildProgress(
 
     const classified = classifyTool(entry)
     if (classified) {
-      highest = maxStage(highest, classified.stage)
+      follow(classified.stage, entry.state === 'running')
       if (classified.milestone) {
         seen.add(classified.milestone)
         if (entry.state === 'done') {
@@ -318,7 +311,7 @@ export function deriveBuildProgress(
       // `m3d.py` runs `check()` inside `build/model.py`; a completed run printing `check ok:` is real check proof.
       if (entry.action === 'run' && entry.state === 'done' && entry.result && CHECK_OK.test(entry.result)) {
         checkPassedInRun = true
-        highest = maxStage(highest, 'checking')
+        follow('checking', false)
         seen.add('checking')
       }
       if (entry.state === 'running') activeKnownRunning = true
@@ -342,13 +335,15 @@ export function deriveBuildProgress(
       (options.initialModelModifiedMs !== undefined && newestModel.modifiedMs > options.initialModelModifiedMs))
   if (modelWrittenThisTurn && !active.has('outline') && !active.has('sizes')) {
     highest = maxStage(highest, 'shaping')
+    latest = maxStage(latest, 'shaping')
     seen.add('shaping')
   }
 
   const unknownWork = activeUnknown && !activeKnownRunning
   const stage: BuildStage = { kind: highest }
-  const headline = unknownWork ? UNKNOWN_WORK_HEADLINE : STAGE_HEADLINE[highest]
-  const progress = !running && !hasStoppedOrFailedTurn(items) ? 1 : STAGE_PROGRESS[highest]
+  const headline = unknownWork ? UNKNOWN_WORK_HEADLINE : STAGE_HEADLINE[runningStage ?? latest]
+  const lastState = latestSteps[latestSteps.length - 1]?.state
+  const progress = !running && lastState !== 'stopped' && lastState !== 'failed' ? 1 : STAGE_PROGRESS[highest]
 
   // Build the visible checklist honestly from what this turn is doing.
   const hasCoreWork =

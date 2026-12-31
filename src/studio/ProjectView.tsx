@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { extensionOf } from '../../sidecar/src/fileKinds'
 import type { ChatEntry, Project, Turn, VersionsView, Waiting } from '../../sidecar/src/protocol'
 import { fileUrl, studio, versionFileUrl, type ProjectFile } from './api'
@@ -273,6 +273,19 @@ export default function ProjectScreen({
     model: stageModel,
   })
 
+  // Stop and Show work log go away with the build screen. Someone on the keyboard then starts at the view that comes.
+  const leaving = useRef(false)
+  const building = screen.kind === 'building'
+  useEffect(() => {
+    if (building || !leaving.current) return
+    leaving.current = false
+    if (document.activeElement !== document.body) return
+    const main = document.querySelector<HTMLElement>('main.chat, main.project-shell, .project-shell main')
+    if (!main) return
+    main.tabIndex = -1
+    main.focus({ preventScroll: true })
+  }, [building])
+
   const layoutKind =
     screen.kind === 'first-response' || screen.kind === 'conversation'
       ? 'split-chat'
@@ -416,8 +429,14 @@ export default function ProjectScreen({
                 <BuildStatusColumn
                   progress={buildStage.progress}
                   turn={turn}
-                  onStop={onStop}
-                  onShowWorkLog={() => onTab('conversation')}
+                  onStop={onStop && (() => {
+                    leaving.current = true
+                    onStop()
+                  })}
+                  onShowWorkLog={() => {
+                    leaving.current = true
+                    onTab('conversation')
+                  }}
                 />
               ) : stopped ? (
                 <StoppedBuildProblem

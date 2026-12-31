@@ -476,6 +476,11 @@
   flex: 1 1 0;
 }
 
+/* Only the app itself focuses these, to start the keyboard in a new view. */
+.studio main[tabindex='-1']:focus {
+  outline: none;
+}
+
 .stage-stopped {
   flex: none;
   padding: 24px 42px 20px;

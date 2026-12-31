@@ -5,7 +5,6 @@ import type { BuildAnimationMode, BuildAnimationState } from './buildAnimation'
 import {
   deriveBuildProgress,
   formatBuildElapsed,
-  hasStoppedOrFailedTurn,
   useReducedMotion,
   useVisibleElapsed,
   type BuildCheckStep,
@@ -146,7 +145,6 @@ const modelKeyOf = (model?: ProjectFile) => (model ? `${model.rel}:${model.modif
 export function useBuildStageController({ projectId, running, stopped, items, files, model }: ControllerInput) {
   const reducedMotion = useReducedMotion()
   const key = modelKeyOf(model)
-  const endedAbruptly = stopped || hasStoppedOrFailedTurn(items)
 
   const trackerRef = useRef<Tracker>({
     projectId,
@@ -178,9 +176,10 @@ export function useBuildStageController({ projectId, running, stopped, items, fi
     tr.lastModelKey = key
     tr.revision = 0
   } else if (!running && tr.wasRunning) {
-    // Build just ended: freeze in place if stopped/failed, otherwise settle smoothly into finished screen.
+    // The part freezes only beside the message that the build stopped. A step that failed before a good one, or a plain
+    // Stop, leaves a part the person can turn.
     tr.wasRunning = false
-    tr.mode = endedAbruptly ? 'frozen' : 'settling'
+    tr.mode = stopped ? 'frozen' : 'settling'
     tr.lastModelKey = key
   } else if (running) {
     // Mid-build model update: restart construction reveal smoothly when the model file changes.

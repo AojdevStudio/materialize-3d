@@ -4,7 +4,6 @@ import type { ProjectFile } from './api'
 import {
   deriveBuildProgress,
   formatBuildElapsed,
-  hasStoppedOrFailedTurn,
   STAGE_HEADLINE,
   UNKNOWN_WORK_HEADLINE,
   type BuildStageKind,
@@ -247,7 +246,7 @@ describe('deriveBuildProgress', () => {
     expect(result.steps.map((s) => [s.id, s.state])).toEqual([['print-file', 'now']])
   })
 
-  it('never marks a failed or stopped step as done and detects stopped turns', () => {
+  it('never marks a failed or stopped step as done, nor a stopped turn as whole', () => {
     const items: ChatItem[] = [
       user(),
       trace([
@@ -255,11 +254,19 @@ describe('deriveBuildProgress', () => {
         tool('c2', 'run', 'uv run python build/model.py', 'stopped'),
       ], false),
     ]
-    expect(hasStoppedOrFailedTurn(items)).toBe(true)
     const result = deriveBuildProgress(items, [], { running: false })
     expect(result.steps.find((s) => s.id === 'sizes')?.state).toBe('done')
     expect(result.steps.find((s) => s.id === 'shaping')?.state).not.toBe('done')
     expect(result.progress).toBeLessThan(1)
+  })
+
+  it('names the work happening now when the agent goes back to the model, while the bar stays', () => {
+    const steps = [tool('c1', 'write', 'params.json', 'done'), tool('c2', 'run', 'uv run python build/model.py', 'done'), tool('c3', 'write', 'build/guide.py', 'done')]
+    const guide = deriveBuildProgress([user(), trace(steps)], [], { running: true })
+    expect(guide.headline).toBe('Writing your guide')
+    const back = deriveBuildProgress([user(), trace([...steps, tool('c4', 'run', 'uv run python build/model.py', 'running')])], [], { running: true })
+    expect(back.headline).toBe('Shaping the part')
+    expect(back.progress).toBe(guide.progress)
   })
 
   it('keeps progress monotonically non-decreasing for any sequence of events (property test)', () => {
