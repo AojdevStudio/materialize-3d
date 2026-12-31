@@ -44,6 +44,7 @@ import './sheet.css'
 import './start.css'
 import './designs.css'
 import './project.css'
+import './buildStage.css'
 
 const PRINT_REQUEST = 'Make the print file.'
 
@@ -192,8 +193,9 @@ export default function StudioApp() {
       : projectScreen?.kind === 'guide'
         ? 'Ask about this step…'
         : projectScreen?.kind === 'building'
-          ? 'Add something while it builds'
+          ? 'Add a note while it builds…'
           : 'Ask for a change…'
+  const stopBuild = current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined
   const composer = (
     <Composer
       {...current ? { place: 'change' as const, placeholder: projectPlaceholder } : {
@@ -222,7 +224,7 @@ export default function StudioApp() {
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={send}
       onError={setError}
-      onStop={current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined}
+      onStop={projectScreen?.kind === 'building' ? undefined : stopBuild}
       busy={sending || running || !gate.ready}
       running={running}
       locked={gate.locked}
@@ -328,7 +330,9 @@ export default function StudioApp() {
     </>
   )
   const actions = { onNew: newProject, onSettings: () => setSettings('agents') }
-  const hideProjectTabs = projectScreen?.kind === 'first-response' && filesLoaded && !hasAgentFiles(files)
+  const hideProjectTabs =
+    projectScreen?.kind === 'building' ||
+    (projectScreen?.kind === 'first-response' && filesLoaded && !hasAgentFiles(files))
   return (
     <div inert={restarting} className={`studio ${current ? 'studio-project' : 'studio-start'}`}>
       {current ? (
@@ -363,6 +367,7 @@ export default function StudioApp() {
           onTab={setPanelView}
           onSelectFile={openFile}
           onRequestPrint={requestPrint}
+          onStop={stopBuild}
           onFixSetup={() => openFix('check')}
           onError={setError}
         />

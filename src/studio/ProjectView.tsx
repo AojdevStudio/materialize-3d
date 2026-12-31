@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { extensionOf } from '../../sidecar/src/fileKinds'
 import type { Project, Turn, Waiting } from '../../sidecar/src/protocol'
 import { fileUrl, studio, type ProjectFile } from './api'
+import { BuildPlaceholder } from './BuildPlaceholder'
+import { BuildBackgroundNote, BuildStatusColumn, useBuildStageController } from './BuildStageView'
 import { ChatView } from './Chat'
 import FileBody from './FileBody'
 import { reporting } from './fileActions'
@@ -30,6 +32,7 @@ type Props = {
   onTab: (tab: ProjectTab) => void
   onSelectFile: (rel: string) => void
   onRequestPrint: () => void
+  onStop?: () => void
   onFixSetup: () => void
   onError: (message: string) => void
 }
@@ -155,6 +158,7 @@ export default function ProjectScreen({
   onTab,
   onSelectFile,
   onRequestPrint,
+  onStop,
   onFixSetup,
   onError,
 }: Props) {
@@ -162,9 +166,25 @@ export default function ProjectScreen({
   const noSlicer = setupCause?.kind === 'slicer'
   const stopped = waiting?.kind === 'error' ? waiting : null
   const pictureUrl = (rel: string) => fileUrl(project.id, rel)
+  const stageModel =
+    screen.kind === 'building'
+      ? screen.model
+      : screen.kind === 'result'
+        ? screen.model
+        : screen.kind === 'print-ready'
+          ? (screen.model ?? screen.prints[0])
+          : undefined
+  const buildStage = useBuildStageController({
+    projectId: project.id,
+    running,
+    stopped: stopped !== null,
+    items,
+    files,
+    model: stageModel,
+  })
 
   const layoutKind =
-    screen.kind === 'first-response' || screen.kind === 'conversation' || screen.kind === 'building'
+    screen.kind === 'first-response' || screen.kind === 'conversation'
       ? 'split-chat'
       : screen.kind === 'files'
         ? 'split-files'
@@ -174,6 +194,7 @@ export default function ProjectScreen({
 
   const promptSlot = (
     <div className="project-prompt" data-layout={layoutKind}>
+      {screen.kind === 'building' && <BuildBackgroundNote />}
       {screen.kind === 'result' && (
         <div className="prompt-meta">
           <strong>{fileName(screen.model.rel)}</strong>
@@ -222,59 +243,30 @@ export default function ProjectScreen({
       )
 
     case 'building':
+    case 'result':
+    case 'print-ready': {
+      const answer = screen.kind === 'result' ? shortAnswer(items) : undefined
+      const checks = screen.kind === 'result' ? buildChecks(items) : []
+      const showStageControls = screen.kind !== 'building' && buildStage.animation.mode !== 'frozen'
+      const stageClass =
+        screen.kind === 'print-ready'
+          ? 'project-shell project-stage-screen project-print-ready'
+          : screen.kind === 'building'
+            ? 'project-shell project-stage-screen project-building-stage'
+            : 'project-shell project-stage-screen'
       return (
-        <div className="project-shell project-building" data-testid="project-screen" data-project-title={project.title}>
-          <main className="chat project-chat-column" aria-label="Chat">
-            <header className="build-heading">
-              <h2>{project.title}</h2>
-              <span className="status-pill" data-state="working">
-                Building
-              </span>
-            </header>
-            {notices}
-            <ChatView pictureUrl={pictureUrl} items={items} running={running} buildTurn={turn} onError={onError} />
-            {promptSlot}
-          </main>
-          <section className="project-stage project-build-stage" aria-label="Build progress">
-            <header className="build-stage-header">
-              <h1 title={screen.activity.title}>{screen.activity.title}</h1>
-              {screen.activity.lastHelperStep && (
-                <div className="helper-step">
-                  <span id="helper-step-label">Last reported step</span>
-                  <h2 aria-describedby="helper-step-label" title={screen.activity.lastHelperStep}>
-                    {screen.activity.lastHelperStep}
-                  </h2>
-                </div>
-              )}
-            </header>
-            <div className="build-stage-model">
-              {screen.model ? (
-                <ModelView
-                  url={fileUrl(project.id, screen.model.rel, screen.model.modifiedMs)}
-                  ext={extensionOf(screen.model.rel)}
-                  studio
-                  retry
-                />
-              ) : (
-                <div className="empty-stage-copy">
-                  <WireframePart />
-                  <p>Building your part…</p>
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
-      )
-
-    case 'result': {
-      const answer = shortAnswer(items)
-      const checks = buildChecks(items)
-      return (
-        <main className="project-shell project-stage-screen" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
+        <main className={stageClass} aria-label={screen.kind === 'building' ? 'Build progress' : 'Chat'} data-testid="project-screen" data-project-title={project.title}>
           {notices && <div className="stage-notices">{notices}</div>}
           <div className="stage-grid">
             <section className="stage-left">
-              {stopped ? (
+              {screen.kind === 'building' ? (
+                <BuildStatusColumn
+                  progress={buildStage.progress}
+                  turn={turn}
+                  onStop={onStop}
+                  onShowWorkLog={() => onTab('conversation')}
+                />
+              ) : stopped ? (
                 <StoppedBuildProblem
                   project={project.id}
                   waiting={stopped}
@@ -283,6 +275,13 @@ export default function ProjectScreen({
                 />
               ) : signedOut ? (
                 <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
+              ) : screen.kind === 'print-ready' ? (
+                <PrintReadyPanel
+                  project={project.id}
+                  prints={screen.prints}
+                  printed={screen.printed}
+                  onError={onError}
+                />
               ) : (
                 <>
                   <h1>{project.title}</h1>
@@ -308,51 +307,18 @@ export default function ProjectScreen({
               )}
             </section>
             <section className="stage-model" aria-label="3D model">
-              <ModelView
-                url={fileUrl(project.id, screen.model.rel, screen.model.modifiedMs)}
-                ext={extensionOf(screen.model.rel)}
-                studio
-                retry
-              />
-            </section>
-          </div>
-          {promptSlot}
-        </main>
-      )
-    }
-
-    case 'print-ready': {
-      const displayModel = screen.model ?? screen.prints[0]
-      return (
-        <main className="project-shell project-stage-screen project-print-ready" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
-          {notices && <div className="stage-notices">{notices}</div>}
-          <div className="stage-grid">
-            <section className="stage-left">
-              {stopped ? (
-                <StoppedBuildProblem
-                  project={project.id}
-                  waiting={stopped}
-                  onSeeWorkLog={() => onTab('conversation')}
-                  onError={onError}
+              {stageModel ? (
+                <ModelView
+                  url={fileUrl(project.id, stageModel.rel, stageModel.modifiedMs)}
+                  ext={extensionOf(stageModel.rel)}
+                  studio
+                  controls={showStageControls}
+                  build={buildStage.animation}
+                  retry
                 />
-              ) : signedOut ? (
-                <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
               ) : (
-                <PrintReadyPanel
-                  project={project.id}
-                  prints={screen.prints}
-                  printed={screen.printed}
-                  onError={onError}
-                />
+                <BuildPlaceholder stage={buildStage.progress.stage.kind} />
               )}
-            </section>
-            <section className="stage-model" aria-label="3D model">
-              <ModelView
-                url={fileUrl(project.id, displayModel.rel, displayModel.modifiedMs)}
-                ext={extensionOf(displayModel.rel)}
-                studio
-                retry
-              />
             </section>
           </div>
           {promptSlot}
