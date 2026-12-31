@@ -67,6 +67,8 @@ export type SizeSessionDeps = {
   applySizes: (project: string, values: Record<string, number>) => Promise<AppliedSizes | null>
   onRefreshFiles: () => void
   onBackgroundRebuilt?: () => void
+  /** The part was rebuilt to a size the person chose. */
+  onResized?: () => void
   debounceMs?: number
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void
@@ -323,6 +325,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
   const rebuild = (project: string, values: Record<string, number>) => {
     const job = deps.applySizes(project, values).finally(() => jobs.delete(job))
     jobs.add(job)
+    void job.then((res) => isAppliedResponse(res) && res.ok && deps.onResized?.(), () => {})
     return job
   }
   const listeners = new Set<() => void>()
@@ -814,7 +817,7 @@ export type SizeSessionController = ReturnType<typeof createSizeSession>
 
 export function useSizeSession(
   input: SizeContextInput,
-  callbacks: { onRefreshFiles: () => void; onBackgroundRebuilt: () => void },
+  callbacks: { onRefreshFiles: () => void; onBackgroundRebuilt: () => void; onResized: () => void },
 ) {
   const callbacksRef = useRef(callbacks)
   callbacksRef.current = callbacks
@@ -826,6 +829,7 @@ export function useSizeSession(
         applySizes: (project, values) => sidecar('sizes.apply', { project, values }),
         onRefreshFiles: () => callbacksRef.current.onRefreshFiles(),
         onBackgroundRebuilt: () => callbacksRef.current.onBackgroundRebuilt(),
+        onResized: () => callbacksRef.current.onResized(),
       }),
     [],
   )

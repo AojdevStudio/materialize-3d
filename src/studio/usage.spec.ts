@@ -27,6 +27,7 @@ function fakeDesktop(setup: Setup) {
   const status = (): Record<string, ProjectStatus> => ({
     [setup.project.id]: { running: false, printed: false, printFiles: built() ? 1 : 0, parts: built() ? 2 : modelOnly() ? 1 : 0, lastMs: 1 },
   })
+  const size = (value: number) => ({ id: 'opening', label: 'Opening', path: ['opening'], unit: 'mm', min: 20, max: 60, step: 1, value })
   const sidecar: Record<string, () => unknown> = {
     'app.ping': () => ({ version: '0.4.0' }),
     'state.get': () => ({
@@ -43,6 +44,8 @@ function fakeDesktop(setup: Setup) {
       ...JSON.parse(sessionStorage.getItem('m3d.fake.chat') ?? '{}'),
     }),
     'setup.check': () => [],
+    'sizes.get': () => ({ sizes: [size(36)] }),
+    'sizes.apply': () => ({ ok: true, sizes: [size(37)], files: [], checks: [], stale: [] }),
     'auth.status': () => [{ provider: 'anthropic', name: 'Anthropic', login: 'api_key', kinds: ['api_key', 'oauth'] }],
   }
   let callback = 1
@@ -186,6 +189,18 @@ test('Share sends only the allowed fields, and Off stops new events and changes 
   await expect.poll(() => posthog.requests).toBeGreaterThan(atOff)
   const after = posthog.events[posthog.events.length - 1]
   expect(ids.has(after.properties.distinct_id)).toBe(false)
+})
+
+test('Share counts a size change without the size', async ({ page, posthog }) => {
+  await page.addInitScript(() => sessionStorage.setItem('m3d.fake.model', '1'))
+  await page.goto('./')
+  await ask(page).getByRole('button', { name: 'Share', exact: true }).click()
+  await page.getByTestId(`recent-${project.id}`).click()
+  await page.getByRole('button', { name: 'Adjust the sizes' }).click()
+  await page.getByRole('button', { name: 'Larger Opening' }).click()
+  await expect.poll(() => posthog.events.filter(({ event }) => event === 'feature_used').map(({ properties }) => properties.feature)).toEqual(['size_changed'])
+  expectOnlyAllowed(posthog, 'desktop')
+  expect(JSON.stringify(posthog.events)).not.toMatch(/opening|\b3[67]\b mm/i)
 })
 
 /**

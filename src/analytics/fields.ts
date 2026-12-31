@@ -7,7 +7,7 @@
 /** The screens `screen_viewed` may name. */
 export const SCREENS = ['chats', 'chat', 'settings', 'start', 'setup'] as const
 /** The features `feature_used` may name. */
-export const FEATURES = ['paired', 'message_sent'] as const
+export const FEATURES = ['paired', 'message_sent', 'size_changed'] as const
 
 /** Every property an event may hold once it passes `gate` in analytics.ts. */
 export const ALLOWED_PROPERTIES = [
