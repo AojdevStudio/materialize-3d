@@ -6,18 +6,18 @@ Materialize 3D is a Mac app that makes 3D prints from a chat. You describe an ob
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-dark.png">
-  <img src="docs/images/studio-light.png" alt="The Materialize 3D studio window. A sidebar on the left lists projects. The chat in the middle explains how the agent made a two-part desk phone stand and lists the checks that passed. The right panel shows the Guide tab with a 3D view of the stand and step 2 of 3 of its assembly guide.">
+  <img src="docs/images/studio-light.png" alt="The Materialize 3D window with an under-desk headphone hook. The panel on the left, Adjust the sizes, has a slider for each size and lists the checks that passed. The hook is on the right, with its opening marked at 38 mm. The bar on top has the Model, Conversation, Guide, and Files views.">
 </picture>
 
 ## How it works
 
-1. **Describe.** Type what you want on the start screen. Add a picture or a link if it helps.
+1. **Describe.** Press **New design** and type what you want. Add a picture or a link if it helps.
 2. **Make.** The agent works in the chat's own project folder, `~/Documents/Materialize 3D/<date>-<slug>/`. It writes and edits files there and runs its build and check scripts with [uv](https://docs.astral.sh/uv/).
-3. **Look.** The right panel shows what the agent writes: HTML pages, STL, 3MF, and GLB models in an orbit viewer, and pictures. The Files tab lists every file.
+3. **Look and adjust.** The part builds up on screen while the agent works. When it is ready, turn it, check its sizes, and change a size yourself with **Adjust the sizes**. Your Mac rebuilds the part with no message to the AI model. **Versions** keeps each change, so you can compare two and go back.
 4. **Slice.** The agent slices STL parts with Bambu Studio, with the presets for the printer you pick in setup, into a print-ready 3MF.
-5. **Print.** Click **Open in Bambu Studio** on the 3MF, check it, and print from Bambu Studio. Materialize 3D does not send jobs to the printer.
+5. **Print.** Click **Open in Bambu Studio**, check the plate, and print from Bambu Studio. Materialize 3D does not send jobs to the printer.
 
-A chat keeps its place. A turn that a quit or a crash cut off goes on from its last finished step when the app opens again.
+A design keeps its place. A turn that a quit or a crash cut off goes on from its last finished step when the app opens again.
 
 ## Requirements
 
@@ -74,4 +74,4 @@ These are directions, not commitments or dates:
 
 MIT. See [LICENSE](LICENSE). Bundled fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The sidebar icons and the Attach icon are by [Streamline](https://www.streamlinehq.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Claude and OpenAI marks in the model picker are trademarks of Anthropic and OpenAI, from [Simple Icons](https://simpleicons.org).
+The outline icons are by [Streamline](https://www.streamlinehq.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Claude and OpenAI marks in the model picker are trademarks of Anthropic and OpenAI, from [Simple Icons](https://simpleicons.org).

@@ -23,20 +23,20 @@ Use these steps with the DMG on the [Releases page](https://github.com/AojdevStu
 
 3. Open the disk image and drag **Materialize 3D** into **Applications**.
 4. Open Materialize 3D from Applications. Confirm the download prompt.
-5. On the start screen, the app names what the agent still lacks: a sign-in, uv, or a Python. Sign in through the app's own control. The sign-in is stored in your macOS Keychain. Send turns on once nothing is missing.
+5. The first launch opens setup, which names what the agent still lacks: a sign-in, uv, or a Python. Sign in through the app's own control. The sign-in is stored in your macOS Keychain. **Continue** turns on once nothing is missing. Then you pick a model and your printer.
 
 ## Updates
 
-At launch, Materialize 3D checks the [Releases page](https://github.com/AojdevStudio/materialize-3d/releases) for a newer release. When one exists, a strip at the top of the chat shows the new version with **Update now** and **Later**.
+At launch, Materialize 3D checks the [Releases page](https://github.com/AojdevStudio/materialize-3d/releases) for a newer release. When one exists, a strip shows the new version with **Update now** and **Later**. You can also look in Settings, **Updates and privacy**.
 
-- **Update now** downloads the update, checks its signature, waits until the agent's work is done, installs the update, and restarts the app.
+- **Update now** waits until the agent's work is done, installs the update, and restarts the app. The app downloads the update and checks its signature before it offers it.
 - **Later** keeps the current version running. The app asks again at the next launch.
 
 Nothing installs without your click. If the check or the download fails, the app shows the error and keeps running.
 
 ## Set up Bambu Studio
 
-Materialize 3D looks for Bambu Studio 02.08.02.61 in `/Applications`, in `~/Applications`, and in folders one level inside `~/Applications`. It refuses other Bambu Studio versions, because its slice step is validated against this one.
+Materialize 3D looks for Bambu Studio 02.08.02.61 in `/Applications`, in `~/Applications`, and in folders one level inside `~/Applications`. It refuses a Bambu Studio version that its slice step was not validated with.
 
 If you already use a different Bambu Studio version, keep it. Install 02.08.02.61 alongside it:
 
@@ -46,10 +46,10 @@ If you already use a different Bambu Studio version, keep it. Install 02.08.02.6
 
 ## Make something
 
-1. Describe the object on the start screen, for example: "Make a 20 mm calibration cube and slice it to a 3MF for the P2S."
-2. The agent works in the chat's project folder, `~/Documents/Materialize 3D/<date>-<slug>/`. The right panel shows the model and the other files it writes.
-3. Open the Files tab. A sliced 3MF is listed under **Print files**.
-4. Click **Open in Bambu Studio**, check the plate and the settings, and print from Bambu Studio. Materialize 3D does not send jobs to the printer.
+1. Press **New design** and describe the object, for example: "Make a 20 mm calibration cube and slice it to a 3MF for the P2S."
+2. The agent works in the chat's project folder, `~/Documents/Materialize 3D/<date>-<slug>/`. The **Model** view shows the part as it builds.
+3. When the Model view says **Print file ready**, the 3MF is done. The **Files** view lists it under **Model and print**.
+4. In the Model view, click **Open in Bambu Studio**, check the plate and the settings, and print from Bambu Studio. Materialize 3D does not send jobs to the printer.
 
 ## Uninstall
 
