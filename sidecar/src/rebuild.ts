@@ -33,9 +33,9 @@ const GUIDE = ['run', ...PACKAGES, 'python', 'build/guide.py']
 const CHANGED = 'The design changed during the build. Open the sizes again.'
 const RESIZED = join(META_DIR, 'resized')
 const PREVIEW = 'build/preview.png'
-const REBUILD_PREFIX = '.m3d-rebuild-'
+export const REBUILD_PREFIX = '.m3d-rebuild-'
 /** Marks a staging folder as this app's own, so the sweep never removes a person's folder with a like name. */
-const OWNED = 'made-by-materialize-3d'
+export const OWNED = 'made-by-materialize-3d'
 
 /**
  * A build script can hold the design's own path, and would then write past its staging copy into the live design. macOS
@@ -65,7 +65,7 @@ function regularFile(folder: string, rel: string): boolean {
 }
 
 /** One filesystem operation, even if the sidecar dies. There is no interval where the live name is missing. */
-function exchange(live: string, next: string) {
+export function exchange(live: string, next: string) {
   const a = Buffer.from(live + '\0')
   const b = Buffer.from(next + '\0')
   if (process.platform === 'darwin') {
@@ -96,7 +96,7 @@ function makeDirsWritable(dir: string) {
   }
 }
 
-function removeTree(root: string) {
+export function removeTree(root: string) {
   makeDirsWritable(root)
   rmSync(root, { recursive: true, force: true })
 }

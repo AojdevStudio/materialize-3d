@@ -127,6 +127,19 @@ export function handlers(services: Services) {
       params: compile(obj({ project: str(), values: map(num()) })),
       run: ({ project, values }) => chats.applySizes(project, values),
     },
+    'versions.list': {
+      params: compile(obj({ project: str() })),
+      run: ({ project }) => chats.listVersions(project),
+    },
+    'versions.save': {
+      params: compile(obj({ project: str(), source: opt(union([lit('sizes'), lit('auto')])), label: opt(str()) })),
+      run: ({ project, source, label }) =>
+        chats.saveVersion(project, { ...(source === undefined ? {} : { source }), ...(label === undefined ? {} : { label }) }),
+    },
+    'versions.restore': {
+      params: compile(obj({ project: str(), version: int({ minimum: 1 }) })),
+      run: ({ project, version }) => chats.restoreVersion(project, version),
+    },
     'chat.open': { params: compile(obj({ project: str() })), run: ({ project }) => chats.open(project) },
     'chat.send': {
       params: compile(obj({ key: str({ minLength: 1 }), rev: int(), pair: opt(roles), engine: opt(engine) })),
