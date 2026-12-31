@@ -94,6 +94,7 @@ test('technical details keep the latest step in view unless the reader scrolled 
   await page.goto('./')
   await page.getByRole('button', { name: 'All designs', exact: true }).click()
   await page.getByTitle(project.title).click()
+  await page.getByRole('button', { name: 'Show work log' }).click()
   const list = page.getByTestId('messages')
   const filename = list.locator('summary').getByText('clip.py', { exact: true })
   const details = page.getByText('Show technical details')

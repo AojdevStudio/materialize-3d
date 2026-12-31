@@ -384,6 +384,7 @@ describe('StudioApp', () => {
     render(<StudioApp />)
     await openProject('Project B')
     await screen.findByTestId('working')
+    fireEvent.click(screen.getByRole('button', { name: 'Show work log' }))
     expect(screen.getByText('Making the clip.')).toBeTruthy()
     await emit({ type: 'chat', ...view(projectB.id, {
       entries: [{ id: 2, kind: 'assistant', model: settings.model, text: 'The clip is ready.', calls: [] }], seq: 2,
@@ -399,6 +400,8 @@ describe('StudioApp', () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { entries: [asked, started], running: true, turn })) })
     render(<StudioApp />)
     await openProject('Project B')
+    expect((await screen.findByTestId('working')).textContent).toMatch(/^Building, (39|40) s$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Show work log' }))
     expect((await screen.findByTestId('working')).textContent).toMatch(/^Working for 0:(39|40)1 step$/)
     expect(screen.getByText('On it.')).toBeTruthy()
     expect(screen.getByText('Writing')).toBeTruthy()
@@ -411,7 +414,7 @@ describe('StudioApp', () => {
     expect(screen.getByText('One body').tagName).toBe('LI')
   })
 
-  it('follows the live step and keeps the next draft when the build ends', async () => {
+  it('follows the live stage and keeps the next draft when the build ends', async () => {
     const turn = { requestId: 'r1', model: settings.model, engine: 'manifold', thinking: 'high', tools: ['write'], instructions: '', app: '0.2.2', startedMs: Date.now() }
     const asked = { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] }
     const write = { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'c1', name: 'write', args: { path: 'shelf.py' } }] }
@@ -419,21 +422,21 @@ describe('StudioApp', () => {
     mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, live)) }, [projectA])
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
-    expect(await screen.findByRole('heading', { name: 'Writing shelf.py' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: projectA.title })).toBeTruthy()
-    expect(prompt().placeholder).toBe('Add something while it builds')
+    expect(await screen.findByRole('heading', { name: 'Drawing the outline' })).toBeTruthy()
+    expect(screen.getByText(projectA.title)).toBeTruthy()
+    expect(prompt().placeholder).toBe('Add a note while it builds…')
     type('Move the slot')
     const wrote = { id: 3, kind: 'tool', callId: 'c1', name: 'write', text: 'ok', failed: false }
     await emit({ type: 'chat', ...view(projectA.id, { ...live, seq: 2, entries: [asked, write, wrote] }) })
-    expect(screen.getByRole('heading', { name: 'Building' })).toBeTruthy()
-    expect(screen.getByText('Wrote')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Drawing the outline' })).toBeTruthy()
+    expect(screen.getByText('Drew the outline')).toBeTruthy()
     await emit({ type: 'chat', ...view(projectA.id, { seq: 3, entries: [asked, write, wrote] }) })
     expect(screen.queryByTestId('stop')).toBeNull()
     expect(prompt().value).toBe('Move the slot')
     expect(sends()).toHaveLength(0)
   })
 
-  it("follows the helper's newest step in the preview heading", async () => {
+  it("follows the helper's newest step on the build screen", async () => {
     const entries = [
       { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] },
       { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'h1', name: 'helper', args: { task: 'Build the shelf' } }] },
@@ -444,14 +447,16 @@ describe('StudioApp', () => {
     mockSidecar({ 'chat.open': () => Promise.resolve(live(1, null)) }, [projectA])
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
-    expect(await screen.findByRole('heading', { name: 'Asking the helper' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Working on your design' })).toBeTruthy()
     await emit({ type: 'chat', ...live(2, { name: 'write', args: { path: 'shelf.py' } }) })
-    expect(screen.getByRole('heading', { name: 'Writing shelf.py' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Drawing the outline' })).toBeTruthy()
+    expect(screen.getByText(/Writing shelf\.py/)).toBeTruthy()
     await emit({ type: 'chat', ...live(3, { name: 'run', args: { args: ['shelf.py'] } }) })
-    expect(screen.getByRole('heading', { name: 'Running uv shelf.py' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Shaping the part' })).toBeTruthy()
+    expect(screen.getByText(/Running uv shelf\.py/)).toBeTruthy()
   })
 
-  it('keeps the last reported helper step separate from live status between calls', async () => {
+  it('keeps the last reported helper step visible and clears it when the helper finishes', async () => {
     const entries = [
       { id: 1, kind: 'user', text: 'A shelf', images: [], files: [] },
       { id: 2, kind: 'assistant', model: settings.model, text: '', calls: [{ id: 'h1', name: 'helper', args: { task: 'Build the shelf' } }] },
@@ -462,30 +467,30 @@ describe('StudioApp', () => {
     mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, live)) }, [projectA])
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
-    const preview = within(await screen.findByRole('region', { name: 'Build progress' }))
-    // The sidecar sends the same progress after the write returns, until another call starts.
+    const stage = within(await screen.findByRole('main', { name: 'Build progress' }))
     await emit({ type: 'chat', ...view(projectA.id, { ...live, seq: 2 }) })
-    expect(preview.getByRole('heading', { level: 1 }).textContent).toBe('Helper working')
-    expect(preview.getByRole('heading', { level: 2, name: 'Writing shelf.py', description: 'Last reported step' })).toBeTruthy()
-    expect(within(screen.getByTestId('handoff')).getByText('2 steps')).toBeTruthy()
+    expect(stage.getByRole('heading', { level: 1 }).textContent).toBe('Drawing the outline')
+    expect(stage.getByText(/Writing shelf\.py/)).toBeTruthy()
     const done = { id: 3, kind: 'tool', callId: 'h1', name: 'helper', text: 'Ready', failed: false, handoff }
     await emit({ type: 'chat', ...view(projectA.id, { seq: 3, entries: [done], running: true }) })
-    expect(preview.getByRole('heading', { level: 1 }).textContent).toBe('Building')
-    expect(preview.queryByText('Last reported step')).toBeNull()
-    expect(preview.queryByText('Writing shelf.py')).toBeNull()
+    expect(stage.queryByText(/Writing shelf\.py/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show work log' }))
+    expect(within(screen.getByTestId('handoff')).getByText('Ready')).toBeTruthy()
   })
 
-  it('shows elapsed time and the running turn’s settings until the build ends', async () => {
+  it('shows elapsed time on the build screen and technical details in the work log until the build ends', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     const turn = { requestId: 'r1', model: settings.model, helper: models[1], engine: 'blender', thinking: 'high', tools: [], instructions: '', app: '0.2.2', startedMs: Date.now() - 59_000 }
     mockSidecar({ 'chat.open': () => Promise.resolve(view(projectA.id, { running: true, turn })) }, [projectA])
     render(<StudioApp />)
     fireEvent.click(await screen.findByTestId(`recent-${projectA.id}`))
-    const summary = await screen.findByText('Show technical details')
-    expect(screen.getByText('59 s so far.')).toBeTruthy()
-    fireEvent.click(summary)
+    expect(await screen.findByText('Building, 59 s')).toBeTruthy()
     act(() => vi.advanceTimersByTime(1000))
+    expect(screen.getByText('Building, 1 min 0 s')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show work log' }))
+    const summary = await screen.findByText('Show technical details')
     expect(screen.getByText('1 min 0 s so far.')).toBeTruthy()
+    fireEvent.click(summary)
     const details = within(summary.closest('details')!)
     expect(details.getByText('Blender')).toBeTruthy()
     expect(details.getByText('Opus 5.5')).toBeTruthy()
@@ -495,10 +500,13 @@ describe('StudioApp', () => {
     expect(screen.queryByText(/so far\./)).toBeNull()
   })
 
-  it('shows Stop as the primary button with a square icon while a turn runs', async () => {
+  it('shows Stop on the building screen and Stop as the primary button with a square icon in the work log', async () => {
     mockSidecar({ 'chat.open': (params) => Promise.resolve(view(String(params.project), { running: true })) })
     render(<StudioApp />)
     await openProject('Project B')
+    const buildStop = await screen.findByRole('button', { name: 'Stop' })
+    expect(buildStop.classList.contains('build-stop-btn')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Show work log' }))
     const stop = await screen.findByRole('button', { name: 'Stop' })
     expect(stop.classList.contains('primary')).toBe(true)
     // jsdom cannot resolve the theme tokens, so the square must take the button's own text color.

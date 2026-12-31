@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js'
+import { createBuildAnimator, type BuildAnimationState, type BuildAnimator } from './buildAnimation'
 import { inspect, type Inspection } from './modelInspection'
 import { measureModel } from './modelMeasurements'
 import { readPrintModel } from './printModel'
@@ -67,6 +68,8 @@ type Props = {
   studio?: boolean
   /** Shows the 3D/Front/Side/Top and Sizes controls in studio mode. Defaults to true when `studio` is set. */
   controls?: boolean
+  /** Optional live build animation state for the studio building screen. */
+  build?: BuildAnimationState
   still?: { fallback: ReactNode; onFail?: () => void }
   reset?: number
   retry?: boolean
@@ -162,7 +165,7 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio, sizeOverlay }: Props) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio, sizeOverlay, build }: Props) {
   const preview = still !== undefined
   const onStillFail = useRef(still?.onFail)
   onStillFail.current = still?.onFail
@@ -204,6 +207,12 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
   sizeOverlayRef.current = sizeOverlay
   const savedCamera = useRef<{ baseUrl: string; position: THREE.Vector3; target: THREE.Vector3; zoom: number } | null>(null)
   const updateSizeOverlay = useRef<(() => void) | null>(null)
+  const showControlsRef = useRef(showControls)
+  showControlsRef.current = showControls
+  const buildRef = useRef(build)
+  buildRef.current = build
+  const animatorRef = useRef<BuildAnimator | null>(null)
+  const refreshDimsRef = useRef<(() => void) | null>(null)
   const phone = mobile !== undefined
   const full = useRef(false)
   const present = useRef<((full: boolean) => void) | null>(null)
@@ -254,7 +263,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     controls.enabled = !preview
     controlling.current = controls
     const updateSizesOverlay = () => {
-      if (!studio || !showControls) return
+      if (!studio || !showControlsRef.current) return
       const overlay = sizeOverlayRef.current
       if (!overlay || !modelMatrix) {
         setSizeLines([])
@@ -266,17 +275,19 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     }
     updateSizeOverlay.current = updateSizesOverlay
     const updateDims = () => {
-      if (!studio || !showControls) return
+      if (!studio || !showControlsRef.current) return
       const current = viewRef.current
       if (current?.dims && current.bounds) {
         setDimLines(projectDims(current.bounds, current.dims, camera, element.clientWidth, element.clientHeight))
       }
       updateSizesOverlay()
     }
+    refreshDimsRef.current = updateDims
     const render = () => {
       sun.position.copy(camera.position)
       if (lit) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
-      if (modelReady) {
+      // Only a view the person can turn is worth keeping. A build moves the camera by itself.
+      if (modelReady && showControlsRef.current) {
         savedCamera.current = { baseUrl, position: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }
       }
       renderer.render(scene, camera)
@@ -292,6 +303,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       camera.fov = camera.aspect >= 1 ? FOV : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / camera.aspect))
       camera.updateProjectionMatrix()
       render()
+      animatorRef.current?.resize()
     }
     const observer = new ResizeObserver(resize)
     observer.observe(element)
@@ -362,6 +374,21 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
         modelReady = true
         resize()
         updateDims()
+        if (studio) {
+          const animator = createBuildAnimator({
+            element,
+            renderer,
+            scene,
+            camera,
+            controls,
+            object,
+            bounds: viewRef.current?.bounds,
+            dims: viewRef.current?.dims,
+            renderBase: render,
+          })
+          animatorRef.current = animator
+          animator.sync(buildRef.current)
+        }
         if (keepCopy) {
           // Only the File survives parsing. The share sheet uses it directly, even after a cancelled share.
           const type = ext === 'glb' ? 'model/gltf-binary' : ext === 'gltf' ? 'model/gltf+json' : `model/${ext}`
@@ -400,6 +427,9 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
 
     return () => {
       disposed = true
+      animatorRef.current?.dispose()
+      animatorRef.current = null
+      refreshDimsRef.current = null
       unsubscribe()
       observer.disconnect()
       grid?.dispose()
@@ -411,7 +441,19 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt, phone, keepCopy, studio, preview, showControls])
+  }, [url, ext, attempt, phone, keepCopy, studio, preview])
+
+  useEffect(() => {
+    animatorRef.current?.sync(build)
+  }, [build])
+
+  useEffect(() => {
+    if (showControls) refreshDimsRef.current?.()
+    else {
+      setDimLines([])
+      setSizeLines([])
+    }
+  }, [showControls])
 
   useEffect(() => {
     updateSizeOverlay.current?.()

@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { extensionOf } from '../../sidecar/src/fileKinds'
 import type { Project, Turn, Waiting } from '../../sidecar/src/protocol'
 import { fileUrl, studio, type ProjectFile } from './api'
+import { BuildPlaceholder } from './BuildPlaceholder'
+import { BuildBackgroundNote, BuildStatusColumn, useBuildStageController } from './BuildStageView'
 import { ChatView } from './Chat'
 import FileBody from './FileBody'
 import { reporting } from './fileActions'
@@ -33,6 +35,7 @@ type Props = {
   onTab: (tab: ProjectTab) => void
   onSelectFile: (rel: string) => void
   onRequestPrint: () => void
+  onStop?: () => void
   onFixSetup: () => void
   onError: (message: string) => void
 }
@@ -174,6 +177,7 @@ export default function ProjectScreen({
   onTab,
   onSelectFile,
   onRequestPrint,
+  onStop,
   onFixSetup,
   onError,
 }: Props) {
@@ -208,14 +212,24 @@ export default function ProjectScreen({
         })()
       : undefined
   const stageModel =
-    screen.kind === 'result'
+    screen.kind === 'building'
       ? screen.model
-      : screen.kind === 'print-ready'
-        ? (screen.model ?? screen.prints[0])
-        : undefined
+      : screen.kind === 'result'
+        ? screen.model
+        : screen.kind === 'print-ready'
+          ? (screen.model ?? screen.prints[0])
+          : undefined
+  const buildStage = useBuildStageController({
+    projectId: project.id,
+    running,
+    stopped: stopped !== null,
+    items,
+    files,
+    model: stageModel,
+  })
 
   const layoutKind =
-    screen.kind === 'first-response' || screen.kind === 'conversation' || screen.kind === 'building'
+    screen.kind === 'first-response' || screen.kind === 'conversation'
       ? 'split-chat'
       : screen.kind === 'files'
         ? 'split-files'
@@ -225,6 +239,7 @@ export default function ProjectScreen({
 
   const promptSlot = (
     <div className="project-prompt" data-layout={layoutKind}>
+      {screen.kind === 'building' && <BuildBackgroundNote />}
       {jig && sizePanelMode !== 'closed' && stageModel ? (
         <SizePromptMeta jig={jig} modelRel={stageModel.rel} modelSize={stageModel.size} />
       ) : (
@@ -282,61 +297,32 @@ export default function ProjectScreen({
       )
 
     case 'building':
-      return (
-        <div className="project-shell project-building" data-testid="project-screen" data-project-title={project.title}>
-          <main className="chat project-chat-column" aria-label="Chat">
-            <header className="build-heading">
-              <h2>{project.title}</h2>
-              <span className="status-pill" data-state="working">
-                Building
-              </span>
-            </header>
-            {notices}
-            <ChatView pictureUrl={pictureUrl} items={items} running={running} buildTurn={turn} onError={onError} />
-            {promptSlot}
-          </main>
-          <section className="project-stage project-build-stage" aria-label="Build progress">
-            <header className="build-stage-header">
-              <h1 title={screen.activity.title}>{screen.activity.title}</h1>
-              {screen.activity.lastHelperStep && (
-                <div className="helper-step">
-                  <span id="helper-step-label">Last reported step</span>
-                  <h2 aria-describedby="helper-step-label" title={screen.activity.lastHelperStep}>
-                    {screen.activity.lastHelperStep}
-                  </h2>
-                </div>
-              )}
-            </header>
-            <div className="build-stage-model">
-              {screen.model ? (
-                <ModelView
-                  url={fileUrl(project.id, screen.model.rel, screen.model.modifiedMs)}
-                  ext={extensionOf(screen.model.rel)}
-                  studio
-                  retry
-                />
-              ) : (
-                <div className="empty-stage-copy">
-                  <WireframePart />
-                  <p>Building your part…</p>
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
-      )
-
-    case 'result': {
+    case 'result':
+    case 'print-ready': {
       // After a size change here, the chat's last answer and its checks describe the part as it was.
       const resized = jig?.state.resized === true
       const answer = resized ? 'You changed its sizes on this Mac since the last message.' : shortAnswer(items)
       const checks = jig?.state.checks ?? (resized ? [] : buildChecks(items))
+      const showStageControls = screen.kind !== 'building' && buildStage.animation.mode !== 'frozen'
+      const stageClass =
+        screen.kind === 'print-ready'
+          ? 'project-shell project-stage-screen project-print-ready'
+          : screen.kind === 'building'
+            ? 'project-shell project-stage-screen project-building-stage'
+            : 'project-shell project-stage-screen'
       return (
-        <main className="project-shell project-stage-screen" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
+        <main className={stageClass} aria-label={screen.kind === 'building' ? 'Build progress' : 'Chat'} data-testid="project-screen" data-project-title={project.title}>
           {notices && <div className="stage-notices">{notices}</div>}
           <div className="stage-grid" data-size-panel={sizePanelMode}>
             <section className="stage-left">
-              {stopped ? (
+              {screen.kind === 'building' ? (
+                <BuildStatusColumn
+                  progress={buildStage.progress}
+                  turn={turn}
+                  onStop={onStop}
+                  onShowWorkLog={() => onTab('conversation')}
+                />
+              ) : stopped ? (
                 <StoppedBuildProblem
                   project={project.id}
                   waiting={stopped}
@@ -351,6 +337,18 @@ export default function ProjectScreen({
                 <>
                   <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
                   {jig && !turnWaiting && <SizeEntryAction jig={jig} showUnavailable={false} />}
+                </>
+              ) : screen.kind === 'print-ready' ? (
+                <>
+                  <PrintReadyPanel
+                    project={project.id}
+                    model={screen.model}
+                    prints={screen.prints}
+                    printed={screen.printed}
+                    onNewPrint={jig?.canRequestNewPrint ? jig.onRequestNewPrint : undefined}
+                    onError={onError}
+                  />
+                  {jig && <SizeEntryAction jig={jig} showUnavailable={false} />}
                 </>
               ) : (
                 <>
@@ -388,65 +386,19 @@ export default function ProjectScreen({
               )}
             </section>
             <section className="stage-model" aria-label="3D model">
-              <ModelView
-                url={fileUrl(project.id, screen.model.rel, screen.model.modifiedMs)}
-                ext={extensionOf(screen.model.rel)}
-                studio
-                retry
-                sizeOverlay={sizeOverlay}
-              />
-            </section>
-          </div>
-          {promptSlot}
-        </main>
-      )
-    }
-
-    case 'print-ready': {
-      const displayModel = screen.model ?? screen.prints[0]
-      return (
-        <main className="project-shell project-stage-screen project-print-ready" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
-          {notices && <div className="stage-notices">{notices}</div>}
-          <div className="stage-grid" data-size-panel={sizePanelMode}>
-            <section className="stage-left">
-              {stopped ? (
-                <StoppedBuildProblem
-                  project={project.id}
-                  waiting={stopped}
-                  onSeeWorkLog={() => onTab('conversation')}
-                  onError={onError}
+              {stageModel ? (
+                <ModelView
+                  url={fileUrl(project.id, stageModel.rel, stageModel.modifiedMs)}
+                  ext={extensionOf(stageModel.rel)}
+                  studio
+                  controls={showStageControls}
+                  build={buildStage.animation}
+                  retry
+                  sizeOverlay={screen.kind === 'building' ? undefined : sizeOverlay}
                 />
-              ) : jig && sizePanelMode === 'single' ? (
-                <SingleSizePanel jig={jig} />
-              ) : jig && sizePanelMode === 'all' ? (
-                <AllSizesPanel jig={jig} />
-              ) : signedOut ? (
-                <>
-                  <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
-                  {jig && !turnWaiting && <SizeEntryAction jig={jig} showUnavailable={false} />}
-                </>
               ) : (
-                <>
-                  <PrintReadyPanel
-                    project={project.id}
-                    model={screen.model}
-                    prints={screen.prints}
-                    printed={screen.printed}
-                    onNewPrint={jig?.canRequestNewPrint ? jig.onRequestNewPrint : undefined}
-                    onError={onError}
-                  />
-                  {jig && <SizeEntryAction jig={jig} showUnavailable={false} />}
-                </>
+                <BuildPlaceholder stage={buildStage.progress.stage.kind} />
               )}
-            </section>
-            <section className="stage-model" aria-label="3D model">
-              <ModelView
-                url={fileUrl(project.id, displayModel.rel, displayModel.modifiedMs)}
-                ext={extensionOf(displayModel.rel)}
-                studio
-                retry
-                sizeOverlay={sizeOverlay}
-              />
             </section>
           </div>
           {promptSlot}
