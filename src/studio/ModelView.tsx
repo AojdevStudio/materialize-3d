@@ -94,6 +94,8 @@ type Props = {
   controls?: boolean
   /** Optional live build animation state for the studio building screen. */
   build?: BuildAnimationState
+  /** Told while a new version of the part is on its way in, when the part on screen is not the newest. */
+  onUpdating?: (updating: boolean) => void
   /** Optional peer camera synchronization for side-by-side compare views. */
   sync?: CameraSync
   still?: { fallback: ReactNode; onFail?: () => void }
@@ -191,7 +193,7 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio, sizeOverlay, build, sync }: Props) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio, sizeOverlay, build, sync, onUpdating }: Props) {
   const preview = still !== undefined
   const onStillFail = useRef(still?.onFail)
   onStillFail.current = still?.onFail
@@ -226,6 +228,13 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
   const swap = useRef<((url: string) => void) | null>(null)
   /** A new version is on its way in. The animation waits for it, so it does not start again on the old part first. */
   const swapping = useRef(false)
+  const [updating, setUpdating] = useState(false)
+  const onUpdatingRef = useRef(onUpdating)
+  onUpdatingRef.current = onUpdating
+  useEffect(() => {
+    onUpdatingRef.current?.(updating)
+    return () => onUpdatingRef.current?.(false)
+  }, [updating])
   const [wanted, setWanted] = useState(url)
   if (wanted !== url) {
     setWanted(url)
@@ -486,6 +495,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
           setCopy({ file: new File([data], fileName(url), { type }), line: measurements.whole.line })
         }
         setLoaded(true)
+        setUpdating(false)
         return
       }
       scene.add(object)
@@ -510,6 +520,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       if (disposed || asked !== from) return
       swapping.current = false
       setLoaded(false)
+      setUpdating(false)
       // A download the link cut can give up only after the link is back, so nothing else would ask for it again.
       if (interrupted.current && !unreachable.current) setAttempt((n) => n + 1)
       else {
@@ -522,6 +533,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       if (next === asked) return
       asked = next
       swapping.current = true
+      setUpdating(true)
       void start(next)
     }
 
@@ -529,6 +541,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       disposed = true
       swap.current = null
       swapping.current = false
+      setUpdating(false)
       unsubSync?.()
       animatorRef.current?.dispose()
       animatorRef.current = null
@@ -578,7 +591,8 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
 
   return (
     <>
-      <div className="model-view" ref={host} tabIndex={retry ? -1 : undefined} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={!loaded && !error}>
+      <div className="model-view" ref={host} tabIndex={retry ? -1 : undefined} data-testid="model-view" role={loaded ? 'img' : 'group'} aria-label={error ? undefined : loaded ? `3D model ${fileName(url)}` : 'Loading the 3D model'} aria-busy={(!loaded || updating) && !error} data-stale={updating || (error !== null && !preview) || undefined}>
+        {updating && <p className="model-updating" role="status">Loading the new part…</p>}
         {still && !loaded && still.fallback}
         {!still && error && (
           <p className="preview-note">

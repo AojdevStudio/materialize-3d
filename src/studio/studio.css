@@ -827,6 +827,27 @@ pre {
   display: block;
 }
 
+/* The part here is not the newest one. A quick change never shows this, so a build does not blink. */
+.model-view[data-stale] canvas {
+  opacity: 0;
+  transition: opacity .15s .35s;
+}
+
+.model-updating {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--s-muted);
+  opacity: 0;
+  animation: model-updating .15s .5s forwards;
+}
+
+@keyframes model-updating {
+  to { opacity: 1; }
+}
+
 .model-view .preview-note {
   position: absolute;
   inset: 16px;

@@ -5,12 +5,13 @@
  * Every string in a call is read as a path, at any depth, so the steps inside a `batch`, the free-form values of `set`
  * and `render`, and fields a later server adds are all covered without a list of which fields hold paths. A string
  * that is not a path, such as an object name, reads as a name in the project folder and passes. The Python an `exec`
- * runs is code, not a path, and is not read: like the `run` tool's scripts, it can still write where it likes.
+ * runs is code, not a path, and is not read: like the `run` tool's scripts, it can write where it likes, except to the
+ * saved versions, which `versionsJail` keeps from the whole process on a Mac.
  */
 import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
-import { leaves } from '../agent'
+import { inVersions, leaves } from '../agent'
 
 /** A string of a call that leads out of the project folder. */
 export interface Refusal {
@@ -74,7 +75,9 @@ function outside(value: string, project: string, root: string): string | null {
   const path = target(value, project)
   try {
     for (const leads of [opened(path, { count: 0 }), opened(resolve(path), { count: 0 })]) {
-      if (leaves(relative(root, leads))) return 'it is outside the project folder'
+      const inside = relative(root, leads)
+      if (leaves(inside)) return 'it is outside the project folder'
+      if (inVersions(inside)) return "it holds the person's saved versions"
     }
   } catch (error) {
     return error instanceof Error ? error.message : String(error)

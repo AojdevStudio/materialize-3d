@@ -317,9 +317,9 @@ export class Chats {
   async #keepBeforeTurn(project: Project): Promise<void> {
     const { store } = this.#o
     try {
-      await this.#ensureInitialVersion(project)
-      // A repeat of a message already under way finds the part half changed. Its first send kept what was there.
+      // A send over a running turn is refused later, and finds the part half changed. That turn's own send kept what was there.
       if ((await store.harness.snapshot(LiveDoc, project.conversation as ConversationId, context))?.run) return
+      await this.#ensureInitialVersion(project)
       const kept = keepUnsaved(store.projectsDir, project, 'Before your next message')
       if (kept?.ok === false) throw new Error(kept.reason)
       if (kept?.created) this.#o.emit({ type: 'versions', ...kept.view })

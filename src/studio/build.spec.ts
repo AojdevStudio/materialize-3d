@@ -519,3 +519,45 @@ test('a plain Stop leaves a part the person can turn', async ({ page }) => {
   await page.evaluate(() => (window as unknown as Proof).__m3dProof.emitChat({ running: false, turn: null, waiting: null }))
   await expect(page.locator('.view-controls')).toBeVisible()
 })
+
+test('a new part still loading is never replaced on screen by the old one beside its print button', async ({ page }) => {
+  await installHarness(page, {
+    theme: 'light',
+    stlUrl: partStl(),
+    initialFiles: [{ rel: 'hook.stl', size: 284, modifiedMs: 10 }],
+    initialChat: { entries: STAGES.done, running: false, turn: null },
+  })
+  await page.goto('./')
+  await page.getByTestId('recent-p-hook').click()
+  await page.locator('.model-view[aria-busy=false] canvas').waitFor()
+  await page.evaluate(() => {
+    const w = window as unknown as { __held: number; __release: () => void; fetch: typeof window.fetch }
+    w.__held = 0
+    const oldFetch = w.fetch
+    w.fetch = (input, ...rest) => {
+      if (String(input).startsWith('m3dfile:') && String(input).includes('?v=11')) {
+        w.__held += 1
+        return new Promise<Response>((resolve) => { w.__release = () => resolve(oldFetch(input, ...rest)) })
+      }
+      return oldFetch(input, ...rest)
+    }
+  })
+  await page.evaluate(() => {
+    const p = (window as unknown as Proof).__m3dProof
+    p.setFiles([
+      { rel: 'hook.stl', size: 51084, modifiedMs: 11 },
+      { rel: 'print/hook.3mf', size: 8200, modifiedMs: 11, print: { printSeconds: 60, filamentGrams: 2, filaments: ['PETG'] } },
+    ])
+    p.emitChat({ running: false, turn: null, waiting: null })
+  })
+  await page.waitForFunction(() => (window as unknown as { __held: number }).__held === 1)
+  const open = page.getByRole('button', { name: 'Open in Bambu Studio' })
+  await expect(open).toBeDisabled()
+  await expect(page.locator('.model-view')).toHaveAttribute('aria-busy', 'true')
+  await expect(page.locator('.model-view canvas')).toHaveCSS('opacity', '0')
+  await expect(page.getByText('Loading the new part…')).toHaveCSS('opacity', '1')
+
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release())
+  await expect(open).toBeEnabled()
+  await expect(page.locator('.model-view canvas')).toHaveCSS('opacity', '1')
+})

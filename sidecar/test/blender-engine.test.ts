@@ -113,6 +113,26 @@ describe.skipIf(blender === undefined)('the Blender engine, in a real headless B
     rmSync(root, { recursive: true, force: true })
   })
 
+  test.skipIf(process.platform !== 'darwin')(
+    'keeps Python in Blender from writing among the saved versions',
+    async () => {
+      const files = join(project, '.m3d/versions/v1/files')
+      mkdirSync(files, { recursive: true })
+      const session = (await engine()).of(project)
+      // Its own policy refuses `open`, but an exporter writes wherever its path says.
+      const exportTo = (path: string) =>
+        session.call('exec', { code: `import bpy\nbpy.ops.mesh.primitive_cube_add()\nbpy.ops.wm.stl_export(filepath=${JSON.stringify(path)})` })
+      await exportTo(join(project, 'made.stl'))
+      expect(existsSync(join(project, 'made.stl'))).toBe(true)
+      await exportTo(join(files, 'hook.stl'))
+      expect(readdirSync(files)).toEqual([])
+      await (await engine()).close(project)
+      rmSync(join(project, '.m3d'), { recursive: true })
+      rmSync(join(project, 'made.stl'))
+    },
+    120_000,
+  )
+
   test(
     'builds and exports a part in mm, refuses a path out of the project, comes back after a crash, and leaves no process behind',
     async () => {

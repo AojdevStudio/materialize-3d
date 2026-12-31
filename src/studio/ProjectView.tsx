@@ -65,6 +65,7 @@ function PrintReadyPanel({
   model,
   prints,
   printed,
+  updating,
   onNewPrint,
   onError,
 }: {
@@ -72,6 +73,8 @@ function PrintReadyPanel({
   model: ProjectFile | undefined
   prints: ProjectFile[]
   printed: boolean
+  /** The part on screen is not the newest yet, so its print file is not opened beside it. */
+  updating: boolean
   /** Asks the agent for a new print file, when it can be asked now. */
   onNewPrint: (() => void) | undefined
   onError: (message: string) => void
@@ -154,6 +157,7 @@ function PrintReadyPanel({
           className={outdated ? 'action' : 'action primary'}
           title={active.rel}
           data-testid="open-in-bambu"
+          disabled={updating}
           onClick={() => reporting(onError)(studio.openInBambu(project, active.rel))}
         >
           {outdated ? 'Open the old file' : 'Open in Bambu Studio'}
@@ -196,6 +200,7 @@ export default function ProjectScreen({
   onFixSetup,
   onError,
 }: Props) {
+  const [updating, setUpdating] = useState(false)
   const [pickedConversationVersion, setPickedConversationVersion] = useState<number | null>(null)
   useEffect(() => {
     setPickedConversationVersion(null)
@@ -462,6 +467,7 @@ export default function ProjectScreen({
                     model={screen.model}
                     prints={screen.prints}
                     printed={screen.printed}
+                    updating={updating}
                     onNewPrint={jig?.canRequestNewPrint ? jig.onRequestNewPrint : undefined}
                     onError={onError}
                   />
@@ -511,6 +517,7 @@ export default function ProjectScreen({
                   ext={extensionOf(stageModel.rel)}
                   studio
                   controls={showStageControls}
+                  onUpdating={setUpdating}
                   build={buildStage.animation}
                   retry
                   sizeOverlay={screen.kind === 'building' ? undefined : sizeOverlay}
@@ -565,6 +572,7 @@ export default function ProjectScreen({
                 <ModelView
                   url={convModelUrl}
                   ext={convModelExt}
+                  onUpdating={setUpdating}
                   studio
                   controls={false}
                   retry
@@ -608,6 +616,7 @@ export default function ProjectScreen({
                   <button
                     type="button"
                     className="action primary"
+                    disabled={updating}
                     onClick={() => reporting(onError)(studio.openInBambu(project.id, screen.prints[0].rel))}
                   >
                     Open in Bambu Studio

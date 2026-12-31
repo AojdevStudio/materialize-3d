@@ -205,6 +205,9 @@ export class NoProjectFolder extends Error {
 /** Where a project keeps its saved versions (`versions.ts`). */
 export const VERSIONS_DIR = join(META_DIR, 'versions')
 
+/** Whether a path in the project is among the saved versions, the person's way back, which no agent tool reaches. A Mac's names ignore case. */
+export const inVersions = (rel: string) => `${rel}${sep}`.toLowerCase().startsWith(`${VERSIONS_DIR}${sep}`.toLowerCase())
+
 /** macOS refuses the agent's commands every write to the saved versions. Elsewhere their files are only read-only. */
 export function versionsJail(cwd: string): string[] {
   const program = '/usr/bin/sandbox-exec'
@@ -226,9 +229,7 @@ export class ProjectEnv extends NodeExecutionEnv {
       return err(new FileError('permission_denied', error instanceof Error ? error.message : String(error), path))
     }
     const inside = relative(realpathSync.native(this.cwd), real)
-    // Versions are the person's way back, so no agent tool reaches them. A Mac's names ignore case.
-    const saved = `${VERSIONS_DIR}${sep}`.toLowerCase()
-    if (`${inside}${sep}`.toLowerCase().startsWith(saved)) {
+    if (inVersions(inside)) {
       return err(new FileError('permission_denied', `${path} holds the person's saved versions`, path))
     }
     if (leaves(inside)) {
