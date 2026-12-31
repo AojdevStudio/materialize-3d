@@ -6,6 +6,14 @@ import { blogUrl, externalLinks, licenseUrl, release } from "../src/release";
 import { SITE_URL, THEME_KEY } from "../src/site";
 import { STAGES, STILL_LENGTH, TRACE, at, type StageId } from "../src/story/timeline";
 
+test.use({
+  baseURL: async ({}, use) => {
+    const previewUrl = process.env.SITE_PREVIEW_URL;
+    if (!previewUrl) throw new Error("SITE_PREVIEW_URL was not set by globalSetup");
+    await use(previewUrl);
+  },
+});
+
 type Theme = "light" | "dark";
 
 const shotsDir = path.resolve(import.meta.dirname, "../test-results/screens");
