@@ -45,7 +45,8 @@ export default function Policy() {
         to look up no location. Like any internet service, PostHog receives your network address with each event.
       </p>
       <p>
-        To turn it off, open Settings, Privacy in either app, and turn off Share usage data. Off stops new events at
+        To turn it off, open Settings, then Privacy on the iPhone and iPad or Updates and privacy on the Mac, and turn
+        off Share usage data. Off stops new events at
         once. Events already being sent when you turn it off can still finish. Off also replaces the random id, so
         events after you turn it on again do not link to the ones before. Events sent before you turned it off stay with
         PostHog.
