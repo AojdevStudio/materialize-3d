@@ -71,6 +71,7 @@ export default function StudioApp() {
   const [composing, setComposing] = useState(false)
   if (current && composing) setComposing(false)
   const newProject = () => {
+    setSettings(null)
     if (current) navigate('start')
     setComposing(true)
   }
@@ -95,7 +96,7 @@ export default function StudioApp() {
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
   const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit, setComposing)
   useEffect(() => {
-    if (settings || fixing || (setup && !setup.done) || restarting || composing) return
+    if (fixing || (setup && !setup.done) || restarting || composing) return
     const shortcut = (event: KeyboardEvent) => {
       if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'n') return
       event.preventDefault()

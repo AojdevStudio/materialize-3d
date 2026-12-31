@@ -57,6 +57,12 @@ export function Composer({ place, sheet, text, onText, attachments, onAttach, on
   const prompt = useRef<HTMLTextAreaElement>(null)
   const [expanded, setExpanded] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
+  // In the sheet, Build options opens as another button in another place, so the keyboard's focus goes along with it.
+  const moveFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (moveFocus.current) options.current?.focus()
+    moveFocus.current = false
+  }, [expanded])
   const empty = !text.trim() && attachments.length === 0
   const off = empty || busy || locked !== undefined
 
@@ -128,7 +134,10 @@ export function Composer({ place, sheet, text, onText, attachments, onAttach, on
       }
     }
     const optionsButton = (
-      <button type="button" className="sheet-action options" ref={options} aria-expanded={expanded} aria-controls="build-options" onClick={() => setExpanded(!expanded)}>
+      <button type="button" className="sheet-action options" ref={options} aria-expanded={expanded} aria-controls="build-options" onClick={() => {
+        moveFocus.current = true
+        setExpanded(!expanded)
+      }}>
         Build options
         <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d={expanded ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} /></svg>
       </button>

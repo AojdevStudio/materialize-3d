@@ -233,7 +233,14 @@ test('the new design sheet traps focus, keeps a draft on Escape and returns focu
   await expect(field).toHaveValue('Hold my phone upright')
   await expect(field).toBeFocused()
   await field.fill('Hold my phone upright at 70 degrees')
-  await sheet.getByRole('button', { name: 'Build options' }).click()
+  // The button moves when the options open and close, and the focus stays on it.
+  const options = sheet.getByRole('button', { name: 'Build options' })
+  await options.focus()
+  for (const open of ['true', 'false', 'true']) {
+    await page.keyboard.press('Enter')
+    await expect(options).toHaveAttribute('aria-expanded', open)
+    await expect(options).toBeFocused()
+  }
   await sheet.getByTestId('helper-picker').click()
   await page.keyboard.press('Escape')
   await expect(sheet.getByRole('menu')).toBeHidden()
@@ -245,6 +252,10 @@ test('the new design sheet traps focus, keeps a draft on Escape and returns focu
   await expect(field).toHaveValue('Hold my phone upright at 70 degrees')
   await sheet.getByRole('button', { name: 'Esc to close' }).click()
   await expect(opener).toBeFocused()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Agents and models' })).toBeVisible()
+  await page.keyboard.press('Meta+n')
+  await expect(field).toHaveValue('Hold my phone upright at 70 degrees')
 })
 
 function svgPicture(width: number, height: number, fill: string) {
@@ -408,6 +419,12 @@ for (const [width, height] of [[1440, 900], [1024, 768]] as const) {
         await expect(page.locator('.lead-part img')).toHaveCount(1)
       }
       await checkContainment(`home-${mode}`)
+      if (mode === 'wide-stl') {
+        // The system can take the drawing context back. The lead then shows what it has without the 3D view.
+        await page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext())
+        await expect(page.locator('.lead-part[data-empty="true"]')).toHaveCount(1)
+        await expect(page.locator('canvas')).toHaveCount(0)
+      }
     }
 
     await page.getByRole('button', { name: 'All designs' }).click()

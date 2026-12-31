@@ -150,6 +150,12 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     }
     renderer.setPixelRatio(window.devicePixelRatio)
     element.appendChild(renderer.domElement)
+    // The system can take the drawing context back, as when a graphics card resets. The view would stay blank.
+    const lost = () => {
+      setError('The 3D view stopped drawing.')
+      onStillFail.current?.()
+    }
+    renderer.domElement.addEventListener('webglcontextlost', lost)
     const scene = new THREE.Scene()
     // A still has no turn to show its shape by, so its faces take clearly different light.
     scene.add(preview ? new THREE.HemisphereLight(0xffffff, 0x77736b, 1.3) : new THREE.HemisphereLight(0xffffff, 0xb8b4ac, studio ? 1.6 : 2.2))
@@ -274,6 +280,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       controls.dispose()
       present.current = null
       disposeModel(scene)
+      renderer.domElement.removeEventListener('webglcontextlost', lost)
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
