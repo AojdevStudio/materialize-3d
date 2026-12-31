@@ -7,8 +7,8 @@ import { SITE_URL, THEME_KEY } from "../src/site";
 import { STAGES, STILL_LENGTH, TRACE, at, type StageId } from "../src/story/timeline";
 
 test.use({
-  baseURL: async ({ baseURL }, use) => {
-    const previewUrl = process.env.SITE_PREVIEW_URL ?? baseURL;
+  baseURL: async ({}, use) => {
+    const previewUrl = process.env.SITE_PREVIEW_URL;
     if (!previewUrl) throw new Error("SITE_PREVIEW_URL was not set by globalSetup");
     await use(previewUrl);
   },
