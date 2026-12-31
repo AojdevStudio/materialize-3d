@@ -7,6 +7,8 @@ import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js'
 import { inspect, type Inspection } from './modelInspection'
 import { measureModel } from './modelMeasurements'
 import { readPrintModel } from './printModel'
+import { projectSizeLines, type ProjectedSizeLine } from './sizeLines'
+import SizeOverlay, { type SizeOverlaySpec } from './SizeOverlay'
 import { useTheme, type Theme } from './theme'
 
 /**
@@ -68,6 +70,7 @@ type Props = {
   still?: { fallback: ReactNode; onFail?: () => void }
   reset?: number
   retry?: boolean
+  sizeOverlay?: SizeOverlaySpec
   /**
    * `away` is why the model's file cannot be asked for now: the phone's computer is out of reach, or its file list is not
    * read again yet. No file is asked for then, no retry is offered, and these words stand in for a failure's.
@@ -159,7 +162,7 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio }: Props) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio, sizeOverlay }: Props) {
   const preview = still !== undefined
   const onStillFail = useRef(still?.onFail)
   onStillFail.current = still?.onFail
@@ -194,8 +197,13 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
   const [view, setView] = useState<Inspection>()
   const [sizes, setSizes] = useState(true)
   const [dimLines, setDimLines] = useState<DimSegment[]>([])
+  const [sizeLines, setSizeLines] = useState<ProjectedSizeLine[]>([])
   const viewRef = useRef<Inspection | undefined>(undefined)
   viewRef.current = view
+  const sizeOverlayRef = useRef(sizeOverlay)
+  sizeOverlayRef.current = sizeOverlay
+  const savedCamera = useRef<{ baseUrl: string; position: THREE.Vector3; target: THREE.Vector3; zoom: number } | null>(null)
+  const updateSizeOverlay = useRef<(() => void) | null>(null)
   const phone = mobile !== undefined
   const full = useRef(false)
   const present = useRef<((full: boolean) => void) | null>(null)
@@ -212,6 +220,10 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     setCopy('loading')
     setView(undefined)
     setDimLines([])
+    setSizeLines([])
+    const baseUrl = url.split('?')[0]
+    let modelMatrix: THREE.Matrix4 | null = null
+    let modelReady = false
     // The computer sends the file as it is now, which need not be what an old list says.
     if (away) return
     interrupted.current = false
@@ -241,15 +253,32 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enabled = !preview
     controlling.current = controls
+    const updateSizesOverlay = () => {
+      if (!studio || !showControls) return
+      const overlay = sizeOverlayRef.current
+      if (!overlay || !modelMatrix) {
+        setSizeLines([])
+        return
+      }
+      setSizeLines(
+        projectSizeLines(overlay.sizes, overlay.draft, overlay.activeId, modelMatrix, camera, element.clientWidth, element.clientHeight),
+      )
+    }
+    updateSizeOverlay.current = updateSizesOverlay
     const updateDims = () => {
       if (!studio || !showControls) return
       const current = viewRef.current
-      if (!current?.dims || !current.bounds) return
-      setDimLines(projectDims(current.bounds, current.dims, camera, element.clientWidth, element.clientHeight))
+      if (current?.dims && current.bounds) {
+        setDimLines(projectDims(current.bounds, current.dims, camera, element.clientWidth, element.clientHeight))
+      }
+      updateSizesOverlay()
     }
     const render = () => {
       sun.position.copy(camera.position)
       if (lit) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
+      if (modelReady) {
+        savedCamera.current = { baseUrl, position: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }
+      }
       renderer.render(scene, camera)
       updateDims()
     }
@@ -321,6 +350,16 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
           viewRef.current = next
           setView(next)
         })
+        object.updateMatrixWorld(true)
+        modelMatrix = object.matrixWorld.clone()
+        if (savedCamera.current?.baseUrl === baseUrl) {
+          camera.position.copy(savedCamera.current.position)
+          controls.target.copy(savedCamera.current.target)
+          camera.zoom = savedCamera.current.zoom
+          camera.updateProjectionMatrix()
+          controls.update()
+        }
+        modelReady = true
         resize()
         updateDims()
         if (keepCopy) {
@@ -366,12 +405,17 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       grid?.dispose()
       controls.dispose()
       present.current = null
+      updateSizeOverlay.current = null
       disposeModel(scene)
       renderer.domElement.removeEventListener('webglcontextlost', lost)
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
   }, [url, ext, attempt, phone, keepCopy, studio, preview, showControls])
+
+  useEffect(() => {
+    updateSizeOverlay.current?.()
+  }, [sizeOverlay?.sizes, sizeOverlay?.draft, sizeOverlay?.activeId, sizeOverlay?.panelMode])
 
   // Each new `reset` turns the view back to its first angle, and the model stays loaded. A model that failed to load
   // is loaded again.
@@ -395,7 +439,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
             }}>Try again</button>}
           </p>
         )}
-        {loaded && studio && showControls && sizes && dimLines.length > 0 && (
+        {loaded && studio && showControls && sizes && (!sizeOverlay || sizeOverlay.panelMode === 'closed') && dimLines.length > 0 && (
           <svg className="model-dims" aria-hidden="true">
             {dimLines.map((seg) => (
               <g key={seg.key}>
@@ -406,11 +450,19 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
             ))}
           </svg>
         )}
-        {loaded && studio && showControls && sizes && dimLines.map((seg) => (
+        {loaded && studio && showControls && sizes && (!sizeOverlay || sizeOverlay.panelMode === 'closed') && dimLines.map((seg) => (
           <span key={seg.key} className="model-dim-label" style={{ left: seg.mx, top: seg.my }} aria-hidden="true">
             {seg.label}
           </span>
         ))}
+        {loaded && studio && showControls && sizeOverlay && (sizes || sizeOverlay.panelMode !== 'closed') && (
+          <SizeOverlay
+            lines={sizeLines}
+            panelMode={sizeOverlay.panelMode}
+            rebuilding={sizeOverlay.rebuilding}
+            onPick={sizeOverlay.onPickSize}
+          />
+        )}
       </div>
       {loaded && view && mobile?.full && mobile.tools(view)}
       {loaded && view && studio && showControls && (
