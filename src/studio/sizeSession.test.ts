@@ -517,6 +517,42 @@ describe('a change made just before leaving', () => {
     if (session.getState().project) expect(session.getState()).toMatchObject({ rebuilding: false, draft: { opening: 40 }, committed: { opening: 40 } })
   })
 
+  it('is built before a quit, an update or going back goes on, with a newer one made meanwhile', async () => {
+    const { session, disk, waiting, asked } = await openJig()
+    session.commitValueNow('opening', 38)
+    session.nudgeValue('opening', 40)
+    let done: boolean | undefined
+    void session.settle()!.then((built) => (done = built))
+    await waiting[0]()
+    expect(asked()).toEqual([{ opening: 38 }, { opening: 40 }])
+    expect(done).toBeUndefined()
+    await waiting[1]()
+    await flushMicrotasks()
+    expect({ done, opening: disk.opening }).toEqual({ done: true, opening: 40 })
+    expect(session.settle()).toBeUndefined()
+  })
+
+  it('tells what waits for it that the last change was refused, and never waits without an engine', async () => {
+    const { session, waiting } = await openJig()
+    session.nudgeValue('opening', 37)
+    const settled = session.settle()
+    await waiting[0]('FAIL The wall is too thin.')
+    expect(await settled).toBe(false)
+    session.nudgeValue('opening', 38)
+    session.setContext(baseContext({ engineDown: true }))
+    expect(session.settle()).toBeUndefined()
+  })
+
+  it('says so when a message from a phone goes out before the change is built', async () => {
+    const { session, asked } = await openJig()
+    session.nudgeValue('opening', 37)
+    session.setContext(baseContext({ running: true }))
+    session.setContext(baseContext())
+    await flushMicrotasks()
+    expect(asked()).toEqual([])
+    expect(session.getState().failure).toContain('before this change was built')
+  })
+
   it('goes back to the size on disk, and says why, when that last change is refused', async () => {
     const { session, waiting } = await openJig()
     session.nudgeValue('opening', 37)

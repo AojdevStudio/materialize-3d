@@ -26,7 +26,12 @@ function isRestoreResult(value: unknown): value is RestoreVersionResult {
 
 export function useVersionsSession(
   input: VersionsContextInput,
-  callbacks: { onRefreshFiles: () => void; onRefreshStatus: () => void },
+  callbacks: {
+    onRefreshFiles: () => void
+    onRefreshStatus: () => void
+    /** Builds a size change that still waits. Going back then keeps it as a version, and no rebuild lands after. */
+    settleSizes: () => Promise<unknown> | undefined
+  },
 ) {
   const callbacksRef = useRef(callbacks)
   callbacksRef.current = callbacks
@@ -126,6 +131,8 @@ export function useVersionsSession(
       setRestoring(true)
       setError(null)
       try {
+        await callbacksRef.current.settleSizes()
+        if (activeProject.current !== project) return null
         const res = await sidecar('versions.restore', { project, version })
         if (activeProject.current !== project) return null
         if (!isRestoreResult(res)) {

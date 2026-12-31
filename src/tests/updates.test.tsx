@@ -297,6 +297,22 @@ describe('updates', () => {
     expect(installCalls()).toEqual([['update_install', { version: '0.3.0', packageId: 1 }]])
   })
 
+  it('installs only once the work that cannot start behind the gate has ended', async () => {
+    const { UpdateBanner, checkForUpdatesAtLaunch, beforeInstall } = await launch()
+    feed(NEWER)
+    render(<UpdateBanner />)
+    await act(() => checkForUpdatesAtLaunch())
+    let end = () => {}
+    const work = new Promise<void>((resolve) => (end = resolve))
+    const takeBack = beforeInstall(() => work)
+    fireEvent.click(screen.getByTestId('update-now'))
+    await act(async () => {})
+    expect(installCalls()).toHaveLength(0)
+    await act(async () => end())
+    expect(installCalls()).toHaveLength(1)
+    takeBack()
+  })
+
   it('checks once when asked twice at the same time', async () => {
     const { checkForUpdates, checkForUpdatesAtLaunch } = await launch()
     feed(CURRENT)

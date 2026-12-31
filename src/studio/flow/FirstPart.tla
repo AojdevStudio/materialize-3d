@@ -15,6 +15,7 @@
 (*   Relaunch   the app starts again on the start screen.                  *)
 (*                                                                         *)
 (* The bar stays until the person answers. This model ends before that.    *)
+(* While the open chat's turn runs the bar waits, which only delays it.    *)
 (***************************************************************************)
 
 CONSTANT Mutant   \* "none" is the code. "view" is the code before: the open chat's files, or a print file.

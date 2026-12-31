@@ -108,6 +108,7 @@ export default function CompareView({
     [versions.versions, versions.current, edited, liveSizes],
   )
   const defaultPair = useMemo(() => defaultComparePair(list, versions.current), [list, versions.current])
+  const [updating, setUpdating] = useState(false)
   const [pickedLeft, setPickedLeft] = useState<number | null>(null)
   const [pickedRight, setPickedRight] = useState<number | null>(null)
   const cardRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
@@ -179,7 +180,7 @@ export default function CompareView({
   const renderCurrentAction = () => {
     if (activeValidPrint) {
       return (
-        <button type="button" className="action primary" onClick={() => onOpenPrint(activeValidPrint.rel)}>
+        <button type="button" className="action primary" disabled={updating} onClick={() => onOpenPrint(activeValidPrint.rel)}>
           Open in Bambu Studio
         </button>
       )
@@ -267,6 +268,7 @@ export default function CompareView({
               controls={false}
               retry
               sync={cameraBus.left}
+              onUpdating={leftIsCurrent ? setUpdating : undefined}
             />
           </div>
           <div className="compare-caption">
@@ -301,6 +303,7 @@ export default function CompareView({
               controls={false}
               retry
               sync={cameraBus.right}
+              onUpdating={rightIsCurrent ? setUpdating : undefined}
             />
           </div>
           <div className="compare-caption">

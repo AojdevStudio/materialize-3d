@@ -8,6 +8,9 @@ export const PAUSE_DEBOUNCE_MS = 350
 export const ADD_SIZES_PROMPT =
   'Add adjustable sizes (sizes.json) to this design so I can change key measurements locally without AI.'
 
+/** Why a change was dropped when a message, as one from a phone, went out before it was built. */
+const OVERTAKEN = 'A message went out before this change was built, so the part kept its size. Change it again.'
+
 export type SizesAvailability =
   | { status: 'idle' }
   | { status: 'loading' }
@@ -315,6 +318,13 @@ export function createSizeSession(deps: SizeSessionDeps) {
   let sent: Record<string, number> = {}
   /** A newer change the person made during a rebuild, then left the project. It is built once that rebuild ends. */
   let left: { project: string; values: Record<string, number> } | null = null
+  /** Every rebuild the sidecar was asked for and has not answered, for a project the person left too. */
+  const jobs = new Set<Promise<unknown>>()
+  const rebuild = (project: string, values: Record<string, number>) => {
+    const job = deps.applySizes(project, values).finally(() => jobs.delete(job))
+    jobs.add(job)
+    return job
+  }
   const listeners = new Set<() => void>()
 
   const notify = () => {
@@ -416,7 +426,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
     if (state.project === project) deps.onRefreshFiles()
   }
   const applyAway = (project: string, values: Record<string, number>) => {
-    void deps.applySizes(project, values).then(
+    void rebuild(project, values).then(
       (res) => {
         if (isAppliedResponse(res) && res.ok) rebuiltAway(project)
       },
@@ -453,8 +463,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
     sent = sentTarget
     update({ rebuilding: true, pendingDebounce: false, failure: null, externalNotice: null })
 
-    void deps
-      .applySizes(project, diff)
+    void rebuild(project, diff)
       .then(
         (res) => {
           if (token !== generation || state.project !== project) {
@@ -547,6 +556,18 @@ export function createSizeSession(deps: SizeSessionDeps) {
       )
   }
 
+  const settleNow = async (): Promise<boolean> => {
+    if (state.dragging) finish()
+    else if (state.pendingDebounce) flushApply()
+    if (jobs.size === 0) return true
+    // A rebuild that ends can start the next one, for a change made while it ran.
+    while (jobs.size > 0) {
+      await Promise.allSettled([...jobs])
+      await Promise.resolve()
+    }
+    return state.failure === null
+  }
+
   const armDebounce = () => {
     clearDebounce()
     if (debounceMs <= 0) {
@@ -622,6 +643,11 @@ export function createSizeSession(deps: SizeSessionDeps) {
 
       // 4. Chat turn started
       if (next.running && !prev.running) {
+        // A phone's message can start while a change waits for its pause here. The part is the agent's now, so say so.
+        const unbuilt =
+          (state.dragging || state.pendingDebounce) &&
+          state.availability.status === 'ready' &&
+          Object.keys(unbuiltChanges(state.availability.sizes, state.committed, state.draft)).length > 0
         clearDebounce()
         generation += 1
         update({
@@ -631,7 +657,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
           pendingDebounce: false,
           rebuilding: false,
           draft: { ...state.committed },
-          failure: null,
+          failure: unbuilt ? OVERTAKEN : null,
           externalNotice: null,
         })
         return
@@ -639,7 +665,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
 
       // 5. Chat turn finished -> re-read sizes from disk
       if (!next.running && prev.running) {
-        update({ checks: null, stale: [], failure: null, externalNotice: null })
+        update({ checks: null, stale: [], failure: state.failure === OVERTAKEN ? OVERTAKEN : null, externalNotice: null })
         if (next.hasModel && !next.engineDown) {
           loadSizes(next.project, generation, 'open')
         }
@@ -736,6 +762,15 @@ export function createSizeSession(deps: SizeSessionDeps) {
       const rounded = roundToStep(value, size.step)
       update({ draft: { ...state.draft, [id]: rounded }, highlightedId: id, failure: null })
       flushApply()
+    },
+
+    /**
+     * Builds a change that still waits, and ends once nothing is being built, so a quit, an update, or going back never
+     * loses one or meets one halfway. Undefined when none waits, and false when the last change was refused.
+     */
+    settle(): Promise<boolean> | undefined {
+      if (!state.dragging && !state.pendingDebounce && jobs.size === 0) return undefined
+      return settleNow()
     },
 
     applyNow() {

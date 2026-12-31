@@ -42,7 +42,7 @@ import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
 import { ImportBlockedBanner, SetupBanner, SignInAsk } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
+import { beforeInstall, checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
 import './topBar.css'
 import './sheet.css'
@@ -99,7 +99,18 @@ export default function StudioApp() {
   }, [])
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
-  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit, setComposing)
+  const settleSizes = useRef<() => Promise<boolean> | undefined>(() => undefined)
+  // Before the update's gate closes, as a rebuild cannot start behind it.
+  useEffect(() => beforeInstall(() => settleSizes.current()), [])
+  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(
+    // The drafts save beside the rebuild, so a long one never holds back what the person typed.
+    (save) => rolePicks.quit(async () => {
+      const [, built] = await Promise.all([save(), settleSizes.current()])
+      // An update can be called off, so a change it would drop stops it. A quit goes on.
+      if (built === false && useUpdateStore.getState().phase === 'installing') throw new Error('a size change could not be built')
+    }),
+    setComposing,
+  )
   useEffect(() => {
     if (fixing || (setup && !setup.done) || restarting || composing) return
     const shortcut = (event: KeyboardEvent) => {
@@ -172,6 +183,7 @@ export default function StudioApp() {
     },
     { onRefreshFiles: refreshFiles, onBackgroundRebuilt: refreshStatus },
   )
+  settleSizes.current = jigSession.actions.settle
   const versionsSession = useVersionsSession(
     {
       project: current?.id ?? null,
@@ -182,10 +194,10 @@ export default function StudioApp() {
       filesFingerprint,
       pushed: pushedVersions,
     },
-    { onRefreshFiles: refreshFiles, onRefreshStatus: refreshStatus },
+    { onRefreshFiles: refreshFiles, onRefreshStatus: refreshStatus, settleSizes: jigSession.actions.settle },
   )
   // A size change that waits for its pause is as good as under way, so nothing is sent on top of it.
-  const resizing = jigSession.state.rebuilding || jigSession.state.pendingDebounce
+  const resizing = jigSession.state.rebuilding || jigSession.state.pendingDebounce || jigSession.state.dragging
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
   const [pickers, setPickers] = useState(0)
   const [pastes, setPastes] = useState<Record<string, { before: string[]; failures: number }>>({})

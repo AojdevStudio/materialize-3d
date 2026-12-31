@@ -350,7 +350,8 @@ export type AppliedSizes =
 
 export type VersionSource = 'turn' | 'sizes' | 'initial' | 'auto'
 
-export type VersionSizeValue = { id: string; label: string; value: number; unit: 'mm' }
+/** `path` is where `params.json` holds the size, so its number is not read as a second difference. */
+export type VersionSizeValue = { id: string; label: string; value: number; unit: 'mm'; path: string[] }
 
 export type VersionSummary = {
   number: number

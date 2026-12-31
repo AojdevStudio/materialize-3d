@@ -253,7 +253,7 @@ function readParamsObject(folder: string): Record<string, unknown> | undefined {
 
 function readSizesSnapshot(projectsDir: string, project: Project): VersionSizeValue[] {
   const got = getSizes(projectsDir, project)
-  return got.sizes.map(({ id, label, value, unit }) => ({ id, label, value, unit }))
+  return got.sizes.map(({ id, label, value, unit, path }) => ({ id, label, value, unit, path }))
 }
 
 function toSummary(manifest: VersionManifest): VersionSummary {

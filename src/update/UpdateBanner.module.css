@@ -2,8 +2,8 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-2) var(--space-4);
+  gap: 16px;
+  padding: 10px 16px;
   background: var(--accent-blue-dim);
   border-bottom: 1px solid var(--border);
   color: var(--text-primary);
@@ -15,7 +15,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1) var(--space-2);
+  gap: 4px 8px;
   min-width: 0;
 }
 

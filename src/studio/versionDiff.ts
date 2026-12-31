@@ -96,11 +96,11 @@ function diffParams(left?: Record<string, unknown>, right?: Record<string, unkno
   return out
 }
 
-/** What differs, sizes the person can adjust first. A number in `params.json` behind such a size is not named twice. */
+/** What differs, sizes the person can adjust first. The number in `params.json` behind such a size is not named twice. */
 function changesBetween(left: VersionSummary, right: VersionSummary): SizeDiffItem[] {
   const sizes = diffSizeValues(left.sizes, right.sizes)
   const rest = diffParams(left.params, right.params).filter(
-    (param) => !sizes.some((size) => Math.abs(size.from - param.from) < 1e-6 && Math.abs(size.to - param.to) < 1e-6),
+    (param) => !right.sizes.some((size) => size.path.join('.') === param.id),
   )
   return [...sizes, ...rest]
 }

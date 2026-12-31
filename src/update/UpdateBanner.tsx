@@ -74,9 +74,12 @@ function Failure({ state, settings = false, onInstall = installUpdate }: {
       <div className={settings ? styles.row : styles.text}>
         {settings && <img className={styles.appIcon} src={appMark} alt="" width={46} height={46} />}
         <div className={settings ? styles.meta : styles.text}>
-          <strong className={settings ? styles.title : undefined}>
-            {failed === 'install' ? `Materialize 3D ${available.version} did not install.` : 'Could not check for updates.'}
-          </strong>
+          {/* Rust's own message can open with the same words. */}
+          {!(failed === 'check' && error.startsWith('Could not check for updates.')) && (
+            <strong className={settings ? styles.title : undefined}>
+              {failed === 'install' ? `Materialize 3D ${available.version} did not install.` : 'Could not check for updates.'}
+            </strong>
+          )}
           <Line className={styles.error} data-testid="update-error">{error}</Line>
           {settings && lastCheck
             ? <p className={styles.sub}>You have {lastCheck.currentVersion}. <Checked checked={lastCheck.checked} lastSuccess={failed === 'check'} /></p>

@@ -85,6 +85,13 @@ Fails: sidecar/src/flow/ResizeDouble.cfg
 Fails: sidecar/src/flow/ResizeSplit.cfg
 Fails: sidecar/src/flow/ResizeStopped.cfg
 
+# A size change that waits for its pause, against a quit, an update, going back, and a phone's message (src/studio/sizeSession.ts, versionsSession.ts).
+Model: src/studio/flow/SizePause.tla
+Passes: src/studio/flow/SizePauseHolds.cfg
+Fails: src/studio/flow/SizePauseLeaveAtOnce.cfg
+Fails: src/studio/flow/SizePauseRestoreAtOnce.cfg
+Fails: src/studio/flow/SizePauseDropSilently.cfg
+
 # Saved versions: saving, going back without losing unsaved work, excluding turns and rebuilds, restore notices, print times, and crashes (sidecar/src/versions.ts, chat.ts).
 Model: sidecar/src/flow/Versions.tla
 Passes: sidecar/src/flow/VersionsHolds.cfg

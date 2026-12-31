@@ -89,19 +89,19 @@ test('naming helpers use the person’s own words and changed sizes', () => {
   )
   expect(
     labelFromSizeChanges(
-      [{ id: 'opening', label: 'Opening', value: 36, unit: 'mm' }],
-      [{ id: 'opening', label: 'Opening', value: 38, unit: 'mm' }],
+      [{ id: 'opening', label: 'Opening', value: 36, unit: 'mm', path: ['opening'] }],
+      [{ id: 'opening', label: 'Opening', value: 38, unit: 'mm', path: ['opening'] }],
     ),
   ).toBe('Opening, 36 to 38 mm')
   expect(
     labelFromSizeChanges(
       [
-        { id: 'opening', label: 'Opening', value: 36, unit: 'mm' },
-        { id: 'depth', label: 'Hook depth', value: 40, unit: 'mm' },
+        { id: 'opening', label: 'Opening', value: 36, unit: 'mm', path: ['opening'] },
+        { id: 'depth', label: 'Hook depth', value: 40, unit: 'mm', path: ['depth'] },
       ],
       [
-        { id: 'opening', label: 'Opening', value: 38, unit: 'mm' },
-        { id: 'depth', label: 'Hook depth', value: 44, unit: 'mm' },
+        { id: 'opening', label: 'Opening', value: 38, unit: 'mm', path: ['opening'] },
+        { id: 'depth', label: 'Hook depth', value: 44, unit: 'mm', path: ['depth'] },
       ],
     ),
   ).toBe('Opening 38 mm, Hook depth 44 mm')
