@@ -618,6 +618,12 @@ export function SizeEntryAction({ jig, showUnavailable = true }: { jig: JigContr
         >
           Adjust the sizes
         </button>
+        {state.failure && (
+          <div className="size-feedback size-feedback-error" role="alert" data-testid="size-error">
+            <strong>Could not update the part</strong>
+            <p>{state.failure}</p>
+          </div>
+        )}
       </div>
     )
   }

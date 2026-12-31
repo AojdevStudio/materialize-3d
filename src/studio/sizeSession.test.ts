@@ -100,6 +100,9 @@ describe('size validation, stepping, and formatting', () => {
     expect(offStep.ok).toBe(false)
     if (!offStep.ok) expect(offStep.reason).toContain('steps of 1 mm')
 
+    expect(parseTypedSize(thickness, '3,5 mm')).toEqual({ ok: true, value: 3.5 })
+    expect(parseTypedSize({ ...thickness, max: 2000 }, '1,500').ok).toBe(false)
+
     const bad = parseTypedSize(opening, 'wide')
     expect(bad.ok).toBe(false)
   })
@@ -462,5 +465,103 @@ describe('createSizeSession', () => {
     expect(applySizes).toHaveBeenLastCalledWith('p-hook', { opening: 36 })
     expect(session.getState().committed.opening).toBe(36)
     expect(session.getState().draft.opening).toBe(36)
+  })
+})
+
+describe('a change made just before leaving', () => {
+  /** A sidecar with real disk values: each rebuild waits to be let go, and reads answer what the disk holds. */
+  async function openJig() {
+    const disk: Record<string, number> = { opening: 36, wall: 3 }
+    const waiting: ((refuse?: string) => Promise<void>)[] = []
+    const sizes = () => [{ ...opening, value: disk.opening }, { ...thickness, value: disk.wall }]
+    const applySizes = vi.fn((_project: string, values: Record<string, number>) =>
+      new Promise<AppliedSizes>((resolve) => {
+        waiting.push(async (refuse) => {
+          if (refuse === undefined) Object.assign(disk, values)
+          resolve(refuse === undefined ? { ok: true, sizes: sizes(), files: [], checks: [], stale: ['print'] } : { ok: false, reason: refuse })
+          await flushMicrotasks()
+        })
+      }))
+    const deps = { getSizes: vi.fn(async (): Promise<Sizes> => ({ sizes: sizes() })), applySizes, onRefreshFiles: vi.fn(), onBackgroundRebuilt: vi.fn(), debounceMs: 60_000 }
+    const session = createSizeSession(deps)
+    session.setContext(baseContext())
+    await flushMicrotasks()
+    session.openAll()
+    return { session, disk, waiting, asked: () => applySizes.mock.calls.map(([, values]) => values), ...deps }
+  }
+
+  const ways: [string, (session: ReturnType<typeof createSizeSession>) => void][] = [
+    ['Done', (session) => session.close()],
+    ['another tab', (session) => session.setContext(baseContext({ tab: 'conversation' }))],
+    ['Home', (session) => session.setContext(baseContext({ project: null }))],
+  ]
+  it.each(ways)('is built, not lost, when the person leaves by %s before the pause ends', async (_way, leave) => {
+    const { session, disk, waiting, asked } = await openJig()
+    session.nudgeValue('opening', 37)
+    leave(session)
+    expect(asked()).toEqual([{ opening: 37 }])
+    await waiting[0]()
+    expect(disk.opening).toBe(37)
+  })
+
+  it.each(ways)('is built after the rebuild under way when the person leaves by %s', async (_way, leave) => {
+    const { session, disk, waiting, asked } = await openJig()
+    session.commitValueNow('opening', 38)
+    session.nudgeValue('opening', 40)
+    leave(session)
+    await waiting[0]()
+    expect(asked()).toEqual([{ opening: 38 }, { opening: 40 }])
+    await waiting[1]()
+    expect(disk.opening).toBe(40)
+    if (session.getState().project) expect(session.getState()).toMatchObject({ rebuilding: false, draft: { opening: 40 }, committed: { opening: 40 } })
+  })
+
+  it('goes back to the size on disk, and says why, when that last change is refused', async () => {
+    const { session, waiting } = await openJig()
+    session.nudgeValue('opening', 37)
+    session.close()
+    await waiting[0]('FAIL The wall is too thin.')
+    expect(session.getState()).toMatchObject({ draft: { opening: 36 }, failure: 'The wall is too thin.' })
+  })
+
+  it('drops a drag that was never let go', async () => {
+    const { session, asked } = await openJig()
+    session.beginDrag('opening')
+    session.previewValue('opening', 44)
+    session.close()
+    expect(asked()).toEqual([])
+    expect(session.getState().draft.opening).toBe(36)
+  })
+
+  it('keeps a change through a read of the disk, and takes the other sizes from it', async () => {
+    const { session, disk, asked } = await openJig()
+    session.nudgeValue('opening', 37)
+    disk.wall = 4
+    session.setContext(baseContext({ filesFingerprint: 'changed' }))
+    session.refreshFromDisk()
+    await flushMicrotasks()
+    expect(session.getState().draft).toEqual({ opening: 37, wall: 4 })
+    session.close()
+    expect(asked()).toEqual([{ opening: 37 }])
+  })
+
+  it('never lets a read that began before a rebuild bring the old size back', async () => {
+    const { session, waiting, getSizes } = await openJig()
+    const old = deferred<Sizes>()
+    getSizes.mockImplementationOnce(() => old.promise)
+    session.refreshFromDisk()
+    session.commitValueNow('opening', 38)
+    await waiting[0]()
+    old.resolve({ sizes: [opening, thickness] })
+    await flushMicrotasks()
+    expect(session.getState()).toMatchObject({ committed: { opening: 38 }, draft: { opening: 38 } })
+  })
+
+  it('loads the sizes again when React mounts the window a second time', async () => {
+    const { session } = await openJig()
+    session.dispose()
+    session.setContext(baseContext())
+    await flushMicrotasks()
+    expect(session.getState().availability.status).toBe('ready')
   })
 })

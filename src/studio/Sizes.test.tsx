@@ -97,6 +97,7 @@ async function openHook() {
 describe('Jig screens (frames 10 and 11) in StudioApp', () => {
   it('opens Frame 11 from Adjust the sizes, edits by typing and slider, validates ranges, shows checks + stale outputs, offers Make new print file, and resets to opened values', async () => {
     let modelVersion = 10
+    let disk = [opening, depth]
     const applyResults: AppliedSizes[] = [
       {
         ok: true,
@@ -120,10 +121,12 @@ describe('Jig screens (frames 10 and 11) in StudioApp', () => {
 
     mockSidecar(
       {
-        'sizes.get': async () => ({ sizes: [opening, depth] }) satisfies Sizes,
+        'sizes.get': async () => ({ sizes: disk }) satisfies Sizes,
         'sizes.apply': async () => {
           modelVersion += 10
-          return applyResults.shift()!
+          const applied = applyResults.shift()!
+          if (applied.ok) disk = applied.sizes
+          return applied
         },
         'chat.open': async () => view(hookProject.id),
       },

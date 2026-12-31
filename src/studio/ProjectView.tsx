@@ -333,7 +333,7 @@ export default function ProjectScreen({
                 <SingleSizePanel jig={jig} />
               ) : jig && sizePanelMode === 'all' ? (
                 <AllSizesPanel jig={jig} />
-              ) : signedOut ? (
+              ) : signedOut && screen.kind !== 'print-ready' ? (
                 <>
                   <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
                   {jig && !turnWaiting && <SizeEntryAction jig={jig} showUnavailable={false} />}
@@ -348,7 +348,8 @@ export default function ProjectScreen({
                     onNewPrint={jig?.canRequestNewPrint ? jig.onRequestNewPrint : undefined}
                     onError={onError}
                   />
-                  {jig && <SizeEntryAction jig={jig} showUnavailable={false} />}
+                  {jig && !turnWaiting && <SizeEntryAction jig={jig} showUnavailable={false} />}
+                  {signedOut && <SignedOutProblem cause={signedOut} onFix={onFixSetup} inline />}
                   {noSlicer && <NoSlicerProblem onFix={onFixSetup} />}
                 </>
               ) : (

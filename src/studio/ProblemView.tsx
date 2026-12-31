@@ -36,13 +36,16 @@ export function WireframePart({ className }: { className?: string }) {
 export function SignedOutProblem({
   cause,
   onFix,
+  inline = false,
 }: {
   cause: Extract<SetupCause, { kind: 'login' | 'turn-login' }>
   onFix: () => void
+  /** Sits under another heading, as the missing slicer does. */
+  inline?: boolean
 }) {
   const name = agentName(cause.provider, cause.name)
   return (
-    <div className="problem-block" role="status" data-testid="setup-needed">
+    <div className={inline ? 'problem-block problem-inline' : 'problem-block'} role="status" data-testid="setup-needed">
       <h2>You’re signed out of {name}</h2>
       <p>
         {cause.kind === 'turn-login'

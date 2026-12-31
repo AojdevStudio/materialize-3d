@@ -71,4 +71,23 @@ describe('projectSizeLines', () => {
     const noPoints: Size = { ...opening, id: 'holes', label: 'Screw holes', points: undefined }
     expect(projectSizeLines([noPoints], { holes: 4 }, null, new THREE.Matrix4(), camera, 800, 600)).toEqual([])
   })
+
+  it('keeps every label clear of the others and inside the stage, from any side', () => {
+    const sizes = [opening, { ...opening, id: 'depth', value: 40 }, { ...opening, id: 'plate', value: 92 }, { ...opening, id: 'wall', value: 4 }]
+    for (let turn = 0; turn < 24; turn++) {
+      const camera = new THREE.PerspectiveCamera(40, 800 / 600, 0.1, 1000)
+      camera.position.set(120 * Math.sin(turn / 4), 20, 120 * Math.cos(turn / 4))
+      camera.lookAt(0, 4, 0)
+      camera.updateMatrixWorld()
+      camera.updateProjectionMatrix()
+      const lines = projectSizeLines(sizes, { opening: 38 }, null, new THREE.Matrix4(), camera, 800, 600)
+      // `opening` is not built yet, so its label stands above its line.
+      const boxes = lines.map((line) => line.my - (line.previewing ? 24 : 0)).sort((a, b) => a - b)
+      for (const [i, y] of boxes.entries()) {
+        expect(y).toBeGreaterThanOrEqual(20)
+        expect(y).toBeLessThanOrEqual(580)
+        if (i > 0) expect(y - boxes[i - 1]).toBeGreaterThanOrEqual(28)
+      }
+    }
+  })
 })

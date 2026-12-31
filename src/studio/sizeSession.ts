@@ -116,7 +116,8 @@ export function parseTypedSize(
   size: Pick<Size, 'label' | 'min' | 'max' | 'step'>,
   raw: string,
 ): { ok: true; value: number } | { ok: false; reason: string } {
-  const cleaned = raw.trim().replace(/\s*mm$/i, '').trim()
+  // A comma is the decimal mark in many places. Three digits after it could also mean thousands, so that is refused.
+  const cleaned = raw.trim().replace(/\s*mm$/i, '').trim().replace(/^([+-]?\d*),(\d{1,2}|\d{4,})$/, '$1.$2')
   if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(cleaned)) {
     return {
       ok: false,
@@ -310,7 +311,10 @@ export function createSizeSession(deps: SizeSessionDeps) {
   let generation = 0
   let readToken = 0
   let timer: ReturnType<typeof setTimeout> | null = null
-  let expectedRefreshes = 0
+  /** The values the rebuild under way was asked for. */
+  let sent: Record<string, number> = {}
+  /** A newer change the person made during a rebuild, then left the project. It is built once that rebuild ends. */
+  let left: { project: string; values: Record<string, number> } | null = null
   const listeners = new Set<() => void>()
 
   const notify = () => {
@@ -372,7 +376,12 @@ export function createSizeSession(deps: SizeSessionDeps) {
             const openId = nextPanel.id
             if (!res.sizes.some((s) => s.id === openId)) nextPanel = { kind: 'all' }
           }
-          const nextDraft = state.dragging ? { ...nextCommitted, ...state.draft } : { ...nextCommitted }
+          // A change the person is still making stays. Every other size follows the disk.
+          const editing = state.dragging || state.pendingDebounce || state.rebuilding
+          const edits = editing && state.availability.status === 'ready'
+            ? unbuiltChanges(state.availability.sizes, state.committed, state.draft)
+            : {}
+          const nextDraft = { ...nextCommitted, ...edits }
           const nextBaseline =
             wasOpen && !hadDifferentCommitted
               ? Object.fromEntries(res.sizes.map((s) => [s.id, state.baseline[s.id] ?? s.value]))
@@ -401,6 +410,34 @@ export function createSizeSession(deps: SizeSessionDeps) {
       )
   }
 
+  /** A rebuild ended for a project the person left. They may be back in it, so its files are read again. */
+  const rebuiltAway = (project: string) => {
+    deps.onBackgroundRebuilt?.()
+    if (state.project === project) deps.onRefreshFiles()
+  }
+  const applyAway = (project: string, values: Record<string, number>) => {
+    void deps.applySizes(project, values).then(
+      (res) => {
+        if (isAppliedResponse(res) && res.ok) rebuiltAway(project)
+      },
+      () => {},
+    )
+  }
+
+  /** Closes the panel and builds what the person changed last. A drag still under way was not let go, so it is dropped. */
+  const finish = () => {
+    update({
+      panel: { kind: 'closed' },
+      highlightedId: null,
+      dragging: false,
+      externalNotice: null,
+      ...(state.dragging ? { draft: { ...(state.rebuilding ? sent : state.committed) } } : {}),
+    })
+    flushApply()
+    // Nothing is being built, so the part shows what is on disk.
+    if (!state.rebuilding) update({ draft: { ...state.committed } })
+  }
+
   const flushApply = () => {
     clearDebounce()
     const project = state.project
@@ -413,6 +450,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
 
     const token = generation
     const sentTarget = { ...state.draft }
+    sent = sentTarget
     update({ rebuilding: true, pendingDebounce: false, failure: null, externalNotice: null })
 
     void deps
@@ -420,7 +458,12 @@ export function createSizeSession(deps: SizeSessionDeps) {
       .then(
         (res) => {
           if (token !== generation || state.project !== project) {
-            if (isAppliedResponse(res) && res.ok) deps.onBackgroundRebuilt?.()
+            if (isAppliedResponse(res) && res.ok) rebuiltAway(project)
+            if (left?.project === project) {
+              const { values } = left
+              left = null
+              applyAway(project, values)
+            }
             return
           }
           if (!isAppliedResponse(res)) {
@@ -428,6 +471,8 @@ export function createSizeSession(deps: SizeSessionDeps) {
             return
           }
           if (res.ok) {
+            // A read that began before this rebuild ended holds the old sizes.
+            readToken += 1
             const nextCommitted = valuesOf(res.sizes)
             const nextDraft: Record<string, number> = {}
             for (const size of res.sizes) {
@@ -448,7 +493,6 @@ export function createSizeSession(deps: SizeSessionDeps) {
             const openId = state.panel.kind === 'single' ? state.panel.id : null
             const nextPanel: SizePanelMode =
               openId !== null && !res.sizes.some((s) => s.id === openId) ? { kind: 'all' } : state.panel
-            expectedRefreshes += 1
             update({
               rebuilding: false,
               availability: { status: 'ready', sizes: res.sizes },
@@ -461,10 +505,8 @@ export function createSizeSession(deps: SizeSessionDeps) {
               failure: null,
             })
             deps.onRefreshFiles()
-            // Converge to any newer edit queued while this rebuild was in flight, only while still on the Model tab.
+            // Build any newer change made while this rebuild ran, also after Done, so the part never shows a size it lacks.
             if (
-              context.tab === 'model' &&
-              state.panel.kind !== 'closed' &&
               !state.dragging &&
               Object.keys(unbuiltChanges(res.sizes, nextCommitted, nextDraft)).length > 0
             ) {
@@ -475,8 +517,6 @@ export function createSizeSession(deps: SizeSessionDeps) {
 
           // Refusal: keep the old part and show the engine's exact plain reason, then re-sync with disk.
           const hasNewerQueued =
-            context.tab === 'model' &&
-            state.panel.kind !== 'closed' &&
             !state.dragging &&
             Object.keys(state.draft).some((id) => state.draft[id] !== sentTarget[id])
           if (hasNewerQueued) {
@@ -489,7 +529,6 @@ export function createSizeSession(deps: SizeSessionDeps) {
             draft: { ...state.committed },
             failure: res.reason.replace(/^FAIL\s+/, ''),
           })
-          expectedRefreshes += 1
           deps.onRefreshFiles()
           loadSizes(project, token, 'post-refusal')
         },
@@ -501,7 +540,6 @@ export function createSizeSession(deps: SizeSessionDeps) {
             failure: errorText(err),
           })
           if (!context.engineDown) {
-            expectedRefreshes += 1
             deps.onRefreshFiles()
             loadSizes(project, token, 'post-refusal')
           }
@@ -533,13 +571,19 @@ export function createSizeSession(deps: SizeSessionDeps) {
 
     setContext(next: SizeContextInput) {
       const prev = context
+      if (next.project !== prev.project && prev.project && state.availability.status === 'ready' && !state.dragging) {
+        // Leaving the project counts as Done: a change still waiting for its pause is built, not lost.
+        if (state.rebuilding) {
+          const values = unbuiltChanges(state.availability.sizes, sent, state.draft)
+          if (Object.keys(values).length > 0) left = { project: prev.project, values }
+        } else if (state.pendingDebounce) flushApply()
+      }
       context = next
 
       // 1. Project switched or closed
       if (next.project !== prev.project) {
         clearDebounce()
         generation += 1
-        expectedRefreshes = 0
         state = emptyState(next.project)
         notify()
         if (next.project && next.hasModel && !next.running && !next.engineDown) {
@@ -562,7 +606,6 @@ export function createSizeSession(deps: SizeSessionDeps) {
           draft: { ...state.committed },
           failure: wasRebuilding ? 'The engine restarted before the rebuild finished. Showing the saved design.' : state.failure,
         })
-        expectedRefreshes += 1
         deps.onRefreshFiles()
         if (next.hasModel && !next.running && !next.engineDown) {
           loadSizes(next.project, generation, 'restart')
@@ -603,17 +646,8 @@ export function createSizeSession(deps: SizeSessionDeps) {
         return
       }
 
-      // 6. Switched away from Model tab -> close panel & cancel unbuilt edits, but keep tracking an in-flight rebuild
-      if (next.tab !== 'model' && prev.tab === 'model') {
-        clearDebounce()
-        update({
-          panel: { kind: 'closed' },
-          highlightedId: null,
-          dragging: false,
-          pendingDebounce: false,
-          ...(state.rebuilding ? {} : { draft: { ...state.committed } }),
-        })
-      }
+      // 6. Switched away from Model tab -> the same as Done
+      if (next.tab !== 'model' && prev.tab === 'model') finish()
 
       // 7. Model appeared for the first time
       if (next.hasModel && !prev.hasModel && !next.running && !next.engineDown) {
@@ -623,10 +657,6 @@ export function createSizeSession(deps: SizeSessionDeps) {
 
       // 8. Underlying files changed
       if (next.filesFingerprint !== prev.filesFingerprint && next.hasModel && !next.running && !next.engineDown) {
-        if (expectedRefreshes > 0) {
-          expectedRefreshes -= 1
-          return
-        }
         if (!state.rebuilding) {
           loadSizes(next.project, generation, 'external')
         }
@@ -662,17 +692,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
       })
     },
 
-    close() {
-      clearDebounce()
-      update({
-        panel: { kind: 'closed' },
-        highlightedId: null,
-        dragging: false,
-        pendingDebounce: false,
-        externalNotice: null,
-        ...(state.rebuilding ? {} : { draft: { ...state.committed } }),
-      })
-    },
+    close: finish,
 
     highlight(id: string | null) {
       if (state.highlightedId === id) return
@@ -734,6 +754,9 @@ export function createSizeSession(deps: SizeSessionDeps) {
       clearDebounce()
       generation += 1
       listeners.clear()
+      // React can mount the window again with this same session, which then opens the project anew.
+      context = { ...context, project: null }
+      state = emptyState(null)
     },
   }
 }

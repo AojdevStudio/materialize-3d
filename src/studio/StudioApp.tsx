@@ -170,6 +170,8 @@ export default function StudioApp() {
     },
     { onRefreshFiles: refreshFiles, onBackgroundRebuilt: refreshStatus },
   )
+  // A size change that waits for its pause is as good as under way, so nothing is sent on top of it.
+  const resizing = jigSession.state.rebuilding || jigSession.state.pendingDebounce
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
   const [pickers, setPickers] = useState(0)
   const [pastes, setPastes] = useState<Record<string, { before: string[]; failures: number }>>({})
@@ -186,12 +188,12 @@ export default function StudioApp() {
   const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
     !(sentAt?.project === view.project && sentAt.seq === view.seq) &&
     !(last?.kind === 'user' && last.text === PRINT_REQUEST)
-  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !jigSession.state.rebuilding)
+  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing)
   const canRequestNewPrint = Boolean(
-    current && model && isPart(model.rel) && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !jigSession.state.rebuilding,
+    current && model && isPart(model.rel) && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing,
   )
   const send = () => {
-    if (running || jigSession.state.rebuilding || !gate.ready || chosenModel === null) return
+    if (running || resizing || !gate.ready || chosenModel === null) return
     rolePicks.send((pair) =>
       drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
         // A message counts once the sidecar took it.
@@ -277,7 +279,7 @@ export default function StudioApp() {
       onSend={send}
       onError={setError}
       onStop={projectScreen?.kind === 'building' ? undefined : stopBuild}
-      busy={sending || running || jigSession.state.rebuilding || !gate.ready}
+      busy={sending || running || resizing || !gate.ready}
       running={running}
       locked={gate.locked}
       picker={

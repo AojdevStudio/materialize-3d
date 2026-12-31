@@ -106,5 +106,32 @@ export function projectSizeLines(
       active: activeId === size.id,
     })
   }
-  return out
+  return spreadLabels(out, height)
+}
+
+/** The active label, and one for a size not built yet, stand this far above their line (`.size-line-pill` in `sizes.css`). */
+const RAISED = 24
+const LABEL_STEP = 32
+
+const labelWidth = (line: ProjectedSizeLine) => 34 + `${Number(line.value.toFixed(3))} mm`.length * 8.5 + (line.previewing ? 56 : 0)
+const raise = (line: ProjectedSizeLine) => (line.active || line.previewing ? RAISED : 0)
+
+/** Moves labels that would cover each other up or down until each stands clear, inside the stage. The active one stays put. */
+function spreadLabels(lines: ProjectedSizeLine[], height: number): ProjectedSizeLine[] {
+  const placed: { x: number; y: number; width: number }[] = []
+  const tops = new Map<string, number>()
+  for (const line of [...lines].sort((a, b) => Number(b.active) - Number(a.active) || a.my - b.my)) {
+    const width = labelWidth(line)
+    const from = Math.max(20, Math.min(height - 20, line.my - raise(line)))
+    const free = (y: number) =>
+      y >= 20 && y <= height - 20 &&
+      placed.every((other) => Math.abs(other.y - y) >= LABEL_STEP - 0.01 || Math.abs(other.x - line.mx) >= (other.width + width) / 2)
+    // Just above or below a placed label is the nearest free place there can be.
+    const y = [from, ...placed.flatMap((other) => [other.y - LABEL_STEP, other.y + LABEL_STEP])]
+      .filter(free)
+      .sort((a, b) => Math.abs(a - from) - Math.abs(b - from))[0] ?? from
+    placed.push({ x: line.mx, y, width })
+    tops.set(line.id, y + raise(line))
+  }
+  return lines.map((line) => ({ ...line, my: tops.get(line.id) ?? line.my }))
 }

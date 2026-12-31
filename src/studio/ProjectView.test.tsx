@@ -162,6 +162,16 @@ describe('ProjectView', () => {
     expect(screen.getAllByTitle(rel).find((element) => element.tagName === 'P')?.textContent).toBe(rel.slice('print/'.length))
   })
 
+  it('still says the print file is out of date while signed out, with the way to log in under it', () => {
+    renderScreen({
+      files: [file('print/hook.3mf', 1), file('hook.stl', 60_000)],
+      setupCause: { kind: 'login', provider: 'anthropic', name: 'Claude' } as SetupCause,
+    })
+    expect(screen.getByRole('heading', { name: 'Print file out of date' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open the old file' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Log in to/ })).toBeTruthy()
+  })
+
   it('groups project files and exposes Reveal and Open in its own window for previewable files', () => {
     const files = [
       file('hook.stl', 1),
