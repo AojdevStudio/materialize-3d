@@ -145,8 +145,7 @@ test('what a stopped turn left is a version before the next message', async () =
       if (turnNum === 1) return fauxAssistantMessage(fauxText('Your hook is ready.'))
       writeFileSync(join(folder, 'hook.stl'), 'HALF-CHANGED')
       writeFileSync(join(folder, 'params.json'), JSON.stringify({ opening: 41 }))
-      const started = Date.now()
-      while (!existsSync(releaseFlag) && Date.now() - started < 8_000) await Bun.sleep(40)
+      await eventually('the test lets the turn go on', () => existsSync(releaseFlag), 8_000).catch(() => {})
       return fauxAssistantMessage(fauxText('Stopped or finished.'))
     }),
   )
@@ -259,8 +258,7 @@ test('a message refused while the first turn builds saves nothing half built', a
   faux.setResponses([async () => {
     writeFileSync(join(folder, 'hook.stl'), 'HALF-BUILT')
     writeFileSync(join(folder, 'params.json'), JSON.stringify({ opening: 41 }))
-    const started = Date.now()
-    while (!existsSync(releaseFlag) && Date.now() - started < 8_000) await Bun.sleep(40)
+    await eventually('the test lets the turn go on', () => existsSync(releaseFlag), 8_000).catch(() => {})
     return fauxAssistantMessage(fauxText('Finished.'))
   }])
   models.setProvider(faux.provider)

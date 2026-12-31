@@ -21,6 +21,7 @@ export const macPaths = [
   'sidecar/entitlements.plist',
   // Window and sidecar files that check the platform, name a Mac folder, or name the e2e harness
   // (mac-build-paths.test.ts). Paths that differ only in case are refused on Linux, so no path needs listing for that.
+  'sidecar/src/agent.ts',
   'sidecar/src/chat.ts',
   'sidecar/src/rebuild.ts',
   'sidecar/src/mobile.ts',
@@ -28,8 +29,11 @@ export const macPaths = [
   'sidecar/test/blender-engine.test.ts',
   'sidecar/test/engine.test.ts',
   'sidecar/test/serve.test.ts',
+  'sidecar/test/sizes.test.ts',
+  'sidecar/test/versions-keep.test.ts',
   'src/lib/fileDialog.ts',
   'src/mobile/live.ts',
+  'src/studio/TopBar.tsx',
   'src/studio/fileActions.tsx',
   'src/vite-env.d.ts',
 ]

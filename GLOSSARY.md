@@ -31,11 +31,19 @@ The one live entry a handoff has in the main chat. It names both roles and their
 ### Projects
 
 **Project status**:
-What the sidebar and the start screen show for a project: whether its turn is working, whether the person marked it printed, how many print files it has, and its last activity. It puts the project in one sidebar group: Working, Ready to print, Printed, or Drafts. While the app runs, a turn that starts or ends moves the project at once, before the status is read again.
+What home and All designs show for a project: whether its turn is working, whether the person marked it printed, how many print files it has, and its last activity. It puts the project in one state: Building, Ready to print, Model ready, Printed, or Draft. While the app runs, a turn that starts or ends moves the project at once, before the status is read again.
 
 **Work**:
 One run of the agent on a message. Trying a failed message again is new work. Stop and Try again name one piece of work, and leave any that started since alone.
 _Avoid_: job, task (a helper gets a task)
+
+**Adjustable size**:
+A measurement of a part that the person can change on this computer, with no agent turn. The agent names it, with its range and step, in the project's `sizes.json`. A change rebuilds the part with the project's own `build/model.py`.
+_Avoid_: jig, parameter
+
+**Version**:
+A part as it was at one moment, kept so the person can compare it and go back: its models, print files, guide, drawings, sizes, and scripts, never the person's own files. An agent turn that changed the part makes one, and so does Save as a new version.
+_Avoid_: revision, snapshot
 
 **Printed mark**:
 The person's own label on a project they printed. They can set it and take it off. No printer hears of it.
