@@ -11,13 +11,13 @@ Materialize 3D is a Mac app that makes 3D prints from a chat. You describe an ob
 
 ## How it works
 
-1. **Describe.** Type what you want on the start screen. Add a picture or a link if it helps.
+1. **Describe.** Press **New design** and type what you want. Add a picture or a link if it helps.
 2. **Make.** The agent works in the chat's own project folder, `~/Documents/Materialize 3D/<date>-<slug>/`. It writes and edits files there and runs its build and check scripts with [uv](https://docs.astral.sh/uv/).
-3. **Look.** The right panel shows what the agent writes: HTML pages, STL, 3MF, and GLB models in an orbit viewer, and pictures. The Files tab lists every file.
+3. **Look and adjust.** The part builds up on screen while the agent works. When it is ready, turn it, check its sizes, and change a size yourself with **Adjust the sizes**. Your Mac rebuilds the part with no message to the AI model. **Versions** keeps each change, so you can compare two and go back.
 4. **Slice.** The agent slices STL parts with Bambu Studio, with the presets for the printer you pick in setup, into a print-ready 3MF.
-5. **Print.** Click **Open in Bambu Studio** on the 3MF, check it, and print from Bambu Studio. Materialize 3D does not send jobs to the printer.
+5. **Print.** Click **Open in Bambu Studio**, check the plate, and print from Bambu Studio. Materialize 3D does not send jobs to the printer.
 
-A chat keeps its place. A turn that a quit or a crash cut off goes on from its last finished step when the app opens again.
+A design keeps its place. A turn that a quit or a crash cut off goes on from its last finished step when the app opens again.
 
 ## Requirements
 
