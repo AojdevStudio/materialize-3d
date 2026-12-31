@@ -106,6 +106,23 @@ describe('buildChecks and shortAnswer', () => {
     ).toEqual(['2 solid, closed parts', 'No unplanned overlap between parts'])
   })
 
+  it('takes no checks from an older turn once a newer one built, and keeps them through a turn that only talked', () => {
+    const turn = (id: string, result: string): ChatItem[] => [
+      { kind: 'user', text: 'Build', images: [], files: [] },
+      {
+        kind: 'trace',
+        id,
+        running: false,
+        lines: [{ kind: 'tool', id, action: 'run', label: 'Ran', doing: 'Running', summary: 'build/model.py', detail: '', state: 'done', result }],
+      },
+    ]
+    const checked = turn('t1', 'hook  WT yes  NM ok  genus 0  size 10.00 x 20.00 x 30.00\ncheck ok: 1 parts, no unplanned overlap above 1e-6 mm3')
+    const talked: ChatItem[] = [{ kind: 'user', text: 'Why PETG?', images: [], files: [] }, { kind: 'text', text: 'It takes heat better.' }]
+    expect(buildChecks([...checked, ...talked])).toEqual(['One solid, closed part', 'Checked size 10 × 20 × 30 mm'])
+    expect(buildChecks([...checked, ...turn('t2', 'Wrote hook.stl')])).toEqual([])
+    expect(buildChecks([...checked, ...turn('t2', 'Wrote hook.stl'), ...talked])).toEqual([])
+  })
+
   it('returns the agent’s latest first paragraph after the last user message', () => {
     expect(shortAnswer([{ kind: 'user', text: 'Make a hook', images: [], files: [] }])).toBeUndefined()
     expect(

@@ -438,6 +438,8 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       updateSizeOverlay.current = null
       disposeModel(scene)
       renderer.domElement.removeEventListener('webglcontextlost', lost)
+      // dispose() alone leaves the drawing context to the garbage collector, and quick tab switches run out of them.
+      renderer.forceContextLoss()
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }

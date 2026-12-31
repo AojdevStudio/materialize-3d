@@ -7,7 +7,7 @@ import { useDrafts } from './drafts'
 import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
 import ProjectScreen from './ProjectView'
-import { hasAgentFiles, resolveProjectScreen } from './projectScreen'
+import { resolveProjectScreen } from './projectScreen'
 import { useRolePicks } from './rolePicks'
 import SetupFlow, { SetupStep } from './Setup'
 import Settings, { type Section } from './Settings'
@@ -385,7 +385,7 @@ export default function StudioApp() {
   const actions = { onNew: newProject, onSettings: () => setSettings('agents') }
   const hideProjectTabs =
     projectScreen?.kind === 'building' ||
-    (projectScreen?.kind === 'first-response' && filesLoaded && !hasAgentFiles(files))
+    (projectScreen?.kind === 'first-response' && filesLoaded && files.length === 0)
   return (
     <div inert={restarting} className={`studio ${current ? 'studio-project' : 'studio-start'}`}>
       {current ? (

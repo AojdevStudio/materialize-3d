@@ -471,11 +471,22 @@
   overflow-wrap: anywhere;
 }
 
+.project-guide-screen > .guide-frame-wrap,
+.project-files-preview > .file-preview-wrap {
+  flex: 1 1 0;
+}
+
+.stage-stopped {
+  flex: none;
+  padding: 24px 42px 20px;
+}
+
 .stage-subtitle {
   margin: 14px 0 0;
   font-size: clamp(16px, 1.3vw, 19px);
   line-height: 1.42;
   color: var(--s-muted);
+  overflow-wrap: anywhere;
 }
 
 .stage-checks {
@@ -740,12 +751,9 @@
 
 /* Guide screen (frame 13) */
 .project-guide-screen {
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   background: var(--s-scene);
-}
-
-.project-guide-screen:has(.stage-notices) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
 .guide-frame-wrap {
@@ -911,13 +919,9 @@
   min-width: 0;
   min-height: 0;
   background: var(--s-scene);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-}
-
-.project-files-preview:has(.stage-notices) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
 .file-preview-wrap {
@@ -983,6 +987,9 @@
 }
 
 .file-preview-caption strong {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -.02em;

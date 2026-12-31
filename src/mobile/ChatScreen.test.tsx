@@ -9,7 +9,7 @@ Element.prototype.scrollIntoView = () => {}
 // jsdom has no WebGL. This renderer lets the viewer get as far as asking for its file.
 vi.mock('three', async (importOriginal) => ({
   ...await importOriginal<typeof import('three')>(),
-  WebGLRenderer: class { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} render() {} dispose() {} },
+  WebGLRenderer: class { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} render() {} forceContextLoss() {} dispose() {} },
 }))
 
 import { openRoles, shownPair } from './roleTest'

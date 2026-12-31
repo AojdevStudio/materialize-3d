@@ -1,5 +1,4 @@
 import { extensionOf, fileKind, isAgentFile, isPrintFile } from '../../sidecar/src/fileKinds'
-import type { Waiting } from '../../sidecar/src/protocol'
 import type { ProjectFile } from './api'
 import { fileName, formatSize, is3mf, panelFiles } from './files'
 import type { ChatItem } from './transcript'
@@ -30,9 +29,6 @@ export type ScreenInput = {
   printed: boolean
   activity: BuildActivity | null
 }
-
-/** Whether a project folder contains any file written by the agent (excluding user-attached refs/). */
-export const hasAgentFiles = (files: ProjectFile[]) => files.some((file) => isAgentFile(file.rel))
 
 /** Whether a file is a top-level agent guide page. */
 export const isGuideFile = (rel: string) =>
@@ -101,14 +97,18 @@ const CHECK_OK = /check ok:\s*(\d+)\s+parts?,\s*no unplanned overlap/i
 const PART_ROW = /^(\S+)\s+WT\s+(yes|NO)\s+NM\s+(\S+)\s+genus\s+\d+\s+size\s+([0-9.]+)\s+x\s+([0-9.]+)\s+x\s+([0-9.]+)/gm
 
 /**
- * Real verification checks recorded by `m3d.py`'s `check()` in the latest completed build run.
- * Never invents checks when no build run printed them.
+ * Real verification checks recorded by `m3d.py`'s `check()` in the latest turn that ran a script or used the helper.
+ * An older turn's checks describe an older part, so a newer build that printed none has none. Never invents checks.
  */
 export function buildChecks(items: ChatItem[]): string[] {
   let latestResult: string | undefined
+  let built = false
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]
+    if (item.kind === 'user' && built) break
+    if (item.kind === 'handoff') built = true
     if (item.kind !== 'trace') continue
+    if (item.lines.some((line) => line.kind === 'tool' && line.action === 'run')) built = true
     for (let j = item.lines.length - 1; j >= 0; j--) {
       const line = item.lines[j]
       if (line.kind === 'tool' && line.action === 'run' && line.state === 'done' && line.result && CHECK_OK.test(line.result)) {
@@ -227,7 +227,3 @@ export function groupProjectFiles(files: ProjectFile[]): FileGroup[] {
     .filter((key) => buckets[key].length > 0)
     .map((key) => ({ key, title: GROUP_TITLES[key], entries: buckets[key] }))
 }
-
-/** Whether a stopped build error belongs on the active project screen. */
-export const isStoppedBuild = (waiting: Waiting | null): waiting is Extract<Waiting, { kind: 'error' }> =>
-  waiting?.kind === 'error'

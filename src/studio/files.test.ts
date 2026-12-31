@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import workflow from '../../sidecar/src/workflow.md?raw'
 import { fileKind } from '../../sidecar/src/fileKinds'
-import { fileName, firstView, formatSize, is3mf, PAGE_VIEWS, panelFiles, viewOf } from './files'
+import { fileName, firstTab, formatSize, is3mf, PAGE_VIEWS, panelFiles, viewOf } from './files'
 import type { ProjectFile } from './native-types'
 
 const file = (rel: string, modifiedMs: number): ProjectFile => ({ rel, size: 1, modifiedMs })
@@ -69,7 +69,7 @@ describe('the file rules the panel and the file list share', () => {
   })
 })
 
-describe('panelFiles and firstView', () => {
+describe('panelFiles and firstTab', () => {
   const project = [
     file('guide.html', 1),
     file('guide-b.html', 5),
@@ -88,7 +88,7 @@ describe('panelFiles and firstView', () => {
     const shown = panelFiles(project)
     expect(rels([shown.guide, shown.model, shown.drawing, shown.latest])).toEqual(['guide-b.html', 'parts.stl', 'drawing.html', 'guide-b.html'])
     expect(rels(shown.prints)).toEqual(['print/b.3mf', 'print/a.3mf'])
-    expect(firstView(shown)).toBe('guide')
+    expect(firstTab(shown)).toBe('model')
   })
 
   it('keeps the list order between models whose modified times tie', () => {
@@ -104,17 +104,18 @@ describe('panelFiles and firstView', () => {
 
   it('opens on the first view with something to show', () => {
     const noGuide = panelFiles(project.filter((f) => !f.rel.startsWith('guide')))
-    expect(firstView(noGuide)).toBe('model')
+    expect(firstTab(noGuide)).toBe('model')
+    expect(firstTab(panelFiles([file('guide.html', 1), file('drawing.html', 2)]))).toBe('guide')
     const drawingOnly = panelFiles([file('drawing.html', 1), file('notes.md', 2)])
-    expect(firstView(drawingOnly)).toBe('drawing')
+    expect(firstTab(drawingOnly)).toBe('files')
     expect(drawingOnly.latest?.rel).toBe('drawing.html')
   })
 
-  it('takes nothing from refs/, so a project of the person\'s own files shows Files', () => {
+  it('takes nothing from refs/, so a project of only the person\'s own files opens on Model', () => {
     const shown = panelFiles([file('refs/theirs.3mf', 1), file('refs/guide.html', 2), file('refs/part.stl', 3)])
     expect(shown).toEqual({ guide: undefined, model: undefined, drawing: undefined, prints: [], latest: undefined })
-    expect(firstView(shown)).toBe('files')
-    expect(firstView(panelFiles([]))).toBe('files')
+    expect(firstTab(shown, [file('refs/part.stl', 3)])).toBe('model')
+    expect(firstTab(panelFiles([]))).toBe('model')
   })
 })
 

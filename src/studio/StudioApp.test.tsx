@@ -1740,6 +1740,46 @@ describe('StudioApp', () => {
     expect(prompt().value).toBe('A desk clip')
   })
 
+  it('says when no design matches a search, and lists them all again once it is cleared', async () => {
+    mockSidecar({}, [projectA, projectB])
+    render(<StudioApp />)
+    await screen.findByTestId('start-screen')
+    fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
+    const field = screen.getByRole('searchbox')
+    fireEvent.change(field, { target: { value: 'no such part' } })
+    expect(screen.getByText('No projects match.')).toBeTruthy()
+    expect(screen.queryByTitle('Project A')).toBeNull()
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(screen.getByTitle('Project A')).toBeTruthy()
+    expect(screen.getByTitle('Project B')).toBeTruthy()
+  })
+
+  it('moves a design from Ready to print to Printed once it is marked printed', async () => {
+    let printed = false
+    mockSidecar({
+      'projects.status': () => Promise.resolve({ [projectB.id]: { running: false, printed, printFiles: 1, parts: 1, lastMs: 1 } }),
+    }, [projectB])
+    render(<StudioApp />)
+    await screen.findByTestId('start-screen')
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
+    const list = within(screen.getByRole('region', { name: 'Designs' }))
+    await list.findByRole('option', { name: 'Ready to print (1)' })
+    fireEvent.change(list.getByRole('combobox'), { target: { value: 'printed' } })
+    expect(list.queryByTitle(projectB.title)).toBeNull()
+    printed = true
+    await emit({ type: 'project', project: { ...projectB, printed } })
+    await list.findByRole('option', { name: 'Printed (1)' })
+    expect(list.getByTitle(projectB.title)).toBeTruthy()
+  })
+
+  it('turns the Guide tab off until the design has a guide', async () => {
+    mockSidecar({}, [projectB], {}, { [projectB.id]: [{ rel: 'part.stl', size: 1, modifiedMs: 1 }] })
+    render(<StudioApp />)
+    await openProject(projectB.title)
+    expect((await screen.findByTestId<HTMLButtonElement>('guide-tab')).disabled).toBe(true)
+    expect(screen.getByTestId<HTMLButtonElement>('files-tab').disabled).toBe(false)
+  })
+
   it('keeps the new preview when a read from before a status change finishes last', async () => {
     let running = false
     mockSidecar({

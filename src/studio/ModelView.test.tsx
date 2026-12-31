@@ -19,6 +19,7 @@ vi.mock('three', async (importOriginal) => {
     domElement = document.createElement('canvas')
     setPixelRatio() {}
     setSize() {}
+    forceContextLoss() {}
     dispose() { disposed() }
     render(scene: Scene, camera: Camera) {
       cameras.push(camera)

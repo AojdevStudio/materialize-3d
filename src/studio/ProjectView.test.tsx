@@ -155,6 +155,13 @@ describe('ProjectView', () => {
     expect(screen.getByTestId('printed-badge').textContent).toContain('Printed')
   })
 
+  it('shows one print file by its full name with no menu', () => {
+    const rel = `print/${'under-desk-hook-'.repeat(8)}rev-c.3mf`
+    renderScreen({ files: [file('hook.stl', 1), file(rel, 2)] })
+    expect(screen.queryByLabelText('Print file')).toBeNull()
+    expect(screen.getAllByTitle(rel).find((element) => element.tagName === 'P')?.textContent).toBe(rel.slice('print/'.length))
+  })
+
   it('groups project files and exposes Reveal and Open in its own window for previewable files', () => {
     const files = [
       file('hook.stl', 1),

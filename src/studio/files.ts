@@ -38,14 +38,6 @@ export function panelFiles(files: ProjectFile[]) {
 }
 export type PanelFiles = ReturnType<typeof panelFiles>
 
-/** A selection from Files overrides only the tab that can display it. */
-export function panelSelection(files: ProjectFile[], selected: string | null) {
-  const shown = panelFiles(files)
-  const picked = files.find((file) => file.rel === selected)
-  const fileOf = (view: PanelView) => (picked && viewOf(picked.rel) === view ? picked : view === 'files' ? undefined : shown[view])
-  return { fileOf, prints: shown.prints }
-}
-
 /** The project screen's tabs, in title bar order. */
 export const TABS = ['model', 'conversation', 'guide', 'files'] as const
 export type ProjectTab = (typeof TABS)[number]
@@ -63,11 +55,6 @@ export function firstTab(shown: PanelFiles, files: ProjectFile[] = []): ProjectT
   if (shown.guide) return 'guide'
   if (shown.drawing || files.some((f) => isAgentFile(f.rel))) return 'files'
   return 'model'
-}
-
-/** The view a project opens on: Guide when it has a guide, or else the first view with something to show. */
-export function firstView(shown: PanelFiles): PanelView {
-  return (['guide', 'model', 'drawing'] as const).find((view) => shown[view] !== undefined) ?? 'files'
 }
 
 /** Whether a file was made before the part last changed, so it no longer matches it. One build's files land together. */

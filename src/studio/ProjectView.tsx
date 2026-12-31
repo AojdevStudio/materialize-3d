@@ -349,6 +349,7 @@ export default function ProjectScreen({
                     onError={onError}
                   />
                   {jig && <SizeEntryAction jig={jig} showUnavailable={false} />}
+                  {noSlicer && <NoSlicerProblem onFix={onFixSetup} />}
                 </>
               ) : (
                 <>
@@ -406,7 +407,8 @@ export default function ProjectScreen({
       )
     }
 
-    case 'conversation':
+    case 'conversation': {
+      const printOutdated = screen.prints.length > 0 && madeBefore(screen.prints[0], screen.model)
       return (
         <div className="project-shell project-conversation" data-testid="project-screen" data-project-title={project.title}>
           <main className="chat project-chat-column" aria-label="Chat">
@@ -439,9 +441,13 @@ export default function ProjectScreen({
                 </div>
               )}
             </div>
-            {(canRequestPrint || (screen.prints.length > 0 && !madeBefore(screen.prints[0], screen.model))) && (
+            {(canRequestPrint || (screen.prints.length > 0 && (!printOutdated || jig?.canRequestNewPrint))) && (
               <div className="conversation-stage-cta">
-                {screen.prints.length > 0 ? (
+                {printOutdated ? (
+                  <button type="button" className="action primary" onClick={jig?.onRequestNewPrint}>
+                    Make new print file
+                  </button>
+                ) : screen.prints.length > 0 ? (
                   <button
                     type="button"
                     className="action primary"
@@ -459,11 +465,17 @@ export default function ProjectScreen({
           </section>
         </div>
       )
+    }
 
     case 'guide':
       return (
         <main className="project-shell project-guide-screen" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
           {notices && <div className="stage-notices">{notices}</div>}
+          {stopped && (
+            <div className="stage-stopped">
+              <StoppedBuildProblem project={project.id} waiting={stopped} onError={onError} />
+            </div>
+          )}
           {screen.file && madeBefore(screen.file, screen.model) && (
             <p className="guide-outdated" role="status">The part changed after this guide was written, so its sizes can be old.</p>
           )}
@@ -495,6 +507,11 @@ export default function ProjectScreen({
           />
           <main className="project-files-preview" aria-label="Chat">
             {notices && <div className="stage-notices">{notices}</div>}
+            {stopped && (
+              <div className="stage-stopped">
+                <StoppedBuildProblem project={project.id} waiting={stopped} onError={onError} />
+              </div>
+            )}
             <FilePreviewPane project={project.id} file={screen.selected} />
             {promptSlot}
           </main>
