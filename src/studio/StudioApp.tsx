@@ -187,7 +187,11 @@ export default function StudioApp() {
       tab: activeTab,
       filesFingerprint,
     },
-    { onRefreshFiles: refreshFiles, onBackgroundRebuilt: refreshStatus },
+    {
+      onRefreshFiles: refreshFiles,
+      onBackgroundRebuilt: refreshStatus,
+      onResized: () => analytics.track({ name: 'feature_used', feature: 'size_changed' }),
+    },
   )
   settleSizes.current = jigSession.actions.settle
   const versionsSession = useVersionsSession(

@@ -54,6 +54,7 @@ const SCREEN_PHRASES: Record<string, string> = {
 const FEATURE_PHRASES: Record<string, string> = {
   paired: 'The iPhone and iPad app also sends one when you pair it',
   message_sent: 'when your computer takes a message you sent',
+  size_changed: 'The Mac app also sends one when you change a size of a part, without the size',
 }
 
 /** Names with no phrase, and phrases for names the list no longer holds. Both mean the page and the list split. */

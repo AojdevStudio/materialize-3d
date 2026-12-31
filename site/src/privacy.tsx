@@ -42,7 +42,8 @@ createRoot(root).render(
       </p>
       <p>
         If you pick Share, an app sends an event when you open it, when you open one of its screens, and when your
-        computer takes a message you sent. The iPhone and iPad app also sends one when you pair it. Each event holds
+        computer takes a message you sent. The iPhone and iPad app also sends one when you pair it.
+        The Mac app also sends one when you change a size of a part, without the size. Each event holds
         only its name, the screen or the feature, which app sent it (iPhone and iPad, or Mac), the mode the app was
         built in (production or development), the app version, the time, a random id for the event, a random id for the
         app, and the app's PostHog project key, which is the same for everyone. It never holds your messages, file

@@ -482,7 +482,7 @@ describe('a change made just before leaving', () => {
           await flushMicrotasks()
         })
       }))
-    const deps = { getSizes: vi.fn(async (): Promise<Sizes> => ({ sizes: sizes() })), applySizes, onRefreshFiles: vi.fn(), onBackgroundRebuilt: vi.fn(), debounceMs: 60_000 }
+    const deps = { getSizes: vi.fn(async (): Promise<Sizes> => ({ sizes: sizes() })), applySizes, onRefreshFiles: vi.fn(), onBackgroundRebuilt: vi.fn(), onResized: vi.fn(), debounceMs: 60_000 }
     const session = createSizeSession(deps)
     session.setContext(baseContext())
     await flushMicrotasks()
@@ -560,6 +560,18 @@ describe('a change made just before leaving', () => {
     session.close()
     await waiting[0]('FAIL The wall is too thin.')
     expect(session.getState()).toMatchObject({ draft: { opening: 36 }, failure: 'The wall is too thin.' })
+  })
+
+  it('counts each change that was built, also after the person left, and none that was refused', async () => {
+    const { session, waiting, onResized } = await openJig()
+    session.commitValueNow('opening', 38)
+    await waiting[0]()
+    session.commitValueNow('opening', 39)
+    await waiting[1]('FAIL The wall is too thin.')
+    session.commitValueNow('opening', 40)
+    session.setContext(baseContext({ project: null }))
+    await waiting[2]()
+    expect(onResized).toHaveBeenCalledTimes(2)
   })
 
   it('drops a drag that was never let go', async () => {
