@@ -31,6 +31,7 @@ import {
 } from './store'
 import { ADD_SIZES_PROMPT, sizeFilesFingerprint, useSizeSession } from './sizeSession'
 import type { JigControl } from './SizePanels'
+import { useVersionsSession } from './versionsSession'
 import { buildChat } from './transcript'
 import { buildActivity } from './buildActivity'
 import { useWindowTheme } from './theme'
@@ -50,11 +51,12 @@ import './designs.css'
 import './project.css'
 import './sizes.css'
 import './buildStage.css'
+import './versions.css'
 
 const PRINT_REQUEST = 'Make the print file.'
 
 export default function StudioApp() {
-  const { projects, current, view, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, engineDown, engineReady, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
+  const { projects, current, view, versions: pushedVersions, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, engineDown, engineReady, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -170,6 +172,18 @@ export default function StudioApp() {
     },
     { onRefreshFiles: refreshFiles, onBackgroundRebuilt: refreshStatus },
   )
+  const versionsSession = useVersionsSession(
+    {
+      project: current?.id ?? null,
+      hasModel: shownFiles.model !== undefined,
+      running,
+      engineDown: engineDown !== null,
+      engineReadyTick: engineReady,
+      filesFingerprint,
+      pushed: pushedVersions,
+    },
+    { onRefreshFiles: refreshFiles, onRefreshStatus: refreshStatus },
+  )
   // A size change that waits for its pause is as good as under way, so nothing is sent on top of it.
   const resizing = jigSession.state.rebuilding || jigSession.state.pendingDebounce
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
@@ -188,12 +202,13 @@ export default function StudioApp() {
   const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
     !(sentAt?.project === view.project && sentAt.seq === view.seq) &&
     !(last?.kind === 'user' && last.text === PRINT_REQUEST)
-  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing)
+  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing && !versionsSession.saving && !versionsSession.restoring)
   const canRequestNewPrint = Boolean(
-    current && model && isPart(model.rel) && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing,
+    current && model && isPart(model.rel) && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing && !versionsSession.saving && !versionsSession.restoring,
   )
   const send = () => {
-    if (running || resizing || !gate.ready || chosenModel === null) return
+    if (running || resizing || versionsSession.saving || versionsSession.restoring || !gate.ready || chosenModel === null) return
+    if (versionsSession.compareOpen) versionsSession.closeCompare()
     rolePicks.send((pair) =>
       drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
         // A message counts once the sidecar took it.
@@ -224,6 +239,11 @@ export default function StudioApp() {
       document.querySelector<HTMLTextAreaElement>('.project-prompt textarea')?.focus()
     }, 0)
   }
+  const saveSizeVersion = () => {
+    void versionsSession.save({ source: 'sizes' }).then((res) => {
+      if (res?.ok) jigSession.actions.markSaved()
+    })
+  }
   const jig: JigControl | undefined = currentProject
     ? {
         state: jigSession.state,
@@ -234,11 +254,17 @@ export default function StudioApp() {
         slicerFound,
         onRequestNewPrint: requestNewPrint,
         onDraftAddSizes: draftAddSizes,
+        onSaveVersion: saveSizeVersion,
+        savingVersion: versionsSession.saving,
+        hasUnsavedChanges: versionsSession.view?.unsaved === true,
+        versionError: versionsSession.error,
       }
     : undefined
   const printer = savedSettings?.printer
   const projectPlaceholder =
-    jigSession.state.panel.kind === 'single'
+    versionsSession.compareOpen
+      ? 'Ask for another change…'
+      : jigSession.state.panel.kind === 'single'
       ? 'Or say it: a little wider…'
       : jigSession.state.panel.kind === 'all'
         ? 'For anything else, just ask…'
@@ -279,7 +305,7 @@ export default function StudioApp() {
       onSend={send}
       onError={setError}
       onStop={projectScreen?.kind === 'building' ? undefined : stopBuild}
-      busy={sending || running || resizing || !gate.ready}
+      busy={sending || running || resizing || versionsSession.saving || versionsSession.restoring || !gate.ready}
       running={running}
       locked={gate.locked}
       picker={
@@ -396,8 +422,19 @@ export default function StudioApp() {
           title={current.title}
           tab={hideProjectTabs ? null : activeTab}
           hasGuide={shownFiles.guide !== undefined}
-          onTab={setPanelView}
-          onHome={() => navigate('start')}
+          versions={{
+            count: versionsSession.view?.versions.length ?? 0,
+            open: versionsSession.compareOpen,
+            onToggle: versionsSession.toggleCompare,
+          }}
+          onTab={(tab) => {
+            if (versionsSession.compareOpen) versionsSession.closeCompare()
+            setPanelView(tab)
+          }}
+          onHome={() => {
+            if (versionsSession.compareOpen) versionsSession.closeCompare()
+            navigate('start')
+          }}
           onSettings={actions.onSettings}
         />
       ) : library ? (
@@ -411,6 +448,7 @@ export default function StudioApp() {
           project={current}
           screen={projectScreen}
           items={items}
+          entries={view?.entries ?? []}
           running={running}
           turn={view?.turn ?? null}
           waiting={waiting}
@@ -418,9 +456,23 @@ export default function StudioApp() {
           files={files}
           canRequestPrint={canRequest}
           jig={jig}
+          versions={versionsSession.view}
+          compare={{
+            open: versionsSession.compareOpen,
+            restoring: versionsSession.restoring,
+            error: versionsSession.error,
+            engineDown: engineDown !== null,
+            onClose: versionsSession.closeCompare,
+            onRestore: (num) => {
+              void versionsSession.restore(num)
+            },
+          }}
           notices={notices}
           composer={composer}
-          onTab={setPanelView}
+          onTab={(tab) => {
+            if (versionsSession.compareOpen) versionsSession.closeCompare()
+            setPanelView(tab)
+          }}
           onSelectFile={openFile}
           onRequestPrint={requestPrint}
           onStop={stopBuild}

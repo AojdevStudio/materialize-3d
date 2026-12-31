@@ -45,8 +45,17 @@ async function parseModel(url: string, ext: string, data: ArrayBuffer): Promise<
     if (meshes === 0) throw new Error('This 3MF holds no shapes the viewer can read.')
     return zUp(group)
   }
-  // A glTF's buffers and textures sit beside it.
-  const gltf = await new GLTFLoader().parseAsync(data, url.slice(0, url.split('?')[0].lastIndexOf('/') + 1))
+  // A glTF's buffers and textures sit beside it. Keep any `?saved=<N>` query on companion files too.
+  const [cleanUrl, query = ''] = url.split('?')
+  const savedMatch = /(?:^|&)saved=\d+(?=&|$)/.exec(query)
+  const manager = new THREE.LoadingManager()
+  if (savedMatch) {
+    const suffix = savedMatch[0].replace(/^&/, '')
+    manager.setURLModifier((resource) =>
+      resource.startsWith('data:') || resource.startsWith('blob:') || resource.includes('?') ? resource : `${resource}?${suffix}`,
+    )
+  }
+  const gltf = await new GLTFLoader(manager).parseAsync(data, cleanUrl.slice(0, cleanUrl.lastIndexOf('/') + 1))
   return gltf.scene
 }
 
@@ -62,6 +71,14 @@ function disposeModel(object: THREE.Object3D) {
 
 export type ModelCopy = 'loading' | 'failed' | { file: File; line?: string }
 
+/** Normalized spherical orbit pose shared between two compared 3D views so turning one turns the other. */
+export type CameraPose = { theta: number; phi: number; radiusRatio: number }
+
+export type CameraSync = {
+  onCamera: (pose: CameraPose) => void
+  subscribe: (apply: (pose: CameraPose) => void) => () => void
+}
+
 type Props = {
   url: string
   ext: string
@@ -70,6 +87,8 @@ type Props = {
   controls?: boolean
   /** Optional live build animation state for the studio building screen. */
   build?: BuildAnimationState
+  /** Optional peer camera synchronization for side-by-side compare views. */
+  sync?: CameraSync
   still?: { fallback: ReactNode; onFail?: () => void }
   reset?: number
   retry?: boolean
@@ -165,7 +184,7 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio, sizeOverlay, build }: Props) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio, sizeOverlay, build, sync }: Props) {
   const preview = still !== undefined
   const onStillFail = useRef(still?.onFail)
   onStillFail.current = still?.onFail
@@ -211,6 +230,8 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
   showControlsRef.current = showControls
   const buildRef = useRef(build)
   buildRef.current = build
+  const syncRef = useRef(sync)
+  syncRef.current = sync
   const animatorRef = useRef<BuildAnimator | null>(null)
   const refreshDimsRef = useRef<(() => void) | null>(null)
   const phone = mobile !== undefined
@@ -230,9 +251,14 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     setView(undefined)
     setDimLines([])
     setSizeLines([])
-    const baseUrl = url.split('?')[0]
+    const [cleanPath, queryStr = ''] = url.split('?')
+    const savedKey = /(?:^|&)saved=\d+(?=&|$)/.exec(queryStr)?.[0]?.replace(/^&/, '')
+    const baseUrl = savedKey ? `${cleanPath}?${savedKey}` : cleanPath
     let modelMatrix: THREE.Matrix4 | null = null
     let modelReady = false
+    let baseRadius = 0
+    let applyingSync = false
+    let unsubSync: (() => void) | undefined
     // The computer sends the file as it is now, which need not be what an old list says.
     if (away) return
     interrupted.current = false
@@ -289,6 +315,11 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       // Only a view the person can turn is worth keeping. A build moves the camera by itself.
       if (modelReady && showControlsRef.current) {
         savedCamera.current = { baseUrl, position: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }
+      }
+      if (modelReady && !applyingSync && baseRadius > 0 && syncRef.current) {
+        const offset = camera.position.clone().sub(controls.target)
+        const spherical = new THREE.Spherical().setFromVector3(offset)
+        syncRef.current.onCamera({ theta: spherical.theta, phi: spherical.phi, radiusRatio: spherical.radius / baseRadius })
       }
       renderer.render(scene, camera)
       updateDims()
@@ -364,12 +395,31 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
         })
         object.updateMatrixWorld(true)
         modelMatrix = object.matrixWorld.clone()
+        baseRadius = Math.max(1e-3, camera.position.distanceTo(controls.target))
         if (savedCamera.current?.baseUrl === baseUrl) {
           camera.position.copy(savedCamera.current.position)
           controls.target.copy(savedCamera.current.target)
           camera.zoom = savedCamera.current.zoom
           camera.updateProjectionMatrix()
           controls.update()
+        }
+        if (syncRef.current) {
+          unsubSync = syncRef.current.subscribe((pose) => {
+            if (!modelReady || baseRadius <= 0) return
+            applyingSync = true
+            try {
+              const spherical = new THREE.Spherical(
+                Math.max(1e-3, pose.radiusRatio * baseRadius),
+                Math.max(0.02, Math.min(Math.PI - 0.02, pose.phi)),
+                pose.theta,
+              )
+              camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical))
+              camera.lookAt(controls.target)
+              controls.update()
+            } finally {
+              applyingSync = false
+            }
+          })
         }
         modelReady = true
         resize()
@@ -427,6 +477,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
 
     return () => {
       disposed = true
+      unsubSync?.()
       animatorRef.current?.dispose()
       animatorRef.current = null
       refreshDimsRef.current = null

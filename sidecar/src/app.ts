@@ -19,6 +19,7 @@ import { sweepPictures } from './pictures'
 import { EXIT, FLAGS, MOBILE_PORT, PICTURES_FOLDER, type SidecarEvent } from './protocol'
 import { sweepRebuilds } from './rebuild'
 import { Store, StoreInUse } from './store'
+import { sweepVersions } from './versions'
 
 export interface SidecarOptions {
   argv: string[]
@@ -146,6 +147,7 @@ export async function runSidecar({ argv, addProviders, catalog, mobilePort = MOB
   // stay too.
   sweepPictures(pictures, await store.keptDrafts())
   sweepRebuilds(projects)
+  sweepVersions(projects)
   const legacy = {
     blocked: () => oldChats.blocked,
     retry: async () => {

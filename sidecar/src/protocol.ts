@@ -348,6 +348,42 @@ export type AppliedSizes =
   | { ok: true; sizes: Size[]; files: ModelFile[]; checks: string[]; stale: StaleOutput[] }
   | { ok: false; reason: string }
 
+export type VersionSource = 'turn' | 'sizes' | 'initial' | 'auto'
+
+export type VersionSizeValue = { id: string; label: string; value: number; unit: 'mm' }
+
+export type VersionSummary = {
+  number: number
+  createdMs: number
+  source: VersionSource
+  label: string
+  prompt?: string
+  assistantEntryId?: number
+  modelRel: string
+  previewRel?: string
+  hasPrint: boolean
+  printOutdated: boolean
+  sizes: VersionSizeValue[]
+  params?: Record<string, unknown>
+  checks: string[]
+  fingerprint: string
+}
+
+export type VersionsView = {
+  project: string
+  versions: VersionSummary[]
+  current: number | null
+  unsaved: boolean
+}
+
+export type SaveVersionResult =
+  | { ok: true; created: boolean; version: VersionSummary; view: VersionsView }
+  | { ok: false; reason: string }
+
+export type RestoreVersionResult =
+  | { ok: true; restored: VersionSummary; savedBefore?: VersionSummary; view: VersionsView }
+  | { ok: false; reason: string }
+
 /** What the window can ask the sidecar, by method name. */
 export interface Methods {
   'app.ping': { params: Record<string, never>; result: { version: string } }
@@ -382,6 +418,9 @@ export interface Methods {
   'auth.logout': { params: { provider: ProviderId }; result: Login[] }
   'sizes.get': { params: { project: string }; result: Sizes }
   'sizes.apply': { params: { project: string; values: Record<string, number> }; result: AppliedSizes }
+  'versions.list': { params: { project: string }; result: VersionsView }
+  'versions.save': { params: { project: string; source?: 'sizes' | 'auto'; label?: string }; result: SaveVersionResult }
+  'versions.restore': { params: { project: string; version: number }; result: RestoreVersionResult }
   'chat.open': { params: { project: string }; result: ChatView }
   /**
    * Sends the draft saved as revision `rev` under `key`, and answers the project it went to. From the start screen it
@@ -457,6 +496,7 @@ export type SidecarEvent =
   | { type: 'ready'; version: string }
   | LoginEvent
   | ({ type: 'chat' } & ChatView)
+  | ({ type: 'versions' } & VersionsView)
   /** A project that started, or whose roles or printed mark changed, from the window or a paired device, as it is now. */
   | { type: 'project'; project: Project }
   /** The message a paired device's cut-off start left unsent in the project it made. Only the window hears it, as it names files here. */

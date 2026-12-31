@@ -100,6 +100,48 @@ fn resolve(project: &str, rel: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
+/// A file inside one saved version (`<project>/.m3d/versions/v<N>/files/<rel>`), strictly isolated from the rest of `.m3d`.
+fn resolve_version(project: &str, version: u32, rel: &str) -> Result<PathBuf, String> {
+    if version == 0 {
+        return Err("bad version".to_owned());
+    }
+    if Path::new(rel).components().any(|part| skipped(&part.as_os_str().to_string_lossy())) {
+        return Err(format!("bad file path {rel:?}"));
+    }
+    let dir = project_dir(project)?;
+    let root = match inside(&dir, format!("{META_DIR}/versions/v{version}/files")) {
+        Ok(root) => root,
+        Err(Refused::NotAName) => return Err("bad version".to_owned()),
+        Err(Refused::LeadsOutside) => return Err(format!("{rel} is outside the project")),
+        Err(Refused::Unreadable(e)) => return Err(format!("version {version}: {e}")),
+    };
+    let full = match inside(&root, rel) {
+        Ok(full) => full,
+        Err(Refused::NotAName) => return Err(format!("bad file path {rel:?}")),
+        Err(Refused::LeadsOutside) => return Err(format!("{rel} is outside the project")),
+        Err(Refused::Unreadable(e)) => return Err(format!("{rel}: {e}")),
+    };
+    if !full.is_file() {
+        return Err(format!("{rel} is not a file"));
+    }
+    Ok(full)
+}
+
+fn saved_version(uri: &tauri::http::Uri) -> Option<Result<u32, String>> {
+    let query = uri.query()?;
+    for pair in query.split('&') {
+        let Some((key, value)) = pair.split_once('=') else { continue };
+        if key != "saved" {
+            continue;
+        }
+        if value.is_empty() || value.starts_with('0') || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(Err("bad version".to_owned()));
+        }
+        return Some(value.parse::<u32>().map_err(|_| "bad version".to_owned()));
+    }
+    None
+}
+
 fn spawn_detached(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
     std::process::Command::new(program).args(args).spawn().map(drop).map_err(|e| format!("{program}: {e}"))
 }
@@ -248,7 +290,12 @@ fn serve(request: &tauri::http::Request<Vec<u8>>) -> Response<Vec<u8>> {
     let Some((project, rel)) = request_parts(request.uri()) else {
         return respond(StatusCode::NOT_FOUND, "text/plain", b"no project".to_vec());
     };
-    let found = resolve(&project, &rel).and_then(|path| std::fs::read(&path).map(|bytes| (path, bytes)).map_err(|e| e.to_string()));
+    let found = match saved_version(request.uri()) {
+        Some(Ok(version)) => resolve_version(&project, version, &rel),
+        Some(Err(err)) => Err(err),
+        None => resolve(&project, &rel),
+    }
+    .and_then(|path| std::fs::read(&path).map(|bytes| (path, bytes)).map_err(|e| e.to_string()));
     match found {
         Ok((path, bytes)) => respond(StatusCode::OK, content_type(&path), bytes),
         Err(e) => respond(StatusCode::NOT_FOUND, "text/plain", e.into_bytes()),
@@ -406,6 +453,34 @@ mod tests {
         let missing = served(&format!("m3dfile://{NOT_MADE}/guide.html"), None);
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
         assert!(String::from_utf8_lossy(missing.body()).starts_with("guide.html: "));
+
+        let bad_ver = served(&format!("m3dfile://{NOT_MADE}/hook.stl?saved=0"), None);
+        assert_eq!(bad_ver.status(), StatusCode::NOT_FOUND);
+        assert_eq!(String::from_utf8_lossy(bad_ver.body()), "bad version");
+
+        let dot_in_ver = served(&format!("m3dfile://{NOT_MADE}/.m3d/chat.json?saved=1"), None);
+        assert_eq!(dot_in_ver.status(), StatusCode::NOT_FOUND);
+        assert_eq!(String::from_utf8_lossy(dot_in_ver.body()), r#"bad file path ".m3d/chat.json""#);
+
+        let traversal_in_ver = served(&format!("m3dfile://{NOT_MADE}/../other/hook.stl?saved=1"), None);
+        assert_eq!(traversal_in_ver.status(), StatusCode::NOT_FOUND);
+        assert_eq!(String::from_utf8_lossy(traversal_in_ver.body()), r#"bad file path "../other/hook.stl""#);
+    }
+
+    #[test]
+    fn saved_version_files_resolve_only_inside_their_version_files_folder() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        put(dir.path(), ".m3d/versions/v2/files/hook.stl", 1_000);
+        put(dir.path(), ".m3d/versions/v2/manifest.json", 1_000);
+        put(dir.path(), ".m3d/chat.json", 1_000);
+        let root = inside(dir.path(), format!("{META_DIR}/versions/v2/files")).expect("version files root");
+        assert!(inside(&root, "hook.stl").expect("saved model").is_file());
+        assert!(inside(&root, "../manifest.json").is_err());
+        assert!(inside(&root, "../../../chat.json").is_err());
+        assert_eq!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?saved=2".parse().unwrap()), Some(Ok(2)));
+        assert_eq!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?v=100".parse().unwrap()), None);
+        assert!(matches!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?saved=0".parse().unwrap()), Some(Err(_))));
+        assert!(matches!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?saved=02".parse().unwrap()), Some(Err(_))));
     }
 
     /// The navigation guard and the file server answer different questions. The guard keeps the window off the

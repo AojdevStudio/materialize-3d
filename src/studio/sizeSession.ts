@@ -750,6 +750,12 @@ export function createSizeSession(deps: SizeSessionDeps) {
       flushApply()
     },
 
+    /** Called after "Save as a new version" succeeds. A change made while it saved is still built. */
+    markSaved() {
+      update({ baseline: { ...state.committed }, failure: null })
+      finish()
+    },
+
     dispose() {
       clearDebounce()
       generation += 1

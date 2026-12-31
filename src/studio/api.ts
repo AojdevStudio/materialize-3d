@@ -140,3 +140,8 @@ export function fileUrl(project: string, rel: string, version?: number): string 
   const url = `${FILE_SCHEME}://${project}/${rel.split('/').map(encodeURIComponent).join('/')}`
   return version === undefined ? url : `${url}?v=${version}`
 }
+
+/** A file inside a saved version snapshot (`m3dfile://<project>/<rel>?saved=<N>`). */
+export function versionFileUrl(project: string, savedVersion: number, rel: string): string {
+  return `${fileUrl(project, rel)}?saved=${savedVersion}`
+}

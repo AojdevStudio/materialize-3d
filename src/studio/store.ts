@@ -1,7 +1,7 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
+import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent, VersionsView } from '../../sidecar/src/protocol'
 import { fileKind } from '../../sidecar/src/fileKinds'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile, type SlicerCheck } from './api'
 import { panelFiles, type ProjectTab } from './files'
@@ -18,6 +18,8 @@ type StudioState = {
   current: Project | null
   /** The open project's chat. Null until its first load lands. */
   view: ChatView | null
+  /** Latest pushed versions snapshot for the open project, if any. */
+  versions: VersionsView | null
   files: ProjectFile[]
   /** Whether the open project's file list has landed at least once. */
   filesLoaded: boolean
@@ -62,6 +64,7 @@ const EMPTY: StudioState = {
   projects: [],
   current: null,
   view: null,
+  versions: null,
   files: [],
   filesLoaded: false,
   selected: null,
@@ -390,7 +393,7 @@ export async function importAgain() {
 
 /** Shows a project and loads its chat, or the start screen with null, from a clean slate. */
 export function show(project: Project | null) {
-  set({ current: project, view: null, files: [], filesLoaded: false, filesAfter: undefined, selected: null, panelView: null, error: null })
+  set({ current: project, view: null, versions: null, files: [], filesLoaded: false, filesAfter: undefined, selected: null, panelView: null, error: null })
   kept.chat.open(project?.id ?? null)
   kept.files.open(project?.id ?? null)
 }
@@ -462,6 +465,12 @@ function hear(event: SidecarEvent) {
     case 'chat':
       kept.status.heard(event)
       return kept.chat.heard(event)
+    case 'versions':
+      if (get().current?.id === event.project) {
+        const { type: _, ...versions } = event
+        set({ versions })
+      }
+      return
     case 'project':
       // A paired phone can change a chat's roles too, so what the next send needs is checked again, as after a pick here.
       takeProject(event.project)

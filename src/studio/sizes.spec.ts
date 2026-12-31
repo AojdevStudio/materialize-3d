@@ -126,7 +126,7 @@ async function openHook(page: import('@playwright/test').Page) {
   await page.locator('.model-view[aria-busy=false] canvas').waitFor()
 }
 
-test('Done right after a step still builds that step', async ({ page }) => {
+test('Close right after a step still builds that step', async ({ page }) => {
   await boot(page)
   await openHook(page)
   await page.getByRole('button', { name: 'Adjust the sizes' }).click()
@@ -134,7 +134,7 @@ test('Done right after a step still builds that step', async ({ page }) => {
   await panel.waitFor()
   await panel.getByRole('button', { name: 'Larger Opening' }).click()
   await expect(panel.getByLabel('Opening in mm')).toHaveValue('37')
-  await page.getByRole('button', { name: 'Done' }).click()
+  await page.getByTestId('all-sizes-panel').getByRole('button', { name: 'Close' }).click()
   const calls = () => page.evaluate(() => (window as unknown as { __applyCalls: unknown[] }).__applyCalls)
   await expect.poll(calls).toEqual([{ opening: 37 }])
   await expect(page.getByTestId('size-pill-opening')).toHaveText('37 mm')
@@ -169,7 +169,7 @@ test('print-ready after resize shows new size and outdated print', async ({ page
   await input.fill('38')
   await input.press('Enter')
   await page.getByTestId('size-checks').waitFor()
-  await page.getByRole('button', { name: 'Done' }).click()
+  await page.getByTestId('all-sizes-panel').getByRole('button', { name: 'Close' }).click()
   const heading = await page.getByRole('heading', { level: 1 }).textContent()
   const pill = await page.getByTestId('size-pill-opening').textContent()
   expect(pill).toContain('38')
@@ -189,6 +189,6 @@ test('labels never cover each other at 1024x768', async ({ page }) => {
     expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBe(true)
   }
   await page.getByRole('button', { name: 'Adjust the sizes' }).click()
-  const done = await page.getByRole('button', { name: 'Done' }).boundingBox()
-  expect(done!.y + done!.height).toBeLessThanOrEqual(768)
+  const save = await page.getByRole('button', { name: 'Save as a new version' }).boundingBox()
+  expect(save!.y + save!.height).toBeLessThanOrEqual(768)
 })

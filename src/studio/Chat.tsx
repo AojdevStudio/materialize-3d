@@ -20,10 +20,26 @@ interface ChatViewProps {
   /** Whether the reader keeps their place when the view changes size, as when a phone folds. Off by default. */
   keepPlace?: boolean
   buildTurn?: Turn | null
+  /** Optional map from ChatItem index (for `kind === 'text'`) to version number, shown when multiple answers made versions. */
+  versionsByItem?: Map<number, number>
+  selectedVersion?: number | null
+  onPickVersion?: (version: number) => void
   onError: (message: string) => void
 }
 
-export function ChatView({ pictureUrl, items, running, buildTurn, startedMs = buildTurn?.startedMs, hidden = false, keepPlace = false, onError }: ChatViewProps) {
+export function ChatView({
+  pictureUrl,
+  items,
+  running,
+  buildTurn,
+  startedMs = buildTurn?.startedMs,
+  hidden = false,
+  keepPlace = false,
+  versionsByItem,
+  selectedVersion,
+  onPickVersion,
+  onError,
+}: ChatViewProps) {
   const modelName = useModelName()
   const build = running ? buildTurn : null
   const { list, end } = useChatScroll(items, running, {
@@ -62,8 +78,25 @@ export function ChatView({ pictureUrl, items, running, buildTurn, startedMs = bu
                 {modelName(item.model)}
               </div>
             )
-          case 'text':
-            return <div key={i} className="msg-agent"><Markdown text={item.text} onError={onError} /></div>
+          case 'text': {
+            const madeVersion = versionsByItem?.get(i)
+            const showChip = madeVersion !== undefined && (versionsByItem?.size ?? 0) >= 2 && onPickVersion !== undefined
+            return (
+              <div key={i}>
+                <div className="msg-agent"><Markdown text={item.text} onError={onError} /></div>
+                {showChip && (
+                  <button
+                    type="button"
+                    className="msg-version-tag"
+                    aria-pressed={selectedVersion === madeVersion}
+                    onClick={() => onPickVersion(madeVersion)}
+                  >
+                    Made Version {madeVersion}
+                  </button>
+                )}
+              </div>
+            )
+          }
           case 'trace':
             return <Trace key={item.id} trace={item} startedMs={startedMs} onError={onError} />
           case 'handoff':

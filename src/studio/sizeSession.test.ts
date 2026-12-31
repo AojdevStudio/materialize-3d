@@ -492,6 +492,7 @@ describe('a change made just before leaving', () => {
 
   const ways: [string, (session: ReturnType<typeof createSizeSession>) => void][] = [
     ['Done', (session) => session.close()],
+    ['Save as a new version', (session) => session.markSaved()],
     ['another tab', (session) => session.setContext(baseContext({ tab: 'conversation' }))],
     ['Home', (session) => session.setContext(baseContext({ project: null }))],
   ]
