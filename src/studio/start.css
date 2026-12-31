@@ -32,7 +32,7 @@
   margin: -121% 0 0 -119%;
 }
 
-:root:not([data-theme='dark']) :is(.recent-part, .lead-part):has(.part-isometric) {
+:root:not([data-theme='dark']) .part-isometric {
   mix-blend-mode: multiply;
 }
 
@@ -176,11 +176,14 @@ button.action:disabled { color: var(--s-muted); background: var(--s-soft); opaci
 .ideas button:is(:hover, :focus-visible) { background: var(--s-stage); color: var(--s-accent); }
 
 @container (max-width: 1200px) {
-  .home { width: 93%; }
-  .lead-design { grid-template-columns: 49% 1fr; column-gap: 4%; }
-  .recent-row { gap: 14px; }
-  .recent .recent-chip { gap: 10px; }
-  .recent .recent-part { width: 7.5cqw; height: 7.5cqw; }
+  .home { width: 92%; }
+  .lead-design { grid-template-columns: 49% 1fr; column-gap: 4.5%; min-height: 310px; }
+  .lead-info { padding-bottom: 16px; }
+  .lead-info h1 { font-size: clamp(32px, 3.9cqw, 42px); }
+  .recent { min-height: 180px; padding: 18px 0 22px; }
+  .recent-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
+  .recent .recent-chip { gap: 14px; }
+  .recent .recent-part { width: 84px; height: 84px; }
 }
 @container (max-width: 900px) {
   .recent-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -46,8 +46,8 @@ describe('the guide template', () => {
   it('shows the window colors it shares, in both themes', () => {
     // Each guide color that stands for a window color, by the window token it stands for.
     const SHARED: Record<string, string> = {
-      bg: 's-raised',
-      panel: 's-raised',
+      bg: 's-bg',
+      panel: 's-panel',
       chip: 's-raised',
       fg: 's-text',
       dim: 's-muted',
@@ -66,12 +66,12 @@ describe('the guide template', () => {
       const block = css.slice(from, css.indexOf('}', from))
       return Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]+)/g)].map(([, name, value]) => [name, hex(value)]))
     }
-    for (const [guideSelector, studioSelector] of [
-      [':root{', ':root {'],
-      [':root[data-theme="dark"]{', ":root[data-theme='dark'] {"],
+    for (const [guideSelector, studioFile, studioSelector] of [
+      [':root{', '../studio/studio.css', ':root {'],
+      [':root[data-theme="dark"]{', '../studio/darkTheme.css', ":root[data-theme='dark'] {"],
     ]) {
       const inGuide = tokens(template, guideSelector)
-      const inStudio = tokens(readFileSync(`${import.meta.dirname}/../studio/studio.css`, 'utf8'), studioSelector)
+      const inStudio = tokens(readFileSync(`${import.meta.dirname}/${studioFile}`, 'utf8'), studioSelector)
       for (const [name, token] of Object.entries(SHARED)) {
         expect(inStudio[token]).toMatch(/^#[0-9a-f]{6}$/)
         expect([name, inGuide[name]]).toEqual([name, inStudio[token]])

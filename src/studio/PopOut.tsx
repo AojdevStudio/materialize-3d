@@ -3,6 +3,7 @@ import { studio } from './api'
 import FileBody from './FileBody'
 import { useWindowTheme } from './theme'
 import './studio.css'
+import './darkTheme.css'
 
 const CHECK_MS = 2000
 

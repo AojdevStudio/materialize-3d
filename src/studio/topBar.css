@@ -1,3 +1,5 @@
+@import './darkTheme.css';
+
 .studio-top {
   position: relative;
   grid-column: 1 / -1;
@@ -116,8 +118,14 @@
 }
 
 @media (max-width: 1120px) {
+  .studio-top { padding: 0 20px; gap: 14px; }
+  .studio-top[data-mac='true'] { padding-left: 88px; }
+  .studio-top .back-home { padding-left: 14px; }
+  .studio-top .make { width: min(400px, 100% - 480px); }
+  .studio-top:has(.back-home) .make { width: min(350px, 100% - 620px); left: 54%; }
+  .top-actions { gap: 18px; }
   .studio-top .top-tabs button { padding: 0 12px; }
-  .studio-top .top-title { max-width: min(400px, 100% - 360px); }
+  .studio-top .top-title { max-width: min(340px, 100% - 640px); }
 }
 
 .studio-top svg, .search-field svg, .ideas svg, .sheet-action svg {

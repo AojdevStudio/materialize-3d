@@ -51,10 +51,15 @@
   cursor: pointer;
 }
 
+:global(:root[data-theme='dark']) .buttons button {
+  border-color: var(--s-stroke);
+  background: var(--s-stage);
+}
+
 .buttons button.primary {
-  background: var(--accent-blue);
-  border-color: var(--accent-blue);
-  color: var(--bg-deep);
+  background: var(--s-primary);
+  border-color: var(--s-primary);
+  color: var(--s-primary-text);
   font-weight: 600;
 }
 
@@ -159,6 +164,11 @@
   font: 500 15px/1 var(--font-sans-b);
   letter-spacing: -0.012em;
   white-space: nowrap;
+}
+
+:global(:root[data-theme='dark']) .actionBtn,
+:global(:root[data-theme='dark']) .settings .actions button {
+  box-shadow: inset 0 0 0 1px var(--s-stroke);
 }
 
 .actionBtn:hover,

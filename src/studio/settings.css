@@ -57,10 +57,6 @@
   font-weight: 580;
 }
 
-:root[data-theme='dark'] .settings-nav button[aria-current='page'] {
-  color: #93c5fd;
-}
-
 .settings-nav svg {
   fill: none;
   stroke: currentColor;

@@ -63,7 +63,7 @@ export const HIGH_POLY_TRIANGLE_THRESHOLD = 12_000
 
 const ACCENT_HEX: Record<Theme, number> = {
   light: 0x0066d6,
-  dark: 0x60a5fa,
+  dark: 0x4c9dff,
 }
 
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3)

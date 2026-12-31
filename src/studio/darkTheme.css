@@ -1,0 +1,363 @@
+/*
+ * Approved dark theme for the Mac Studio window (true black #000 with #fff text and dark grey controls).
+ * Imported only by Studio stylesheets and PopOut, never by src/mobile, so the phone app keeps its own studio.css dark palette.
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --s-bg: #000000;
+  --s-scene: #000000;
+  --s-stage: #1c1c1f;
+  --s-surface: #141416;
+  --s-card: #0c0c0e;
+  --s-tile: #111113;
+  --s-line: #232326;
+  --s-soft: #2c2c30;
+  --s-stroke: #3a3a3f;
+  --s-muted: #a1a1a8;
+  --s-text: #ffffff;
+  --s-accent: #4c9dff;
+  --s-working: #4c9dff;
+  --s-select: #0d2c50;
+  --s-select-text: #8cc4ff;
+  --s-primary: #1a6ee0;
+  --s-primary-text: #ffffff;
+  --s-error: #ff8a80;
+  --s-ready: #4cc36a;
+  --s-disabled-text: #8e8e95;
+  --s-options: #111113;
+  --s-overlay: rgb(0 0 0 / 74%);
+  --s-side: #000000;
+  --s-panel: #000000;
+  --s-raised: #1c1c1f;
+  --s-code: #1c1c1f;
+  --s-shadow: none;
+  --accent-blue: #4c9dff;
+  --accent-blue-dim: #0d2c50;
+  --color-error-soft: #240c0a;
+  --color-error-line: #591c18;
+}
+
+/* Controls sit in dark grey so they stay clearly visible on true black. */
+:root[data-theme='dark'] :where(
+  button.action,
+  .build-stop-btn,
+  .settings-btn,
+  .setup-inline-btn,
+  .setup-pane .setup-actions button,
+  .usage-ask-act button:not(.usage-link),
+  .setup-needed button,
+  .waiting button
+) {
+  background: var(--s-stage);
+  border-color: var(--s-stroke);
+  box-shadow: inset 0 0 0 1px var(--s-stroke);
+  color: var(--s-text);
+}
+
+:root[data-theme='dark'] :where(
+  button.action,
+  .build-stop-btn,
+  .settings-btn,
+  .setup-inline-btn,
+  .setup-pane .setup-actions button,
+  .usage-ask-act button:not(.usage-link),
+  .setup-needed button,
+  .waiting button
+):hover:enabled {
+  background: #252529;
+  filter: none;
+}
+
+:root[data-theme='dark'] :where(
+  button.primary,
+  button.action.primary,
+  .setup-pane .setup-actions button.primary
+) {
+  background: var(--s-primary);
+  border-color: var(--s-primary);
+  box-shadow: none;
+  color: var(--s-primary-text);
+}
+
+:root[data-theme='dark'] :where(
+  button.primary,
+  button.action.primary,
+  .setup-pane .setup-actions button.primary
+):hover:enabled {
+  background: #2479ec;
+  filter: none;
+}
+
+:root[data-theme='dark'] :where(
+  button.action:disabled,
+  button.action.primary:disabled,
+  .setup-pane .setup-actions button.primary:disabled
+) {
+  background: var(--s-stage);
+  box-shadow: inset 0 0 0 1px var(--s-stroke);
+  color: var(--s-disabled-text);
+  opacity: 1;
+}
+
+:root[data-theme='dark'] .settings-btn[data-tone='danger'] {
+  color: var(--s-error);
+}
+
+:root[data-theme='dark'] :where(
+  .ideas button,
+  .new-sheet > header button
+) {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] :is(
+  .link-action,
+  .settings-link,
+  .setup-inline-link,
+  .setup-back-link,
+  .recent header button,
+  .files-actions button
+) {
+  background: none;
+  box-shadow: none;
+  color: var(--s-accent);
+}
+
+/* Top bar controls on true black */
+:root[data-theme='dark'] .studio-top .make {
+  background: var(--s-stage);
+  box-shadow: inset 0 0 0 1px var(--s-soft);
+}
+
+:root[data-theme='dark'] .studio-top .done {
+  background: var(--s-stage);
+  box-shadow: inset 0 0 0 1px var(--s-stroke);
+}
+
+:root[data-theme='dark'] .studio-top .done:hover {
+  background: #252529;
+  filter: none;
+}
+
+:root[data-theme='dark'] .studio-top .top-tabs {
+  background: var(--s-stage);
+}
+
+:root[data-theme='dark'] .studio-top .top-tabs button[aria-selected='true'] {
+  background: var(--s-stroke);
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .top-versions[aria-pressed='true'],
+:root[data-theme='dark'] .msg-version-tag[aria-pressed='true'],
+:root[data-theme='dark'] .settings-nav button[aria-current='page'],
+:root[data-theme='dark'] .file-item.active,
+:root[data-theme='dark'] .file-item.active .file-item-sub {
+  background: var(--s-select);
+  color: var(--s-select-text);
+}
+
+/* Pickers, inputs, engine cards, sign-in buttons, and reply bars use #141416 */
+:root[data-theme='dark'] :is(
+  .library select,
+  .settings-pick-row select,
+  .setup-field-row select,
+  .print-file-picker select,
+  .new-sheet .model-button,
+  .sheet-action:not(.options),
+  .setup-signin-btn,
+  .engine-switch button,
+  .project-prompt .composer,
+  .size-big-box,
+  .project-chat-column .handoff
+) {
+  background-color: var(--s-surface);
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .engine-switch button {
+  box-shadow: inset 0 0 0 1px var(--s-stroke);
+}
+
+:root[data-theme='dark'] .engine-switch button[aria-checked='true'] {
+  box-shadow: inset 0 0 0 2px var(--s-accent);
+}
+
+:root[data-theme='dark'] .size-big-box {
+  box-shadow: 0 0 0 3px var(--s-select);
+}
+
+:root[data-theme='dark'] .size-big-box[data-invalid='true'] {
+  box-shadow: 0 0 0 3px rgb(255 138 128 / 22%);
+}
+
+:root[data-theme='dark'] .project-prompt .composer:focus-within {
+  box-shadow: 0 0 0 3px var(--s-select);
+}
+
+:root[data-theme='dark'] .search-field {
+  background: var(--s-surface);
+}
+
+:root[data-theme='dark'] .search-field:focus-within {
+  background: var(--s-bg);
+}
+
+/* Floating sheets, size cards, and centered problem blocks sit on #0c0c0e */
+:root[data-theme='dark'] :is(
+  .new-sheet,
+  .size-card,
+  .problem-inline,
+  .stage-centered-problem,
+  .waiting,
+  .guide-outdated
+) {
+  background: var(--s-card);
+  border-color: var(--s-soft);
+  box-shadow: 0 0 0 1px var(--s-soft);
+}
+
+:root[data-theme='dark'] :is(
+  .new-sheet .sheet-tools .attachments li,
+  .new-sheet .ideas button:is(:hover, :focus-visible),
+  .size-card .size-no-ai,
+  .size-big-stepper,
+  .size-row-stepper,
+  .new-sheet .model-menu
+) {
+  background: var(--s-stage);
+}
+
+:root[data-theme='dark'] .new-sheet .model-menu {
+  border-color: var(--s-stroke);
+}
+
+:root[data-theme='dark'] .design-grid .recent-part,
+:root[data-theme='dark'] .design-results .recent-part[data-empty='true'],
+:root[data-theme='dark'] .recent .recent-part[data-empty='true'],
+:root[data-theme='dark'] .lead-part[data-empty='true']::before {
+  background: var(--s-tile);
+}
+
+/* Radios, switches, and sliders */
+:root[data-theme='dark'] :is(.settings-radio-row, .setup-radio-row) input:checked {
+  border: 5.5px solid var(--s-accent);
+  background: #ffffff;
+}
+
+:root[data-theme='dark'] :is(.settings-switch-row, .setup-switch-row, .setup-switch) input {
+  background-color: var(--s-stroke);
+}
+
+:root[data-theme='dark'] :is(.settings-switch-row, .setup-switch-row, .setup-switch) input:checked {
+  background-color: var(--s-primary);
+}
+
+:root[data-theme='dark'] .size-slider-thumb {
+  background: #ffffff;
+  box-shadow: 0 0 0 1px #52525b, 0 1px 4px rgb(0 0 0 / 50%);
+}
+
+:root[data-theme='dark'] .size-slider-wrap[data-changed='true'] .size-slider-fill {
+  background: var(--s-accent);
+}
+
+/* 3D stage controls, dimension lines, and size pills */
+:root[data-theme='dark'] .view-controls {
+  background: var(--s-bg);
+  border-color: var(--s-line);
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .view-controls button[aria-pressed='true']:not(.sizes) {
+  background: var(--s-soft);
+  color: var(--s-text);
+}
+
+:root[data-theme='dark'] :is(.model-dims line, .size-line-stroke, .size-line-tick, .size-line-leader) {
+  stroke: var(--s-accent);
+}
+
+:root[data-theme='dark'] .size-line-dot {
+  fill: #ffffff;
+}
+
+:root[data-theme='dark'] .size-line-pill {
+  background: var(--s-bg);
+  border-color: var(--s-stroke);
+  color: var(--s-text);
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .size-line-pill:is([data-active='true'], [data-preview='true']) {
+  background: var(--s-primary);
+  border-color: var(--s-primary);
+  color: var(--s-primary-text);
+}
+
+:root[data-theme='dark'] .size-stage-working {
+  background: var(--s-card);
+  border-color: var(--s-stroke);
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] .build-dim-pill {
+  background: var(--s-bg);
+  box-shadow: inset 0 0 0 1px rgb(76 157 255 / 35%);
+}
+
+/* Reply send button */
+:root[data-theme='dark'] .project-prompt .composer-bar .primary {
+  background: var(--s-primary);
+  color: var(--s-primary-text);
+}
+
+:root[data-theme='dark'] .project-prompt .composer-bar .primary:disabled {
+  background: var(--s-stroke);
+  color: #ffffff;
+  opacity: 1;
+}
+
+/* Notices on dark ground */
+:root[data-theme='dark'] .usage-ask {
+  background: var(--s-select);
+  border-bottom-color: var(--s-line);
+}
+
+:root[data-theme='dark'] .usage-ask .usage-link {
+  color: var(--s-select-text);
+}
+
+/* Compare strip cards */
+:root[data-theme='dark'] .version-card {
+  background: var(--s-bg);
+  box-shadow: inset 0 0 0 1px var(--s-stroke);
+}
+
+:root[data-theme='dark'] .version-card[data-state='compared'] {
+  background: var(--s-surface);
+  box-shadow: inset 0 0 0 1px var(--s-muted);
+}
+
+:root[data-theme='dark'] .version-card[data-state='now'] {
+  background: var(--s-bg);
+  box-shadow: inset 0 0 0 2px var(--s-accent);
+}
+
+:root[data-theme='dark'] .version-card-thumb {
+  background: var(--s-tile);
+}
+
+/* Real build/preview.png images have a white background; invert luminance and keep hue so they sit cleanly on dark tiles. */
+:root[data-theme='dark'] :is(.part-isometric img, .version-card-thumb img[data-views]) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+:root[data-theme='dark'] :is(.part-isometric, .version-card-thumb img[data-views]) {
+  mix-blend-mode: lighten;
+}
+
+:root[data-theme='dark'] .version-card-thumb:has([data-views]) {
+  background: var(--s-bg);
+}
