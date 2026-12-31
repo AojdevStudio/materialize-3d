@@ -58,21 +58,21 @@ Inspect the recordings before attaching them. Keep credentials and unrelated des
 
 ## Make and slice a part
 
-1. The first launch opens setup. Press Start setup. Check your Mac names what the agent lacks. Sign in through its row, and install uv or a Python for it if the check asks. Continue stays off until nothing is missing. Pick a model and press Continue. On Your printer, make it the P2S with a 0.4 mm nozzle: press Looks right if it shows that printer, or Change and pick it, then Save. Press Start a project on Ready to open the start screen. Record the provider you signed in to, the model you picked, and the Printer line on Ready.
-2. Send this exact request. Record the model ID that the chat shows.
+1. The first launch opens setup, which checks the Mac and names what the agent lacks. Sign in with Claude, ChatGPT, or an API key or proxy, and install uv or a Python for it if the check asks. Continue stays off until nothing is missing. Pick a model and press Continue. On Your printer, make it the P2S with a 0.4 mm nozzle: press Looks right if it shows that printer, or Change and pick it, then Save. Press Start a project on Ready to open home. Record the provider you signed in to, the model you picked, and the Printer line on Ready.
+2. Press New design and send this exact request. Record the model ID that the Conversation tab shows.
 
    ```text
    Make a 20 mm calibration cube and slice it to a 3MF for the P2S.
    ```
 
-3. Wait for the turn to finish. Capture each tool step, the preview, and the print files bar. An error or a text-only answer is not a finished part.
-4. Open the Files tab. Confirm that a 3MF is listed under Print files. Record its path in the project folder, `~/Documents/Materialize 3D/<project>/`.
+3. Wait for the turn to finish. Capture the build on the Model tab, each tool step under Show work log, and the finished part with `Print file ready`. An error or a text-only answer is not a finished part.
+4. Open the Files tab. Confirm that a 3MF is listed under Model and print, and select it. Record its path in the project folder, `~/Documents/Materialize 3D/<project>/`.
 5. Click **Reveal in Finder** and copy the 3MF's absolute path. For isolated-HOME GUI it is under `$M3D_GUI_HOME/Documents/Materialize 3D/`, not under the console user's `~`. Hash that path with `shasum -a 256` and record the full digest. Confirm that it holds `Metadata/plate_1.gcode` and `Metadata/slice_info.config` with `unzip -l`.
-6. Click **Open in Bambu Studio**. Confirm that Bambu Studio 02.09.02.65 opens the file with the P2S and a 0.4 mm nozzle. Do not send a print job for this software acceptance step.
+6. Open the Model tab and click **Open in Bambu Studio**. Confirm that Bambu Studio 02.09.02.65 opens the file with the P2S and a 0.4 mm nozzle. Do not send a print job for this software acceptance step.
 
 ## Check persistence and failure handling
 
-1. Type a new request on the start screen and do not send it. Quit with Cmd-Q and reopen the same installed copy with your selected isolation option's launch method. Preserve the same test HOME, keychain, and system-only PATH. Confirm that the draft, the earlier project and its chat, and the login persist.
+1. Press New design, type a new request, and do not send it. Quit with Cmd-Q and reopen the same installed copy with your selected isolation option's launch method. Preserve the same test HOME, keychain, and system-only PATH. Confirm that the draft, the earlier project and its chat, and the login persist.
 2. Send a request and quit while the turn runs. Reopen with the same launch method. Confirm that the turn goes on from its last committed step, and that a step that finished does not run twice.
 3. Quit the app. Launch it with `BAMBU_STUDIO_CLI` set to a recorded nonexistent path: `/usr/bin/open -n --env BAMBU_STUDIO_CLI=/nonexistent/BambuStudio --env HOME=... --env PATH=/usr/bin:/bin:/usr/sbin:/sbin "/Applications/Materialize 3D.app"`, with the same HOME the selected isolation option uses. A Finder launch does not read a variable exported in Terminal, so use this launch for the check in either option. Ask for a slice. Capture the error the turn reports. Do not move or delete a real installation. Quit, relaunch without the override, and confirm that a slice succeeds.
 
