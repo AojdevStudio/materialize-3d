@@ -345,10 +345,22 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the bambu_last_used command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bambu-last-used",
+          "markdownDescription": "Enables the bambu_last_used command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sidecar command without any pre-configured scope.",
           "type": "string",
           "const": "allow-sidecar",
           "markdownDescription": "Enables the sidecar command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the studio_file_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-studio-file-version",
+          "markdownDescription": "Enables the studio_file_version command without any pre-configured scope."
         },
         {
           "description": "Enables the studio_files command without any pre-configured scope.",
@@ -387,10 +399,34 @@
           "markdownDescription": "Enables the studio_open_in_bambu command without any pre-configured scope."
         },
         {
+          "description": "Enables the studio_pop_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-studio-pop-out",
+          "markdownDescription": "Enables the studio_pop_out command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the studio_printers command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-studio-printers",
+          "markdownDescription": "Enables the studio_printers command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the studio_projects_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-studio-projects-folder",
+          "markdownDescription": "Enables the studio_projects_folder command without any pre-configured scope."
+        },
+        {
           "description": "Enables the studio_reveal command without any pre-configured scope.",
           "type": "string",
           "const": "allow-studio-reveal",
           "markdownDescription": "Enables the studio_reveal command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the studio_slicer command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-studio-slicer",
+          "markdownDescription": "Enables the studio_slicer command without any pre-configured scope."
         },
         {
           "description": "Enables the update_check command without any pre-configured scope.",
@@ -405,10 +441,22 @@
           "markdownDescription": "Enables the update_install command without any pre-configured scope."
         },
         {
+          "description": "Denies the bambu_last_used command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bambu-last-used",
+          "markdownDescription": "Denies the bambu_last_used command without any pre-configured scope."
+        },
+        {
           "description": "Denies the sidecar command without any pre-configured scope.",
           "type": "string",
           "const": "deny-sidecar",
           "markdownDescription": "Denies the sidecar command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the studio_file_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-studio-file-version",
+          "markdownDescription": "Denies the studio_file_version command without any pre-configured scope."
         },
         {
           "description": "Denies the studio_files command without any pre-configured scope.",
@@ -447,10 +495,34 @@
           "markdownDescription": "Denies the studio_open_in_bambu command without any pre-configured scope."
         },
         {
+          "description": "Denies the studio_pop_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-studio-pop-out",
+          "markdownDescription": "Denies the studio_pop_out command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the studio_printers command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-studio-printers",
+          "markdownDescription": "Denies the studio_printers command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the studio_projects_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-studio-projects-folder",
+          "markdownDescription": "Denies the studio_projects_folder command without any pre-configured scope."
+        },
+        {
           "description": "Denies the studio_reveal command without any pre-configured scope.",
           "type": "string",
           "const": "deny-studio-reveal",
           "markdownDescription": "Denies the studio_reveal command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the studio_slicer command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-studio-slicer",
+          "markdownDescription": "Denies the studio_slicer command without any pre-configured scope."
         },
         {
           "description": "Denies the update_check command without any pre-configured scope.",

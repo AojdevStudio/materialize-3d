@@ -36,7 +36,7 @@ Nothing installs without your click. If the check or the download fails, the app
 
 ## Set up Bambu Studio
 
-Materialize 3D looks for Bambu Studio 02.08.02.61 in `/Applications`, in `~/Applications`, and in folders one level inside `~/Applications`. It refuses other Bambu Studio versions, because its slice step is validated against this one.
+Materialize 3D looks for Bambu Studio 02.08.02.61 in `/Applications`, in `~/Applications`, and in folders one level inside `~/Applications`. It refuses a Bambu Studio version that its slice step was not validated with.
 
 If you already use a different Bambu Studio version, keep it. Install 02.08.02.61 alongside it:
 
