@@ -9,8 +9,8 @@ Use these steps with the DMG on the [Releases page](https://github.com/AojdevStu
 - **Mac:** Apple Silicon (M1 or later) with macOS 26.0 or later. Intel Macs, Windows, and Linux release builds are not offered.
 - **A sign-in to Claude or ChatGPT:** Claude takes a subscription sign-in or an API key. ChatGPT takes its own sign-in. The agent uses it. Your provider's plan or API charges apply. Materialize 3D is free and adds no charge.
 - **uv and a Python it can run:** the agent runs its build and check scripts with [uv](https://docs.astral.sh/uv/). After you install uv, run `uv python install` in Terminal.
-- **Bambu Studio 02.08.02.61:** free from [Bambu Lab's release page](https://github.com/bambulab/BambuStudio/releases/tag/v02.08.02.61). Materialize 3D uses it to slice. The app does not install or bundle it.
-- **To print:** a Bambu Lab printer that Bambu Studio 02.08.02.61 has presets for. The agent slices for the printer you pick in setup. Materialize 3D does not send jobs to the printer.
+- **Bambu Studio 02.09.02.65:** free from [Bambu Lab's release page](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65). Materialize 3D uses it to slice. The app does not install or bundle it.
+- **To print:** a Bambu Lab printer that Bambu Studio 02.09.02.65 has presets for. The agent slices for the printer you pick in setup. Materialize 3D does not send jobs to the printer.
 
 ## Install
 
@@ -36,12 +36,12 @@ Nothing installs without your click. If the check or the download fails, the app
 
 ## Set up Bambu Studio
 
-Materialize 3D looks for Bambu Studio 02.08.02.61 in `/Applications`, in `~/Applications`, and in folders one level inside `~/Applications`. It refuses a Bambu Studio version that its slice step was not validated with.
+Materialize 3D looks for Bambu Studio 02.09.02.65 in `/Applications`, in `~/Applications`, and in folders one level inside `~/Applications`. It refuses a Bambu Studio version that its slice step was not validated with.
 
-If you already use a different Bambu Studio version, keep it. Install 02.08.02.61 alongside it:
+If you already use a different Bambu Studio version, keep it. Install 02.09.02.65 alongside it:
 
-1. Download the macOS disk image from [Bambu Lab's 02.08.02.61 release](https://github.com/bambulab/BambuStudio/releases/tag/v02.08.02.61) and open it.
-2. In Finder, create a folder named `BambuStudio-02.08.02.61` inside your home folder's `Applications` folder.
+1. Download the macOS disk image from [Bambu Lab's 02.09.02.65 release](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) and open it.
+2. In Finder, create a folder named `BambuStudio-02.09.02.65` inside your home folder's `Applications` folder.
 3. Drag `BambuStudio.app` from the disk image into that new folder. Do not drag it into `/Applications`, which would replace your current copy.
 
 ## Make something
