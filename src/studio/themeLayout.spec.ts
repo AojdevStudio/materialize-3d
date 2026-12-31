@@ -14,9 +14,9 @@ function hookStl() {
   return `data:model/stl;base64,${buf.toString('base64')}`
 }
 
-// 1x1 white PNG matching the opaque white background of m3d.py's build/preview.png.
+// 1x1 opaque white RGB PNG matching the white background of m3d.py's build/preview.png.
 const whitePreviewPng =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=='
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC'
 
 const stlUrl = hookStl()
 
@@ -31,6 +31,7 @@ async function bootStudio(
     compareError?: boolean
     manyVersions?: boolean
     setup?: boolean
+    updateFlow?: 'availableThenDownloading'
   },
 ) {
   await asTheApp(page)
@@ -129,14 +130,53 @@ async function bootStudio(
 
       const qrSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><rect x="2" y="2" width="6" height="6" fill="#000"/></svg>'
       let cb = 1
+      let updateCheckCalls = 0
+      const callbacks = new Map<number, (event: { payload: unknown }) => void>()
+      const listeners = new Map<number, { event: string; fn: (event: { payload: unknown }) => void }>()
+      const emit = (event: string, payload: unknown) => {
+        for (const l of listeners.values()) {
+          if (l.event === event) l.fn({ payload })
+        }
+      }
       Object.assign(window, {
         __TAURI_INTERNALS__: {
           metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
-          transformCallback: () => cb++,
-          unregisterCallback: () => {},
-          invoke: async (cmd: string, args: { method?: string; params?: Record<string, unknown>; project?: string }) => {
-            if (cmd === 'plugin:event|listen') return cb++
-            if (cmd === 'update_check') return { status: 'upToDate', currentVersion: '0.4.0' }
+          transformCallback: (fn: (event: { payload: unknown }) => void) => {
+            const id = cb++
+            callbacks.set(id, fn)
+            return id
+          },
+          unregisterCallback: (id: number) => {
+            callbacks.delete(id)
+          },
+          invoke: async (cmd: string, args: { event?: string; handler?: number; method?: string; params?: Record<string, unknown>; project?: string }) => {
+            if (cmd === 'plugin:event|listen') {
+              const id = cb++
+              const fn = args.handler !== undefined ? callbacks.get(args.handler) : undefined
+              if (fn && args.event) listeners.set(id, { event: args.event, fn })
+              return id
+            }
+            if (cmd === 'plugin:event|unlisten') {
+              if (args.handler !== undefined) listeners.delete(args.handler)
+              return null
+            }
+            if (cmd === 'update_check') {
+              updateCheckCalls++
+              if (opts.updateFlow === 'availableThenDownloading') {
+                if (updateCheckCalls === 1) {
+                  return {
+                    status: 'available',
+                    version: '0.5.0',
+                    currentVersion: '0.4.0',
+                    packageId: 'pkg-050',
+                    notes: '- Approved dark mode and 1024x768 layout',
+                  }
+                }
+                setTimeout(() => emit('update:progress', { downloaded: 35, total: 100 }), 25)
+                return await new Promise(() => {})
+              }
+              return { status: 'upToDate', currentVersion: '0.4.0' }
+            }
             if (cmd === 'studio_slicer') return { found: 'ready', version: '02.09.02.65' }
             if (cmd === 'studio_printers') return printers
             if (cmd === 'bambu_last_used') return { printer: 'Bambu Lab P2S', nozzle: '0.4', machine: { name: P2S.machine, system: P2S.machine }, process: { name: P2S.process, system: P2S.process }, filament: { name: P2S.filament, system: P2S.filament }, plate: 'Textured PEI Plate' }
@@ -441,6 +481,61 @@ test('dark mode applies approved tokens, WCAG AA contrast, and dark-safe build/p
   }))
   expect(thumbStyle.blend).toBe('lighten')
   expect(thumbStyle.filter).toContain('invert(1)')
+})
+
+test('dark mode keeps UpdateBanner primary button blue and progress track readable', async ({ page }) => {
+  test.setTimeout(60_000)
+  await bootStudio(page, { theme: 'dark', width: 1440, height: 900, updateFlow: 'availableThenDownloading' })
+  await page.goto('./')
+  await page.getByTestId('start-screen').waitFor()
+  await page.getByTestId('update-banner').waitFor()
+
+  const bannerStyles = await page.evaluate(() => {
+    const now = getComputedStyle(document.querySelector('[data-testid="update-now"]')!)
+    const later = getComputedStyle(document.querySelector('[data-testid="update-later"]')!)
+    return {
+      nowBg: now.backgroundColor,
+      nowColor: now.color,
+      laterBg: later.backgroundColor,
+      laterColor: later.color,
+    }
+  })
+  expect(bannerStyles).toEqual({
+    nowBg: 'rgb(26, 110, 224)',
+    nowColor: 'rgb(255, 255, 255)',
+    laterBg: 'rgb(28, 28, 31)',
+    laterColor: 'rgb(255, 255, 255)',
+  })
+  await checkDarkContrast(page, 'update-banner-available')
+
+  await page.getByTestId('settings-open').click()
+  await page.getByRole('button', { name: 'Updates and privacy' }).click()
+  const installBtn = page.getByRole('button', { name: 'Update to 0.5.0' })
+  await installBtn.waitFor()
+  const installStyles = await installBtn.evaluate((el) => ({
+    bg: getComputedStyle(el).backgroundColor,
+    color: getComputedStyle(el).color,
+    shadow: getComputedStyle(el).boxShadow,
+  }))
+  expect(installStyles).toEqual({
+    bg: 'rgb(26, 110, 224)',
+    color: 'rgb(255, 255, 255)',
+    shadow: 'none',
+  })
+  await checkDarkContrast(page, 'settings-update-available')
+
+  await page.getByRole('button', { name: 'Check again' }).click()
+  const progress = page.getByRole('progressbar')
+  await expect(progress).toContainText('35%')
+  const progressStyles = await progress.evaluate((el) => ({
+    bg: getComputedStyle(el).backgroundColor,
+    color: getComputedStyle(el).color,
+  }))
+  expect(progressStyles).toEqual({
+    bg: 'rgb(58, 58, 63)',
+    color: 'rgb(255, 255, 255)',
+  })
+  await checkDarkContrast(page, 'settings-update-downloading')
 })
 
 for (const theme of ['light', 'dark'] as const) {

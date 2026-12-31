@@ -51,7 +51,7 @@
   cursor: pointer;
 }
 
-:global(:root[data-theme='dark']) .buttons button {
+:global(:root[data-theme='dark']) .buttons button:not(.primary):not(:disabled) {
   border-color: var(--s-stroke);
   background: var(--s-stage);
 }
@@ -167,7 +167,7 @@
 }
 
 :global(:root[data-theme='dark']) .actionBtn,
-:global(:root[data-theme='dark']) .settings .actions button {
+:global(:root[data-theme='dark']) .settings .actions button:not(.install) {
   box-shadow: inset 0 0 0 1px var(--s-stroke);
 }
 
@@ -204,6 +204,10 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
+}
+
+:global(:root[data-theme='dark']) .progress {
+  background: var(--s-stroke);
 }
 
 .fill {

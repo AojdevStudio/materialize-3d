@@ -308,7 +308,7 @@
 }
 
 /* Reply send button */
-:root[data-theme='dark'] .project-prompt .composer-bar .primary {
+:root[data-theme='dark'] .project-prompt .composer-bar .primary:not(.stop) {
   background: var(--s-primary);
   color: var(--s-primary-text);
 }
