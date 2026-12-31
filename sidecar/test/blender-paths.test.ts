@@ -168,6 +168,10 @@ describe('a Blender call', () => {
     expect(refusal('file', { action: 'export', path: '~/part.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'part\0.stl' }, project)).not.toBeNull()
     expect(refusal('file', { action: 'export', path: 'build/part.stl' }, project)).toBeNull()
+    for (const path of ['.m3d/versions/v1/files/hook.stl', 'build/../.M3D/Versions/x.stl', `${project}/.m3d/versions/a.stl`]) {
+      expect(refusal('file', { action: 'export', path }, project)?.reason).toBe("it holds the person's saved versions")
+      expect(refusal('batch', { steps: [{ op: 'export', args: { path } }] }, project)?.path).toBe(path)
+    }
     expect(refusal('file', { action: 'export', path: 'export/part.STL' }, project)).toBeNull()
     // A link that leads to a file of another type would change the export's format.
     expect(refusal('file', { action: 'export', path: 'linked.stl' }, project)?.reason).toBe('it is a link to a file of another type; give the real path')

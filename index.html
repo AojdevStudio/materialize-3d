@@ -9,7 +9,9 @@
     <script>
       // Storage the webview refuses throws, and the page then starts light.
       try {
-        document.documentElement.dataset.theme = localStorage.getItem('materialize-3d.theme') === 'dark' ? 'dark' : 'light'
+        const choice = localStorage.getItem('materialize-3d.theme')
+        const dark = choice === 'dark' || (choice === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
       } catch {
         document.documentElement.dataset.theme = 'light'
       }

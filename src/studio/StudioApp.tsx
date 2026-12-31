@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isPart } from '../../sidecar/src/fileKinds'
 import type { Setup } from '../../sidecar/src/protocol'
-import { fileUrl, sidecar } from './api'
-import { ChatView } from './Chat'
-import { Composer } from './Composer'
+import { sidecar } from './api'
+import { Composer, NewDesignSheet } from './Composer'
 import { useDrafts } from './drafts'
 import { EngineHint, EngineSwitch, useStartEngine } from './EngineSwitch'
 import ModelPicker from './ModelPicker'
-import RightPanel from './RightPanel'
+import ProjectScreen from './ProjectView'
+import { resolveProjectScreen } from './projectScreen'
 import { useRolePicks } from './rolePicks'
 import SetupFlow, { SetupStep } from './Setup'
 import Settings, { type Section } from './Settings'
 import Start from './Start'
 import Designs from './Designs'
-import { formatSize, panelSelection } from './files'
-import { printerModel } from './presetNames'
+import { panelFiles } from './files'
+import { printerAndNozzle, filamentName } from './presetNames'
 import TopBar from './TopBar'
 import {
   afterSetup,
@@ -22,33 +22,41 @@ import {
   checkReady,
   importAgain,
   openFile,
+  refreshFiles,
+  refreshStatus,
   setError,
   setPanelView,
   useStudio,
   useStudioEvents,
 } from './store'
+import { ADD_SIZES_PROMPT, sizeFilesFingerprint, useSizeSession } from './sizeSession'
+import type { JigControl } from './SizePanels'
+import { useVersionsSession } from './versionsSession'
 import { buildChat } from './transcript'
 import { buildActivity } from './buildActivity'
-import Sidebar, { type ProjectPanel } from './Sidebar'
 import { useWindowTheme } from './theme'
 import { local } from '../storage'
 import { sendGate } from './sendGate'
 import { analytics, PART_BUILT } from './usage'
 import type { Screen as UsageScreen } from '../analytics/analytics'
 import { ASK_TEXT, AskButtons, PrivacyLink, useConsent } from '../analytics/UsageViews'
-import { ImportBlockedBanner, SetupBanner, SignInAsk, WaitingBanner } from './Waiting'
+import { ImportBlockedBanner, SetupBanner, SignInAsk } from './Waiting'
 import { UpdateBanner } from '../update/UpdateBanner'
-import { checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
+import { beforeInstall, checkOnTimer, checkForUpdatesAtLaunch, useUpdateEvents, useUpdateStore } from '../update/store'
 import './studio.css'
+import './topBar.css'
+import './sheet.css'
 import './start.css'
 import './designs.css'
-import './look.css'
-import './follow.css'
+import './project.css'
+import './sizes.css'
+import './buildStage.css'
+import './versions.css'
 
 const PRINT_REQUEST = 'Make the print file.'
 
 export default function StudioApp() {
-  const { projects, current, view, files, filesAfter, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
+  const { projects, current, view, versions: pushedVersions, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, engineDown, engineReady, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -59,13 +67,20 @@ export default function StudioApp() {
   /** The Settings section on screen. Closing it shows the screen it was opened from. */
   const [settings, setSettings] = useState<Section | null>(null)
 
-  const [home, setHome] = useState<'start' | 'designs' | ProjectPanel>('start')
-  const panel = typeof home === 'object' ? home : null
-  const searching = panel !== null && !panel.collapsed && panel.search !== null
-  const newProject = () => {
-    setHome('start')
-    drafts.show(null)
+  const [home, setHome] = useState<'start' | 'designs' | 'search'>('start')
+  const library = home === 'designs' || home === 'search'
+  const navigate = (target: 'start' | 'designs' | 'search') => {
+    if (current) drafts.show(null)
+    setHome(target)
   }
+  const [composing, setComposing] = useState(false)
+  if (current && composing) setComposing(false)
+  const newProject = () => {
+    setSettings(null)
+    if (current) navigate('start')
+    setComposing(true)
+  }
+  const closeSheet = () => setComposing(false)
 
   const items = useMemo(
     () => buildChat(view?.entries ?? [], view?.running ?? true, view?.handoffs ?? []),
@@ -84,7 +99,34 @@ export default function StudioApp() {
   }, [])
 
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
-  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(rolePicks.quit)
+  const settleSizes = useRef<() => Promise<boolean> | undefined>(() => undefined)
+  // Before the update's gate closes, as a rebuild cannot start behind it.
+  useEffect(
+    () =>
+      beforeInstall(() =>
+        settleSizes.current()?.then((built) => (built ? undefined : 'Your last size change could not be built. Look at the design, then update.')),
+      ),
+    [],
+  )
+  const { drafts, shown, attachments, sending, sendErrors } = useDrafts(
+    // The drafts save beside the rebuild, so a long one never holds back what the person typed.
+    (save) => rolePicks.quit(async () => {
+      const [, built] = await Promise.all([save(), settleSizes.current()])
+      // An update can be called off, so a change it would drop stops it. A quit goes on.
+      if (built === false && useUpdateStore.getState().phase === 'installing') throw new Error('a size change could not be built')
+    }),
+    setComposing,
+  )
+  useEffect(() => {
+    if (fixing || (setup && !setup.done) || restarting || composing) return
+    const shortcut = (event: KeyboardEvent) => {
+      if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'n') return
+      event.preventDefault()
+      newProject()
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
 
   const consent = useConsent(analytics)
   useEffect(() => analytics.track({ name: 'app_opened' }), [])
@@ -119,13 +161,49 @@ export default function StudioApp() {
   const slicerFound = slicer === undefined || slicer === 'failed' ? null : slicer.found === 'ready'
   const gate = sendGate({ setup, needs, engineNeeds, waiting, lead: chosenModel, slicerFound, wentOnInSetup, modelsListed: models.length > 0 })
 
-  // Keep the focused rail button mounted while the new project's first file list is in flight.
-  const [wasLooking, setWasLooking] = useState(false)
-  const looking = current !== null && (running || (panelView === null ? wasLooking : panelView === 'model'))
-  if (looking !== wasLooking) setWasLooking(looking)
-  const selection = looking && view && !running ? panelSelection(files, selected) : undefined
-  const model = selection?.fileOf('model')
-  const shownPart = !items.length ? model : undefined
+  const shownFiles = panelFiles(files)
+  const activeTab = panelView ?? 'model'
+  const activity = running ? buildActivity(items) : null
+  const projectScreen = current
+    ? resolveProjectScreen({
+        tab: activeTab,
+        running,
+        files,
+        selected,
+        printed: status[current.id]?.printed === true,
+        activity,
+      })
+    : null
+  const model = projectScreen && 'model' in projectScreen ? projectScreen.model : shownFiles.model
+  const currentProject = current ? (projects.find((p) => p.id === current.id) ?? current) : null
+  const filesFingerprint = useMemo(() => sizeFilesFingerprint(files), [files])
+  const jigSession = useSizeSession(
+    {
+      project: current?.id ?? null,
+      hasModel: shownFiles.model !== undefined,
+      running,
+      engineDown: engineDown !== null,
+      engineReadyTick: engineReady,
+      tab: activeTab,
+      filesFingerprint,
+    },
+    { onRefreshFiles: refreshFiles, onBackgroundRebuilt: refreshStatus },
+  )
+  settleSizes.current = jigSession.actions.settle
+  const versionsSession = useVersionsSession(
+    {
+      project: current?.id ?? null,
+      hasModel: shownFiles.model !== undefined,
+      running,
+      engineDown: engineDown !== null,
+      engineReadyTick: engineReady,
+      filesFingerprint,
+      pushed: pushedVersions,
+    },
+    { onRefreshFiles: refreshFiles, onRefreshStatus: refreshStatus, settleSizes: jigSession.actions.settle },
+  )
+  // A size change that waits for its pause is as good as under way, so nothing is sent on top of it.
+  const resizing = jigSession.state.rebuilding || jigSession.state.pendingDebounce || jigSession.state.dragging
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
   const [pickers, setPickers] = useState(0)
   const [pastes, setPastes] = useState<Record<string, { before: string[]; failures: number }>>({})
@@ -137,14 +215,18 @@ export default function StudioApp() {
   }
   const last = view?.entries[view.entries.length - 1]
   const emptyDraft = !pickers && !paste && !shown.text && !attachments.length
-  const needsPrint = current && panelView === 'model' && model && isPart(model.rel) && !selection?.prints.length &&
+  const needsPrint = current && model && isPart(model.rel) && !shownFiles.prints.length &&
     !status[current.id]?.running && !status[current.id]?.printFiles
   const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
     !(sentAt?.project === view.project && sentAt.seq === view.seq) &&
     !(last?.kind === 'user' && last.text === PRINT_REQUEST)
-  const canRequest = needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending
+  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing && !versionsSession.saving && !versionsSession.restoring)
+  const canRequestNewPrint = Boolean(
+    current && model && isPart(model.rel) && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !resizing && !versionsSession.saving && !versionsSession.restoring,
+  )
   const send = () => {
-    if (running || !gate.ready || chosenModel === null) return
+    if (running || resizing || versionsSession.saving || versionsSession.restoring || !gate.ready || chosenModel === null) return
+    if (versionsSession.compareOpen) versionsSession.closeCompare()
     rolePicks.send((pair) =>
       drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
         // A message counts once the sidecar took it.
@@ -161,10 +243,67 @@ export default function StudioApp() {
     drafts.type(PRINT_REQUEST)
     send()
   }
+  const requestNewPrint = () => {
+    if (!canRequestNewPrint) return
+    jigSession.actions.close()
+    drafts.type(PRINT_REQUEST)
+    send()
+  }
+  const draftAddSizes = () => {
+    const existing = shown.text.trim()
+    const next = existing ? (existing.includes(ADD_SIZES_PROMPT) ? existing : `${existing}\n${ADD_SIZES_PROMPT}`) : ADD_SIZES_PROMPT
+    drafts.type(next)
+    window.setTimeout(() => {
+      document.querySelector<HTMLTextAreaElement>('.project-prompt textarea')?.focus()
+    }, 0)
+  }
+  const saveSizeVersion = () => {
+    void versionsSession.save({ source: 'sizes' }).then((res) => {
+      if (res?.ok) jigSession.actions.markSaved()
+    })
+  }
+  const jig: JigControl | undefined = currentProject
+    ? {
+        state: jigSession.state,
+        actions: jigSession.actions,
+        engine: currentProject.engine,
+        engineDown: engineDown !== null,
+        canRequestNewPrint,
+        slicerFound,
+        onRequestNewPrint: requestNewPrint,
+        onDraftAddSizes: draftAddSizes,
+        onSaveVersion: saveSizeVersion,
+        savingVersion: versionsSession.saving,
+        hasUnsavedChanges: versionsSession.view?.unsaved === true,
+        versionError: versionsSession.error,
+      }
+    : undefined
+  const printer = savedSettings?.printer
+  const projectPlaceholder =
+    versionsSession.compareOpen
+      ? 'Ask for another change…'
+      : jigSession.state.panel.kind === 'single'
+      ? 'Or say it: a little wider…'
+      : jigSession.state.panel.kind === 'all'
+        ? 'For anything else, just ask…'
+        : projectScreen?.kind === 'first-response'
+          ? 'Reply, or change something above…'
+          : projectScreen?.kind === 'guide'
+            ? 'Ask about this step…'
+            : projectScreen?.kind === 'building'
+              ? 'Add a note while it builds…'
+              : 'Ask for a change…'
+  const stopBuild = current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined
   const composer = (
     <Composer
-      place={looking ? 'change' : current ? 'chat' : home === 'designs' ? 'designs' : 'start'}
-      focusPrompt={!current && home === 'start'}
+      {...current ? { place: 'change' as const, placeholder: projectPlaceholder } : {
+        place: 'start' as const,
+        sheet: {
+          close: closeSheet,
+          printer: printer && `${printerAndNozzle(printer.machine)?.[0] ?? printer.machine}, ${filamentName(printer.filament)}`,
+          hint: <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} failed={start.engine === 'blender' && start.failed} onCheck={start.recheck} />,
+        },
+      }}
       text={shown.text}
       onText={drafts.type}
       attachments={attachments}
@@ -183,8 +322,8 @@ export default function StudioApp() {
       onRemove={(index) => drafts.remove(attachments[index], index)}
       onSend={send}
       onError={setError}
-      onStop={current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined}
-      busy={sending || running || !gate.ready}
+      onStop={projectScreen?.kind === 'building' ? undefined : stopBuild}
+      busy={sending || running || resizing || versionsSession.saving || versionsSession.restoring || !gate.ready}
       running={running}
       locked={gate.locked}
       picker={
@@ -196,19 +335,12 @@ export default function StudioApp() {
           ) : (
             <EngineSwitch engine={start.engine} fixed={false} missing={(start.shown?.length ?? 0) > 0} onPick={start.pick} />
           )}
-          {gate.offerLead && <ModelPicker role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
-          <ModelPicker role="Helper" models={models} chosen={chosenHelper} onPick={rolePicks.pickHelper} />
+          {gate.offerLead && <ModelPicker sheet={!current} role="Lead" models={models} chosen={chosenModel} onPick={rolePicks.pickLead} />}
+          <ModelPicker sheet={!current} role="Helper" models={models} chosen={chosenHelper} onPick={rolePicks.pickHelper} />
         </span>
       }
     />
   )
-  const startComposer = (
-    <>
-      {composer}
-      <EngineHint engine={start.engine} need={start.engine === 'blender' ? start.shown?.[0] : undefined} failed={start.engine === 'blender' && start.failed} onCheck={start.recheck} />
-    </>
-  )
-
   const errorBar = shownError && (
     <div className="error-bar" role="alert">
       <span>{shownError}</span>
@@ -223,7 +355,8 @@ export default function StudioApp() {
     />
   )
 
-  const usageAsk = analytics.enabled && consent === 'pending' && (builtNow || partBuilt) && (
+  // It waits for a running build to end, so it never pushes the part aside while the person watches.
+  const usageAsk = analytics.enabled && consent === 'pending' && (builtNow || partBuilt) && !running && (
     <section className="usage-ask" aria-labelledby="usage-ask-title">
       <h2 id="usage-ask-title">Your first part is built. Help improve Materialize 3D?</h2>
       <p>{ASK_TEXT}</p>
@@ -279,103 +412,113 @@ export default function StudioApp() {
     )
   }
 
-  const activity = running ? buildActivity(items) : null
+  const handledInProject =
+    current !== null &&
+    gate.banner !== undefined &&
+    (gate.banner.kind === 'login' || gate.banner.kind === 'turn-login' || gate.banner.kind === 'slicer') &&
+    (projectScreen?.kind === 'first-response' || projectScreen?.kind === 'result' || projectScreen?.kind === 'print-ready')
+  const notices = (
+    <>
+      <UpdateBanner />
+      {engineDown !== null && <div className="error-bar" role="alert" data-testid="engine-down"><span>{engineDown}</span></div>}
+      {errorBar}
+      {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
+      {usageAsk}
+      {signInAsk}
+      {gate.banner !== undefined && !handledInProject && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
+    </>
+  )
+  const actions = { onNew: newProject, onSettings: () => setSettings('agents') }
+  const hideProjectTabs =
+    projectScreen?.kind === 'building' ||
+    (projectScreen?.kind === 'first-response' && filesLoaded && files.length === 0)
   return (
-    <div inert={restarting} className={`studio ${running ? 'studio-look studio-follow' : looking ? 'studio-look' : current ? 'studio-work' : 'studio-start'}`}>
-      {(!current || looking) && (
+    <div inert={restarting} className={`studio ${current ? 'studio-project' : 'studio-start'}`}>
+      {current ? (
         <TopBar
-          designs={!current && home === 'designs'}
-          searching={!current && searching}
-          onDesigns={() => {
-            if (current) drafts.show(null)
-            setHome(!current && home === 'designs' ? 'start' : 'designs')
+          mode="project"
+          title={current.title}
+          tab={hideProjectTabs ? null : activeTab}
+          hasGuide={shownFiles.guide !== undefined}
+          versions={{
+            count: versionsSession.view?.versions.length ?? 0,
+            open: versionsSession.compareOpen,
+            onToggle: versionsSession.toggleCompare,
           }}
-          onSearch={() => {
-            if (current) drafts.show(null)
-            setHome(!current && searching ? 'start' : { collapsed: false, search: panel?.search ?? '' })
+          onTab={(tab) => {
+            if (versionsSession.compareOpen) versionsSession.closeCompare()
+            setPanelView(tab)
           }}
-          onSettings={() => setSettings('agents')}
+          onHome={() => {
+            if (versionsSession.compareOpen) versionsSession.closeCompare()
+            navigate('start')
+          }}
+          onSettings={actions.onSettings}
         />
-      )}
-      {(current || panel) && (
-        <Sidebar
-          rail={looking}
-          panel={panel && [panel, setHome]}
-          projects={projects}
-          current={current?.id ?? null}
-          engine={engine}
-          printer={savedSettings?.printer ?? null}
-          onOpen={drafts.open}
-          onNew={newProject}
-          onSettings={() => setSettings('agents')}
-        />
+      ) : library ? (
+        <TopBar mode="library" {...actions} onHome={() => navigate('start')} />
+      ) : (
+        <TopBar mode="home" {...actions} onDesigns={() => navigate('designs')} onSearch={() => navigate('search')} />
       )}
 
-      <main className="chat" aria-label="Chat">
-        {running && current ? (
-          <header className="build-heading">
-            <h2>{current.title}</h2>
-            <span className="recent-detail" data-state="working">Building</span>
-          </header>
-        ) : looking && <h2>Your changes</h2>}
-        {shownPart && (
-          <div className="showing-part">
-            <span>Showing</span>
-            <strong>{shownPart.rel}</strong>
-            <small>{formatSize(shownPart.size)}</small>
-          </div>
-        )}
-        <UpdateBanner />
-        {errorBar}
-        {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
-        {signInAsk}
-        {gate.banner !== undefined && <SetupBanner cause={gate.banner} onFix={() => openFix('check')} onCheck={checkReady} />}
-        {usageAsk}
-        {current ? (
-          <>
-            {waiting?.kind === 'error' && <WaitingBanner project={current.id} waiting={waiting} onError={setError} />}
-            <ChatView
-              pictureUrl={(rel) => fileUrl(current.id, rel)}
-              items={items}
-              running={running}
-              buildTurn={view?.turn ?? null}
-              onError={setError}
-            />
-            {canRequest && (
-              <footer className="print-request">
-                {savedSettings?.printer && <p>Happy with it? Ask for a file for your {printerModel(savedSettings.printer.machine)}. This won’t start a print.</p>}
-                <button type="button" onClick={requestPrint}>Make the print file</button>
-              </footer>
-            )}
-          </>
-        ) : home === 'designs' ? (
-          <Designs projects={projects} status={status} composer={startComposer} onOpen={drafts.open} onNew={newProject} onError={setError} />
-        ) : (
-          <Start
-            projects={projects}
-            status={status}
-            composer={startComposer}
-            onSuggest={drafts.type}
-            onOpen={drafts.open}
-            onError={setError}
-          />
-        )}
-      </main>
-
-      {current && <div className={looking ? 'start designs-list change-prompt' : 'chat-prompt'}>{composer}</div>}
-      {current && (
-        <RightPanel
-          project={current.id}
-          title={activity?.title ?? (looking ? current.title : undefined)}
-          lastHelperStep={activity?.lastHelperStep}
+      {current && projectScreen ? (
+        <ProjectScreen
+          project={current}
+          screen={projectScreen}
+          items={items}
+          entries={view?.entries ?? []}
+          running={running}
+          turn={view?.turn ?? null}
+          waiting={waiting}
+          setupCause={gate.banner}
           files={files}
-          view={panelView ?? 'guide'}
-          selected={selected}
-          onView={setPanelView}
-          onOpen={openFile}
+          canRequestPrint={canRequest}
+          jig={jig}
+          versions={versionsSession.view}
+          compare={{
+            open: versionsSession.compareOpen,
+            restoring: versionsSession.restoring,
+            error: versionsSession.error,
+            engineDown: engineDown !== null,
+            onClose: versionsSession.closeCompare,
+            onRestore: (num) => {
+              void versionsSession.restore(num)
+            },
+          }}
+          notices={notices}
+          composer={composer}
+          onTab={(tab) => {
+            if (versionsSession.compareOpen) versionsSession.closeCompare()
+            setPanelView(tab)
+          }}
+          onSelectFile={openFile}
+          onRequestPrint={requestPrint}
+          onStop={stopBuild}
+          onFixSetup={() => openFix('check')}
           onError={setError}
         />
+      ) : (
+        <main className="chat" aria-label="Chat">
+          {!composing && notices}
+          {library ? (
+            <Designs projects={projects} status={status} focusSearch={home === 'search'} ready={setup !== null} onOpen={drafts.open} onNew={newProject} onError={setError} />
+          ) : (
+            <Start
+              projects={projects}
+              status={status}
+              onDesigns={() => navigate('designs')}
+              onSuggest={idea => {
+                drafts.type(idea)
+                newProject()
+              }}
+              onOpen={drafts.open}
+              onError={setError}
+            />
+          )}
+        </main>
       )}
+
+      {!current && composing && <NewDesignSheet close={closeSheet} inert={restarting}>{notices}{composer}</NewDesignSheet>}
     </div>
   )
 }

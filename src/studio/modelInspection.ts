@@ -1,4 +1,4 @@
-import { Quaternion, Sphere, Vector3, type Object3D, type PerspectiveCamera } from 'three'
+import { Box3, Quaternion, Sphere, Vector3, type Object3D, type PerspectiveCamera } from 'three'
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Measurement, measureModel } from './modelMeasurements'
 
@@ -10,6 +10,8 @@ export type Inspection = {
   part: number | null
   select: (part: number | null) => void
   line?: string
+  dims?: [string, string, string]
+  bounds?: Box3
   square?: number
   angle: Angle
   turn: (angle: Angle) => void
@@ -54,8 +56,10 @@ export function inspect(
   }
 
   function update() {
+    const size = shown.box.getSize(new Vector3())
+    const bounds = new Box3(new Vector3(-size.x / 2, 0, -size.z / 2), new Vector3(size.x / 2, size.y, size.z / 2))
     publish({
-      parts: names, part, select, line: shown.line, square: shown.square, angle, turn,
+      parts: names, part, select, line: shown.line, dims: shown.dims, bounds, square: shown.square, angle, turn,
       zoomIn: closer ? () => zoom(0.8) : undefined,
       zoomOut: farther ? () => zoom(1.25) : undefined,
     })

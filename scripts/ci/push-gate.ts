@@ -28,6 +28,8 @@ export type Command = {
 const window = [
   'src/**',
   'index.html',
+  // The mark in the title bar and setup.
+  'src-tauri/icons/128x128.png',
   'sidecar/src/{fileKinds,folder,legacy,offered,protocol}.ts',
   'sidecar/src/{templates/**,*.md}',
 ]

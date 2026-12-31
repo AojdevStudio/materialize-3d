@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './dialogMock'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
@@ -89,7 +90,7 @@ const lastUsedP2S: BambuLastUsed = {
 }
 
 type Machine = { logins: Login[]; toolchain: Toolchain; slicer: SlicerCheck; lastUsed: BambuLastUsed | null }
-const ready: Machine = { logins: claudeIn, toolchain: { uv: '0.9.2', python: '3.12.1' }, slicer: { found: 'ready', version: '02.08.02.61' }, lastUsed: lastUsedP2S }
+const ready: Machine = { logins: claudeIn, toolchain: { uv: '0.9.2', python: '3.12.1' }, slicer: { found: 'ready', version: '02.09.02.65' }, lastUsed: lastUsedP2S }
 
 type Calls = Record<string, (params: Record<string, unknown>, real: () => Promise<unknown>) => Promise<unknown>>
 
@@ -113,6 +114,10 @@ function mockApp(setup: Setup, machine: Machine, overrides: Calls = {}) {
     },
     'setup.tools': () => machine.toolchain,
     'auth.status': () => store.logins,
+    'auth.setKey': (params) => {
+      store.logins = store.logins.map((l) => (l.provider === params.provider ? { ...l, login: 'api_key' } : l))
+      return store.logins
+    },
     'setup.check': () => [],
     'models.list': () => offered(CATALOG).filter((model) => store.logins.some((login) => login.provider === model.provider && login.login !== null)),
     'projects.status': () => ({}),
@@ -134,37 +139,36 @@ const calls = (method: string) => invokeMock.mock.calls.filter(([command, args])
 const saved = () => calls('setup.set')
 const row = (name: string) => within(screen.getByTestId(`check-${name}`))
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
-const astra = () => screen.getByRole('switch', { name: 'New chats start with Astra as the helper' }) as HTMLInputElement
+const astra = () => screen.getByRole('switch', { name: 'Start new designs with a helper' }) as HTMLInputElement
 const radio = (name: string) => screen.getByRole('radio', named(name)) as HTMLInputElement
 const radios = () => screen.getAllByRole('radio').map((input) => input.closest('label')?.querySelector('.setup-name')?.textContent)
 const summary = (name: string) => screen.getByTestId(`ready-${name}`).querySelector('dd')?.textContent
 const emit = (event: object) => act(async () => listeners.forEach((listener) => listener({ payload: event })))
 
 describe('setup', () => {
-  // The other tests find each heading and button here by role. This one checks the order, so it finds them by text. In jsdom
-  // a role query reads a fresh style for each element it checks, and that took most of this test's time.
-  it('goes Welcome, Check your Mac, Pick a model, Your printer, Ready, and Start a project opens the start screen', async () => {
+  it('opens directly onto first-run setup, then moves through model, printer, ready, and opens the start screen', async () => {
     mockApp({ step: 'welcome', done: false }, ready)
     render(<StudioApp />)
-    fireEvent.click(await screen.findByText('Start setup'))
-    expect(await screen.findByText('Your Mac is ready')).toBeTruthy()
+    expect(await screen.findByText('Set up Materialize 3D')).toBeTruthy()
+    expect(await screen.findByText('We found your printer settings in Bambu Studio.')).toBeTruthy()
+    expect(screen.getByText('Version 02.09.02.65 found')).toBeTruthy()
+    expect(screen.getByText('0.4 mm nozzle, PETG Basic')).toBeTruthy()
     expect(screen.queryByTestId('start-screen')).toBeNull()
     expect(screen.queryByTestId('setup-needed')).toBeNull()
-    expect(screen.getByRole('listitem', { current: 'step' }).textContent).toBe('1 Check your Mac')
+
     fireEvent.click(screen.getByText('Continue'))
     expect(await screen.findByText('Pick your default model')).toBeTruthy()
-    expect(screen.getByRole('listitem', { current: 'step' }).textContent).toBe('2 Pick a model')
+    expect(screen.getByRole('listitem', { current: 'step' }).textContent).toBe('1Pick a model')
     await screen.findByText(lead.name)
     fireEvent.click(screen.getByText('Continue'))
     expect(await screen.findByText('Is this your printer?')).toBeTruthy()
-    expect(screen.getByRole('listitem', { current: 'step' }).textContent).toBe('3 Your printer')
+    expect(screen.getByRole('listitem', { current: 'step' }).textContent).toBe('2Your printer')
     fireEvent.click(screen.getByText('Looks right'))
     expect(await screen.findByText('You’re set up')).toBeTruthy()
     expect(screen.queryByRole('listitem', { current: 'step' })).toBeNull()
     fireEvent.click(screen.getByText('Start a project'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
     expect(saved()).toEqual([
-      { step: 'check', done: false },
       { step: 'model', done: false },
       { step: 'printer', done: false },
       { step: 'ready', done: false },
@@ -173,10 +177,9 @@ describe('setup', () => {
   }, 20_000)
 
   it('reopens on the step it was left at', async () => {
-    mockApp({ step: 'check', done: false }, ready)
+    mockApp({ step: 'model', done: false }, ready)
     render(<StudioApp />)
-    expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Start setup' })).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Pick your default model' })).toBeTruthy()
   })
 
   it('stays out of the way of a person whose setup is done', async () => {
@@ -186,32 +189,54 @@ describe('setup', () => {
     expect(screen.queryByTestId('setup')).toBeNull()
   })
 
-  it('shows each row as Checking until its part answers, and Continue waits', async () => {
+  it('when Bambu Studio and the printer are found and nobody is signed in, asks only for a sign-in and reveals Continue once signed in', async () => {
+    const store = mockApp({ step: 'welcome', done: false }, { ...ready, logins: signedOut })
+    render(<StudioApp />)
+    expect(await screen.findByText('We found your printer settings in Bambu Studio.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign in with Claude' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign in with ChatGPT' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    expect(screen.queryByTestId('check-uv')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with ChatGPT' }))
+    expect(invokeMock).toHaveBeenCalledWith('sidecar', { method: 'auth.login', params: { provider: 'openai-codex' } })
+
+    store.logins = signIn(signedOut, 'openai-codex')
+    await emit({ type: 'login', provider: 'openai-codex', step: 'done' })
+    expect(await screen.findByRole('button', { name: 'Continue' })).toBeTruthy()
+    expect(button('Continue').disabled).toBe(false)
+    expect(row('chatgpt').getByText('Signed in')).toBeTruthy()
+  })
+
+  it('lets the person change the detected printer straight from the first screen', async () => {
+    const store = mockApp({ step: 'welcome', done: false }, { ...ready, logins: signedOut })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    expect(await screen.findByRole('heading', { name: 'Pick your printer' })).toBeTruthy()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Printer' }), { target: { value: 'Bambu Lab A1 mini' } })
+    fireEvent.click(button('Save'))
+    expect(await screen.findByText('Bambu Lab A1 mini')).toBeTruthy()
+    expect(store.settings.printer.machine).toBe('Bambu Lab A1 mini 0.4 nozzle')
+  })
+
+  it('keeps API key and proxy sign-in reachable on first run', async () => {
+    mockApp({ step: 'welcome', done: false }, { ...ready, logins: signedOut })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Use an API key or proxy' }))
+    fireEvent.change(screen.getByLabelText('API key or token'), { target: { value: 'sk-test-token' } })
+    fireEvent.change(screen.getByLabelText('Proxy URL'), { target: { value: 'https://proxy.example' } })
+    fireEvent.click(button('Save'))
+    expect(calls('auth.setKey')).toEqual([{ provider: 'anthropic', key: 'sk-test-token', baseUrl: 'https://proxy.example' }])
+  })
+
+  it('shows checking until tools answer, and Continue waits', async () => {
     mockApp({ step: 'check', done: false }, ready, { 'setup.tools': () => new Promise(() => {}) })
     render(<StudioApp />)
-    expect(await screen.findByRole('heading', { name: 'Checking your Mac' })).toBeTruthy()
-    expect(await row('claude').findByText('Ready')).toBeTruthy()
-    expect(await row('bambu').findByText('Ready')).toBeTruthy()
+    expect(await screen.findByText('Checking your Mac…')).toBeTruthy()
+    expect(await row('bambu').findByText('Version 02.09.02.65 found')).toBeTruthy()
     expect(row('uv').getByText('Checking')).toBeTruthy()
     expect(row('python').getByText('Checking')).toBeTruthy()
     expect(button('Continue').disabled).toBe(true)
-  })
-
-  it('asks for a sign-in when no agent has one, and reads the sign-ins again once one ends', async () => {
-    const store = mockApp({ step: 'check', done: false }, { ...ready, logins: signedOut })
-    render(<StudioApp />)
-    expect(await screen.findByRole('heading', { name: 'Sign in to an agent' })).toBeTruthy()
-    expect(row('claude').getByText('Needs login')).toBeTruthy()
-    expect(row('chatgpt').getByText('Needs login')).toBeTruthy()
-    expect(button('Continue').disabled).toBe(true)
-    fireEvent.click(row('chatgpt').getByRole('button', { name: 'Sign in' }))
-    expect(invokeMock).toHaveBeenCalledWith('sidecar', { method: 'auth.login', params: { provider: 'openai-codex' } })
-
-    store.logins = signedOut.map((login) => (login.provider === 'openai-codex' ? { ...login, login: 'oauth' as const } : login))
-    await emit({ type: 'login', provider: 'openai-codex', step: 'done' })
-    expect(await row('chatgpt').findByText('Ready')).toBeTruthy()
-    expect(row('claude').getByText('Not signed in. Optional while ChatGPT works.')).toBeTruthy()
-    expect(button('Continue').disabled).toBe(false)
   })
 
   it('names uv as the one thing to install, and Python waits for it', async () => {
@@ -261,12 +286,13 @@ describe('setup', () => {
       'state.get': (_, real) => new Promise((resolve) => (release = () => resolve(real()))),
     })
     render(<StudioApp />)
+    fireEvent.click(button('New design'))
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'A clip' } })
     await act(async () => {})
     expect((screen.getByTestId('send') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByTestId('send'))
     await act(async () => release())
-    expect(await screen.findByRole('button', { name: 'Start setup' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Set up Materialize 3D' })).toBeTruthy()
     expect(invokeMock.mock.calls.some(([command, args]) => command === 'sidecar' && args.method === 'chat.send')).toBe(false)
   })
 
@@ -281,7 +307,8 @@ describe('setup', () => {
     expect(button('Continue').disabled).toBe(true)
     fails = false
     fireEvent.click(button('Check again'))
-    expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Set up Materialize 3D' })).toBeTruthy()
+    expect(button('Continue').disabled).toBe(false)
   })
 
   it('saves one step at a time', async () => {
@@ -290,12 +317,12 @@ describe('setup', () => {
       'setup.set': (_, real) => new Promise((resolve) => (release = () => resolve(real()))),
     })
     render(<StudioApp />)
-    const start = await screen.findByRole('button', { name: 'Start setup' })
-    fireEvent.click(start)
-    fireEvent.click(start)
+    const go = await screen.findByRole('button', { name: 'Continue' })
+    fireEvent.click(go)
+    fireEvent.click(go)
     await act(async () => release())
-    expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
-    expect(saved()).toEqual([{ step: 'check', done: false }])
+    expect(await screen.findByRole('heading', { name: 'Pick your default model' })).toBeTruthy()
+    expect(saved()).toEqual([{ step: 'model', done: false }])
   })
 
   it('a state read from before setup finished does not open it again', async () => {
@@ -310,9 +337,7 @@ describe('setup', () => {
     })
     render(<StudioApp />)
     await emit({ type: 'ready', version: '1.2.3' })
-    fireEvent.click(await screen.findByRole('button', { name: 'Start setup' }))
-    expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
-    fireEvent.click(button('Continue'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
     await screen.findByRole('radio', named(lead.name))
     fireEvent.click(button('Continue'))
     fireEvent.click(await screen.findByRole('button', { name: 'Looks right' }))
@@ -365,6 +390,8 @@ describe('setup: pick a model', () => {
     expect(await screen.findByText(`Claude, ${sonnet.name}.`)).toBeTruthy()
     fireEvent.click(button('Start a project'))
     expect(await screen.findByTestId('start-screen')).toBeTruthy()
+    fireEvent.click(button('New design'))
+    fireEvent.click(button('Build options'))
     expect(screen.getByTestId('model-picker').textContent).toBe(sonnet.name)
   })
 
@@ -430,7 +457,7 @@ describe('setup: pick a model', () => {
     mockApp({ step: 'model', done: false }, ready)
     render(<StudioApp />)
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
-    expect(await screen.findByRole('heading', { name: 'Your Mac is ready' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Set up Materialize 3D' })).toBeTruthy()
     expect(saved()).toEqual([{ step: 'check', done: false }])
     expect(calls('settings.set')).toEqual([])
   })
@@ -507,8 +534,9 @@ describe('setup: your printer', () => {
     ])
     expect(await screen.findByText('Bambu Lab A1 mini, 0.4 mm, PETG Basic')).toBeTruthy()
     fireEvent.click(button('Start a project'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Search designs' }))
-    expect((await screen.findByTestId('printer')).querySelector('.printer-name')?.textContent).toBe('A1 mini')
+    fireEvent.click(await screen.findByRole('button', { name: 'New design' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
+    expect(screen.getByText(/Bambu Lab A1 mini/)).toBeTruthy()
   })
 
   it('opens the pick on the saved printer when Bambu Studio never ran, and Back goes to Pick a model', async () => {

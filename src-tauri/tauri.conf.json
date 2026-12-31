@@ -20,7 +20,10 @@
         "minWidth": 1024,
         "minHeight": 768,
         "resizable": true,
-        "decorations": true
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 24, "y": 33 }
       }
     ],
     "security": {

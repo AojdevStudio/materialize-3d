@@ -40,9 +40,9 @@ Each feature file has an H1 and one paragraph of user-visible behavior, followed
 
 ## Features
 
-- [Setup](./setup.md) is the first launch: Welcome, then Check your Mac, with a sign-in, Bambu Studio, uv, and Python.
-- [Studio](./studio.md) is the whole app: chat with the agent, pictures, the preview and Files panel, and Open in Bambu Studio. Its recipe starts at the start screen.
-- [Settings](./settings.md) opens from the gear in the sidebar footer: each sign-in, the default model, Bambu Studio, the printer, uv, Python, the projects folder, and pairing a phone or tablet.
+- [Setup](./setup.md) is the first launch: a check of the Mac with a sign-in, then the default model and the printer.
+- [Studio](./studio.md) is the whole app: home, the build, the finished part, changing sizes, versions, the chat, files, and Open in Bambu Studio. Its recipe starts at home.
+- [Settings](./settings.md) opens from the gear in the title bar: accounts, the default model, the printer and tools, pairing a phone or tablet, updates, appearance, and usage data.
 - [Updater](./updater.md) covers the update banner at launch, Later, the wait for the agent's work, and the failed check and failed install states.
 - [Site](./site.md) covers the landing site's Playwright tests on Google Chrome, and the privacy claims walk, which maps each sentence on the privacy page to the code and check that show it. They do not use `wd.ts`.
 - [Mobile](./mobile.md) covers the iPhone and iPad window's layout tests at real phone and tablet sizes, in Playwright on Google Chrome. They do not use `wd.ts`.

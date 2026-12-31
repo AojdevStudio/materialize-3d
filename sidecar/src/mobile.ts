@@ -41,6 +41,9 @@ const MAC_TAILSCALE = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 /** A stream with no change for this long gets a comment line, so nothing between it and the phone closes it. */
 const KEEPALIVE_MS = 15_000
 
+/** How long after an authenticated request a device still counts as connected when no event stream is open. */
+const CONNECTED_WINDOW_MS = 60_000
+
 /** The one answer to a code that is wrong, expired, or used, so a guess learns nothing about the live one. */
 const BAD_CODE = 'This code is wrong, expired, or used. Show a new code on the computer.'
 
@@ -105,6 +108,12 @@ export class PhoneEvents {
     for (const stream of this.#open) if (stream.device === device) stream.end()
   }
 
+  /** Whether `device` currently holds an open event stream. */
+  has(device: string): boolean {
+    for (const stream of this.#open) if (stream.device === device) return true
+    return false
+  }
+
   open(device: string): Response {
     let open: Stream
     let keepalive: ReturnType<typeof setInterval>
@@ -116,11 +125,19 @@ export class PhoneEvents {
           end: () => {
             this.#open.delete(open)
             clearInterval(keepalive)
-            controller.close()
+            try {
+              controller.close()
+            } catch {}
           },
         }
         this.#open.add(open)
-        keepalive = setInterval(() => open.write(': keepalive\n\n'), KEEPALIVE_MS)
+        keepalive = setInterval(() => {
+          try {
+            open.write(': keepalive\n\n')
+          } catch {
+            open.end()
+          }
+        }, KEEPALIVE_MS)
         open.write(': open\n\n')
       },
       cancel: () => {
@@ -144,6 +161,8 @@ export interface MobileOptions {
   emit(event: SidecarEvent): void
   port: number
   pairingTtlMs: number
+  /** Tests only: how long after a request a device still counts as connected. */
+  connectedWindowMs?: number
 }
 
 type Params = Record<string, string>
@@ -232,10 +251,13 @@ export class Mobile {
   readonly #o: MobileOptions
   readonly #routes: Route[]
   readonly #pairing: Pairing
+  readonly #lastSeen = new Map<string, number>()
+  readonly #connectedWindowMs: number
   readonly #listening: { on: true; server: Server<undefined>; port: number } | { on: false; detail: string }
 
   constructor(options: MobileOptions) {
     this.#o = options
+    this.#connectedWindowMs = options.connectedWindowMs ?? CONNECTED_WINDOW_MS
     this.#pairing = new Pairing(options.pairingTtlMs)
     this.#routes = Mobile.routes(options)
     try {
@@ -435,7 +457,7 @@ export class Mobile {
     const { store, emit } = this.#o
     const device = await store.addDevice(name, sha256(token).toString('hex'))
     // Settings shows the new device, and that its code is spent, without being asked.
-    emit({ type: 'paired', device, devices: await store.devices() })
+    emit({ type: 'paired', device, devices: this.#withStatus(await store.devices()) })
     return json({ token, device, computer: await computer(this.#o, this.#routes) })
   }
 
@@ -444,7 +466,21 @@ export class Mobile {
     const token = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')?.[1]
     const device = token === undefined ? undefined : await this.#o.store.deviceFor(sha256(token).toString('hex'))
     if (device === undefined) throw new DeviceForgotten()
+    this.#lastSeen.set(device.id, Date.now())
     return device
+  }
+
+  #withStatus(devices: PairedDevice[]): PairedDevice[] {
+    const now = Date.now()
+    return devices.map((device) => {
+      const seen = this.#lastSeen.get(device.id)
+      const connected = this.#o.events.has(device.id) || (seen !== undefined && now - seen <= this.#connectedWindowMs)
+      return connected ? { ...device, connected: true } : device
+    })
+  }
+
+  async devices(): Promise<PairedDevice[]> {
+    return this.#withStatus(await this.#o.store.devices())
   }
 
   /**
@@ -469,9 +505,10 @@ export class Mobile {
 
   /** Forgets a paired device: its token stops working, and the event streams it holds open end now. */
   async forget(device: string): Promise<PairedDevice[]> {
+    this.#lastSeen.delete(device)
     const left = await this.#o.store.forgetDevice(device)
     this.#o.events.close(device)
-    return left
+    return this.#withStatus(left)
   }
 
   stop(): void {

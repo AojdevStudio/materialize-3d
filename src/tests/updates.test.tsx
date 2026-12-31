@@ -297,6 +297,36 @@ describe('updates', () => {
     expect(installCalls()).toEqual([['update_install', { version: '0.3.0', packageId: 1 }]])
   })
 
+  it('installs only once the work that cannot start behind the gate has ended', async () => {
+    const { UpdateBanner, checkForUpdatesAtLaunch, beforeInstall } = await launch()
+    feed(NEWER)
+    render(<UpdateBanner />)
+    await act(() => checkForUpdatesAtLaunch())
+    let end = () => {}
+    const work = new Promise<undefined>((resolve) => (end = () => resolve(undefined)))
+    const takeBack = beforeInstall(() => work)
+    fireEvent.click(screen.getByTestId('update-now'))
+    await act(async () => {})
+    expect(installCalls()).toHaveLength(0)
+    await act(async () => end())
+    expect(installCalls()).toHaveLength(1)
+    takeBack()
+  })
+
+  it('does not install, and says why, when that work could not be done', async () => {
+    const { UpdateBanner, checkForUpdatesAtLaunch, beforeInstall } = await launch()
+    feed(NEWER)
+    render(<UpdateBanner />)
+    await act(() => checkForUpdatesAtLaunch())
+    const takeBack = beforeInstall(async () => 'Your last size change could not be built.')
+    fireEvent.click(screen.getByTestId('update-now'))
+    expect((await screen.findByTestId('update-error')).textContent).toBe('Your last size change could not be built.')
+    expect(installCalls()).toHaveLength(0)
+    takeBack()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(installCalls()).toHaveLength(1)
+  })
+
   it('checks once when asked twice at the same time', async () => {
     const { checkForUpdates, checkForUpdatesAtLaunch } = await launch()
     feed(CURRENT)

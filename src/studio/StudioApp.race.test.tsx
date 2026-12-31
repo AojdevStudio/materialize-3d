@@ -166,10 +166,12 @@ it('keeps the newest roles and runs each send on the roles shown at its click, w
       })
 
       render(<StudioApp />)
-      fireEvent.click(screen.getByRole('button', { name: 'Search designs' }))
-      fireEvent.click(await within(screen.getByRole('navigation', { name: 'Projects' })).findByText('Project A'))
+      await screen.findByTestId(`recent-${projectA.id}`)
+      fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
+      fireEvent.click(await within(screen.getByRole('region', { name: 'Designs' })).findByText('Project A'))
       await waitFor(() => expect(sidecarCalls('chat.open')).toHaveLength(1))
       await waitFor(() => expect(sidecarCalls('setup.check').length).toBeGreaterThan(0))
+      fireEvent.click(screen.getByRole('button', { name: 'Build options' }))
       await waitFor(() => expect(screen.getByTestId('model-picker').textContent).toBe('Opus 5.5'))
       await pause(0)
       racing = true

@@ -1,9 +1,10 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent } from '../../sidecar/src/protocol'
+import type { AppState, ChatView, Login, LoginEvent, Methods, ModelOption, Need, Project, ProjectStatus, ProviderId, Settings, Setup, SidecarEvent, VersionsView } from '../../sidecar/src/protocol'
+import { fileKind } from '../../sidecar/src/fileKinds'
 import { checkSlicer, onSidecarEvent, sidecar, studio, type Listening, type ProjectFile, type SlicerCheck } from './api'
-import { panelFiles, viewOf, type PanelView } from './files'
+import { panelFiles, type ProjectTab } from './files'
 import { openChat, type OpenChat } from './openChat'
 import { projectFiles, type ProjectFiles } from './projectFiles'
 import { projectStatus, type ProjectStatuses } from './projectStatus'
@@ -17,21 +18,28 @@ type StudioState = {
   current: Project | null
   /** The open project's chat. Null until its first load lands. */
   view: ChatView | null
+  /** Latest pushed versions snapshot for the open project, if any. */
+  versions: VersionsView | null
   files: ProjectFile[]
+  /** Whether the open project's file list has landed at least once. */
+  filesLoaded: boolean
   /** The idle chat sequence at the start of this file read. A build can add a print file before its final read. */
   filesAfter?: number
-  /** The file open in the panel. Null shows the list of files. */
+  /** The file selected in Files (or overriding the newest guide/model). Null uses defaults. */
   selected: string | null
   /**
-   * The right panel's view. Null until the person picks one or the open project's files are first listed, and the panel
-   * shows Guide's neutral note meanwhile. A pick made first stays.
+   * The open project's active tab. Null until the person picks one or the project's files are first listed.
    */
-  panelView: PanelView | null
+  panelView: ProjectTab | null
   /** Each project's status: the sidecar's last read, with whether its turn runs as this engine run's chat events said. */
   status: Record<string, ProjectStatus>
   error: string | null
   /** The engine's version, or what it is doing while it does not run. */
   engine: string
+  /** What the window says while the engine is down. Nothing is sent or built then. */
+  engineDown: string | null
+  /** Increments each time the sidecar emits `ready`, so open screens can resync after a restart. */
+  engineReady: number
   /** Null until the saved state is read. */
   setup: Setup | null
   /** Null until the saved state is read. */
@@ -56,12 +64,16 @@ const EMPTY: StudioState = {
   projects: [],
   current: null,
   view: null,
+  versions: null,
   files: [],
+  filesLoaded: false,
   selected: null,
   panelView: null,
   status: {},
   error: null,
   engine: 'Engine starting',
+  engineDown: null,
+  engineReady: 0,
   setup: null,
   settings: null,
   importBlocked: null,
@@ -125,16 +137,22 @@ const fresh = (): Kept => ({
     list: (project) => studio.files(project),
     show: (files, move, filesAfter) =>
       set(({ panelView, files: previous, selected }) => {
-        if (!move) return { filesAfter, files }
-        if ('opensOn' in move) return { filesAfter, files, panelView: panelView ?? move.opensOn }
+        if (!move) return { filesAfter, files, filesLoaded: true }
+        if ('opensOn' in move) return { filesAfter, files, filesLoaded: true, panelView: panelView ?? move.opensOn }
         // A revision can write its guide or drawing last. Keep the camera on the part.
         if (panelView === 'model' && move.takesOver !== 'model') {
           const model = panelFiles(files).model
           const prior = panelFiles(previous).model
-          if (model && (model.rel !== prior?.rel || model.modifiedMs !== prior.modifiedMs)) return { filesAfter, files, selected: null }
-          if (model || files.some((file) => file.rel === selected && viewOf(file.rel) === 'model')) return { filesAfter, files }
+          if (model && (model.rel !== prior?.rel || model.modifiedMs !== prior.modifiedMs)) return { filesAfter, files, filesLoaded: true, selected: null }
+          if (model || files.some((file) => file.rel === selected && fileKind(file.rel) === 'model')) return { filesAfter, files, filesLoaded: true }
         }
-        return { filesAfter, files, selected: null, panelView: move.takesOver }
+        return {
+          filesAfter,
+          files,
+          filesLoaded: true,
+          selected: move.takesOver === 'files' && move.rel ? move.rel : null,
+          panelView: move.takesOver,
+        }
       }),
     fail: (message) => setError(message),
   }),
@@ -375,7 +393,7 @@ export async function importAgain() {
 
 /** Shows a project and loads its chat, or the start screen with null, from a clean slate. */
 export function show(project: Project | null) {
-  set({ current: project, view: null, files: [], filesAfter: undefined, selected: null, panelView: null, error: null })
+  set({ current: project, view: null, versions: null, files: [], filesLoaded: false, filesAfter: undefined, selected: null, panelView: null, error: null })
   kept.chat.open(project?.id ?? null)
   kept.files.open(project?.id ?? null)
 }
@@ -385,9 +403,16 @@ export function reopen() {
   if (kept.chat.reopen()) setError(null)
 }
 
-export const openFile = (rel: string | null) => set(rel === null ? { selected: null } : { selected: rel, panelView: viewOf(rel) })
+export const openFile = (rel: string | null) => set({ selected: rel })
 
-export const setPanelView = (panelView: PanelView) => set({ panelView })
+export const setPanelView = (panelView: ProjectTab) => set({ panelView })
+
+export const refreshFiles = () => {
+  const { view } = get()
+  void kept.files.refresh(view?.running ? undefined : view?.seq)
+}
+
+export const refreshStatus = () => kept.status.refresh()
 
 function heardReady(version: string) {
   // An engine that started again holds its own turns, so its status read replaces what the old run's events said. It
@@ -396,7 +421,7 @@ function heardReady(version: string) {
   kept.status.engineStarted()
   kept.chat.reload()
   kept.engineChanged = true
-  set({ engine: `Engine ${version}` })
+  set((state) => ({ engine: `Engine ${version}`, engineDown: null, engineReady: state.engineReady + 1 }))
   // A check that failed while the engine started again is asked again, so Send does not stay off.
   checkReady()
   loadModels()
@@ -432,12 +457,20 @@ function hear(event: SidecarEvent) {
       return heardReady(event.version)
     case 'engine':
       kept.engineChanged = true
-      return set({ engine: event.state === 'stopped' ? event.detail : 'Engine restarting' })
+      return set(event.state === 'stopped'
+        ? { engine: event.detail, engineDown: event.detail }
+        : { engine: 'Engine restarting', engineDown: 'The engine that runs your chats is starting again.' })
     case 'login':
       return heardLogin(event)
     case 'chat':
       kept.status.heard(event)
       return kept.chat.heard(event)
+    case 'versions':
+      if (get().current?.id === event.project) {
+        const { type: _, ...versions } = event
+        set({ versions })
+      }
+      return
     case 'project':
       // A paired phone can change a chat's roles too, so what the next send needs is checked again, as after a pick here.
       takeProject(event.project)

@@ -1,8 +1,8 @@
 import type { ProjectFile } from './api'
-import { firstView, panelFiles, viewOf, type PanelView } from './files'
+import { firstTab, panelFiles, tabOf, type ProjectTab } from './files'
 
-/** How a file list moves the panel: it opens on a view, a newer file takes it over, or it keeps its view. */
-export type PanelMove = { opensOn: PanelView } | { takesOver: PanelView } | null
+/** How a file list moves the project tab: it opens on a tab, a newer file takes it over, or it keeps its tab. */
+export type PanelMove = { opensOn: ProjectTab } | { takesOver: ProjectTab; rel?: string } | null
 
 /** What the open project's files read from, and tell what to show. */
 export interface FilesLink {
@@ -54,10 +54,11 @@ export function projectFiles(link: FilesLink) {
         const latest = shown.latest?.modifiedMs ?? 0
         if (lastSeen === null) {
           lastSeen = latest
-          link.show(files, { opensOn: firstView(shown) }, after)
+          link.show(files, { opensOn: firstTab(shown, files) }, after)
         } else if (shown.latest !== undefined && latest > lastSeen) {
           lastSeen = latest
-          link.show(files, { takesOver: viewOf(shown.latest.rel) }, after)
+          const takesOver = tabOf(shown.latest.rel)
+          link.show(files, takesOver === 'files' ? { takesOver, rel: shown.latest.rel } : { takesOver }, after)
         } else link.show(files, null, after)
       } catch (err) {
         if (at > landed) link.fail(String(err))

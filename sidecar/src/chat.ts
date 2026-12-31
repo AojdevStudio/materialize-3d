@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:
 import { tmpdir } from 'node:os'
 import { extname, join, relative } from 'node:path'
 import type { Context } from '@earendil-works/chord'
-import { awaitWithContext, BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { awaitWithContext, BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context'
 import type { ImageContent, Models, TextContent } from '@earendil-works/pi-ai'
 import {
   type Conversation,
@@ -32,6 +32,7 @@ import { folderSummary } from './folder'
 import { copyAttachments } from './pictures'
 import { modelName, newest } from './offered'
 import {
+  type AppliedSizes,
   ASTRA,
   ASTRA_MODEL,
   type ChatEntry,
@@ -43,16 +44,30 @@ import {
   HELPER,
   type ModelChoice,
   type Project,
-  type SentRoles,
   type ProjectStatus,
+  type RestoreVersionResult,
+  type SaveVersionResult,
+  type SentRoles,
   type SidecarEvent,
   START,
   type Turn,
+  type VersionsView,
   type Waiting,
 } from './protocol'
 import { isLoginFailure, isRetired } from './inference'
 import { deviceDraft, DraftChanged, EngineChanged, RoleRetired, sendName, type Store } from './store'
+import { clearSizeNote, rebuild, sizeNote, wasResized } from './rebuild'
 import { chatEntry } from './transcript'
+import {
+  clearRestoreNote,
+  extractTurnChecks,
+  keepUnsaved,
+  readVersions,
+  restoreNote,
+  restoreVersion as restoreSavedVersion,
+  saveVersion as saveSavedVersion,
+  versionFailure,
+} from './versions'
 
 const context: Context = BACKGROUND_CONTEXT
 
@@ -62,7 +77,7 @@ export const model = obj({ provider: str(), modelId: str() })
 export const roles = obj({ lead: opt(model), helper: opt(nullable(model)) })
 
 /** What a project's current turn runs with, frozen in the commit that sent it. */
-const TurnDoc = defineDoc<{ turn: Turn | null; stopping?: string; retried?: string[] }>({
+const TurnDoc = defineDoc<{ turn: Turn | null; stopping?: string; retried?: string[]; versionedWork?: string }>({
   kind: 'm3d.turn',
   version: 1,
   scope: 'conversation',
@@ -226,6 +241,15 @@ type DeviceSend = { sent: Project } | { refused: 'changed' | 'working' | 'retire
 
 export class Chats {
   readonly #o: ChatsOptions
+  /** A send writes attachments before its live run appears in Pi. Replays can prepare the same draft together. */
+  readonly #preparing = new Map<string, number>()
+  readonly #rebuilds = new Map<string, { cancel(): void; done: Promise<boolean> }>()
+  /** Exclusive lock for saving or restoring a project's versions so they never overlap turns or rebuilds. */
+  readonly #versionOps = new Set<string>()
+  /** Size changes that run or wait for startup, so a stop or a quit ends either. */
+  readonly #sizeJobs = new Set<{ project: string; cancel: () => void }>()
+  readonly #reconciled = Promise.withResolvers<void>()
+  #settled = false
   /** One abort per saved stop. Other stops of the same run wait for it. */
   readonly #stops = new Map<string, Promise<void>>()
   readonly #boot = Promise.withResolvers<void>()
@@ -245,6 +269,216 @@ export class Chats {
 
   constructor(options: ChatsOptions) {
     this.#o = options
+    void this.#reconciled.promise.catch(() => {})
+  }
+
+  cancelRebuilds(): void {
+    for (const { cancel } of this.#sizeJobs) cancel()
+  }
+
+  #projectBusy(id: string): boolean {
+    return this.#preparing.has(id) || this.#rebuilds.has(id) || this.#versionOps.has(id)
+  }
+
+  async #chatActive(conversation: ConversationId): Promise<boolean> {
+    return this.#o.store.harness.commit(async (tx) => {
+      const live = await tx.doc(LiveDoc, conversation)
+      const waiting = await tx.doc(WaitingDoc, conversation)
+      const record = await tx.doc(TurnDoc, conversation)
+      const unread = live.runFailure && live.runFailure.reason !== 'aborted' && waiting.failure !== live.runFailure.taskId
+      return Boolean(live.run || record.stopping || waiting.waiting || unread)
+    }, context)
+  }
+
+  /** Lazily captures Version 1 for a pre-feature design that already has a model on disk. */
+  async #ensureInitialVersion(project: Project): Promise<void> {
+    const { store } = this.#o
+    if (readVersions(store.projectsDir, project.id).versions.length > 0) return
+    const conversation = await this.#conversationOf(project)
+    const entries = await this.#entries(conversation)
+    const firstUser = entries.find(
+      (entry): entry is Extract<ChatEntry, { kind: 'user' }> | Extract<ChatEntry, { kind: 'imported'; role: 'user' }> =>
+        entry.kind === 'user' || (entry.kind === 'imported' && entry.role === 'user'),
+    )
+    const lastAssistant = [...entries].reverse().find((entry) => entry.kind === 'assistant')
+    const toolTexts = entries
+      .filter((entry): entry is Extract<ChatEntry, { kind: 'tool' }> => entry.kind === 'tool' && !entry.failed)
+      .map((entry) => entry.text)
+    const saved = saveSavedVersion(store.projectsDir, project, {
+      source: 'initial',
+      onlyIfEmpty: true,
+      ...(firstUser?.text ? { prompt: firstUser.text } : {}),
+      ...(lastAssistant?.kind === 'assistant' ? { assistantEntryId: lastAssistant.id } : {}),
+      checks: extractTurnChecks(toolTexts),
+    })
+    if (saved.ok && saved.created) this.#o.emit({ type: 'versions', ...saved.view })
+  }
+
+  async #keepBeforeTurn(project: Project): Promise<void> {
+    const { store } = this.#o
+    try {
+      // A send over a running turn is refused later, and finds the part half changed. That turn's own send kept what was there.
+      if ((await store.harness.snapshot(LiveDoc, project.conversation as ConversationId, context))?.run) return
+      await this.#ensureInitialVersion(project)
+      const kept = keepUnsaved(store.projectsDir, project, 'Before your next message')
+      if (kept?.ok === false) throw new Error(kept.reason)
+      if (kept?.created) this.#o.emit({ type: 'versions', ...kept.view })
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'versions.keep.failed', project: project.id, error: String(error) }))
+      throw new Error(versionFailure(error, 'Could not keep your current part as a version, so the message was not sent. Try again.'))
+    }
+  }
+
+  async listVersions(id: string): Promise<VersionsView> {
+    const { store } = this.#o
+    const project = await store.project(id)
+    if (!this.#projectBusy(id) && readVersions(store.projectsDir, id).versions.length === 0) {
+      this.#versionOps.add(id)
+      try {
+        if (!(await this.#chatActive(project.conversation as ConversationId))) {
+          await this.#ensureInitialVersion(project)
+        }
+      } finally {
+        this.#versionOps.delete(id)
+      }
+    }
+    return readVersions(store.projectsDir, id)
+  }
+
+  async saveVersion(id: string, options: { source?: 'sizes' | 'auto'; label?: string } = {}): Promise<SaveVersionResult> {
+    const { store, busy } = this.#o
+    if (this.#projectBusy(id)) return { ok: false, reason: 'This design is busy. Try again when it finishes.' }
+    let reserved = false
+    try {
+      return await busy.during(async () => {
+        if (!this.#settled) await this.#reconciled.promise
+        if (this.#projectBusy(id)) return { ok: false, reason: 'This design is busy. Try again when it finishes.' }
+        this.#versionOps.add(id)
+        reserved = true
+        const project = await store.project(id)
+        if (await this.#chatActive(project.conversation as ConversationId)) {
+          return { ok: false, reason: 'Finish the current chat turn before saving a version.' }
+        }
+        const saved = saveSavedVersion(store.projectsDir, project, {
+          source: options.source ?? 'sizes',
+          ...(options.label !== undefined ? { label: options.label } : {}),
+        })
+        if (saved.ok) this.#o.emit({ type: 'versions', ...saved.view })
+        return saved
+      })
+    } catch (error) {
+      return { ok: false, reason: versionFailure(error, 'Could not save this version.') }
+    } finally {
+      if (reserved) this.#versionOps.delete(id)
+    }
+  }
+
+  async restoreVersion(id: string, version: number): Promise<RestoreVersionResult> {
+    const { store, busy } = this.#o
+    if (this.#projectBusy(id)) return { ok: false, reason: 'This design is busy. Try again when it finishes.' }
+    let reserved = false
+    try {
+      return await busy.during(async () => {
+        if (!this.#settled) await this.#reconciled.promise
+        if (this.#projectBusy(id)) return { ok: false, reason: 'This design is busy. Try again when it finishes.' }
+        this.#versionOps.add(id)
+        reserved = true
+        const project = await store.project(id)
+        if (await this.#chatActive(project.conversation as ConversationId)) {
+          return { ok: false, reason: 'Finish the current chat turn before going back to an earlier version.' }
+        }
+        const result = restoreSavedVersion(store.projectsDir, project, version)
+        if (result.ok) this.#o.emit({ type: 'versions', ...result.view })
+        return result
+      })
+    } catch (error) {
+      return { ok: false, reason: versionFailure(error, 'Could not go back to that version. Your current files are unchanged.') }
+    } finally {
+      if (reserved) this.#versionOps.delete(id)
+    }
+  }
+
+  /** Captures a version after an agent turn finishes if the part changed. Idempotent across restarts and replays. */
+  async #maybeVersionTurn(projectId: string, conversation: Conversation, state: State): Promise<void> {
+    const work = workOf(state.turn)
+    if (state.running || state.waiting !== null || work === null || this.#projectBusy(projectId)) return
+    const { store } = this.#o
+    const snap = await store.harness.snapshot(TurnDoc, conversation.id, context)
+    if (snap?.stopping || snap?.versionedWork === work) return
+    this.#versionOps.add(projectId)
+    try {
+      const eligible = await store.harness.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversation.id)
+        const waiting = await tx.doc(WaitingDoc, conversation.id)
+        const record = await tx.doc(TurnDoc, conversation.id)
+        const unread = live.runFailure && live.runFailure.reason !== 'aborted' && waiting.failure !== live.runFailure.taskId
+        if (live.run || record.stopping || waiting.waiting || unread) return false
+        return workOf(record.turn) === work && record.versionedWork !== work
+      }, context)
+      if (!eligible) return
+      const project = await store.project(projectId)
+      const entries = await this.#entries(conversation)
+      const lastUserIdx = entries.map((e) => e.kind).lastIndexOf('user')
+      const turnEntries = lastUserIdx >= 0 ? entries.slice(lastUserIdx) : entries
+      const userEntry = lastUserIdx >= 0 ? (entries[lastUserIdx] as Extract<ChatEntry, { kind: 'user' }>) : undefined
+      const lastAssistant = [...turnEntries].reverse().find((e): e is Extract<ChatEntry, { kind: 'assistant' }> => e.kind === 'assistant')
+      if (lastAssistant !== undefined && !wasResized(store.projectsDir, project)) {
+        const toolTexts = turnEntries
+          .filter((e): e is Extract<ChatEntry, { kind: 'tool' }> => e.kind === 'tool' && !e.failed)
+          .map((e) => e.text)
+        const saved = saveSavedVersion(store.projectsDir, project, {
+          source: 'turn',
+          ...(userEntry?.text ? { prompt: userEntry.text } : {}),
+          assistantEntryId: lastAssistant.id,
+          checks: extractTurnChecks(toolTexts),
+        })
+        if (saved.ok && saved.created) this.#o.emit({ type: 'versions', ...saved.view })
+      }
+      await store.harness.commit(async (tx) => {
+        const record = await tx.doc(TurnDoc, conversation.id)
+        if (workOf(record.turn) === work) record.versionedWork = work
+      }, context)
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'versions.turn.failed', project: projectId, error: String(error) }))
+    } finally {
+      this.#versionOps.delete(projectId)
+    }
+  }
+
+  async applySizes(id: string, values: Record<string, number>): Promise<AppliedSizes> {
+    const { store, busy } = this.#o
+    if (this.#projectBusy(id)) return { ok: false, reason: 'This design is busy. Try again when it finishes.' }
+    const job = withCancel(context)
+    const done = Promise.withResolvers<boolean>()
+    let rebuilding = false
+    let reserved = false
+    const entry = { project: id, cancel: job.cancel }
+    this.#sizeJobs.add(entry)
+    try {
+      return await busy.during(async () => {
+        if (!this.#settled) await awaitWithContext(this.#reconciled.promise, job.context)
+        if (this.#projectBusy(id)) return { ok: false, reason: 'This design is busy. Try again when it finishes.' }
+        this.#rebuilds.set(id, { cancel: job.cancel, done: done.promise })
+        reserved = true
+        const project = await store.project(id)
+        const conversation = project.conversation as ConversationId
+        // A retry or sign-in can only start from a wait. Read the wait and run in one commit so neither can slip through.
+        if (await this.#chatActive(conversation)) return { ok: false, reason: 'Finish the current chat turn before changing sizes.' }
+        await this.#ensureInitialVersion(project)
+        rebuilding = true
+        const result = await rebuild(store.projectsDir, project, values, job.context)
+        if (result.ok) this.#o.emit({ type: 'versions', ...readVersions(store.projectsDir, id) })
+        return result
+      })
+    } catch (error) {
+      if (job.context.abortSignal?.aborted) return { ok: false, reason: 'The rebuild stopped.' }
+      const message = error instanceof Error && !('code' in error) ? error.message.trim() : ''
+      return { ok: false, reason: message || 'Could not rebuild this design. The original files are unchanged.' }
+    } finally {
+      this.#sizeJobs.delete(entry)
+      if (reserved) this.#rebuilds.delete(id)
+      done.resolve(rebuilding)
+    }
   }
 
   async #conversation(project: string): Promise<Conversation> {
@@ -391,6 +625,7 @@ export class Chats {
       state = await this.#state(conversation)
     }
     await this.#followHelpers(project, conversation, state)
+    await this.#maybeVersionTurn(project, conversation, state)
     const entries = await this.#entries(conversation, this.#sent.get(project) ?? 0)
     if (entries.length > 0) this.#sent.set(project, entries.at(-1)?.id ?? 0)
     this.#o.emit({ type: 'chat', ...view(project, entries, state) })
@@ -578,11 +813,20 @@ export class Chats {
     const fresh = started !== undefined && ((await store.harness.snapshot(TurnDoc, conversation.id, context))?.turn ?? null) === null
     const runs = fresh ? engine : project.engine
     const { tools: engineTools, workflow } = checked?.engine === runs ? checked.kit : await this.#ready(runs)
-    const folder = store.projectFolder(project.id)
-    const attachments = await copyAttachments(folder, rev, draft.attachments)
-    // The chat entry keeps the split the model got: a picture it could not read is shown as a file, by its path.
-    const { content, shown, named } = userContent(folder, draft.text, attachments)
+    if (this.#rebuilds.has(project.id) || this.#versionOps.has(project.id)) {
+      throw new SendRefused('Wait for the size change to finish.', 'working')
+    }
+    this.#preparing.set(project.id, (this.#preparing.get(project.id) ?? 0) + 1)
     try {
+      const folder = store.projectFolder(project.id)
+      // The agent may rewrite the part, so what is there now is a version first.
+      if (to !== undefined) await this.#keepBeforeTurn(project)
+      const attachments = await copyAttachments(folder, rev, draft.attachments)
+      const restored = restoreNote(store.projectsDir, project)
+      const resized = sizeNote(store.projectsDir, project)
+      const note = restored + resized
+      const { content, shown, named } = userContent(folder, draft.text + note, attachments)
+      let committed = false
       await busy.during(() => store.harness.commit(async (tx) => {
         await store.requireDevice(tx, device)
         if (await done(tx)) return
@@ -617,12 +861,19 @@ export class Chats {
         }
         record.turn = turn
         await wait(tx, conversation.id, null, { saves })
+        committed = true
       }, context))
+      if (restored !== '' && committed) clearRestoreNote(store.projectsDir, project)
+      if (resized !== '' && committed) clearSizeNote(store.projectsDir, project)
     } catch (error) {
       if (error instanceof ConversationBusy) throw new SendRefused('The agent is still working on the last message.', 'working')
       if (error instanceof RoleRetired) throw new SendRefused(error.message, 'retired')
       if (error instanceof EngineChanged) throw new SendRefused(error.message, 'engine')
       throw error
+    } finally {
+      const remaining = this.#preparing.get(project.id)! - 1
+      if (remaining) this.#preparing.set(project.id, remaining)
+      else this.#preparing.delete(project.id)
     }
     await this.#watch(project.id, conversation)
     const made = await store.project(project.id)
@@ -642,10 +893,12 @@ export class Chats {
    */
   async #continue(project: string, login?: number, request?: DeviceWork): Promise<'started' | 'repeated' | 'stale'> {
     const { store, version } = this.#o
+    if (!request && (this.#rebuilds.has(project) || this.#versionOps.has(project))) return 'stale'
     const conversation = await this.#conversation(project)
     const commit = () =>
       store.harness.commit(async (tx) => {
         await store.requireDevice(tx, request?.device)
+        if (this.#rebuilds.has(project) || this.#versionOps.has(project)) return 'stale' as const
         const record = await tx.doc(TurnDoc, conversation.id)
         const { turn } = record
         if (request && record.retried?.includes(request.work)) return 'repeated' as const
@@ -795,6 +1048,12 @@ export class Chats {
 
   /** Save the stop before aborting. No send or continuation may cross it, even if the run ends by itself. */
   async stop(project: string, request?: DeviceWork): Promise<boolean> {
+    const rebuild = this.#rebuilds.get(project)
+    // A phone's stop names a chat turn, and a phone does not show a size change made on this Mac.
+    if (!request) {
+      for (const job of this.#sizeJobs) if (job.project === project) job.cancel()
+      if (await rebuild?.done) return true
+    }
     const { store } = this.#o
     const conversation = await this.#conversation(project)
     const saved = await store.harness.commit(async (tx) => {
@@ -830,7 +1089,9 @@ export class Chats {
         // A failure can arrive between saving the stop and aborting. A late read must not restore that wait.
         const failure = (await tx.doc(LiveDoc, conversation.id)).runFailure
         await wait(tx, conversation.id, null, failure ? { failure: failure.taskId } : {})
-        delete (await tx.doc(TurnDoc, conversation.id)).stopping
+        const record = await tx.doc(TurnDoc, conversation.id)
+        record.versionedWork = work
+        delete record.stopping
       }, context)
     }
     const done = finish().finally(() => this.#stops.delete(work))
@@ -886,47 +1147,59 @@ export class Chats {
    */
   async reconcile(): Promise<void> {
     const { store } = this.#o
-    const projects = await store.projects()
-    const outdated: Conversation[] = []
-    for (const project of projects) {
-      const conversation = await this.#conversation(project.id)
-      const { running, turn } = await this.#state(conversation)
-      if (running && this.#fromOtherVersion(turn)) outdated.push(conversation)
-    }
-    await Promise.all(
-      outdated.map(async (conversation) => {
-        await conversation.abort(context)
-        await this.#outdated(conversation.id)
-      }),
-    )
-    // An abort wakes every turn, so the saved stops finish only once no turn from another version is left to wake.
-    this.#boot.resolve()
-    await Promise.all(this.#stops.values())
-    store.harness.resume()
-    await this.#showCutOff()
-    for (const project of projects) {
-      const conversation = await this.#conversation(project.id)
-      await this.#watch(project.id, conversation)
-      const state = await this.#state(conversation)
-      const failure = await this.#unread(conversation, state)
-      if (failure !== undefined) await this.#read(conversation, failure, state.turn)
-      const record = await store.harness.snapshot(WaitingDoc, conversation.id, context)
-      const running = (await this.#state(conversation)).running
-      if (record?.tool && !running) {
-        // A tool held this wait, and its run is gone: nothing will let it go but this.
-        await store.harness.commit((tx) => wait(tx, conversation.id, null), context)
-        continue
+    try {
+      const projects = await store.projects()
+      const outdated: Conversation[] = []
+      for (const project of projects) {
+        const conversation = await this.#conversation(project.id)
+        const { running, turn } = await this.#state(conversation)
+        if (running && this.#fromOtherVersion(turn)) outdated.push(conversation)
       }
-      if (record === undefined || record.waiting?.kind !== 'login' || record.tool || running) continue
-      const waiting = record.waiting
-      if (this.#fromOtherVersion(state.turn)) await this.#outdated(conversation.id)
-      else if (record.failure !== null && (await this.#savedSince(record, waiting.provider))) this.#resume(project.id, record.failure)
-    }
-    // The window may have read a chat before this, and what was set right here, such as a wait, reaches no watch. So
-    // each chat's state as reconciled goes to the window, an idle chat's too.
-    for (const project of projects) {
-      const conversation = await this.#conversation(project.id)
-      this.#o.emit({ type: 'chat', ...view(project.id, [], await this.#state(conversation)) })
+      await Promise.all(
+        outdated.map(async (conversation) => {
+          await conversation.abort(context)
+          await this.#outdated(conversation.id)
+        }),
+      )
+      // An abort wakes every turn, so the saved stops finish only once no turn from another version is left to wake.
+      this.#boot.resolve()
+      await Promise.all(this.#stops.values())
+      store.harness.resume()
+      await this.#showCutOff()
+      for (const project of projects) {
+        const conversation = await this.#conversation(project.id)
+        await this.#watch(project.id, conversation)
+        const state = await this.#state(conversation)
+        const failure = await this.#unread(conversation, state)
+        if (failure !== undefined) await this.#read(conversation, failure, state.turn)
+        const record = await store.harness.snapshot(WaitingDoc, conversation.id, context)
+        const running = (await this.#state(conversation)).running
+        if (record?.tool && !running) {
+          // A tool held this wait, and its run is gone: nothing will let it go but this.
+          await store.harness.commit((tx) => wait(tx, conversation.id, null), context)
+          continue
+        }
+        if (record === undefined || record.waiting?.kind !== 'login' || record.tool || running) {
+          if (!running && (record?.waiting ?? null) === null && state.turn !== null) {
+            await this.#maybeVersionTurn(project.id, conversation, await this.#state(conversation))
+          }
+          continue
+        }
+        const waiting = record.waiting
+        if (this.#fromOtherVersion(state.turn)) await this.#outdated(conversation.id)
+        else if (record.failure !== null && (await this.#savedSince(record, waiting.provider))) this.#resume(project.id, record.failure)
+      }
+      this.#settled = true
+      this.#reconciled.resolve()
+      // The window may have read a chat before this, and what was set right here, such as a wait, reaches no watch. So
+      // each chat's state as reconciled goes to the window, an idle chat's too.
+      for (const project of projects) {
+        const conversation = await this.#conversation(project.id)
+        this.#o.emit({ type: 'chat', ...view(project.id, [], await this.#state(conversation)) })
+      }
+    } catch (error) {
+      this.#reconciled.reject(error)
+      throw error
     }
   }
 
@@ -940,6 +1213,7 @@ export class Chats {
   }
 
   async close(): Promise<void> {
+    this.cancelRebuilds()
     const helpers = await Promise.all([...this.#helperWatches.values()].map(({ watch }) => watch))
     await Promise.all([...this.#watches.values(), ...helpers.flatMap((watch) => watch ?? [])].map((watch) => watch.stop()))
   }

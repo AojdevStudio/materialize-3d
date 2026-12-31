@@ -202,6 +202,21 @@ export class NoProjectFolder extends Error {
   }
 }
 
+/** Where a project keeps its saved versions (`versions.ts`). */
+export const VERSIONS_DIR = join(META_DIR, 'versions')
+
+/** Whether a path in the project is among the saved versions, the person's way back, which no agent tool reaches. A Mac's names ignore case. */
+export const inVersions = (rel: string) => `${rel}${sep}`.toLowerCase().startsWith(`${VERSIONS_DIR}${sep}`.toLowerCase())
+
+/** macOS refuses the agent's commands every write to the saved versions. Elsewhere their files are only read-only. */
+export function versionsJail(cwd: string): string[] {
+  const program = '/usr/bin/sandbox-exec'
+  if (process.platform !== 'darwin' || !existsSync(program)) return []
+  const meta = join(realpathSync.native(cwd), META_DIR)
+  return [program, '-D', `META=${meta}`, '-D', `VERSIONS=${join(meta, 'versions')}`, '-p',
+    '(version 1)(allow default)(deny file-write* (subpath (param "VERSIONS")))(deny file-write-unlink (literal (param "META")))']
+}
+
 /** One project's files and processes. A path that leads out of the project folder is refused, for every file tool. */
 export class ProjectEnv extends NodeExecutionEnv {
   override async absolutePath(path: string, context: Context): Promise<Result<string, FileError>> {
@@ -214,6 +229,9 @@ export class ProjectEnv extends NodeExecutionEnv {
       return err(new FileError('permission_denied', error instanceof Error ? error.message : String(error), path))
     }
     const inside = relative(realpathSync.native(this.cwd), real)
+    if (inVersions(inside)) {
+      return err(new FileError('permission_denied', `${path} holds the person's saved versions`, path))
+    }
     if (leaves(inside)) {
       return err(new FileError('permission_denied', `${path} is outside the project folder`, path))
     }
@@ -280,6 +298,37 @@ function operation<T extends JsonValue>(api: ToolExecutionApi, context: Context)
 }
 
 /**
+ * Both a tool call and a local rebuild run uv under the same watch, timeout and environment. `jail` is a command that
+ * runs uv with fewer rights.
+ */
+export async function runUv(
+  { env, id, receipt }: { env: ProjectEnv; id: string; receipt: string },
+  args: string[],
+  context: Context,
+  timeoutSeconds = 600,
+  output?: (text: string) => void,
+  jail: string[] = [],
+) {
+  const vars = { ...commandEnv(), M3D_OPERATION_ID: id }
+  const log = `${receipt}.log`
+  const exited = `${receipt}.exit`
+  const added = logFollower(log)
+  const show = () => {
+    const text = added()
+    if (text !== '') output?.(text)
+  }
+  const poll = output && setInterval(show, LOG_POLL_MS)
+  const ran = await env
+    .exec(['/bin/sh', '-c', GUARD, 'm3d-run', String(process.pid), log, exited, ...jail, RUN_PROGRAM, ...args], { env: vars, inheritEnv: false, timeout: timeoutSeconds }, context)
+    .finally(() => clearInterval(poll))
+  if (output) show()
+  // A quit or a stop cut the command off before it finished, so it has no result to keep. Pi takes the throw as
+  // the step left unfinished, and a quit's step runs the command again after the restart.
+  if (!ran.ok && ran.error.code === 'aborted') throw ran.error
+  return ran.ok ? { exitCode: ran.value.exitCode, output: tailOf(log) } : { exitCode: -1, output: `${tailOf(log)}\n${ran.error.message}` }
+}
+
+/**
  * The agent's tools, in the order the model is offered them: the file tools, `run`, `slice`, and the helper, with the
  * args `ToolArgs` names. The Blender engine offers these, then Blender's (`blenderTools`).
  */
@@ -297,8 +346,6 @@ export function agentTools({ host, projectOf, signedIn, loginSaves, printer, hel
     replay: 'safe',
     execute: async ({ args, timeoutSeconds }, api, context) => {
       const op = operation<{ exitCode: number; output: string }>(api, context)
-      const { env } = op
-      const vars: Record<string, string> = { ...commandEnv(), M3D_OPERATION_ID: op.id }
       const log = `${op.receipt}.log`
       const exited = `${op.receipt}.exit`
       // A command a crash cut off may still be ending: wait until its watch has ended it or it left its exit code.
@@ -309,20 +356,7 @@ export function agentTools({ host, projectOf, signedIn, loginSaves, printer, hel
         if (existsSync(exited)) return { exitCode: Number(readFileSync(exited, 'utf8')), output: tailOf(log) }
         mkdirSync(dirname(op.receipt), { recursive: true })
         await api.memo('started', true, context)
-        const added = logFollower(log)
-        const show = () => {
-          const text = added()
-          if (text !== '') api.output(text)
-        }
-        const poll = setInterval(show, LOG_POLL_MS)
-        const ran = await env
-          .exec(['/bin/sh', '-c', GUARD, 'm3d-run', String(process.pid), log, exited, RUN_PROGRAM, ...args], { env: vars, inheritEnv: false, timeout: timeoutSeconds ?? 600 }, context)
-          .finally(() => clearInterval(poll))
-        show()
-        // A quit or a stop cut the command off before it finished, so it has no result to keep. Pi takes the throw as
-        // the step left unfinished, and a quit's step runs the command again after the restart.
-        if (!ran.ok && ran.error.code === 'aborted') throw ran.error
-        return ran.ok ? { exitCode: ran.value.exitCode, output: tailOf(log) } : { exitCode: -1, output: `${tailOf(log)}\n${ran.error.message}` }
+        return runUv(op, args, context, timeoutSeconds, (text) => api.output(text), versionsJail(op.env.cwd))
       })
       return { output: text(`exit code ${receipt.exitCode}\n${receipt.output}`), isError: receipt.exitCode !== 0 }
     },

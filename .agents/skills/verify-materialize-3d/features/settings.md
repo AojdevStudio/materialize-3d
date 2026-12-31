@@ -1,21 +1,23 @@
 # Settings
 
-The gear in the sidebar footer opens Settings in place of the studio. Settings has its own nav on the left with six sections: Agents and models, Slicer and printer, Build tools, Projects folder, Phone and tablet, and Privacy. It shows one section at a time. Agents and models shows each sign-in's state, the default model new projects start with, and the Astra switch. Slicer and printer shows Bambu Studio's state and the chosen printer with `Change`. Build tools shows uv and Python. Projects folder shows where projects live, with `Reveal`. Phone and tablet shows a pairing code as a QR image when Tailscale Serve forwards an HTTPS address to the phone service, or else the command that sets Serve up, and the paired devices with `Forget`. A row that is not Ready has `Fix in setup`, which opens Check your Mac, as the [studio](./studio.md) banner does. `Change` opens setup's printer step. `Back` in setup returns to the same Settings section. `Close` returns to the screen Settings was opened from.
+The gear in the title bar opens Settings in place of the studio. Settings has a nav on the left with four sections, and shows one at a time. Agents and models has the accounts, the default model for new designs, and the helper. Printer and tools has the print settings, Bambu Studio, uv, Python, and the projects folder. Phone and tablet pairs a device. Updates and privacy has the version, the appearance, and usage data. `Done` returns to the screen Settings was opened from.
 
 ## Sub-features
 
-- `settings-open` is the gear. `settings` is the whole screen. The nav is `nav[aria-label="Settings"]`, and its current section has `aria-current="page"`. The shown section is `section[aria-label="<section name>"]`.
-- `settings-claude`, `settings-chatgpt`, `settings-bambu`, `settings-uv`, and `settings-python` are the rows. They use setup's check rules, so `.setup-status` and `.setup-detail` read the same as in [setup](./setup.md).
-- The default model is a radio list, `input[name=settings-model]`, each with its short name (`.setup-name`) and one line on what it suits. A pick saves at once through `settings.set`. The start screen's model button shows the new pick after `Close`.
-- `#settings-astra` is the Astra switch. It saves through `settings.set`. Without a ChatGPT sign-in it shows off, cannot change, and says `Needs a ChatGPT sign-in.`
-- `settings-printer` holds the printer preset name, its filament, process, and plate, and `Change`, which opens setup's printer step.
-- Projects folder shows the path in a `code` element. Opening it makes the folder when it is missing. `Reveal` opens the file manager at the folder.
-- Phone and tablet has `section[aria-label="Pair a device"]` and `section[aria-label="Paired devices"]`. Without Serve, the first shows the setup command in a `code` element and `Check again`. With Serve, it shows `img[alt="Pairing code"]` and `New code`. Each paired device is a `settings-device` row with `Forget`. The service and its routes are in `docs/adr/0001-mobile-service-over-tailscale-serve.md`.
-- Privacy has `#settings-usage`, the `Share usage data` switch, with `Privacy page`. It shows only in a build with `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`, and a build without them shows only the link. Off is the default. The switch is the same answer as the bar over the chat (`.usage-ask`), which asks once a project holds a part, such as one the agent built. `bun run test:studio-usage` drives the production window build with the real posthog-js and Rust faked in the page (`src/studio/usage.spec.ts`).
+- `settings-open` is the gear. `settings` is the whole screen. The nav is `nav[aria-label="Settings"]`, and its current section has `aria-current="page"`.
+- `settings-claude` and `settings-chatgpt` are the accounts, with `Sign in` or `Sign out`. Claude also has `Use a key`, which opens the `API key or token` and `Proxy URL` form.
+- The default model is a radio list, `input[name=settings-model]`. A pick saves at once through `settings.set`.
+- `#settings-astra` is the helper switch. It saves through `settings.set`. Without a ChatGPT sign-in it shows off and cannot change.
+- `settings-printer` has a `select` for each of Printer, Nozzle, Filament, Plate, and Quality. A pick saves at once through `printer.set`. Without the validated Bambu Studio it shows the saved printer only.
+- `settings-bambu`, `settings-uv`, and `settings-python` are the tools. A row that is not Ready has `Fix in setup`, which opens setup's check, as the [studio](./studio.md) banner does. `Back` in setup returns to the same section.
+- `settings-folder` shows where projects live, with `Reveal`. Opening the section makes the folder when it is missing.
+- Phone and tablet shows a pairing code as a QR image (`img[alt="Pairing code"]`, `pair-countdown`) when Tailscale Serve forwards an HTTPS address to the phone service, or else the command that sets Serve up. Each paired device is a `settings-device` row with `Forget`. The service and its routes are in `docs/adr/0001-mobile-service-over-tailscale-serve.md`.
+- Appearance is Light, Dark, or Match the Mac.
+- `#settings-usage` is the `Share usage data` switch, with `Privacy page`. It shows only in a build with `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`, and a build without them shows only the link. Off is the default. The switch is the same answer as the ask over the design (`.usage-ask`), which shows once a project holds a part. `bun run test:studio-usage` drives the production window build with the real posthog-js and Rust faked in the page (`src/studio/usage.spec.ts`).
 
 ## How to get to it (user POV)
 
-- Finish [setup](./setup.md). On the start screen or in a project, press the gear at the bottom left of the sidebar.
+- Finish [setup](./setup.md). On home or in a design, press the gear at the right of the title bar.
 
 ## Driving it with wd.ts
 
@@ -23,14 +25,12 @@ The gear in the sidebar footer opens Settings in place of the studio. Settings h
 $S/wd.ts wait '[data-testid=start-screen]' 30000
 $S/wd.ts click '[data-testid=settings-open]'
 $S/wd.ts wait '[data-testid=settings]'
-$S/wd.ts wait "xpath=//*[@data-testid='settings-claude']//*[normalize-space()='Ready']" 30000
-$S/wd.ts click "xpath=//label[contains(@class,'settings-option')][.//*[contains(@class,'setup-name')][normalize-space()='Sonnet 5.5']]/input"
-$S/wd.ts click "xpath=//nav[@aria-label='Settings']/button[normalize-space()='Slicer and printer']"
-$S/wd.ts click "xpath=//*[@data-testid='settings-printer']//button[normalize-space()='Change']"
-$S/wd.ts wait 'section[aria-label="Your printer"]'
-$S/wd.ts click "xpath=//div[@class='setup-back']/button"
-$S/wd.ts wait 'section[aria-label="Slicer and printer"]'
-$S/wd.ts click 'text=Close'
+$S/wd.ts wait '[data-testid=settings-claude]'
+$S/wd.ts click "xpath=//nav[@aria-label='Settings']/button[normalize-space()='Printer and tools']"
+$S/wd.ts wait '[data-testid=settings-folder]'
+$S/wd.ts click "xpath=//nav[@aria-label='Settings']/button[normalize-space()='Updates and privacy']"
+$S/wd.ts wait 'text=Appearance'
+$S/wd.ts click 'text=Done'
 $S/wd.ts wait '[data-testid=start-screen]'
 ```
 
@@ -44,5 +44,4 @@ The sidecar's phone service listens on `127.0.0.1:47380`. On the Linux host, tur
 
 - Settings reads its rows each time it opens, so a fix made in setup shows when `Back` or `Continue` returns to it.
 - The Bambu Studio row stays Checking for the seconds Bambu Studio takes to answer `--help`.
-- `Change` opens setup's Your printer step. Going on there saves through `printer.set`, and the sidebar footer names the new printer once Settings closes.
 - `Reveal` opens a window outside the webview. WebDriver cannot see it, so prove it with a desktop screenshot.

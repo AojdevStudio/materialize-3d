@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '../studio/dialogMock'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { emit, invokeMock, listeners, mockSidecar, projectA, projectB, resetSidecar, sidecarCalls, view } from '../studio/sidecarMock'
@@ -51,14 +52,14 @@ it.each(['studio', 'settings', 'composer'])('restores update focus after save fa
   await screen.findByTestId('update-now')
   if (surface === 'settings') {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Updates' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Updates and privacy' }))
   }
   const button = surface === 'settings'
     ? screen.getByRole('button', { name: 'Update to 9.9.9' })
     : screen.getByTestId('update-now')
   button.focus()
   fireEvent.click(button)
-  if (surface === 'composer') screen.getByTestId('prompt').focus()
+  if (surface === 'composer') fireEvent.click(screen.getByRole('button', { name: 'New design' }))
   const focused = document.activeElement as HTMLElement
   if (surface === 'studio') expect(focused).toBe(screen.getByTestId('update-banner'))
   expect(focused).not.toBe(document.body)
@@ -81,21 +82,20 @@ it('one click waits for the other design, then reopens the same project with the
     },
   }, [projectA, projectB])
   offerUpdate()
-  const nav = () => within(screen.getByRole('navigation', { name: 'Projects' }))
   const prompt = () => screen.getByTestId('prompt') as HTMLTextAreaElement
   render(<StudioApp />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Designs' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'All designs' }))
   const designs = within(await screen.findByRole('region', { name: 'Designs' }))
   fireEvent.click(await designs.findByText(projectA.title))
-  await screen.findByPlaceholderText('Reply, paste a link, or attach a file')
+  await screen.findByTestId('project-screen')
   fireEvent.click(screen.getByTestId('update-now'))
   expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'update_install')).toHaveLength(1)
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
   expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Updates' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Updates and privacy' }))
   expect(screen.getByTestId('update-progress').textContent).toContain(projectB.title)
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
   fireEvent.change(prompt(), { target: { value: 'Wider slots' } })
   await act(async () => listeners.drop[0]({ payload: { type: 'drop', paths: ['/tmp/clip.stl'] } }))
   expect(reply).not.toHaveBeenCalled()
@@ -104,8 +104,7 @@ it('one click waits for the other design, then reopens the same project with the
   cleanup()
   useUpdateStore.setState({ phase: 'idle' }, true)
   render(<StudioApp />)
-  await screen.findByRole('navigation', { name: 'Projects' })
-  expect((await nav().findByRole('button', { current: true })).title).toBe(projectA.title)
+  expect((await screen.findByTestId('project-screen')).getAttribute('data-project-title')).toBe(projectA.title)
   expect(prompt().value).toBe('Wider slots')
   expect(screen.getByTestId('attachments').textContent).toContain('clip.stl')
 })
@@ -119,6 +118,7 @@ it.each(['before click', 'while waiting'])('refuses restart after a paste starte
   }, [projectA, projectB])
   offerUpdate()
   render(<StudioApp />)
+  fireEvent.click(screen.getByRole('button', { name: 'New design' }))
   const prompt = await screen.findByTestId('prompt')
   const paste = async () => {
     fireEvent.paste(prompt, { clipboardData: { files: [new File(['png'], 'shot.png', { type: 'image/png' })] } })
@@ -176,7 +176,7 @@ it('names the building design when another design is waiting for sign-in in the 
   }, [projectA, projectB])
   offerUpdate()
   render(<StudioApp />)
-  await screen.findByTestId('prompt')
+  await screen.findByTestId('start-screen')
   const chat = (seq: number, login: boolean) => emit({
     type: 'chat', ...view(projectA.id, { seq, running: true, waiting: login ? { kind: 'login' } : null }),
   })
@@ -184,7 +184,7 @@ it('names the building design when another design is waiting for sign-in in the 
   cleanup()
   useUpdateStore.setState(useUpdateStore.getInitialState(), true)
   render(<StudioApp />)
-  await screen.findByTestId('prompt')
+  await screen.findByTestId('start-screen')
   chat(2, true)
   fireEvent.click(screen.getByTestId('update-now'))
   await act(async () => events.get('update:waiting')!({ payload: 1 }))
@@ -205,11 +205,13 @@ it('keeps a sign-in wait learned by opening a design when switching to the build
   }, [projectA, projectB])
   offerUpdate()
   render(<StudioApp />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Designs' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'All designs' }))
   const designs = within(await screen.findByRole('region', { name: 'Designs' }))
   fireEvent.click(await designs.findByText(projectA.title))
   await screen.findByTestId('setup-needed')
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Projects' })).getByText(projectB.title))
+  fireEvent.click(screen.getByRole('button', { name: 'Home' }))
+  fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
+  fireEvent.click(await within(screen.getByRole('region', { name: 'Designs' })).findByText(projectB.title))
   await screen.findByTestId('stop')
   fireEvent.click(screen.getByTestId('update-now'))
   await act(async () => events.get('update:waiting')!({ payload: 1 }))

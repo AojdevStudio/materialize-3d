@@ -1,4 +1,4 @@
-import { arr, bool, compile, int, lit, nullable, obj, opt, str, union } from '@earendil-works/pi-schema'
+import { arr, bool, compile, int, lit, map, nullable, num, obj, opt, str, union } from '@earendil-works/pi-schema'
 import { toolchain } from './agent'
 import { type Chats, model, roles } from './chat'
 import type { Engines } from './engines'
@@ -8,6 +8,8 @@ import type { Mobile } from './mobile'
 import { offered } from './offered'
 import { savePicture } from './pictures'
 import { type AppState, ENGINES, type Need, PLATES, PROVIDERS, SETUP_STEPS, type SidecarEvent, THINKING } from './protocol'
+import { wasResized } from './rebuild'
+import { getSizes } from './sizes'
 import type { Store } from './store'
 
 export interface Services {
@@ -114,6 +116,30 @@ export function handlers(services: Services) {
         return logins.status()
       },
     },
+    'sizes.get': {
+      params: compile(obj({ project: str() })),
+      run: async ({ project: id }) => {
+        const project = await store.project(id)
+        return { ...getSizes(store.projectsDir, project), ...(wasResized(store.projectsDir, project) ? { resized: true as const } : {}) }
+      },
+    },
+    'sizes.apply': {
+      params: compile(obj({ project: str(), values: map(num()) })),
+      run: ({ project, values }) => chats.applySizes(project, values),
+    },
+    'versions.list': {
+      params: compile(obj({ project: str() })),
+      run: ({ project }) => chats.listVersions(project),
+    },
+    'versions.save': {
+      params: compile(obj({ project: str(), source: opt(union([lit('sizes'), lit('auto')])), label: opt(str()) })),
+      run: ({ project, source, label }) =>
+        chats.saveVersion(project, { ...(source === undefined ? {} : { source }), ...(label === undefined ? {} : { label }) }),
+    },
+    'versions.restore': {
+      params: compile(obj({ project: str(), version: int({ minimum: 1 }) })),
+      run: ({ project, version }) => chats.restoreVersion(project, version),
+    },
     'chat.open': { params: compile(obj({ project: str() })), run: ({ project }) => chats.open(project) },
     'chat.send': {
       params: compile(obj({ key: str({ minLength: 1 }), rev: int(), pair: opt(roles), engine: opt(engine) })),
@@ -152,7 +178,7 @@ export function handlers(services: Services) {
     },
     'agent.tools': { params: compile(obj({ project: str() })), run: ({ project }) => chats.tools(project) },
     'mobile.pair': { params: compile(obj({})), run: () => mobile.pair() },
-    'mobile.devices': { params: compile(obj({})), run: () => store.devices() },
+    'mobile.devices': { params: compile(obj({})), run: () => mobile.devices() },
     'mobile.forget': { params: compile(obj({ device: str() })), run: ({ device }) => mobile.forget(device) },
   } satisfies Handlers
 }

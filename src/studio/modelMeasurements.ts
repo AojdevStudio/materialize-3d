@@ -5,6 +5,8 @@ export type Measurement = {
   /** Where the drawn shape stands in the scene, for the camera. */
   box: Box3
   line?: string
+  /** Overall width (X), depth (printer Y / scene Z), and height (printer Z / scene Y) in mm, when known. */
+  dims?: [string, string, string]
   /** Square in millimetres and the corresponding step in scene units. */
   square?: number
   step?: number
@@ -24,9 +26,10 @@ function measure(box: Box3, unit?: number, size?: Vector3, name?: string): Measu
     const tenths = Math.round(value * 10) / 10
     return tenths < 10 ? tenths.toFixed(1) : value.toFixed(0)
   }
-  const [width, depth, height] = inMillimetres(size).map(mm)
+  const dims = inMillimetres(size).map(mm) as [string, string, string]
+  const [width, depth, height] = dims
   const line = `${width} wide × ${depth} deep × ${height} high, in mm`
-  return { ...grid, line: name ? `${name}: ${line}` : line }
+  return { ...grid, line: name ? `${name}: ${line}` : line, dims }
 }
 
 export function measureModel(object: Object3D, ext: string, print?: PrintModel) {

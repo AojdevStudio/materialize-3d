@@ -19,6 +19,7 @@ vi.mock('three', async (importOriginal) => {
     domElement = document.createElement('canvas')
     setPixelRatio() {}
     setSize() {}
+    forceContextLoss() {}
     dispose() { disposed() }
     render(scene: Scene, camera: Camera) {
       cameras.push(camera)
@@ -57,16 +58,16 @@ describe('ModelView', () => {
     await screen.findByRole('img')
     const size = '24 wide × 15 deep × 12 high, in mm'
     expect(screen.getByText(size)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sizes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sizes on' }))
     expect(screen.queryByText(size)).toBeNull()
     const camera = cameras[cameras.length - 1]
     for (const [name, axis] of [['Front', [0, 0, -1]], ['Side', [-1, 0, 0]], ['Top', [0, -1, 0]]] as const) {
       fireEvent.click(screen.getByRole('button', { name }))
       expect(camera.getWorldDirection(new Vector3()).distanceTo(new Vector3(...axis))).toBeLessThan(0.001)
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Turn' }))
-    expect(screen.getByRole('button', { name: 'Turn', pressed: true })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sizes' }))
+    fireEvent.click(screen.getByRole('button', { name: '3D' }))
+    expect(screen.getByRole('button', { name: '3D', pressed: true })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sizes off' }))
     expect(screen.getByText(size)).toBeTruthy()
     expect(read).toHaveBeenCalledTimes(1)
   })
@@ -596,5 +597,93 @@ describe('the sizes and parts of a printed file on the phone', () => {
     expect(meshes()).toBe(2)
     view.rerender(viewer(true))
     expect(screen.getByRole('button', { name: 'Both parts' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('takes back what it said about a part still loading when another view takes over the listener', async () => {
+    const block = new STLExporter().parse(new Mesh(new BoxGeometry(44, 40, 8)))
+    const read = vi.fn(() => Promise.resolve(new Response(block)))
+    vi.stubGlobal('fetch', read)
+    const heard = vi.fn()
+    const { rerender } = render(<ModelView url="m3dfile://hook/hook.stl?v=1" ext="stl" studio onUpdating={heard} />)
+    await screen.findByRole('img')
+    read.mockImplementation(() => new Promise<Response>(() => {}))
+    rerender(<ModelView url="m3dfile://hook/hook.stl?v=2" ext="stl" studio onUpdating={heard} />)
+    await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true))
+    rerender(<ModelView url="m3dfile://hook/hook.stl?v=2" ext="stl" studio />)
+    expect(heard).toHaveBeenLastCalledWith(false)
+  })
+
+  it('keeps the same camera angle when the same model reloads with a new version after a size rebuild', async () => {
+    const block = new STLExporter().parse(new Mesh(new BoxGeometry(44, 40, 8)))
+    const read = vi.fn(() => Promise.resolve(new Response(block)))
+    vi.stubGlobal('fetch', read)
+    const { rerender } = render(<ModelView url="m3dfile://hook/hook.stl?v=1" ext="stl" studio />)
+    await screen.findByRole('img')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Side' }))
+    const beforeDir = cameras[cameras.length - 1].getWorldDirection(new Vector3())
+    expect(beforeDir.distanceTo(new Vector3(-1, 0, 0))).toBeLessThan(0.001)
+
+    rerender(<ModelView url="m3dfile://hook/hook.stl?v=2" ext="stl" studio />)
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    await screen.findByRole('img')
+
+    const afterDir = cameras[cameras.length - 1].getWorldDirection(new Vector3())
+    expect(afterDir.distanceTo(beforeDir)).toBeLessThan(0.001)
+  })
+
+  it('draws clickable measurement lines and keyboard-reachable pills that update live without reloading the model', async () => {
+    const block = new STLExporter().parse(new Mesh(new BoxGeometry(44, 40, 8)))
+    const read = vi.fn(() => Promise.resolve(new Response(block)))
+    vi.stubGlobal('fetch', read)
+    const onPickSize = vi.fn()
+    const size = {
+      id: 'opening',
+      label: 'Opening',
+      path: ['opening'],
+      unit: 'mm' as const,
+      min: 20,
+      max: 60,
+      step: 1,
+      points: [[-18, 0, 4], [18, 0, 4]] as [[number, number, number], [number, number, number]],
+      value: 36,
+    }
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    try {
+      const { rerender } = render(
+        <ModelView
+          url="m3dfile://hook/hook.stl?v=1"
+          ext="stl"
+          studio
+          sizeOverlay={{ sizes: [size], draft: { opening: 36 }, activeId: null, panelMode: 'closed', rebuilding: false, onPickSize }}
+        />,
+      )
+      await screen.findByRole('img')
+      const pill = await screen.findByTestId('size-pill-opening')
+      expect(pill.tagName).toBe('BUTTON')
+      expect(pill.textContent).toContain('36 mm')
+
+      fireEvent.click(pill)
+      fireEvent.click(screen.getByTestId('size-line-hit-opening'))
+      expect(onPickSize).toHaveBeenCalledTimes(2)
+      expect(onPickSize).toHaveBeenCalledWith('opening')
+
+      rerender(
+        <ModelView
+          url="m3dfile://hook/hook.stl?v=1"
+          ext="stl"
+          studio
+          sizeOverlay={{ sizes: [size], draft: { opening: 38 }, activeId: 'opening', panelMode: 'single', rebuilding: false, onPickSize }}
+        />,
+      )
+      await waitFor(() => expect(screen.getByTestId('size-pill-opening').textContent).toContain('38 mm'))
+      expect(screen.getByTestId('size-pill-opening').getAttribute('data-preview')).toBe('true')
+      // Live preview never re-fetches the model file.
+      expect(read).toHaveBeenCalledTimes(1)
+    } finally {
+      widthSpy.mockRestore()
+      heightSpy.mockRestore()
+    }
   })
 })

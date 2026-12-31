@@ -18,6 +18,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, r
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ExecutionError } from '@earendil-works/pi-durable/env'
+import { versionsJail } from '../agent'
 import { KEPT_ENV, META_DIR } from '../protocol'
 import type { BlenderMcp } from './install'
 import { type Called, McpClient, ServerGone, type ServerToolInfo } from './mcp'
@@ -134,7 +135,9 @@ async function startPair(install: BlenderInstall, project: string, dir: string, 
   mkdirSync(join(project, META_DIR), { recursive: true })
   const env = { ...keptEnv(), HOME: join(dir, 'home'), TMPDIR: join(dir, 'tmp'), BLENDER_USER_RESOURCES: install.userResources }
   const log = openSync(join(project, META_DIR, 'blender.log'), 'a')
-  const blender = spawnWatched([install.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)], {
+  // The code the model runs in Blender, and in the workers the server starts, cannot change the saved versions.
+  const jail = versionsJail(project)
+  const blender = spawnWatched([...jail, install.blender, '--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', bridgeStart(install.bridgeDir)], {
     cwd: project,
     env,
     stdio: ['ignore', log, log],
@@ -146,7 +149,7 @@ async function startPair(install: BlenderInstall, project: string, dir: string, 
     const pid = blender.child.pid
     if (pid === undefined) throw new Error(`Blender could not start: ${install.blender}`)
     // `--blender` is for the workers a background render starts, which find the bridge beside the server.
-    server = (await McpClient.start([install.server, '--exec', 'guarded', '--pid', String(pid), '--blender', install.blender, 'serve'], { cwd: project, env, own })).client
+    server = (await McpClient.start([...jail, install.server, '--exec', 'guarded', '--pid', String(pid), '--blender', install.blender, 'serve'], { cwd: project, env, own })).client
     // The server finds the bridge once Blender has loaded it. The first call that reaches it is also the client the
     // bridge waits for, as it quits a Blender no client reached within a minute.
     const deadline = Date.now() + START_MS

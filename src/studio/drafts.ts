@@ -354,7 +354,7 @@ export function createDrafts(clock: Clock) {
  * The window's drafts while it is open, with what the open screen's composer shows. It starts the window's store.
  * `quit` runs a quit, with the save of the drafts to run in it, and calls it off by failing. It is taken once.
  */
-export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<void>) {
+export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<void>, showSheet: (open: boolean) => void) {
   const [drafts] = useState(() => createDrafts(windowClock))
   useEffect(() => {
     void start()
@@ -384,7 +384,9 @@ export function useDrafts(quit: (saveDrafts: () => Promise<void>) => Promise<voi
   })
   useEffect(() => onFileDrop((paths) => {
     const update = useUpdateStore.getState()
-    if (update.phase !== 'installing' || !update.saveReply) drafts.attach(paths)
-  }).stop, [drafts])
+    if (update.phase === 'installing' && update.saveReply) return
+    drafts.attach(paths)
+    if (!useStudio.getState().current) showSheet(true)
+  }).stop, [drafts, showSheet])
   return { drafts, ...useStore(drafts.state) }
 }

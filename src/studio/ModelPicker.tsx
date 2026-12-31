@@ -14,7 +14,7 @@ type Role =
   | { role: 'Lead'; chosen: ModelChoice | null; onPick: (model: ModelChoice) => void }
   | { role: 'Helper'; chosen: ModelChoice | null | 'default'; onPick: (model: ModelChoice | null) => void }
 
-type Props = Role & { models: ModelOption[] }
+type Props = Role & { models: ModelOption[]; sheet?: boolean }
 
 const Check = () => (
   <svg className="model-check" viewBox="0 0 16 16" width={14} height={14} aria-hidden="true">
@@ -94,7 +94,7 @@ export default function ModelPicker(props: Props) {
           ))}
         </div>
       )}
-      <span className="model-role">{role}</span>
+      <span className="model-role">{role}{props.sheet && ' model'}</span>
       <button
         ref={trigger}
         type="button"
