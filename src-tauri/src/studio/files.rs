@@ -467,6 +467,22 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(traversal_in_ver.body()), r#"bad file path "../other/hook.stl""#);
     }
 
+    #[test]
+    fn saved_version_files_resolve_only_inside_their_version_files_folder() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        put(dir.path(), ".m3d/versions/v2/files/hook.stl", 1_000);
+        put(dir.path(), ".m3d/versions/v2/manifest.json", 1_000);
+        put(dir.path(), ".m3d/chat.json", 1_000);
+        let root = inside(dir.path(), format!("{META_DIR}/versions/v2/files")).expect("version files root");
+        assert!(inside(&root, "hook.stl").expect("saved model").is_file());
+        assert!(inside(&root, "../manifest.json").is_err());
+        assert!(inside(&root, "../../../chat.json").is_err());
+        assert_eq!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?saved=2".parse().unwrap()), Some(Ok(2)));
+        assert_eq!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?v=100".parse().unwrap()), None);
+        assert!(matches!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?saved=0".parse().unwrap()), Some(Err(_))));
+        assert!(matches!(saved_version(&"m3dfile://2026-12-30-hook/hook.stl?saved=02".parse().unwrap()), Some(Err(_))));
+    }
+
     /// The navigation guard and the file server answer different questions. The guard keeps the window off the
     /// internet, so a preview frame may still go to any server on this computer. The file server lets only the app's own
     /// pages read across projects, so a page on another local port reads nothing it could not read from the disk.

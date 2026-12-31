@@ -342,6 +342,7 @@ export default function ProjectScreen({
         restoring={compare.restoring}
         error={compare.error}
         canRequestPrint={canRequestPrint}
+        canRequestNewPrint={jig?.canRequestNewPrint ?? false}
         composer={composer}
         onClose={compare.onClose}
         onRestore={compare.onRestore}
@@ -349,6 +350,14 @@ export default function ProjectScreen({
           compare.onClose()
           onRequestPrint()
         }}
+        onRequestNewPrint={
+          jig?.onRequestNewPrint
+            ? () => {
+                compare.onClose()
+                jig.onRequestNewPrint()
+              }
+            : undefined
+        }
         onOpenPrint={(rel) => reporting(onError)(studio.openInBambu(project.id, rel))}
       />
     )

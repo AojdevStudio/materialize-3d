@@ -15,10 +15,12 @@ type Props = {
   restoring: boolean
   error: string | null
   canRequestPrint: boolean
+  canRequestNewPrint?: boolean
   composer: ReactNode
   onClose: () => void
   onRestore: (version: number) => void
   onRequestPrint: () => void
+  onRequestNewPrint?: () => void
   onOpenPrint: (rel: string) => void
 }
 
@@ -82,10 +84,12 @@ export default function CompareView({
   restoring,
   error,
   canRequestPrint,
+  canRequestNewPrint = false,
   composer,
   onClose,
   onRestore,
   onRequestPrint,
+  onRequestNewPrint,
   onOpenPrint,
 }: Props) {
   const list = versions.versions
@@ -107,6 +111,15 @@ export default function CompareView({
     (defaultPair && defaultPair.left.number !== right?.number ? defaultPair.left : list.find((v) => v.number !== right?.number))
 
   const cameraBus = useMemo(() => createCameraBus(), [])
+
+  // Keep the right/current version card visible in the strip when opening Compare with many versions.
+  useEffect(() => {
+    if (!right) return
+    const card = cardRefs.current.get(right.number)
+    if (card && typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ block: 'nearest', inline: 'end' })
+    }
+  }, [project.id, right?.number])
 
   // Close on Escape (unless typing non-empty text in the composer).
   useEffect(() => {
@@ -143,7 +156,33 @@ export default function CompareView({
   const livePrints = files.filter((f) => f.rel.toLowerCase().endsWith('.3mf'))
   const liveModel = files.find((f) => !f.rel.toLowerCase().endsWith('.3mf') && /\.(stl|glb|gltf)$/i.test(f.rel))
   const activeValidPrint = livePrints.length > 0 && !madeBefore(livePrints[0]!, liveModel) ? livePrints[0] : undefined
+  const activeOutdatedPrint = livePrints.length > 0 && madeBefore(livePrints[0]!, liveModel)
   const busy = running || restoring || engineDown
+
+  const renderCurrentAction = () => {
+    if (activeValidPrint) {
+      return (
+        <button type="button" className="action primary" onClick={() => onOpenPrint(activeValidPrint.rel)}>
+          Open in Bambu Studio
+        </button>
+      )
+    }
+    if (activeOutdatedPrint && canRequestNewPrint && onRequestNewPrint) {
+      return (
+        <button type="button" className="action primary" onClick={onRequestNewPrint}>
+          Make new print file
+        </button>
+      )
+    }
+    if (canRequestPrint) {
+      return (
+        <button type="button" className="action primary" onClick={onRequestPrint}>
+          Make print file
+        </button>
+      )
+    }
+    return null
+  }
 
   const headerLead = rightIsCurrent
     ? `Version ${right.number} is ready.`
@@ -226,15 +265,9 @@ export default function CompareView({
                 >
                   {restoring ? 'Going back…' : `Go back to version ${left.number}`}
                 </button>
-              ) : activeValidPrint ? (
-                <button type="button" className="action primary" onClick={() => onOpenPrint(activeValidPrint.rel)}>
-                  Open in Bambu Studio
-                </button>
-              ) : canRequestPrint ? (
-                <button type="button" className="action primary" onClick={onRequestPrint}>
-                  Make print file
-                </button>
-              ) : null}
+              ) : (
+                renderCurrentAction()
+              )}
             </div>
           </div>
         </section>
@@ -261,15 +294,7 @@ export default function CompareView({
             <p title={diff.rightDetail}>{diff.rightDetail}</p>
             <div className="compare-pane-action">
               {rightIsCurrent ? (
-                activeValidPrint ? (
-                  <button type="button" className="action primary" onClick={() => onOpenPrint(activeValidPrint.rel)}>
-                    Open in Bambu Studio
-                  </button>
-                ) : canRequestPrint ? (
-                  <button type="button" className="action primary" onClick={onRequestPrint}>
-                    Make print file
-                  </button>
-                ) : null
+                renderCurrentAction()
               ) : (
                 <button
                   type="button"
