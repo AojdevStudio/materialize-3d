@@ -79,10 +79,10 @@
 
 .build-headline {
   margin: 20px 0 0;
-  font-size: clamp(28px, 2.8vw, 40px);
+  font-size: clamp(26px, 2.5vw, 37px);
   line-height: 1.09;
   font-weight: 620;
-  letter-spacing: -.046em;
+  letter-spacing: -.044em;
   color: var(--s-text);
   animation: build-fade-in 240ms ease-out;
 }
@@ -231,8 +231,6 @@
 
 .build-placeholder .draft-outline {
   opacity: 0.78;
-  stroke-dasharray: 420;
-  stroke-dashoffset: 0;
   animation: draft-breathe 4.4s ease-in-out infinite;
 }
 

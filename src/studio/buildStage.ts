@@ -332,7 +332,7 @@ export function deriveBuildProgress(
     done.add('checking')
   }
 
-  // A freshly written model file during this build is real evidence of shaping even if the command name was unusual.
+  // A freshly written model file during this build is real evidence of shaping once outline authoring is not actively running.
   const newestModel = files
     .filter((f) => isAgentFile(f.rel) && fileKind(f.rel) === 'model' && !isPrintFile(f.rel))
     .sort((a, b) => b.modifiedMs - a.modifiedMs)[0]
@@ -340,7 +340,7 @@ export function deriveBuildProgress(
     newestModel !== undefined &&
     (!options.hadModelBeforeTurn ||
       (options.initialModelModifiedMs !== undefined && newestModel.modifiedMs > options.initialModelModifiedMs))
-  if (modelWrittenThisTurn) {
+  if (modelWrittenThisTurn && !active.has('outline') && !active.has('sizes')) {
     highest = maxStage(highest, 'shaping')
     seen.add('shaping')
   }
