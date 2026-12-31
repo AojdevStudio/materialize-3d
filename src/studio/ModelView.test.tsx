@@ -599,6 +599,20 @@ describe('the sizes and parts of a printed file on the phone', () => {
     expect(screen.getByRole('button', { name: 'Both parts' }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('takes back what it said about a part still loading when another view takes over the listener', async () => {
+    const block = new STLExporter().parse(new Mesh(new BoxGeometry(44, 40, 8)))
+    const read = vi.fn(() => Promise.resolve(new Response(block)))
+    vi.stubGlobal('fetch', read)
+    const heard = vi.fn()
+    const { rerender } = render(<ModelView url="m3dfile://hook/hook.stl?v=1" ext="stl" studio onUpdating={heard} />)
+    await screen.findByRole('img')
+    read.mockImplementation(() => new Promise<Response>(() => {}))
+    rerender(<ModelView url="m3dfile://hook/hook.stl?v=2" ext="stl" studio onUpdating={heard} />)
+    await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true))
+    rerender(<ModelView url="m3dfile://hook/hook.stl?v=2" ext="stl" studio />)
+    expect(heard).toHaveBeenLastCalledWith(false)
+  })
+
   it('keeps the same camera angle when the same model reloads with a new version after a size rebuild', async () => {
     const block = new STLExporter().parse(new Mesh(new BoxGeometry(44, 40, 8)))
     const read = vi.fn(() => Promise.resolve(new Response(block)))

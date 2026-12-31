@@ -568,6 +568,12 @@ export function createSizeSession(deps: SizeSessionDeps) {
     return state.failure === null
   }
 
+  /** Whether the person changed a size, or drags one, and nothing was asked to build it yet. */
+  const waitsToBuild = () =>
+    (state.dragging || state.pendingDebounce) &&
+    state.availability.status === 'ready' &&
+    Object.keys(unbuiltChanges(state.availability.sizes, state.committed, state.draft)).length > 0
+
   const armDebounce = () => {
     clearDebounce()
     if (debounceMs <= 0) {
@@ -636,18 +642,20 @@ export function createSizeSession(deps: SizeSessionDeps) {
 
       // 3. Engine went down
       if (next.engineDown && !prev.engineDown) {
+        const unbuilt = waitsToBuild()
         clearDebounce()
-        update({ dragging: false, pendingDebounce: false })
+        update({
+          dragging: false,
+          pendingDebounce: false,
+          ...(unbuilt ? { draft: { ...state.committed }, failure: 'The engine stopped before this change was built, so the part kept its size. Change it again.' } : {}),
+        })
         return
       }
 
       // 4. Chat turn started
       if (next.running && !prev.running) {
         // A phone's message can start while a change waits for its pause here. The part is the agent's now, so say so.
-        const unbuilt =
-          (state.dragging || state.pendingDebounce) &&
-          state.availability.status === 'ready' &&
-          Object.keys(unbuiltChanges(state.availability.sizes, state.committed, state.draft)).length > 0
+        const unbuilt = waitsToBuild()
         clearDebounce()
         generation += 1
         update({

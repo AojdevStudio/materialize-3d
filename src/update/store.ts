@@ -61,12 +61,12 @@ export function dismissUpdate(): void {
   if ('dismissed' in useUpdateStore.getState()) useUpdateStore.setState({ dismissed: true })
 }
 
-const befores = new Set<() => Promise<unknown> | undefined>()
+const befores = new Set<() => Promise<string | undefined> | undefined>()
 /**
  * Work to end before an install begins, as no new work starts once the gate closes. `work` answers undefined when there
- * is none. Returns how to take it back.
+ * is none, and else why the install must not go on, if it must not. Returns how to take it back.
  */
-export function beforeInstall(work: () => Promise<unknown> | undefined): () => void {
+export function beforeInstall(work: () => Promise<string | undefined> | undefined): () => void {
   befores.add(work)
   return () => void befores.delete(work)
 }
@@ -78,7 +78,11 @@ export async function installUpdate(): Promise<void> {
   useUpdateStore.setState({ phase: 'installing', available, waitingFor: 0, saveReply: null }, true)
   try {
     const waits = [...befores].map((work) => work()).filter((wait) => wait !== undefined)
-    if (waits.length > 0) await Promise.allSettled(waits)
+    const stop = waits.length > 0 ? (await Promise.all(waits)).find((reason) => reason !== undefined) : undefined
+    if (stop !== undefined) {
+      useUpdateStore.setState({ phase: 'error', failed: 'install', available, error: stop, dismissed: false }, true)
+      return
+    }
     await updater.install(available.version, available.packageId)
   } catch (error) {
     local.remove(RESUME_PROJECT)

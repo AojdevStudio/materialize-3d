@@ -229,12 +229,11 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
   /** A new version is on its way in. The animation waits for it, so it does not start again on the old part first. */
   const swapping = useRef(false)
   const [updating, setUpdating] = useState(false)
-  const onUpdatingRef = useRef(onUpdating)
-  onUpdatingRef.current = onUpdating
+  // Taken back from the listener that heard it, as Compare moves the current part from one side to the other.
   useEffect(() => {
-    onUpdatingRef.current?.(updating)
-    return () => onUpdatingRef.current?.(false)
-  }, [updating])
+    onUpdating?.(updating)
+    return () => onUpdating?.(false)
+  }, [updating, onUpdating])
   const [wanted, setWanted] = useState(url)
   if (wanted !== url) {
     setWanted(url)

@@ -541,6 +541,7 @@ describe('a change made just before leaving', () => {
     session.nudgeValue('opening', 38)
     session.setContext(baseContext({ engineDown: true }))
     expect(session.settle()).toBeUndefined()
+    expect(session.getState()).toMatchObject({ draft: { opening: 36 }, failure: expect.stringContaining('engine stopped') })
   })
 
   it('says so when a message from a phone goes out before the change is built', async () => {

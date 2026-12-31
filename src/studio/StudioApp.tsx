@@ -101,7 +101,13 @@ export default function StudioApp() {
   const { rolePicks, lead: chosenModel, helper: chosenHelper } = useRolePicks()
   const settleSizes = useRef<() => Promise<boolean> | undefined>(() => undefined)
   // Before the update's gate closes, as a rebuild cannot start behind it.
-  useEffect(() => beforeInstall(() => settleSizes.current()), [])
+  useEffect(
+    () =>
+      beforeInstall(() =>
+        settleSizes.current()?.then((built) => (built ? undefined : 'Your last size change could not be built. Look at the design, then update.')),
+      ),
+    [],
+  )
   const { drafts, shown, attachments, sending, sendErrors } = useDrafts(
     // The drafts save beside the rebuild, so a long one never holds back what the person typed.
     (save) => rolePicks.quit(async () => {
