@@ -120,6 +120,7 @@
   line-height: 1.48;
   color: var(--s-text);
   margin-bottom: 16px;
+  overflow-wrap: anywhere;
 }
 
 .project-chat-column .msg-agent + .msg-user,
@@ -610,7 +611,6 @@
 
 :root[data-theme='dark'] .model-dims line {
   stroke: var(--s-accent);
-  opacity: 0.8;
 }
 
 .model-dim-label {
@@ -1192,12 +1192,6 @@
   opacity: 0.72;
 }
 
-:root[data-theme='dark'] .project-prompt .composer-bar .primary:disabled {
-  background: #3a3a3f;
-  color: #ffffff;
-  opacity: 0.85;
-}
-
 .project-prompt .composer-bar .primary.stop {
   background: var(--s-text);
   color: var(--s-bg);
@@ -1356,21 +1350,32 @@
 /* Narrow window responsiveness (1024x768 and under) */
 @media (max-width: 1120px) {
   .project-first-response { grid-template-columns: min(420px, 46%) minmax(0, 1fr); }
-  .project-conversation { grid-template-columns: min(460px, 48%) minmax(0, 1fr); }
+  .project-conversation { grid-template-columns: min(470px, 46%) minmax(0, 1fr); }
   .project-building { grid-template-columns: min(390px, 44%) minmax(0, 1fr); }
-  .project-files-screen { grid-template-columns: min(360px, 42%) minmax(0, 1fr); }
-  .stage-grid { grid-template-columns: minmax(250px, 340px) minmax(0, 1fr); padding: 0 28px; }
-  .project-chat-column .messages { padding: 18px 22px 12px; }
-  .project-prompt[data-layout='split-chat'] { padding: 10px 22px 18px; }
+  .project-files-screen { grid-template-columns: min(360px, 40%) minmax(0, 1fr); }
+  .stage-notices { padding: 8px 24px 0; }
+  .stage-grid { grid-template-columns: minmax(250px, 310px) minmax(0, 1fr); padding: 0 24px 0 28px; }
+  .stage-grid[data-size-panel='closed'] .stage-model { position: static; }
+  .stage-grid[data-size-panel='closed'] .view-controls { top: 20px; left: 28px; right: auto; }
+  .stage-grid[data-size-panel='closed'] .stage-left { margin-top: 68px; max-height: calc(100% - 68px); padding-block: 12px 20px; }
+  .stage-left h1 { font-size: clamp(28px, 3.6vw, 40px); }
+  .stage-subtitle { font-size: 16px; }
+  .project-conversation-stage { padding: 18px 24px; }
+  .project-chat-column .messages { padding: 18px 24px 12px; }
+  .project-prompt[data-layout='split-chat'] { padding: 10px 24px 18px; }
   .project-prompt[data-layout='stage'],
   .project-prompt[data-layout='guide'] {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    padding: 12px 28px 18px;
+    gap: 12px;
+    padding: 10px 24px 16px;
   }
-  .prompt-meta { max-width: 150px; }
+  .prompt-meta { max-width: 170px; }
   .files-list-scroll { padding: 24px 24px 20px 28px; }
   .project-chat-column .build-details { margin: 0 22px 10px; }
   .build-heading { padding: 16px 22px 12px; }
+  .print-stats { margin: 18px 0 10px; gap: 16px 32px; }
+  .spec-row { min-height: 38px; }
+  .print-actions { margin-top: 20px; gap: 12px 18px; }
   .empty-library { grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 28px; }
 }
 
