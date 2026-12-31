@@ -23,9 +23,8 @@ const FOV = 40
 
 const clay = () => new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.65, metalness: 0.05 })
 
-async function parseModel(url: string, ext: string, data: ArrayBuffer, studio: boolean): Promise<THREE.Object3D> {
+async function parseModel(url: string, ext: string, data: ArrayBuffer): Promise<THREE.Object3D> {
   const material = clay()
-  if (studio) material.color.setHex(0xd9381e)
   if (ext === 'stl') {
     const geometry = new STLLoader().parse(data)
     geometry.computeVertexNormals()
@@ -64,6 +63,8 @@ type Props = {
   url: string
   ext: string
   studio?: boolean
+  /** Shows the 3D/Front/Side/Top and Sizes controls in studio mode. Defaults to true when `studio` is set. */
+  controls?: boolean
   still?: { fallback: ReactNode; onFail?: () => void }
   reset?: number
   retry?: boolean
@@ -74,6 +75,72 @@ type Props = {
    * `changed` is told that the computer holds another file than the listed one, which is not shown.
    */
   mobile?: { full: boolean; tools: (view: Inspection) => ReactNode; panel?: (copy: ModelCopy) => ReactNode; away?: string; changed?: () => void }
+}
+
+type DimSegment = {
+  key: 'width' | 'depth' | 'height'
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  mx: number
+  my: number
+  tx: number
+  ty: number
+  label: string
+}
+
+/** Projects the model's real overall width, depth, and height bounding edges into 2D screen coordinates. */
+function projectDims(
+  bounds: THREE.Box3,
+  dims: [string, string, string],
+  camera: THREE.PerspectiveCamera,
+  width: number,
+  height: number,
+): DimSegment[] {
+  if (width < 40 || height < 40) return []
+  const size = bounds.getSize(new THREE.Vector3())
+  const span = Math.max(size.x, size.y, size.z)
+  if (span <= 0) return []
+  const pad = span * 0.09
+  const { min, max } = bounds
+  const cam = camera.position
+  const topView = Math.abs(cam.y - (min.y + max.y) / 2) > Math.max(Math.abs(cam.x), Math.abs(cam.z)) * 2.5
+
+  const wZ = topView ? min.z - pad : cam.z >= 0 ? min.z : max.z
+  const wY = topView ? max.y : max.y + pad
+  const dX = cam.x >= 0 ? min.x - (topView ? pad : 0) : max.x + (topView ? pad : 0)
+  const dY = topView ? max.y : max.y + pad
+  const hX = cam.x >= 0 ? max.x + pad : min.x - pad
+  const hZ = cam.z >= 0 ? max.z : min.z
+
+  const axes: { key: DimSegment['key']; a: THREE.Vector3; b: THREE.Vector3; label: string }[] = [
+    { key: 'width', a: new THREE.Vector3(min.x, wY, wZ), b: new THREE.Vector3(max.x, wY, wZ), label: `${dims[0]} mm` },
+    { key: 'depth', a: new THREE.Vector3(dX, dY, min.z), b: new THREE.Vector3(dX, dY, max.z), label: `${dims[1]} mm` },
+    { key: 'height', a: new THREE.Vector3(hX, min.y, hZ), b: new THREE.Vector3(hX, max.y, hZ), label: `${dims[2]} mm` },
+  ]
+
+  const project = (point: THREE.Vector3) => {
+    const p = point.clone().project(camera)
+    return { x: ((p.x + 1) / 2) * width, y: ((1 - p.y) / 2) * height, z: p.z }
+  }
+
+  const out: DimSegment[] = []
+  for (const axis of axes) {
+    const p1 = project(axis.a)
+    const p2 = project(axis.b)
+    if (p1.z > 1 || p2.z > 1) continue
+    const dx = p2.x - p1.x
+    const dy = p2.y - p1.y
+    const len = Math.hypot(dx, dy)
+    if (len < 36) continue
+    const tx = (-dy / len) * 6
+    const ty = (dx / len) * 6
+    const mx = Math.max(46, Math.min(width - 46, (p1.x + p2.x) / 2))
+    const my = Math.max(22, Math.min(height - 22, (p1.y + p2.y) / 2))
+    out.push({ key: axis.key, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, mx, my, tx, ty, label: axis.label })
+  }
+  return out
 }
 
 /** The file a model URL names, for the view's label. */
@@ -89,7 +156,7 @@ function zUp(object: THREE.Object3D): THREE.Object3D {
  * A simple orbit viewer. It draws only when the view or the theme changes, so an idle
  * preview costs nothing.
  */
-export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false }: Props) {
+export default function ModelView({ url, ext, reset = 0, retry = false, mobile, still, studio = false, controls: showControls = studio }: Props) {
   const preview = still !== undefined
   const onStillFail = useRef(still?.onFail)
   onStillFail.current = still?.onFail
@@ -122,6 +189,10 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
   const [copy, setCopy] = useState<ModelCopy>('loading')
   const keepCopy = !!mobile?.panel
   const [view, setView] = useState<Inspection>()
+  const [sizes, setSizes] = useState(true)
+  const [dimLines, setDimLines] = useState<DimSegment[]>([])
+  const viewRef = useRef<Inspection | undefined>(undefined)
+  viewRef.current = view
   const phone = mobile !== undefined
   const full = useRef(false)
   const present = useRef<((full: boolean) => void) | null>(null)
@@ -137,6 +208,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     setLoaded(false)
     setCopy('loading')
     setView(undefined)
+    setDimLines([])
     // The computer sends the file as it is now, which need not be what an old list says.
     if (away) return
     interrupted.current = false
@@ -157,18 +229,26 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
     }
     renderer.domElement.addEventListener('webglcontextlost', lost)
     const scene = new THREE.Scene()
-    // A still has no turn to show its shape by, so its faces take clearly different light.
-    scene.add(preview ? new THREE.HemisphereLight(0xffffff, 0x77736b, 1.3) : new THREE.HemisphereLight(0xffffff, 0xb8b4ac, studio ? 1.6 : 2.2))
-    const sun = new THREE.DirectionalLight(0xffffff, preview ? 3 : studio ? 2.6 : 1.6)
+    // Match the relit clay look on both the home still and live studio viewer so faces separate clearly in light and dark.
+    const lit = studio || preview
+    scene.add(lit ? new THREE.HemisphereLight(0xffffff, 0x77736b, 1.3) : new THREE.HemisphereLight(0xffffff, 0xb8b4ac, 2.2))
+    const sun = new THREE.DirectionalLight(0xffffff, lit ? 3 : 1.6)
     scene.add(sun)
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100000)
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enabled = !preview
     controlling.current = controls
+    const updateDims = () => {
+      if (!studio || !showControls) return
+      const current = viewRef.current
+      if (!current?.dims || !current.bounds) return
+      setDimLines(projectDims(current.bounds, current.dims, camera, element.clientWidth, element.clientHeight))
+    }
     const render = () => {
       sun.position.copy(camera.position)
-      if (studio || preview) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
+      if (lit) sun.position.normalize().add(new THREE.Vector3(-0.85, 1, 0))
       renderer.render(scene, camera)
+      updateDims()
     }
     controls.addEventListener('change', render)
     const resize = () => {
@@ -219,7 +299,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       if (disposed) return
       // The phone reads a 3MF itself: it gives sizes to print by, so it must know what is printed and how large.
       const print = phone && ext === '3mf' ? readPrintModel(data, clay()) : undefined
-      const object = print ? zUp(print.object) : await parseModel(url, ext, data, studio)
+      const object = print ? zUp(print.object) : await parseModel(url, ext, data)
       if (disposed) return disposeModel(object)
       if (phone || studio || preview) {
         let measurements: ReturnType<typeof measureModel>
@@ -234,8 +314,12 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
           span = size
           step = cell
           paint(useTheme.getState().theme)
-        }, setView)
+        }, (next) => {
+          viewRef.current = next
+          setView(next)
+        })
         resize()
+        updateDims()
         if (keepCopy) {
           // Only the File survives parsing. The share sheet uses it directly, even after a cancelled share.
           const type = ext === 'glb' ? 'model/gltf-binary' : ext === 'gltf' ? 'model/gltf+json' : `model/${ext}`
@@ -284,7 +368,7 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
       renderer.dispose()
       element.removeChild(renderer.domElement)
     }
-  }, [url, ext, attempt, phone, keepCopy, studio, preview])
+  }, [url, ext, attempt, phone, keepCopy, studio, preview, showControls])
 
   // Each new `reset` turns the view back to its first angle, and the model stays loaded. A model that failed to load
   // is loaded again.
@@ -308,25 +392,68 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
             }}>Try again</button>}
           </p>
         )}
+        {loaded && studio && showControls && sizes && dimLines.length > 0 && (
+          <svg className="model-dims" aria-hidden="true">
+            {dimLines.map((seg) => (
+              <g key={seg.key}>
+                <line x1={seg.x1} y1={seg.y1} x2={seg.x2} y2={seg.y2} />
+                <line x1={seg.x1 - seg.tx} y1={seg.y1 - seg.ty} x2={seg.x1 + seg.tx} y2={seg.y1 + seg.ty} />
+                <line x1={seg.x2 - seg.tx} y1={seg.y2 - seg.ty} x2={seg.x2 + seg.tx} y2={seg.y2 + seg.ty} />
+              </g>
+            ))}
+          </svg>
+        )}
+        {loaded && studio && showControls && sizes && dimLines.map((seg) => (
+          <span key={seg.key} className="model-dim-label" style={{ left: seg.mx, top: seg.my }} aria-hidden="true">
+            {seg.label}
+          </span>
+        ))}
       </div>
       {loaded && view && mobile?.full && mobile.tools(view)}
-      {loaded && view && studio && <ViewControls view={view} />}
+      {loaded && view && studio && showControls && (
+        <ViewControls view={view} sizes={sizes} projected={dimLines.length > 0} onSizes={() => setSizes((on) => !on)} />
+      )}
       {mobile?.panel?.(error ? 'failed' : copy)}
     </>
   )
 }
 
-function ViewControls({ view }: { view: Inspection }) {
-  const [sizes, setSizes] = useState(true)
+const STUDIO_ANGLES = [
+  ['Turn', '3D'],
+  ['Front', 'Front'],
+  ['Side', 'Side'],
+  ['Top', 'Top'],
+] as const
+
+function ViewControls({
+  view,
+  sizes,
+  projected,
+  onSizes,
+}: {
+  view: Inspection
+  sizes: boolean
+  projected: boolean
+  onSizes: () => void
+}) {
   return (
     <>
       <div className="view-controls" role="group" aria-label="Model view">
-        {(['Turn', 'Front', 'Side', 'Top'] as const).map((angle) => (
-          <button key={angle} type="button" aria-pressed={view.angle === angle} onClick={() => view.turn(angle)}>{angle}</button>
+        {STUDIO_ANGLES.map(([angle, label]) => (
+          <button key={angle} type="button" aria-pressed={view.angle === angle} onClick={() => view.turn(angle)}>
+            {label}
+          </button>
         ))}
-        {view.line && <button type="button" className="sizes" aria-pressed={sizes} onClick={() => setSizes(!sizes)}>Sizes</button>}
+        {view.line && (
+          <>
+            <span className="view-sep" aria-hidden="true" />
+            <button type="button" className="sizes" aria-pressed={sizes} onClick={onSizes}>
+              {sizes ? 'Sizes on' : 'Sizes off'}
+            </button>
+          </>
+        )}
       </div>
-      {sizes && view.line && <output className="model-size">{view.line}</output>}
+      {sizes && view.line && <output className={projected ? 'model-size sr-only' : 'model-size'}>{view.line}</output>}
     </>
   )
 }

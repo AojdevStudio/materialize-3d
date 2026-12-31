@@ -46,6 +46,25 @@ export function panelSelection(files: ProjectFile[], selected: string | null) {
   return { fileOf, prints: shown.prints }
 }
 
+/** The project screen's tabs, in title bar order. */
+export const TABS = ['model', 'conversation', 'guide', 'files'] as const
+export type ProjectTab = (typeof TABS)[number]
+
+/** The project tab a file opens in. A drawing or other file opens in Files. */
+export function tabOf(rel: string): ProjectTab {
+  const name = rel.toLowerCase()
+  if (!name.includes('/') && fileKind(rel) === 'html' && name.startsWith('guide')) return 'guide'
+  return fileKind(rel) === 'model' ? 'model' : 'files'
+}
+
+/** The tab a project opens on: Model when it has a model or print file (or nothing built yet), Guide when it only has a guide, Files when it has other agent files. */
+export function firstTab(shown: PanelFiles, files: ProjectFile[] = []): ProjectTab {
+  if (shown.model || shown.prints.length > 0) return 'model'
+  if (shown.guide) return 'guide'
+  if (shown.drawing || files.some((f) => isAgentFile(f.rel))) return 'files'
+  return 'model'
+}
+
 /** The view a project opens on: Guide when it has a guide, or else the first view with something to show. */
 export function firstView(shown: PanelFiles): PanelView {
   return (['guide', 'model', 'drawing'] as const).find((view) => shown[view] !== undefined) ?? 'files'

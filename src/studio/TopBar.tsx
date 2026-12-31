@@ -1,15 +1,31 @@
 import type { ReactNode } from 'react'
 import { Icon } from './marks'
+import { PROJECT_TABS, type ProjectTab } from './projectScreen'
 import mark from '../../src-tauri/icons/128x128.png'
 import gear from '../assets/icons/settings.svg?raw'
+
+const TAB_LABELS: Record<ProjectTab, string> = {
+  model: 'Model',
+  conversation: 'Conversation',
+  guide: 'Guide',
+  files: 'Files',
+}
 
 type Actions = { onNew: () => void; onSettings: () => void }
 type Mode =
   | { mode: 'plain' }
   | { mode: 'settings'; onClose: () => void; updates?: ReactNode }
-  | (Actions & { mode: 'home'; onDesigns: () => void; onSearch: () => void; onProjects: () => void; expanded: boolean })
+  | (Actions & { mode: 'home'; onDesigns: () => void; onSearch: () => void })
   | (Actions & { mode: 'library'; onHome: () => void })
-  | (Actions & { mode: 'project'; onHome: () => void; onDesigns: () => void; onSearch: () => void })
+  | {
+      mode: 'project'
+      title: string
+      tab: ProjectTab | null
+      hasGuide: boolean
+      onTab: (tab: ProjectTab) => void
+      onHome: () => void
+      onSettings: () => void
+    }
 
 export function SearchIcon() {
   return (
@@ -23,12 +39,7 @@ export default function TopBar(props: Mode) {
   const brand = <span className="brand" data-testid="brand"><img src={mark} alt="" width={23} height={23} />Materialize 3D</span>
   return (
     <header className="studio-top" data-tauri-drag-region="" data-mac={navigator.userAgent.includes('Mac')}>
-      {props.mode === 'home' ? (
-        <button type="button" aria-label="Projects" title="Projects" aria-expanded={props.expanded} onClick={props.onProjects}>
-          {brand}
-          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-        </button>
-      ) : brand}
+      {brand}
       {'onHome' in props && (
         <button type="button" className="back-home" onClick={props.onHome}>
           <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
@@ -40,6 +51,34 @@ export default function TopBar(props: Mode) {
           <b className="top-title">Settings</b>
           {props.updates}
           <button type="button" className="done" onClick={props.onClose}>Done</button>
+        </>
+      )}
+      {props.mode === 'project' && (
+        <>
+          {props.tab === null ? (
+            <span className="top-title" title={props.title}>{props.title}</span>
+          ) : (
+            <nav className="top-tabs" role="tablist" aria-label="Project views">
+              {PROJECT_TABS.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={props.tab === tab}
+                  disabled={tab === 'guide' && !props.hasGuide}
+                  onClick={() => props.onTab(tab)}
+                  data-testid={`${tab}-tab`}
+                >
+                  {TAB_LABELS[tab]}
+                </button>
+              ))}
+            </nav>
+          )}
+          <div className="top-actions">
+            <button type="button" aria-label="Settings" onClick={props.onSettings} data-testid="settings-open">
+              <Icon className="side-icon" svg={gear} />
+            </button>
+          </div>
         </>
       )}
       {'onNew' in props && (

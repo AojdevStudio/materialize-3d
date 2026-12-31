@@ -57,16 +57,16 @@ describe('ModelView', () => {
     await screen.findByRole('img')
     const size = '24 wide × 15 deep × 12 high, in mm'
     expect(screen.getByText(size)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sizes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sizes on' }))
     expect(screen.queryByText(size)).toBeNull()
     const camera = cameras[cameras.length - 1]
     for (const [name, axis] of [['Front', [0, 0, -1]], ['Side', [-1, 0, 0]], ['Top', [0, -1, 0]]] as const) {
       fireEvent.click(screen.getByRole('button', { name }))
       expect(camera.getWorldDirection(new Vector3()).distanceTo(new Vector3(...axis))).toBeLessThan(0.001)
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Turn' }))
-    expect(screen.getByRole('button', { name: 'Turn', pressed: true })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sizes' }))
+    fireEvent.click(screen.getByRole('button', { name: '3D' }))
+    expect(screen.getByRole('button', { name: '3D', pressed: true })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sizes off' }))
     expect(screen.getByText(size)).toBeTruthy()
     expect(read).toHaveBeenCalledTimes(1)
   })
