@@ -6,7 +6,7 @@ Materialize 3D is a Mac app that makes 3D prints from a chat. You describe an ob
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-dark.png">
-  <img src="docs/images/studio-light.png" alt="The Materialize 3D studio window. A sidebar on the left lists projects. The chat in the middle explains how the agent made a two-part desk phone stand and lists the checks that passed. The right panel shows the Guide tab with a 3D view of the stand and step 2 of 3 of its assembly guide.">
+  <img src="docs/images/studio-light.png" alt="The Materialize 3D window with an under-desk headphone hook. The panel on the left, Adjust the sizes, has a slider for each size and lists the checks that passed. The hook is on the right, with its opening marked at 38 mm. The bar on top has the Model, Conversation, Guide, and Files views.">
 </picture>
 
 ## How it works
