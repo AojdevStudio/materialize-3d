@@ -22,11 +22,15 @@ import {
   checkReady,
   importAgain,
   openFile,
+  refreshFiles,
+  refreshStatus,
   setError,
   setPanelView,
   useStudio,
   useStudioEvents,
 } from './store'
+import { ADD_SIZES_PROMPT, sizeFilesFingerprint, useSizeSession } from './sizeSession'
+import type { JigControl } from './SizePanels'
 import { buildChat } from './transcript'
 import { buildActivity } from './buildActivity'
 import { useWindowTheme } from './theme'
@@ -44,11 +48,12 @@ import './sheet.css'
 import './start.css'
 import './designs.css'
 import './project.css'
+import './sizes.css'
 
 const PRINT_REQUEST = 'Make the print file.'
 
 export default function StudioApp() {
-  const { projects, current, view, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, engineDown, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
+  const { projects, current, view, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, engineDown, engineReady, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -150,6 +155,20 @@ export default function StudioApp() {
       })
     : null
   const model = projectScreen && 'model' in projectScreen ? projectScreen.model : shownFiles.model
+  const currentProject = current ? (projects.find((p) => p.id === current.id) ?? current) : null
+  const filesFingerprint = useMemo(() => sizeFilesFingerprint(files), [files])
+  const jigSession = useSizeSession(
+    {
+      project: current?.id ?? null,
+      hasModel: shownFiles.model !== undefined,
+      running,
+      engineDown: engineDown !== null,
+      engineReadyTick: engineReady,
+      tab: activeTab,
+      filesFingerprint,
+    },
+    { onRefreshFiles: refreshFiles, onBackgroundRebuilt: refreshStatus },
+  )
   const [sentAt, setSentAt] = useState<{ project: string; seq: number }>()
   const [pickers, setPickers] = useState(0)
   const [pastes, setPastes] = useState<Record<string, { before: string[]; failures: number }>>({})
@@ -166,9 +185,12 @@ export default function StudioApp() {
   const readyForRequest = view && !running && !waiting && filesAfter === view.seq &&
     !(sentAt?.project === view.project && sentAt.seq === view.seq) &&
     !(last?.kind === 'user' && last.text === PRINT_REQUEST)
-  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending)
+  const canRequest = Boolean(needsPrint && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !jigSession.state.rebuilding)
+  const canRequestNewPrint = Boolean(
+    current && model && isPart(model.rel) && readyForRequest && emptyDraft && gate.ready && chosenModel && slicerFound && !sending && !jigSession.state.rebuilding,
+  )
   const send = () => {
-    if (running || !gate.ready || chosenModel === null) return
+    if (running || jigSession.state.rebuilding || !gate.ready || chosenModel === null) return
     rolePicks.send((pair) =>
       drafts.send(pair, current === null ? start.engine : undefined).then((project) => {
         // A message counts once the sidecar took it.
@@ -185,15 +207,45 @@ export default function StudioApp() {
     drafts.type(PRINT_REQUEST)
     send()
   }
+  const requestNewPrint = () => {
+    if (!canRequestNewPrint) return
+    jigSession.actions.close()
+    drafts.type(PRINT_REQUEST)
+    send()
+  }
+  const draftAddSizes = () => {
+    const existing = shown.text.trim()
+    const next = existing ? (existing.includes(ADD_SIZES_PROMPT) ? existing : `${existing}\n${ADD_SIZES_PROMPT}`) : ADD_SIZES_PROMPT
+    drafts.type(next)
+    window.setTimeout(() => {
+      document.querySelector<HTMLTextAreaElement>('.project-prompt textarea')?.focus()
+    }, 0)
+  }
+  const jig: JigControl | undefined = currentProject
+    ? {
+        state: jigSession.state,
+        actions: jigSession.actions,
+        engine: currentProject.engine,
+        engineDown: engineDown !== null,
+        canRequestNewPrint,
+        slicerFound,
+        onRequestNewPrint: requestNewPrint,
+        onDraftAddSizes: draftAddSizes,
+      }
+    : undefined
   const printer = savedSettings?.printer
   const projectPlaceholder =
-    projectScreen?.kind === 'first-response'
-      ? 'Reply, or change something above…'
-      : projectScreen?.kind === 'guide'
-        ? 'Ask about this step…'
-        : projectScreen?.kind === 'building'
-          ? 'Add something while it builds'
-          : 'Ask for a change…'
+    jigSession.state.panel.kind === 'single'
+      ? 'Or say it: a little wider…'
+      : jigSession.state.panel.kind === 'all'
+        ? 'For anything else, just ask…'
+        : projectScreen?.kind === 'first-response'
+          ? 'Reply, or change something above…'
+          : projectScreen?.kind === 'guide'
+            ? 'Ask about this step…'
+            : projectScreen?.kind === 'building'
+              ? 'Add something while it builds'
+              : 'Ask for a change…'
   const composer = (
     <Composer
       {...current ? { place: 'change' as const, placeholder: projectPlaceholder } : {
@@ -223,7 +275,7 @@ export default function StudioApp() {
       onSend={send}
       onError={setError}
       onStop={current ? () => void sidecar('chat.stop', { project: current.id }).catch((err: unknown) => setError(String(err))) : undefined}
-      busy={sending || running || !gate.ready}
+      busy={sending || running || jigSession.state.rebuilding || !gate.ready}
       running={running}
       locked={gate.locked}
       picker={
@@ -358,6 +410,7 @@ export default function StudioApp() {
           setupCause={gate.banner}
           files={files}
           canRequestPrint={canRequest}
+          jig={jig}
           notices={notices}
           composer={composer}
           onTab={setPanelView}

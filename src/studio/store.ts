@@ -36,6 +36,8 @@ type StudioState = {
   engine: string
   /** What the window says while the engine is down. Nothing is sent or built then. */
   engineDown: string | null
+  /** Increments each time the sidecar emits `ready`, so open screens can resync after a restart. */
+  engineReady: number
   /** Null until the saved state is read. */
   setup: Setup | null
   /** Null until the saved state is read. */
@@ -68,6 +70,7 @@ const EMPTY: StudioState = {
   error: null,
   engine: 'Engine starting',
   engineDown: null,
+  engineReady: 0,
   setup: null,
   settings: null,
   importBlocked: null,
@@ -401,6 +404,13 @@ export const openFile = (rel: string | null) => set({ selected: rel })
 
 export const setPanelView = (panelView: ProjectTab) => set({ panelView })
 
+export const refreshFiles = () => {
+  const { view } = get()
+  void kept.files.refresh(view?.running ? undefined : view?.seq)
+}
+
+export const refreshStatus = () => kept.status.refresh()
+
 function heardReady(version: string) {
   // An engine that started again holds its own turns, so its status read replaces what the old run's events said. It
   // also holds what a crash cut off from the window, such as a turn's last entry, so the open chat is read again. The
@@ -408,7 +418,7 @@ function heardReady(version: string) {
   kept.status.engineStarted()
   kept.chat.reload()
   kept.engineChanged = true
-  set({ engine: `Engine ${version}`, engineDown: null })
+  set((state) => ({ engine: `Engine ${version}`, engineDown: null, engineReady: state.engineReady + 1 }))
   // A check that failed while the engine started again is asked again, so Send does not stay off.
   checkReady()
   loadModels()

@@ -12,6 +12,8 @@ import { NoSlicerProblem, SignedOutProblem, StoppedBuildProblem, WireframePart }
 import ProjectFilesView, { FilePreviewPane } from './ProjectFilesView'
 import { buildChecks, shortAnswer, type ProjectScreen as ScreenState, type ProjectTab } from './projectScreen'
 import type { SetupCause } from './sendGate'
+import { AllSizesPanel, SingleSizePanel, SizeEntryAction, SizePromptActions, SizePromptMeta, type JigControl } from './SizePanels'
+import { describeStale } from './sizeSession'
 import { markPrinted } from './store'
 import type { ChatItem } from './transcript'
 
@@ -25,6 +27,7 @@ type Props = {
   setupCause: SetupCause | undefined
   files: ProjectFile[]
   canRequestPrint: boolean
+  jig?: JigControl
   notices: ReactNode
   composer: ReactNode
   onTab: (tab: ProjectTab) => void
@@ -150,6 +153,7 @@ export default function ProjectScreen({
   setupCause,
   files,
   canRequestPrint,
+  jig,
   notices,
   composer,
   onTab,
@@ -162,6 +166,27 @@ export default function ProjectScreen({
   const noSlicer = setupCause?.kind === 'slicer'
   const stopped = waiting?.kind === 'error' ? waiting : null
   const pictureUrl = (rel: string) => fileUrl(project.id, rel)
+  const sizePanelMode =
+    jig && !stopped && !signedOut && (screen.kind === 'result' || screen.kind === 'print-ready')
+      ? jig.state.panel.kind
+      : 'closed'
+  const sizeOverlay =
+    jig && jig.state.availability.status === 'ready' && !stopped && !signedOut
+      ? {
+          sizes: jig.state.availability.sizes,
+          draft: jig.state.draft,
+          activeId: jig.state.panel.kind === 'single' ? jig.state.panel.id : jig.state.highlightedId,
+          panelMode: sizePanelMode,
+          rebuilding: jig.state.rebuilding,
+          onPickSize: (id: string) => jig.actions.openSingle(id),
+        }
+      : undefined
+  const stageModel =
+    screen.kind === 'result'
+      ? screen.model
+      : screen.kind === 'print-ready'
+        ? (screen.model ?? screen.prints[0])
+        : undefined
 
   const layoutKind =
     screen.kind === 'first-response' || screen.kind === 'conversation' || screen.kind === 'building'
@@ -174,19 +199,28 @@ export default function ProjectScreen({
 
   const promptSlot = (
     <div className="project-prompt" data-layout={layoutKind}>
-      {screen.kind === 'result' && (
-        <div className="prompt-meta">
-          <strong>{fileName(screen.model.rel)}</strong>
-          <span>{formatSize(screen.model.size)}</span>
-        </div>
+      {jig && sizePanelMode !== 'closed' && stageModel ? (
+        <SizePromptMeta jig={jig} modelRel={stageModel.rel} modelSize={stageModel.size} />
+      ) : (
+        screen.kind === 'result' && (
+          <div className="prompt-meta">
+            <strong>{fileName(screen.model.rel)}</strong>
+            <span>{formatSize(screen.model.size)}</span>
+          </div>
+        )
       )}
       <div className="prompt-box">{composer}</div>
-      {screen.kind === 'result' && canRequestPrint && (
-        <div className="prompt-cta">
-          <button type="button" className="action primary" onClick={onRequestPrint}>
-            Make print file
-          </button>
-        </div>
+      {jig && sizePanelMode !== 'closed' ? (
+        <SizePromptActions jig={jig} />
+      ) : (
+        screen.kind === 'result' &&
+        canRequestPrint && (
+          <div className="prompt-cta">
+            <button type="button" className="action primary" onClick={onRequestPrint}>
+              Make print file
+            </button>
+          </div>
+        )
       )}
     </div>
   )
@@ -268,11 +302,11 @@ export default function ProjectScreen({
 
     case 'result': {
       const answer = shortAnswer(items)
-      const checks = buildChecks(items)
+      const checks = jig?.state.checks ?? buildChecks(items)
       return (
         <main className="project-shell project-stage-screen" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
           {notices && <div className="stage-notices">{notices}</div>}
-          <div className="stage-grid">
+          <div className="stage-grid" data-size-panel={sizePanelMode}>
             <section className="stage-left">
               {stopped ? (
                 <StoppedBuildProblem
@@ -283,6 +317,10 @@ export default function ProjectScreen({
                 />
               ) : signedOut ? (
                 <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
+              ) : jig && sizePanelMode === 'single' ? (
+                <SingleSizePanel jig={jig} />
+              ) : jig && sizePanelMode === 'all' ? (
+                <AllSizesPanel jig={jig} />
               ) : (
                 <>
                   <h1>{project.title}</h1>
@@ -303,6 +341,17 @@ export default function ProjectScreen({
                       ))}
                     </ul>
                   )}
+                  {jig && <SizeEntryAction jig={jig} />}
+                  {jig && jig.state.stale.length > 0 && (
+                    <div className="size-feedback size-feedback-stale" role="status" data-testid="size-stale">
+                      <p>{describeStale(jig.state.stale)}</p>
+                      {jig.state.stale.includes('print') && jig.canRequestNewPrint && (
+                        <button type="button" className="link-action" onClick={jig.onRequestNewPrint}>
+                          Make new print file
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {noSlicer && <NoSlicerProblem onFix={onFixSetup} />}
                 </>
               )}
@@ -313,6 +362,7 @@ export default function ProjectScreen({
                 ext={extensionOf(screen.model.rel)}
                 studio
                 retry
+                sizeOverlay={sizeOverlay}
               />
             </section>
           </div>
@@ -326,7 +376,7 @@ export default function ProjectScreen({
       return (
         <main className="project-shell project-stage-screen project-print-ready" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
           {notices && <div className="stage-notices">{notices}</div>}
-          <div className="stage-grid">
+          <div className="stage-grid" data-size-panel={sizePanelMode}>
             <section className="stage-left">
               {stopped ? (
                 <StoppedBuildProblem
@@ -337,13 +387,30 @@ export default function ProjectScreen({
                 />
               ) : signedOut ? (
                 <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
+              ) : jig && sizePanelMode === 'single' ? (
+                <SingleSizePanel jig={jig} />
+              ) : jig && sizePanelMode === 'all' ? (
+                <AllSizesPanel jig={jig} />
               ) : (
-                <PrintReadyPanel
-                  project={project.id}
-                  prints={screen.prints}
-                  printed={screen.printed}
-                  onError={onError}
-                />
+                <>
+                  <PrintReadyPanel
+                    project={project.id}
+                    prints={screen.prints}
+                    printed={screen.printed}
+                    onError={onError}
+                  />
+                  {jig && <SizeEntryAction jig={jig} showUnavailable={false} />}
+                  {jig && jig.state.stale.length > 0 && (
+                    <div className="size-feedback size-feedback-stale" role="status" data-testid="size-stale">
+                      <p>{describeStale(jig.state.stale)}</p>
+                      {jig.state.stale.includes('print') && jig.canRequestNewPrint && (
+                        <button type="button" className="link-action" onClick={jig.onRequestNewPrint}>
+                          Make new print file
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </section>
             <section className="stage-model" aria-label="3D model">
@@ -352,6 +419,7 @@ export default function ProjectScreen({
                 ext={extensionOf(displayModel.rel)}
                 studio
                 retry
+                sizeOverlay={sizeOverlay}
               />
             </section>
           </div>
