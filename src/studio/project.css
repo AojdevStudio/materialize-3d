@@ -301,7 +301,7 @@
   position: relative;
   min-width: 0;
   min-height: 0;
-  background: var(--s-stage);
+  background: var(--s-scene);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -427,7 +427,7 @@
 /* Full-bleed stage screens: Finished result (08) & Print ready (15) */
 .project-stage-screen {
   position: relative;
-  background: var(--s-stage);
+  background: var(--s-scene);
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
 }
@@ -447,8 +447,8 @@
   display: grid;
   grid-template-columns: minmax(290px, 430px) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(16px, 2.5vw, 40px);
-  padding: 0 clamp(28px, 4.4vw, 64px);
+  gap: 0;
+  padding: 0 0 0 clamp(28px, 4.4vw, 64px);
   min-height: 0;
   overflow: hidden;
 }
@@ -529,7 +529,7 @@
 .view-controls {
   position: absolute;
   top: 24px;
-  right: 0;
+  right: 32px;
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -602,7 +602,7 @@
   transform: translate(-50%, -50%);
   padding: 2px 8px;
   border-radius: 6px;
-  background: var(--s-stage);
+  background: var(--s-scene);
   color: var(--s-text);
   font: 600 13px/1.2 var(--font-sans-b);
   font-variant-numeric: tabular-nums;
@@ -741,7 +741,7 @@
 /* Guide screen (frame 13) */
 .project-guide-screen {
   grid-template-rows: minmax(0, 1fr) auto;
-  background: var(--s-stage);
+  background: var(--s-scene);
 }
 
 .project-guide-screen:has(.stage-notices) {
@@ -910,7 +910,7 @@
   position: relative;
   min-width: 0;
   min-height: 0;
-  background: var(--s-stage);
+  background: var(--s-scene);
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
@@ -1023,7 +1023,7 @@
 
 .project-prompt[data-layout='guide'] {
   border-top: 1px solid var(--s-line);
-  background: var(--s-stage);
+  background: var(--s-scene);
 }
 
 .project-prompt[data-layout='split-files'] {
@@ -1360,4 +1360,9 @@
   .project-chat-column .build-details { margin: 0 22px 10px; }
   .build-heading { padding: 16px 22px 12px; }
   .empty-library { grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 28px; }
+}
+
+/* A narrow reply box keeps its room for words. Build options keeps its name for everyone who cannot see the icon. */
+@container (max-width: 480px) {
+  .project-prompt .composer .build-options span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

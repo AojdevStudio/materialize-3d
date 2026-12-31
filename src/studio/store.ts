@@ -34,6 +34,8 @@ type StudioState = {
   error: string | null
   /** The engine's version, or what it is doing while it does not run. */
   engine: string
+  /** What the window says while the engine is down. Nothing is sent or built then. */
+  engineDown: string | null
   /** Null until the saved state is read. */
   setup: Setup | null
   /** Null until the saved state is read. */
@@ -65,6 +67,7 @@ const EMPTY: StudioState = {
   status: {},
   error: null,
   engine: 'Engine starting',
+  engineDown: null,
   setup: null,
   settings: null,
   importBlocked: null,
@@ -405,7 +408,7 @@ function heardReady(version: string) {
   kept.status.engineStarted()
   kept.chat.reload()
   kept.engineChanged = true
-  set({ engine: `Engine ${version}` })
+  set({ engine: `Engine ${version}`, engineDown: null })
   // A check that failed while the engine started again is asked again, so Send does not stay off.
   checkReady()
   loadModels()
@@ -441,7 +444,9 @@ function hear(event: SidecarEvent) {
       return heardReady(event.version)
     case 'engine':
       kept.engineChanged = true
-      return set({ engine: event.state === 'stopped' ? event.detail : 'Engine restarting' })
+      return set(event.state === 'stopped'
+        ? { engine: event.detail, engineDown: event.detail }
+        : { engine: 'Engine restarting', engineDown: 'The engine that runs your chats is starting again.' })
     case 'login':
       return heardLogin(event)
     case 'chat':

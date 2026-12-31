@@ -48,7 +48,7 @@ import './project.css'
 const PRINT_REQUEST = 'Make the print file.'
 
 export default function StudioApp() {
-  const { projects, current, view, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
+  const { projects, current, view, files, filesLoaded, filesAfter, selected, panelView, status, error, engine, engineDown, setup, settings: savedSettings, importBlocked, needs, models, signIn, slicer, wentOnInSetup } = useStudio()
   /** The setup step opened again, and which opening it is, so a step left earlier cannot close a later one. */
   const [fixing, setFixing] = useState<{ step: Setup['step']; opening: number } | null>(null)
   const openings = useRef(0)
@@ -319,6 +319,7 @@ export default function StudioApp() {
   const notices = (
     <>
       <UpdateBanner />
+      {engineDown !== null && <div className="error-bar" role="alert" data-testid="engine-down"><span>{engineDown}</span></div>}
       {errorBar}
       {importBlocked !== null && <ImportBlockedBanner folder={importBlocked} onRetry={retryImport} onError={setError} />}
       {usageAsk}

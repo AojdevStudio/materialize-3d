@@ -207,7 +207,7 @@ export function Composer({ place, sheet, text, onText, attachments, onAttach, on
               <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
               <circle cx="9" cy="7" r="3" /><circle cx="15" cy="17" r="3" />
             </svg>
-            Build options
+            <span>Build options</span>
           </button>
         )}
         <span className="spacer" />

@@ -111,13 +111,16 @@ function projectDims(
   const wY = topView ? max.y : max.y + pad
   const dX = cam.x >= 0 ? min.x - (topView ? pad : 0) : max.x + (topView ? pad : 0)
   const dY = topView ? max.y : max.y + pad
-  const hX = cam.x >= 0 ? max.x + pad : min.x - pad
-  const hZ = cam.z >= 0 ? max.z : min.z
+  // The height stands beside the part, along whichever upright edge is farthest right in this view.
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion)
+  const upright = [min.x, max.x].flatMap((x) => [min.z, max.z].map((z) => new THREE.Vector3(x, 0, z)))
+    .reduce((best, edge) => (edge.dot(right) > best.dot(right) ? edge : best))
+    .addScaledVector(right, pad)
 
   const axes: { key: DimSegment['key']; a: THREE.Vector3; b: THREE.Vector3; label: string }[] = [
     { key: 'width', a: new THREE.Vector3(min.x, wY, wZ), b: new THREE.Vector3(max.x, wY, wZ), label: `${dims[0]} mm` },
     { key: 'depth', a: new THREE.Vector3(dX, dY, min.z), b: new THREE.Vector3(dX, dY, max.z), label: `${dims[1]} mm` },
-    { key: 'height', a: new THREE.Vector3(hX, min.y, hZ), b: new THREE.Vector3(hX, max.y, hZ), label: `${dims[2]} mm` },
+    { key: 'height', a: upright.clone().setY(min.y), b: upright.clone().setY(max.y), label: `${dims[2]} mm` },
   ]
 
   const project = (point: THREE.Vector3) => {

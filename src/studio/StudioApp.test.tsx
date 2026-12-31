@@ -649,6 +649,19 @@ describe('StudioApp', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Featured design' }).textContent).toContain('Building'))
   })
 
+  it('says when the engine stopped, on home and in a design, until it runs again', async () => {
+    mockSidecar()
+    render(<StudioApp />)
+    await screen.findByTestId('start-screen')
+    expect(screen.queryByTestId('engine-down')).toBeNull()
+    await emit({ type: 'engine', state: 'stopped', detail: 'The engine stopped.' })
+    expect(screen.getByTestId('engine-down').textContent).toBe('The engine stopped.')
+    fireEvent.click(screen.getByRole('button', { name: 'All designs' }))
+    expect(screen.getByTestId('engine-down')).toBeTruthy()
+    await emit({ type: 'ready', version: '1.2.3' })
+    expect(screen.queryByTestId('engine-down')).toBeNull()
+  })
+
   it('keeps a pasted picture with the project it was pasted on, and Remove takes it out', async () => {
     const keeping = held()
     mockSidecar({ 'drafts.picture': (params) => keeping.call(params, () => Promise.resolve('/state/pictures/1/shot.png')) }, [projectA, projectB])
