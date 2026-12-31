@@ -730,6 +730,21 @@ export function createSizeSession(deps: SizeSessionDeps) {
       flushApply()
     },
 
+    /** Called after "Save as a new version" succeeds: promotes current committed sizes to baseline and closes the panel. */
+    markSaved() {
+      clearDebounce()
+      update({
+        panel: { kind: 'closed' },
+        highlightedId: null,
+        dragging: false,
+        pendingDebounce: false,
+        baseline: { ...state.committed },
+        draft: { ...state.committed },
+        failure: null,
+        externalNotice: null,
+      })
+    },
+
     dispose() {
       clearDebounce()
       generation += 1

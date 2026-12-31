@@ -150,8 +150,8 @@ describe('Jig screens (frames 10 and 11) in StudioApp', () => {
 
     const panel = await screen.findByTestId('all-sizes-panel')
     expect(within(panel).getByText(/with no AI/i)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Save as a new version/i })).toBeNull()
+    const saveVersionBtn = screen.getByRole('button', { name: 'Save as a new version' }) as HTMLButtonElement
+    expect(saveVersionBtn.disabled).toBe(true)
 
     // Typing an out-of-range value refuses inline without calling the engine.
     const openingInput = within(panel).getByLabelText('Opening in mm')
@@ -183,8 +183,8 @@ describe('Jig screens (frames 10 and 11) in StudioApp', () => {
     expect(sidecarCalls('sizes.apply')[1]).toEqual({ project: hookProject.id, values: { opening: 36 } })
     await waitFor(() => expect((within(panel).getByLabelText('Opening in mm') as HTMLInputElement).value).toBe('36'))
 
-    // Done closes the panel back to the finished screen.
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    // Close closes the panel back to the finished screen.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }))
     expect(screen.queryByTestId('all-sizes-panel')).toBeNull()
   })
 

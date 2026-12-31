@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { extensionOf } from '../../sidecar/src/fileKinds'
-import type { Project, Turn, Waiting } from '../../sidecar/src/protocol'
-import { fileUrl, studio, type ProjectFile } from './api'
+import type { ChatEntry, Project, Turn, VersionsView, Waiting } from '../../sidecar/src/protocol'
+import { fileUrl, studio, versionFileUrl, type ProjectFile } from './api'
 import { BuildPlaceholder } from './BuildPlaceholder'
 import { BuildBackgroundNote, BuildStatusColumn, useBuildStageController } from './BuildStageView'
 import { ChatView } from './Chat'
+import CompareView from './CompareView'
 import FileBody from './FileBody'
 import { reporting } from './fileActions'
 import { fileName, formatSize, madeBefore } from './files'
@@ -18,11 +19,13 @@ import { AllSizesPanel, SingleSizePanel, SizeEntryAction, SizePromptActions, Siz
 import { changedEntries, describeStale } from './sizeSession'
 import { markPrinted } from './store'
 import type { ChatItem } from './transcript'
+import { latestAnswerVersion, versionSubtitle } from './versionDiff'
 
 type Props = {
   project: Project
   screen: ScreenState
   items: ChatItem[]
+  entries?: ChatEntry[]
   running: boolean
   turn: Turn | null
   waiting: Waiting | null
@@ -30,6 +33,15 @@ type Props = {
   files: ProjectFile[]
   canRequestPrint: boolean
   jig?: JigControl
+  versions?: VersionsView | null
+  compare?: {
+    open: boolean
+    restoring: boolean
+    error: string | null
+    engineDown: boolean
+    onClose: () => void
+    onRestore: (version: number) => void
+  }
   notices: ReactNode
   composer: ReactNode
   onTab: (tab: ProjectTab) => void
@@ -165,6 +177,7 @@ export default function ProjectScreen({
   project,
   screen,
   items,
+  entries = [],
   running,
   turn,
   waiting,
@@ -172,6 +185,8 @@ export default function ProjectScreen({
   files,
   canRequestPrint,
   jig,
+  versions,
+  compare,
   notices,
   composer,
   onTab,
@@ -181,6 +196,36 @@ export default function ProjectScreen({
   onFixSetup,
   onError,
 }: Props) {
+  const [pickedConversationVersion, setPickedConversationVersion] = useState<number | null>(null)
+  useEffect(() => {
+    setPickedConversationVersion(null)
+  }, [project.id])
+  const versionsByItem = useMemo(() => {
+    const map = new Map<number, number>()
+    const byEntry = new Map<number, number>()
+    for (const v of versions?.versions ?? []) {
+      if (v.assistantEntryId !== undefined) byEntry.set(v.assistantEntryId, v.number)
+    }
+    if (byEntry.size === 0) return map
+    // Match each assistant text ChatItem in order to its committed assistant ChatEntry.
+    const assistantTexts = entries.filter(
+      (e): e is Extract<ChatEntry, { kind: 'assistant' }> => e.kind === 'assistant' && e.text.trim() !== '',
+    )
+    let cursor = 0
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (item.kind !== 'text') continue
+      while (cursor < assistantTexts.length && assistantTexts[cursor]!.text !== item.text) cursor++
+      const matched = assistantTexts[cursor]
+      if (matched) {
+        const verNum = byEntry.get(matched.id)
+        if (verNum !== undefined) map.set(i, verNum)
+        cursor++
+      }
+    }
+    return map
+  }, [versions?.versions, entries, items])
+
   const signedOut = setupCause && (setupCause.kind === 'login' || setupCause.kind === 'turn-login') ? setupCause : null
   const noSlicer = setupCause?.kind === 'slicer'
   const stopped = waiting?.kind === 'error' ? waiting : null
@@ -237,16 +282,36 @@ export default function ProjectScreen({
           ? 'guide'
           : 'stage'
 
+  const versionList = versions?.versions ?? []
+  const currentVersionIdx =
+    versions?.current != null ? versionList.findIndex((v) => v.number === versions.current) : versionList.length - 1
+  const currentVersion = currentVersionIdx >= 0 ? versionList[currentVersionIdx] : undefined
+  const previousVersion = currentVersionIdx > 0 ? versionList[currentVersionIdx - 1] : undefined
+
   const promptSlot = (
     <div className="project-prompt" data-layout={layoutKind}>
       {screen.kind === 'building' && <BuildBackgroundNote />}
       {jig && sizePanelMode !== 'closed' && stageModel ? (
         <SizePromptMeta jig={jig} modelRel={stageModel.rel} modelSize={stageModel.size} />
       ) : (
-        screen.kind === 'result' && (
-          <div className="prompt-meta">
-            <strong>{fileName(screen.model.rel)}</strong>
-            <span>{formatSize(screen.model.size)}</span>
+        (screen.kind === 'result' || (screen.kind === 'print-ready' && currentVersion !== undefined)) && (
+          <div className="prompt-meta" data-testid="version-line">
+            {currentVersion ? (
+              <>
+                <strong>
+                  Version {currentVersion.number}
+                  {versions?.unsaved ? ' · edited' : ''}
+                </strong>
+                <span>{versionSubtitle(currentVersion, previousVersion)}</span>
+              </>
+            ) : (
+              screen.kind === 'result' && (
+                <>
+                  <strong>{fileName(screen.model.rel)}</strong>
+                  <span>{formatSize(screen.model.size)}</span>
+                </>
+              )
+            )}
           </div>
         )
       )}
@@ -265,6 +330,29 @@ export default function ProjectScreen({
       )}
     </div>
   )
+
+  if (compare?.open && versions && versions.versions.length >= 2) {
+    return (
+      <CompareView
+        project={project}
+        versions={versions}
+        files={files}
+        running={running}
+        engineDown={compare.engineDown}
+        restoring={compare.restoring}
+        error={compare.error}
+        canRequestPrint={canRequestPrint}
+        composer={composer}
+        onClose={compare.onClose}
+        onRestore={compare.onRestore}
+        onRequestPrint={() => {
+          compare.onClose()
+          onRequestPrint()
+        }}
+        onOpenPrint={(rel) => reporting(onError)(studio.openInBambu(project.id, rel))}
+      />
+    )
+  }
 
   switch (screen.kind) {
     case 'first-response':
@@ -406,7 +494,22 @@ export default function ProjectScreen({
       )
     }
 
-    case 'conversation':
+    case 'conversation': {
+      const defaultAnswerVer = latestAnswerVersion(versionList, entries)
+      const shownVer =
+        (pickedConversationVersion !== null ? versionList.find((v) => v.number === pickedConversationVersion) : undefined) ??
+        defaultAnswerVer
+      const showingSavedOther = shownVer !== undefined && shownVer.number !== versions?.current
+      const convModelUrl = showingSavedOther
+        ? versionFileUrl(project.id, shownVer.number, shownVer.modelRel)
+        : screen.model
+          ? fileUrl(project.id, screen.model.rel, screen.model.modifiedMs)
+          : undefined
+      const convModelExt = showingSavedOther
+        ? extensionOf(shownVer.modelRel)
+        : screen.model
+          ? extensionOf(screen.model.rel)
+          : ''
       return (
         <div className="project-shell project-conversation" data-testid="project-screen" data-project-title={project.title}>
           <main className="chat project-chat-column" aria-label="Chat">
@@ -417,16 +520,19 @@ export default function ProjectScreen({
               items={items}
               running={running}
               buildTurn={running ? turn : null}
+              versionsByItem={versionsByItem}
+              selectedVersion={shownVer?.number ?? null}
+              onPickVersion={(num) => setPickedConversationVersion(num)}
               onError={onError}
             />
             {promptSlot}
           </main>
           <section className="project-stage project-conversation-stage" aria-label="Model preview">
             <div className="conversation-model">
-              {screen.model ? (
+              {convModelUrl ? (
                 <ModelView
-                  url={fileUrl(project.id, screen.model.rel, screen.model.modifiedMs)}
-                  ext={extensionOf(screen.model.rel)}
+                  url={convModelUrl}
+                  ext={convModelExt}
                   studio
                   controls={false}
                   retry
@@ -439,6 +545,12 @@ export default function ProjectScreen({
                 </div>
               )}
             </div>
+            {shownVer && convModelUrl && (
+              <p className="conversation-version-caption" data-testid="conversation-version">
+                <strong>Version {shownVer.number}</strong>
+                {shownVer.source === 'sizes' ? 'Saved from size changes' : 'Made by this answer'}
+              </p>
+            )}
             {(canRequestPrint || (screen.prints.length > 0 && !madeBefore(screen.prints[0], screen.model))) && (
               <div className="conversation-stage-cta">
                 {screen.prints.length > 0 ? (
@@ -459,6 +571,7 @@ export default function ProjectScreen({
           </section>
         </div>
       )
+    }
 
     case 'guide':
       return (

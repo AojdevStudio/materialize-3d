@@ -22,6 +22,7 @@ type Mode =
       title: string
       tab: ProjectTab | null
       hasGuide: boolean
+      versions?: { count: number; open: boolean; onToggle: () => void }
       onTab: (tab: ProjectTab) => void
       onHome: () => void
       onSettings: () => void
@@ -75,6 +76,20 @@ export default function TopBar(props: Mode) {
             </nav>
           )}
           <div className="top-actions">
+            {props.tab !== null && props.versions && props.versions.count >= 2 && (
+              <button
+                type="button"
+                className="top-versions"
+                aria-pressed={props.versions.open}
+                onClick={props.versions.onToggle}
+                data-testid="versions-button"
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6l4 2" />
+                </svg>
+                Versions
+              </button>
+            )}
             <button type="button" aria-label="Settings" onClick={props.onSettings} data-testid="settings-open">
               <Icon className="side-icon" svg={gear} />
             </button>

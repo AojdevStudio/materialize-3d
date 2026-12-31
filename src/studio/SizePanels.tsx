@@ -21,6 +21,10 @@ export type JigControl = {
   slicerFound: boolean | null
   onRequestNewPrint: () => void
   onDraftAddSizes: () => void
+  onSaveVersion?: () => void
+  savingVersion?: boolean
+  hasUnsavedChanges?: boolean
+  versionError?: string | null
 }
 
 function CheckMark() {
@@ -548,7 +552,7 @@ function SizeRow({
 
 /** Frame 11: full list of adjustable sizes on the left of the stage. */
 export function AllSizesPanel({ jig }: { jig: JigControl }) {
-  const { state, actions, engineDown, canRequestNewPrint, slicerFound, onRequestNewPrint } = jig
+  const { state, actions, engineDown, canRequestNewPrint, slicerFound, onRequestNewPrint, versionError } = jig
   const sizes = state.availability.status === 'ready' ? state.availability.sizes : []
 
   useEffect(() => {
@@ -593,7 +597,7 @@ export function AllSizesPanel({ jig }: { jig: JigControl }) {
       <SizeFeedback
         rebuilding={state.rebuilding}
         checks={state.checks}
-        failure={state.failure}
+        failure={state.failure ?? versionError ?? null}
         externalNotice={state.externalNotice}
         stale={state.stale}
         canRequestNewPrint={canRequestNewPrint}
@@ -701,11 +705,13 @@ export function SizePromptMeta({
   )
 }
 
-/** Right side of the bottom bar while Frame 11 is open: Reset and Done. */
+/** Right side of the bottom bar while Frame 11 is open: Reset and Save as a new version. */
 export function SizePromptActions({ jig }: { jig: JigControl }) {
-  const { state, actions, engineDown } = jig
+  const { state, actions, engineDown, onSaveVersion, savingVersion = false, hasUnsavedChanges = false } = jig
   const sizes = state.availability.status === 'ready' ? state.availability.sizes : []
   const changed = changedEntries(sizes, state.baseline, state.draft)
+  const hasUnbuilt = Object.keys(unbuiltChanges(sizes, state.committed, state.draft)).length > 0
+  const canSave = (changed.length > 0 || hasUnsavedChanges) && !hasUnbuilt && !state.rebuilding && !savingVersion && !engineDown
 
   if (state.panel.kind !== 'all') return null
 
@@ -714,14 +720,26 @@ export function SizePromptActions({ jig }: { jig: JigControl }) {
       <button
         type="button"
         className="action"
-        disabled={changed.length === 0 || state.rebuilding || engineDown}
+        disabled={changed.length === 0 || state.rebuilding || savingVersion || engineDown}
         onClick={() => actions.reset()}
       >
         Reset
       </button>
-      <button type="button" className="action primary" onClick={() => actions.close()}>
-        Done
-      </button>
+      {onSaveVersion ? (
+        <button
+          type="button"
+          className="action primary"
+          disabled={!canSave}
+          onClick={onSaveVersion}
+          data-testid="save-new-version"
+        >
+          {savingVersion ? 'Saving…' : 'Save as a new version'}
+        </button>
+      ) : (
+        <button type="button" className="action primary" onClick={() => actions.close()}>
+          Done
+        </button>
+      )}
     </div>
   )
 }
