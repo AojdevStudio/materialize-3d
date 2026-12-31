@@ -403,7 +403,9 @@ export default function ModelView({ url, ext, reset = 0, retry = false, mobile, 
         ))}
       </div>
       {loaded && view && mobile?.full && mobile.tools(view)}
-      {loaded && view && studio && showControls && <ViewControls view={view} sizes={sizes} onSizes={() => setSizes((on) => !on)} />}
+      {loaded && view && studio && showControls && (
+        <ViewControls view={view} sizes={sizes} projected={dimLines.length > 0} onSizes={() => setSizes((on) => !on)} />
+      )}
       {mobile?.panel?.(error ? 'failed' : copy)}
     </>
   )
@@ -416,7 +418,17 @@ const STUDIO_ANGLES = [
   ['Top', 'Top'],
 ] as const
 
-function ViewControls({ view, sizes, onSizes }: { view: Inspection; sizes: boolean; onSizes: () => void }) {
+function ViewControls({
+  view,
+  sizes,
+  projected,
+  onSizes,
+}: {
+  view: Inspection
+  sizes: boolean
+  projected: boolean
+  onSizes: () => void
+}) {
   return (
     <>
       <div className="view-controls" role="group" aria-label="Model view">
@@ -434,7 +446,7 @@ function ViewControls({ view, sizes, onSizes }: { view: Inspection; sizes: boole
           </>
         )}
       </div>
-      {sizes && view.line && <output className="model-size">{view.line}</output>}
+      {sizes && view.line && <output className={projected ? 'model-size sr-only' : 'model-size'}>{view.line}</output>}
     </>
   )
 }
