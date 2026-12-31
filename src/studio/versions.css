@@ -265,6 +265,21 @@
   display: block;
 }
 
+/* The app's own preview holds four views. Only the turned one shows, cut as Home cuts it (`.part-isometric`). */
+.version-card-thumb:has([data-views]) {
+  position: relative;
+  container-type: size;
+}
+
+.version-card-thumb img[data-views] {
+  position: absolute;
+  top: -121cqh;
+  left: calc(50cqw - 169cqh);
+  width: 225cqh;
+  max-width: none;
+  height: auto;
+}
+
 .version-card-text {
   min-width: 0;
   display: flex;

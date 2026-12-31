@@ -70,7 +70,7 @@ function VersionThumb({ projectId, version }: { projectId: string; version: Vers
       <img
         src={versionFileUrl(projectId, version.number, version.previewRel)}
         alt=""
-        loading="lazy"
+        data-views={version.previewRel === 'build/preview.png' || undefined}
         onError={() => setFailed(true)}
       />
     </span>

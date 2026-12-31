@@ -96,6 +96,15 @@ function diffParams(left?: Record<string, unknown>, right?: Record<string, unkno
   return out
 }
 
+/** What differs, sizes the person can adjust first. A number in `params.json` behind such a size is not named twice. */
+function changesBetween(left: VersionSummary, right: VersionSummary): SizeDiffItem[] {
+  const sizes = diffSizeValues(left.sizes, right.sizes)
+  const rest = diffParams(left.params, right.params).filter(
+    (param) => !sizes.some((size) => Math.abs(size.from - param.from) < 1e-6 && Math.abs(size.to - param.to) < 1e-6),
+  )
+  return [...sizes, ...rest]
+}
+
 function checkSummary(checks: string[]): string | undefined {
   if (checks.length === 0) return undefined
   const hasOk = checks.some((line) => /^check ok:/i.test(line))
@@ -114,8 +123,7 @@ function joinDetails(...parts: (string | undefined)[]): string {
 
 /** Computes the user-facing difference between two versions from their sizes.json and params.json (or falls back to what was asked). */
 export function compareVersions(left: VersionSummary, right: VersionSummary): VersionComparison {
-  const fromSizes = diffSizeValues(left.sizes, right.sizes)
-  const changes = fromSizes.length > 0 ? fromSizes : diffParams(left.params, right.params)
+  const changes = changesBetween(left, right)
   const rightChecks = checkSummary(right.checks)
 
   if (changes.length > 0) {
@@ -148,8 +156,7 @@ export function compareVersions(left: VersionSummary, right: VersionSummary): Ve
 /** Short subtitle shown under "Version N" at the bottom-left of the finished screen (frame 08). */
 export function versionSubtitle(version: VersionSummary, previous?: VersionSummary): string {
   if (previous) {
-    const fromSizes = diffSizeValues(previous.sizes, version.sizes)
-    const changes = fromSizes.length > 0 ? fromSizes : diffParams(previous.params, version.params)
+    const changes = changesBetween(previous, version)
     if (changes.length === 1) {
       const only = changes[0]!
       return `${fmtNumber(only.to)}${only.unit ? ` ${only.unit}` : ''} ${only.label.toLowerCase()}`

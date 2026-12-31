@@ -98,6 +98,13 @@ describe('versionDiff pure helpers', () => {
     expect(textDiff.rightDetail).toContain('Add ribs on back')
   })
 
+  it('names a number that is no adjustable size beside the sizes, and no number twice', () => {
+    const left = makeVersion({ number: 3, sizes: [{ id: 'opening', label: 'Opening', value: 38, unit: 'mm' }], params: { hook: { opening: 38 }, plate: { thickness: 8 } } })
+    const right = makeVersion({ number: 4, sizes: [{ id: 'opening', label: 'Opening', value: 40, unit: 'mm' }], params: { hook: { opening: 40 }, plate: { thickness: 6 } } })
+    expect(compareVersions(left, right).changes.map(({ label, from, to }) => [label, from, to])).toEqual([['Opening', 38, 40], ['Thickness', 8, 6]])
+    expect(compareVersions(left, right).rightDetail).toContain('Thickness 8 → 6 mm')
+  })
+
   it('picks sensible compare pairs, subtitles, and answer versions', () => {
     const v1 = makeVersion({ number: 1, assistantEntryId: 2, label: 'First try', sizes: [{ id: 'opening', label: 'Opening', value: 28, unit: 'mm' }] })
     const v2 = makeVersion({ number: 2, assistantEntryId: 4, label: 'Fits the headband', sizes: [{ id: 'opening', label: 'Opening', value: 36, unit: 'mm' }] })
