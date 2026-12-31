@@ -1,7 +1,7 @@
 const steps = [
   { title: "Describe", body: "Type what you want. Add a picture or link." },
   { title: "Make", body: "The agent works in the chat's own project folder and writes files there." },
-  { title: "Look", body: "Turn the part, check its sizes, and change one yourself. Your Mac rebuilds it." },
+  { title: "Look", body: "Turn the part and check its sizes. If the design has adjustable sizes, change one and your Mac rebuilds it." },
   { title: "Print", body: "Open the 3MF in Bambu Studio or the slicer of your choice. Check it. Print from there." },
 ] as const;
 
