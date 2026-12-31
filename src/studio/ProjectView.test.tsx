@@ -7,7 +7,19 @@ const { invokeMock } = vi.hoisted(() => ({
 }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }))
-vi.mock('./ModelView', () => ({ default: ({ url }: { url: string }) => <div data-testid="model-view">{url}</div> }))
+vi.mock('./ModelView', () => ({
+  default: ({ url, build }: { url: string; build?: { mode: string; stage: string; rebuild: boolean; revision: number } }) => (
+    <div
+      data-testid="model-view"
+      data-build-mode={build?.mode ?? 'none'}
+      data-build-stage={build?.stage ?? 'none'}
+      data-build-rebuild={String(build?.rebuild ?? false)}
+      data-build-revision={String(build?.revision ?? 0)}
+    >
+      {url}
+    </div>
+  ),
+}))
 
 import type { Project } from '../../sidecar/src/protocol'
 import type { ProjectFile } from './api'
@@ -228,5 +240,149 @@ describe('ProjectView', () => {
     expect(screen.getByRole('button', { name: 'Make print file' })).toBeTruthy()
     expect(screen.queryByText(/Adjust the sizes/i)).toBeNull()
     expect(screen.queryByText(/Versions/i)).toBeNull()
+  })
+
+  it('shows the neutral drafting placeholder before a model exists, then transitions to the real mesh, bumps revision on mid-build updates, and freezes on stop', () => {
+    const onTab = vi.fn()
+    const onStop = vi.fn()
+    const turn = {
+      requestId: 'r1',
+      model: project.model,
+      thinking: 'high' as const,
+      tools: ['write', 'run'],
+      instructions: '',
+      app: '0.4.0',
+      startedMs: Date.now() - 73_000,
+    }
+    const itemsOutline: ChatItem[] = [
+      { kind: 'user', text: 'Make a hook', images: [], files: [] },
+      {
+        kind: 'trace',
+        id: 't1',
+        running: true,
+        lines: [
+          { kind: 'tool', id: 'c1', action: 'write', label: 'Wrote', doing: 'Writing', summary: 'params.json', detail: '', state: 'done' },
+          { kind: 'tool', id: 'c2', action: 'write', label: 'Wrote', doing: 'Writing', summary: 'build/model.py', detail: '', state: 'running' },
+        ],
+      },
+    ]
+
+    const { rerender } = render(
+      <ProjectView
+        project={project}
+        screen={resolveProjectScreen({ tab: 'model', running: true, files: [], selected: null, printed: false, activity: null })}
+        items={itemsOutline}
+        running={true}
+        turn={turn}
+        waiting={null}
+        setupCause={undefined}
+        files={[]}
+        canRequestPrint={false}
+        notices={null}
+        composer={<div data-testid="composer-slot" />}
+        onTab={onTab}
+        onSelectFile={() => {}}
+        onRequestPrint={() => {}}
+        onStop={onStop}
+        onFixSetup={() => {}}
+        onError={() => {}}
+      />,
+    )
+
+    expect(screen.getByTestId('build-placeholder')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Drawing the outline' })).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: 'Build progress' }).getAttribute('aria-valuenow')).toBe('24')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(onStop).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Show work log' }))
+    expect(onTab).toHaveBeenCalledWith('conversation')
+
+    const hookV1 = file('hook.stl', 10)
+    const itemsShaping: ChatItem[] = [
+      { kind: 'user', text: 'Make a hook', images: [], files: [] },
+      {
+        kind: 'trace',
+        id: 't1',
+        running: true,
+        lines: [
+          { kind: 'tool', id: 'c1', action: 'write', label: 'Wrote', doing: 'Writing', summary: 'params.json', detail: '', state: 'done' },
+          { kind: 'tool', id: 'c2', action: 'write', label: 'Wrote', doing: 'Writing', summary: 'build/model.py', detail: '', state: 'done' },
+          { kind: 'tool', id: 'c3', action: 'run', label: 'Ran', doing: 'Running', summary: 'uv run python build/model.py', detail: '', state: 'running' },
+        ],
+      },
+    ]
+    rerender(
+      <ProjectView
+        project={project}
+        screen={resolveProjectScreen({ tab: 'model', running: true, files: [hookV1], selected: null, printed: false, activity: null })}
+        items={itemsShaping}
+        running={true}
+        turn={turn}
+        waiting={null}
+        setupCause={undefined}
+        files={[hookV1]}
+        canRequestPrint={false}
+        notices={null}
+        composer={<div data-testid="composer-slot" />}
+        onTab={onTab}
+        onSelectFile={() => {}}
+        onRequestPrint={() => {}}
+        onStop={onStop}
+        onFixSetup={() => {}}
+        onError={() => {}}
+      />,
+    )
+    expect(screen.queryByTestId('build-placeholder')).toBeNull()
+    expect(screen.getByTestId('model-view').getAttribute('data-build-mode')).toBe('building')
+    expect(screen.getByTestId('model-view').getAttribute('data-build-stage')).toBe('shaping')
+    expect(screen.getByTestId('model-view').getAttribute('data-build-revision')).toBe('0')
+
+    const hookV2 = file('hook.stl', 20)
+    rerender(
+      <ProjectView
+        project={project}
+        screen={resolveProjectScreen({ tab: 'model', running: true, files: [hookV2], selected: null, printed: false, activity: null })}
+        items={itemsShaping}
+        running={true}
+        turn={turn}
+        waiting={null}
+        setupCause={undefined}
+        files={[hookV2]}
+        canRequestPrint={false}
+        notices={null}
+        composer={<div data-testid="composer-slot" />}
+        onTab={onTab}
+        onSelectFile={() => {}}
+        onRequestPrint={() => {}}
+        onStop={onStop}
+        onFixSetup={() => {}}
+        onError={() => {}}
+      />,
+    )
+    expect(screen.getByTestId('model-view').getAttribute('data-build-revision')).toBe('1')
+
+    rerender(
+      <ProjectView
+        project={project}
+        screen={resolveProjectScreen({ tab: 'model', running: false, files: [hookV2], selected: null, printed: false, activity: null })}
+        items={itemsShaping}
+        running={false}
+        turn={null}
+        waiting={{ kind: 'error', detail: 'The build stopped early.', fix: 'Try again' }}
+        setupCause={undefined}
+        files={[hookV2]}
+        canRequestPrint={false}
+        notices={null}
+        composer={<div data-testid="composer-slot" />}
+        onTab={onTab}
+        onSelectFile={() => {}}
+        onRequestPrint={() => {}}
+        onStop={onStop}
+        onFixSetup={() => {}}
+        onError={() => {}}
+      />,
+    )
+    expect(screen.getByTestId('model-view').getAttribute('data-build-mode')).toBe('frozen')
+    expect(screen.getByRole('heading', { name: 'The build stopped' })).toBeTruthy()
   })
 })
