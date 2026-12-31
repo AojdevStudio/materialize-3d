@@ -111,6 +111,24 @@ describe('versionDiff pure helpers', () => {
     expect(compareVersions(at(3, 38, 38), at(4, 40, 40)).changes.map(({ label }) => label)).toEqual(['Opening', 'Thickness'])
   })
 
+  it('handles older v1 manifests whose saved sizes omit path without crashing', () => {
+    const legacy = (number: number, opening: number, thickness: number) =>
+      makeVersion({
+        number,
+        sizes: [
+          { id: 'opening', label: 'Opening', value: opening, unit: 'mm' },
+          { id: 'drop', label: 'Saddle depth below plate', value: 45, unit: 'mm' },
+        ],
+        params: { hook: { opening, drop: 45 }, plate: { thickness } },
+      })
+    const v1 = legacy(1, 36, 6)
+    const v2 = legacy(2, 38, 6)
+    const v3 = legacy(3, 38, 8)
+    expect(versionSubtitle(v2, v1)).toBe('38 mm opening')
+    expect(compareVersions(v1, v2).changes.map(({ label, from, to }) => [label, from, to])).toEqual([['Opening', 36, 38]])
+    expect(compareVersions(v2, v3).changes.map(({ label, from, to }) => [label, from, to])).toEqual([['Thickness', 6, 8]])
+  })
+
   it('picks sensible compare pairs, subtitles, and answer versions', () => {
     const v1 = makeVersion({ number: 1, assistantEntryId: 2, label: 'First try', sizes: [{ id: 'opening', label: 'Opening', value: 28, unit: 'mm', path: ['hook', 'opening'] }] })
     const v2 = makeVersion({ number: 2, assistantEntryId: 4, label: 'Fits the headband', sizes: [{ id: 'opening', label: 'Opening', value: 36, unit: 'mm', path: ['hook', 'opening'] }] })
