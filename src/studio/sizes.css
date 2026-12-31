@@ -22,26 +22,29 @@
 /* Stage grid adjustment when a floating size card is open */
 .stage-grid[data-size-panel='all'] {
   grid-template-columns: minmax(340px, 488px) minmax(0, 1fr);
+  align-items: stretch;
   padding-left: clamp(20px, 2.4vw, 32px);
 }
 
 .stage-grid[data-size-panel='single'] {
   grid-template-columns: minmax(320px, 428px) minmax(0, 1fr);
+  align-items: stretch;
 }
 
 .stage-grid[data-size-panel='all'] .stage-left,
 .stage-grid[data-size-panel='single'] .stage-left {
-  padding-block: 16px;
+  height: 100%;
+  min-height: 0;
+  padding-block: 14px;
   overflow: visible;
   display: flex;
   align-items: center;
-  max-height: 100%;
 }
 
 /* Shared floating card (frames 10 & 11) */
 .size-card {
   width: 100%;
-  max-height: calc(100vh - 180px);
+  max-height: 100%;
   overflow-y: auto;
   background: var(--s-bg);
   border-radius: 20px;
@@ -55,11 +58,11 @@
 }
 
 .size-card-single {
-  padding: 24px 26px 26px;
+  padding: 22px 24px 24px;
 }
 
 .size-card-all {
-  padding: 24px 28px 22px;
+  padding: 22px 26px 20px;
 }
 
 .size-card-head {
@@ -251,8 +254,8 @@
 
 .size-row {
   display: grid;
-  gap: 10px;
-  padding: 12px 0 15px;
+  gap: 7px;
+  padding: 10px 0 12px;
   border-bottom: 1px solid var(--s-line);
 }
 
@@ -646,6 +649,7 @@
 
 .size-line-pill[data-active='true'],
 .size-line-pill[data-preview='true'] {
+  transform: translate(-50%, calc(-100% - 10px));
   background: var(--s-accent);
   border-color: var(--s-accent);
   color: var(--s-primary-text);

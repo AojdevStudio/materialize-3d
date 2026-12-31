@@ -344,4 +344,36 @@ describe('Jig screens (frames 10 and 11) in StudioApp', () => {
     emit({ type: 'ready', version: '0.4.0' })
     await waitFor(() => expect((within(panel).getByLabelText('Opening in mm') as HTMLInputElement).value).toBe('38'))
   })
+
+  it('still allows local size adjustments when signed out of AI providers', async () => {
+    mockSidecar(
+      {
+        'setup.check': async () => [{ kind: 'login', provider: 'anthropic', name: 'Anthropic', fix: 'Sign in to Anthropic.' }],
+        'auth.status': async () => [{ provider: 'anthropic', name: 'Anthropic', login: null, kinds: ['api_key', 'oauth'] }],
+        'sizes.get': async () => ({ sizes: [opening] }) satisfies Sizes,
+        'sizes.apply': async () => ({
+          ok: true,
+          sizes: [{ ...opening, value: 38 }],
+          files: [],
+          checks: ['check ok: 1 parts, no unplanned overlap above 1e-6 mm3'],
+          stale: [],
+        }),
+        'chat.open': async () => view(hookProject.id),
+      },
+      [hookProject],
+      {},
+      { [hookProject.id]: hookFiles },
+    )
+
+    await openHook()
+    expect(await screen.findByText('You’re signed out of Claude')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Adjust the sizes' }))
+    const panel = await screen.findByTestId('all-sizes-panel')
+    const input = within(panel).getByLabelText('Opening in mm')
+    fireEvent.change(input, { target: { value: '38' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => expect(sidecarCalls('sizes.apply')).toEqual([{ project: hookProject.id, values: { opening: 38 } }]))
+    expect(await within(panel).findByText('One solid, closed part')).toBeTruthy()
+  })
 })

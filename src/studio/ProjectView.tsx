@@ -13,7 +13,7 @@ import ProjectFilesView, { FilePreviewPane } from './ProjectFilesView'
 import { buildChecks, shortAnswer, type ProjectScreen as ScreenState, type ProjectTab } from './projectScreen'
 import type { SetupCause } from './sendGate'
 import { AllSizesPanel, SingleSizePanel, SizeEntryAction, SizePromptActions, SizePromptMeta, type JigControl } from './SizePanels'
-import { describeStale } from './sizeSession'
+import { changedEntries, describeStale } from './sizeSession'
 import { markPrinted } from './store'
 import type { ChatItem } from './transcript'
 
@@ -165,21 +165,32 @@ export default function ProjectScreen({
   const signedOut = setupCause && (setupCause.kind === 'login' || setupCause.kind === 'turn-login') ? setupCause : null
   const noSlicer = setupCause?.kind === 'slicer'
   const stopped = waiting?.kind === 'error' ? waiting : null
+  const turnWaiting = waiting !== null
   const pictureUrl = (rel: string) => fileUrl(project.id, rel)
   const sizePanelMode =
-    jig && !stopped && !signedOut && (screen.kind === 'result' || screen.kind === 'print-ready')
+    jig && !turnWaiting && (screen.kind === 'result' || screen.kind === 'print-ready')
       ? jig.state.panel.kind
       : 'closed'
   const sizeOverlay =
-    jig && jig.state.availability.status === 'ready' && !stopped && !signedOut
-      ? {
-          sizes: jig.state.availability.sizes,
-          draft: jig.state.draft,
-          activeId: jig.state.panel.kind === 'single' ? jig.state.panel.id : jig.state.highlightedId,
-          panelMode: sizePanelMode,
-          rebuilding: jig.state.rebuilding,
-          onPickSize: (id: string) => jig.actions.openSingle(id),
-        }
+    jig && jig.state.availability.status === 'ready' && !turnWaiting
+      ? (() => {
+          const { sizes, baseline, draft, highlightedId, panel, rebuilding } = jig.state.availability.status === 'ready'
+            ? { sizes: jig.state.availability.sizes, ...jig.state }
+            : { sizes: [], ...jig.state }
+          const highlightedPointed = highlightedId && sizes.some((s) => s.id === highlightedId && s.points) ? highlightedId : null
+          const changedPointed =
+            panel.kind === 'all'
+              ? (changedEntries(sizes, baseline, draft).find((c) => sizes.some((s) => s.id === c.id && s.points))?.id ?? null)
+              : null
+          return {
+            sizes,
+            draft,
+            activeId: panel.kind === 'single' ? panel.id : (highlightedPointed ?? changedPointed),
+            panelMode: sizePanelMode,
+            rebuilding,
+            onPickSize: (id: string) => jig.actions.openSingle(id),
+          }
+        })()
       : undefined
   const stageModel =
     screen.kind === 'result'
@@ -315,12 +326,15 @@ export default function ProjectScreen({
                   onSeeWorkLog={() => onTab('conversation')}
                   onError={onError}
                 />
-              ) : signedOut ? (
-                <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
               ) : jig && sizePanelMode === 'single' ? (
                 <SingleSizePanel jig={jig} />
               ) : jig && sizePanelMode === 'all' ? (
                 <AllSizesPanel jig={jig} />
+              ) : signedOut ? (
+                <>
+                  <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
+                  {jig && !turnWaiting && <SizeEntryAction jig={jig} showUnavailable={false} />}
+                </>
               ) : (
                 <>
                   <h1>{project.title}</h1>
@@ -385,12 +399,15 @@ export default function ProjectScreen({
                   onSeeWorkLog={() => onTab('conversation')}
                   onError={onError}
                 />
-              ) : signedOut ? (
-                <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
               ) : jig && sizePanelMode === 'single' ? (
                 <SingleSizePanel jig={jig} />
               ) : jig && sizePanelMode === 'all' ? (
                 <AllSizesPanel jig={jig} />
+              ) : signedOut ? (
+                <>
+                  <SignedOutProblem cause={signedOut} onFix={onFixSetup} />
+                  {jig && !turnWaiting && <SizeEntryAction jig={jig} showUnavailable={false} />}
+                </>
               ) : (
                 <>
                   <PrintReadyPanel
