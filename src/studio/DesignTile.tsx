@@ -3,7 +3,7 @@ import type { Project, ProjectStatus } from '../../sidecar/src/protocol'
 import { extensionOf, isAgentFile } from '../../sidecar/src/fileKinds'
 import { fileUrl, studio, type ProjectFile } from './api'
 import { reporting } from './fileActions'
-import { panelFiles } from './files'
+import { panelFiles, madeBefore } from './files'
 import ModelView from './ModelView'
 import { duration, filamentWeight } from './PrintFiles'
 import { designCategory, designLabels, lastActivity } from './sidebarGroups'
@@ -83,14 +83,17 @@ export default function DesignTile(props: Props) {
       <img src={renderUrl} alt="" onError={() => setBrokenUrl(renderUrl)} />
     </span>
   )
-  const print = group === 'ready' && preview.activity === activity ? preview.print : undefined
+  const settled = preview.activity === activity
+  const latest = group === 'ready' && settled ? preview.print : undefined
+  // A print file from before the part last changed would print the old part, so it is not offered here.
+  const outdated = latest !== undefined && madeBefore(latest, model)
+  const print = outdated ? undefined : latest
   const time = print?.print?.printSeconds
   const grams = print?.print?.filamentGrams
   const stamp = time !== undefined && duration(time)
   const weight = grams !== undefined && filamentWeight(grams)
   const open = () => onOpen(project)
-  const line = home ? preview.line : group && designLabels[group]
-  const settled = preview.activity === activity
+  const line = outdated ? 'Print file out of date' : home ? preview.line : group && designLabels[group]
 
   if (layout === 'lead') {
     const details = [stamp, weight].filter(Boolean).join(' and ')

@@ -1366,3 +1366,18 @@
 @container (max-width: 480px) {
   .project-prompt .composer .build-options span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+
+.guide-outdated {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 48px);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--s-raised);
+  box-shadow: 0 0 0 1px var(--s-stroke), 0 6px 18px -8px #0003;
+  font-size: 14px;
+  color: var(--s-text);
+}

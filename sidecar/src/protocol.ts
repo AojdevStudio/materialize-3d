@@ -339,7 +339,8 @@ export type Size = {
   value: number
 }
 
-export type Sizes = { sizes: Size[]; reason?: never } | { sizes: []; reason: string }
+/** `resized` is set while the person has changed a size since their last message, so the chat's words can be out of date. */
+export type Sizes = ({ sizes: Size[]; reason?: never } | { sizes: []; reason: string }) & { resized?: true }
 
 export type StaleOutput = 'print' | 'guide' | 'drawing'
 

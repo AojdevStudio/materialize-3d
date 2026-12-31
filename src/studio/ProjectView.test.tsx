@@ -229,4 +229,26 @@ describe('ProjectView', () => {
     expect(screen.queryByText(/Adjust the sizes/i)).toBeNull()
     expect(screen.queryByText(/Versions/i)).toBeNull()
   })
+
+  it('calls a print file out of date once the part changed after it, and does not lead with opening it', () => {
+    renderScreen({ files: [file('print/hook.3mf', 10_000), file('hook.stl', 60_000)] })
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Print file out of date')
+    expect(screen.queryByRole('button', { name: 'Open in Bambu Studio' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open the old file' }).className).not.toContain('primary')
+    cleanup()
+    // Files of one build land a moment apart, in any order.
+    renderScreen({ files: [file('print/hook.3mf', 59_000), file('hook.stl', 60_000)] })
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Print file ready')
+    cleanup()
+    renderScreen({ tab: 'conversation', files: [file('print/hook.3mf', 10_000), file('hook.stl', 60_000)] })
+    expect(screen.queryByRole('button', { name: 'Open in Bambu Studio' })).toBeNull()
+  })
+
+  it('says a guide is older than the part it shows', () => {
+    renderScreen({ tab: 'guide', files: [file('guide.html', 10_000), file('hook.stl', 60_000)] })
+    expect(screen.getByRole('status').textContent).toContain('The part changed after this guide was written')
+    cleanup()
+    renderScreen({ tab: 'guide', files: [file('guide.html', 61_000), file('hook.stl', 60_000)] })
+    expect(screen.queryByText(/The part changed after this guide/)).toBeNull()
+  })
 })

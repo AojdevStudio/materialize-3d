@@ -19,7 +19,7 @@ export type ProjectScreen =
   | { kind: 'result'; model: ProjectFile }
   | { kind: 'print-ready'; model?: ProjectFile; prints: ProjectFile[]; printed: boolean }
   | { kind: 'conversation'; model?: ProjectFile; prints: ProjectFile[] }
-  | { kind: 'guide'; file?: ProjectFile }
+  | { kind: 'guide'; file?: ProjectFile; model?: ProjectFile }
   | { kind: 'files'; selected?: ProjectFile }
 
 export type ScreenInput = {
@@ -60,7 +60,7 @@ export function resolveProjectScreen({ tab, running, files, selected, printed, a
     case 'conversation':
       return { kind: 'conversation', model, prints: shown.prints }
     case 'guide':
-      return { kind: 'guide', file: guide }
+      return { kind: 'guide', file: guide, model: shown.model }
     case 'files': {
       const chosen =
         picked ??

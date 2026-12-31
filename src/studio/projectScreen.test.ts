@@ -71,6 +71,7 @@ describe('resolveProjectScreen', () => {
     })
     expect(resolveProjectScreen({ tab: 'guide', running: false, files, selected: null, printed: false, activity: null })).toEqual({
       kind: 'guide',
+      model,
       file: guide,
     })
     expect(resolveProjectScreen({ tab: 'files', running: false, files, selected: null, printed: false, activity: null })).toEqual({

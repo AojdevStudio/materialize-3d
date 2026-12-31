@@ -5,7 +5,7 @@ import { fileUrl, studio, type ProjectFile } from './api'
 import { ChatView } from './Chat'
 import FileBody from './FileBody'
 import { reporting } from './fileActions'
-import { fileName, formatSize } from './files'
+import { fileName, formatSize, madeBefore } from './files'
 import ModelView from './ModelView'
 import { duration, filamentWeight } from './PrintFiles'
 import { NoSlicerProblem, SignedOutProblem, StoppedBuildProblem, WireframePart } from './ProblemView'
@@ -47,17 +47,23 @@ function CheckMark() {
 
 function PrintReadyPanel({
   project,
+  model,
   prints,
   printed,
+  onNewPrint,
   onError,
 }: {
   project: string
+  model: ProjectFile | undefined
   prints: ProjectFile[]
   printed: boolean
+  /** Asks the agent for a new print file, when it can be asked now. */
+  onNewPrint: (() => void) | undefined
   onError: (message: string) => void
 }) {
   const [chosenRel, setChosenRel] = useState<string | null>(null)
   const active = prints.find((p) => p.rel === chosenRel) ?? prints[0]
+  const outdated = madeBefore(active, model)
   const info = active.print
   const time = info?.printSeconds !== undefined ? duration(info.printSeconds) : undefined
   const grams = info?.filamentGrams !== undefined ? filamentWeight(info.filamentGrams) : undefined
@@ -87,8 +93,12 @@ function PrintReadyPanel({
           {fileName(active.rel)}
         </p>
       )}
-      <h1>{prints.length === 1 ? 'Print file ready' : `${prints.length} print files ready`}</h1>
-      <p className="stage-subtitle">Open it in Bambu Studio to review the settings, then start the print there.</p>
+      <h1>{outdated ? 'Print file out of date' : prints.length === 1 ? 'Print file ready' : `${prints.length} print files ready`}</h1>
+      <p className="stage-subtitle">
+        {outdated
+          ? 'The part changed after this file was made, so it would print the old one.'
+          : 'Open it in Bambu Studio to review the settings, then start the print there.'}
+      </p>
 
       {(time !== undefined || grams !== undefined) && (
         <div className="print-stats" data-testid="print-details">
@@ -119,14 +129,19 @@ function PrintReadyPanel({
       )}
 
       <div className="print-actions">
+        {outdated && onNewPrint && (
+          <button type="button" className="action primary" onClick={onNewPrint}>
+            Make new print file
+          </button>
+        )}
         <button
           type="button"
-          className="action primary"
+          className={outdated ? 'action' : 'action primary'}
           title={active.rel}
           data-testid="open-in-bambu"
           onClick={() => reporting(onError)(studio.openInBambu(project, active.rel))}
         >
-          Open in Bambu Studio
+          {outdated ? 'Open the old file' : 'Open in Bambu Studio'}
         </button>
         {printed ? (
           <span className="printed-badge" data-testid="printed-badge">
@@ -312,8 +327,10 @@ export default function ProjectScreen({
       )
 
     case 'result': {
-      const answer = shortAnswer(items)
-      const checks = jig?.state.checks ?? buildChecks(items)
+      // After a size change here, the chat's last answer and its checks describe the part as it was.
+      const resized = jig?.state.resized === true
+      const answer = resized ? 'You changed its sizes on this Mac since the last message.' : shortAnswer(items)
+      const checks = jig?.state.checks ?? (resized ? [] : buildChecks(items))
       return (
         <main className="project-shell project-stage-screen" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
           {notices && <div className="stage-notices">{notices}</div>}
@@ -412,21 +429,13 @@ export default function ProjectScreen({
                 <>
                   <PrintReadyPanel
                     project={project.id}
+                    model={screen.model}
                     prints={screen.prints}
                     printed={screen.printed}
+                    onNewPrint={jig?.canRequestNewPrint ? jig.onRequestNewPrint : undefined}
                     onError={onError}
                   />
                   {jig && <SizeEntryAction jig={jig} showUnavailable={false} />}
-                  {jig && jig.state.stale.length > 0 && (
-                    <div className="size-feedback size-feedback-stale" role="status" data-testid="size-stale">
-                      <p>{describeStale(jig.state.stale)}</p>
-                      {jig.state.stale.includes('print') && jig.canRequestNewPrint && (
-                        <button type="button" className="link-action" onClick={jig.onRequestNewPrint}>
-                          Make new print file
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </>
               )}
             </section>
@@ -478,7 +487,7 @@ export default function ProjectScreen({
                 </div>
               )}
             </div>
-            {(canRequestPrint || screen.prints.length > 0) && (
+            {(canRequestPrint || (screen.prints.length > 0 && !madeBefore(screen.prints[0], screen.model))) && (
               <div className="conversation-stage-cta">
                 {screen.prints.length > 0 ? (
                   <button
@@ -503,6 +512,9 @@ export default function ProjectScreen({
       return (
         <main className="project-shell project-guide-screen" aria-label="Chat" data-testid="project-screen" data-project-title={project.title}>
           {notices && <div className="stage-notices">{notices}</div>}
+          {screen.file && madeBefore(screen.file, screen.model) && (
+            <p className="guide-outdated" role="status">The part changed after this guide was written, so its sizes can be old.</p>
+          )}
           <div className="guide-frame-wrap">
             {screen.file ? (
               <FileBody project={project.id} rel={screen.file.rel} version={screen.file.modifiedMs} />

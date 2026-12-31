@@ -8,6 +8,7 @@ import type { Mobile } from './mobile'
 import { offered } from './offered'
 import { savePicture } from './pictures'
 import { type AppState, ENGINES, type Need, PLATES, PROVIDERS, SETUP_STEPS, type SidecarEvent, THINKING } from './protocol'
+import { wasResized } from './rebuild'
 import { getSizes } from './sizes'
 import type { Store } from './store'
 
@@ -117,7 +118,10 @@ export function handlers(services: Services) {
     },
     'sizes.get': {
       params: compile(obj({ project: str() })),
-      run: async ({ project }) => getSizes(store.projectsDir, await store.project(project)),
+      run: async ({ project: id }) => {
+        const project = await store.project(id)
+        return { ...getSizes(store.projectsDir, project), ...(wasResized(store.projectsDir, project) ? { resized: true as const } : {}) }
+      },
     },
     'sizes.apply': {
       params: compile(obj({ project: str(), values: map(num()) })),

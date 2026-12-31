@@ -254,8 +254,8 @@
 
 .size-row {
   display: grid;
-  gap: 7px;
-  padding: 10px 0 12px;
+  gap: 5px;
+  padding: 7px 0 9px;
   border-bottom: 1px solid var(--s-line);
 }
 

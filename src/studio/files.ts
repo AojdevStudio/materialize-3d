@@ -70,6 +70,10 @@ export function firstView(shown: PanelFiles): PanelView {
   return (['guide', 'model', 'drawing'] as const).find((view) => shown[view] !== undefined) ?? 'files'
 }
 
+/** Whether a file was made before the part last changed, so it no longer matches it. One build's files land together. */
+export const madeBefore = (file: { modifiedMs: number }, part: { modifiedMs: number } | undefined) =>
+  part !== undefined && file.modifiedMs + 2_000 < part.modifiedMs
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`

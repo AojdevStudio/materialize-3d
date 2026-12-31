@@ -221,8 +221,12 @@ function stagePages(stage: string): { rel: string; kind: 'guide' | 'drawing' }[]
   return pages
 }
 
+/** Whether the person changed a size here since their last message. The next message that is saved clears it. */
+export const wasResized = (projects: string, project: Project) =>
+  lstatSync(join(projects, project.id, RESIZED), { throwIfNoEntry: false })?.isFile() === true
+
 export function sizeNote(projects: string, project: Project): string {
-  if (!lstatSync(join(projects, project.id, RESIZED), { throwIfNoEntry: false })?.isFile()) return ''
+  if (!wasResized(projects, project)) return ''
   const current = getSizes(projects, project).sizes.map(({ id, value }) => `${id}=${value} mm`).join(', ')
   const values = current === '' ? '' : ` ${current}.`
   return `\n\n(The person adjusted sizes locally. Read params.json before editing. Keep its current values unless asked to change them.${values})`

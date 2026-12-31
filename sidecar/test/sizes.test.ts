@@ -175,11 +175,13 @@ test('only a checked rebuild changes the design, reports real failure reasons, a
     again.gate.installing = true
     await expect(again.sendDraft('hook', 'Blocked send')).rejects.toThrow('An update is installing.')
     expect(existsSync(join(folder, '.m3d/resized'))).toBe(true)
+    expect(await again.call('sizes.get', { project: 'hook' })).toMatchObject({ resized: true })
     again.gate.installing = false
 
     await again.sendDraft('hook', 'First turn after resize')
     await again.until((event) => event.type === 'chat' && JSON.stringify(event.entries).includes('opening=38 mm'))
     expect(existsSync(join(folder, '.m3d/resized'))).toBe(false)
+    expect(await again.call('sizes.get', { project: 'hook' })).not.toHaveProperty('resized')
 
     // A second turn must not repeat the resize note.
     await again.sendDraft('hook', 'Second turn after resize')

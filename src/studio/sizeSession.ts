@@ -39,6 +39,8 @@ export type SizeSessionState = {
   rebuilding: boolean
   /** Formatted check lines from the newest successful rebuild in this session. */
   checks: string[] | null
+  /** The person changed a size since their last message, so the chat's words describe the part as it was. */
+  resized: boolean
   /** Outputs marked out of date by the newest successful rebuild. */
   stale: StaleOutput[]
   /** Plain error or refusal from the newest failed rebuild. */
@@ -269,6 +271,7 @@ function emptyState(project: string | null): SizeSessionState {
     pendingDebounce: false,
     rebuilding: false,
     checks: null,
+    resized: false,
     stale: [],
     failure: null,
     externalNotice: null,
@@ -341,6 +344,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
             update({ availability: { status: 'idle' } })
             return
           }
+          if (state.resized !== (res.resized === true)) update({ resized: res.resized === true })
           if (res.sizes.length === 0) {
             clearDebounce()
             update({
@@ -452,6 +456,7 @@ export function createSizeSession(deps: SizeSessionDeps) {
               committed: nextCommitted,
               draft: nextDraft,
               checks: formatRebuildChecks(res.checks),
+              resized: true,
               stale: res.stale,
               failure: null,
             })
@@ -475,14 +480,14 @@ export function createSizeSession(deps: SizeSessionDeps) {
             !state.dragging &&
             Object.keys(state.draft).some((id) => state.draft[id] !== sentTarget[id])
           if (hasNewerQueued) {
-            update({ rebuilding: false, failure: res.reason })
+            update({ rebuilding: false, failure: res.reason.replace(/^FAIL\s+/, '') })
             flushApply()
             return
           }
           update({
             rebuilding: false,
             draft: { ...state.committed },
-            failure: res.reason,
+            failure: res.reason.replace(/^FAIL\s+/, ''),
           })
           expectedRefreshes += 1
           deps.onRefreshFiles()

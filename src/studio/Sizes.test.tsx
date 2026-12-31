@@ -263,7 +263,7 @@ describe('Jig screens (frames 10 and 11) in StudioApp', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
 
     const err = await within(panel).findByTestId('size-error')
-    expect(err.textContent).toContain('FAIL opening hits the screw hole')
+    expect(err.textContent).toContain('opening hits the screw hole')
     expect(err.textContent).toContain('previous part is still shown')
     // Input reverts to the old built value (36) that is still on disk.
     await waitFor(() => expect((input as HTMLInputElement).value).toBe('36'))
@@ -289,7 +289,7 @@ describe('Jig screens (frames 10 and 11) in StudioApp', () => {
     await openHook()
     expect(screen.queryByRole('button', { name: 'Adjust the sizes' })).toBeNull()
     const unavailable = await screen.findByTestId('sizes-unavailable')
-    expect(unavailable.textContent).toContain('Uses AI')
+    expect(unavailable.textContent).toContain('This uses AI')
 
     fireEvent.click(within(unavailable).getByRole('button', { name: 'Ask for adjustable sizes' }))
     // Fills the reply box for the person to send themselves — never auto-sends.
@@ -375,5 +375,27 @@ describe('Jig screens (frames 10 and 11) in StudioApp', () => {
 
     await waitFor(() => expect(sidecarCalls('sizes.apply')).toEqual([{ project: hookProject.id, values: { opening: 38 } }]))
     expect(await within(panel).findByText('One solid, closed part')).toBeTruthy()
+  })
+
+  it('stops repeating the chat’s old sizes once a size changed here, also after the app opened again', async () => {
+    const entries = [{ id: 2, kind: 'assistant', text: 'It holds a headband up to 36 mm wide.', calls: [], model: hookProject.model }]
+    for (const resized of [false, true]) {
+      mockSidecar(
+        {
+          'sizes.get': async () => ({ sizes: [opening, depth], ...(resized ? { resized: true as const } : {}) }) satisfies Sizes,
+          'chat.open': async () => ({ ...view(hookProject.id), entries }),
+        },
+        [hookProject],
+        {},
+        { [hookProject.id]: hookFiles },
+      )
+      await openHook()
+      await screen.findByRole('button', { name: 'Adjust the sizes' })
+      const said = document.querySelector('.stage-subtitle')?.textContent
+      if (resized) expect(said).toBe('You changed its sizes on this Mac since the last message.')
+      else expect(said).not.toContain('You changed its sizes')
+      cleanup()
+      resetSidecar()
+    }
   })
 })

@@ -252,7 +252,7 @@ describe('createSizeSession', () => {
     await flushMicrotasks()
 
     expect(session.getState().rebuilding).toBe(false)
-    expect(session.getState().failure).toBe('FAIL wall below 1.2 mm')
+    expect(session.getState().failure).toBe('wall below 1.2 mm')
     expect(session.getState().committed.opening).toBe(36)
     expect(session.getState().draft.opening).toBe(36)
     expect(getSizes).toHaveBeenCalledTimes(2)

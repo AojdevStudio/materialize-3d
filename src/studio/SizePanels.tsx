@@ -178,19 +178,6 @@ function SizeFeedback({
           {externalNotice}
         </p>
       )}
-      {!rebuilding && checks && checks.length > 0 && (
-        <div className="size-checks" data-testid="size-checks">
-          <strong>Checked again after your change</strong>
-          <ul>
-            {checks.map((line) => (
-              <li key={line}>
-                <CheckMark />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       {!rebuilding && stale.length > 0 && (
         <div className="size-feedback size-feedback-stale" role="status" data-testid="size-stale">
           <p>{staleText}</p>
@@ -202,6 +189,19 @@ function SizeFeedback({
           {needsNewPrint && !canRequestNewPrint && slicerFound === false && (
             <span className="size-stale-hint">Install Bambu Studio to make a new print file.</span>
           )}
+        </div>
+      )}
+      {!rebuilding && checks && checks.length > 0 && (
+        <div className="size-checks" data-testid="size-checks">
+          <strong>Checked again after your change</strong>
+          <ul>
+            {checks.map((line) => (
+              <li key={line}>
+                <CheckMark />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </>
@@ -637,7 +637,7 @@ export function SizeEntryAction({ jig, showUnavailable = true }: { jig: JigContr
       <button type="button" className="link-action" onClick={onDraftAddSizes}>
         Ask for adjustable sizes
       </button>
-      <span>Uses AI — drafts a message below for you to send.</span>
+      <span>This uses AI. It writes a message below for you to send.</span>
     </div>
   )
 }
