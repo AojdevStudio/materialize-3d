@@ -199,7 +199,7 @@ export default function ProjectScreen({
   const [pickedConversationVersion, setPickedConversationVersion] = useState<number | null>(null)
   useEffect(() => {
     setPickedConversationVersion(null)
-  }, [project.id])
+  }, [project.id, versions?.current])
   const versionsByItem = useMemo(() => {
     const map = new Map<number, number>()
     const byEntry = new Map<number, number>()
@@ -349,6 +349,7 @@ export default function ProjectScreen({
       <CompareView
         project={project}
         versions={versions}
+        liveSizes={jig?.state.availability.status === 'ready' ? jig.state.availability.sizes : []}
         files={files}
         running={running}
         engineDown={compare.engineDown}
@@ -526,18 +527,18 @@ export default function ProjectScreen({
 
     case 'conversation': {
       const printOutdated = screen.prints.length > 0 && madeBefore(screen.prints[0], screen.model)
-      const defaultAnswerVer = latestAnswerVersion(versionList, entries)
-      const shownVer =
-        (pickedConversationVersion !== null ? versionList.find((v) => v.number === pickedConversationVersion) : undefined) ??
-        defaultAnswerVer
-      const showingSavedOther = shownVer !== undefined && shownVer.number !== versions?.current
-      const convModelUrl = showingSavedOther
-        ? versionFileUrl(project.id, shownVer.number, shownVer.modelRel)
+      // The part here is the live one, which the print button is for, until the person picks a version an answer made.
+      const picked = pickedConversationVersion !== null ? versionList.find((v) => v.number === pickedConversationVersion) : undefined
+      const shownVer = picked ?? currentVersion
+      const saved = picked && (picked.number !== versions?.current || versions.unsaved) ? picked : undefined
+      const edited = !saved && versions?.unsaved === true
+      const convModelUrl = saved
+        ? versionFileUrl(project.id, saved.number, saved.modelRel)
         : screen.model
           ? fileUrl(project.id, screen.model.rel, screen.model.modifiedMs)
           : undefined
-      const convModelExt = showingSavedOther
-        ? extensionOf(shownVer.modelRel)
+      const convModelExt = saved
+        ? extensionOf(saved.modelRel)
         : screen.model
           ? extensionOf(screen.model.rel)
           : ''
@@ -578,11 +579,26 @@ export default function ProjectScreen({
             </div>
             {shownVer && convModelUrl && (
               <p className="conversation-version-caption" data-testid="conversation-version">
-                <strong>Version {shownVer.number}</strong>
-                {shownVer.source === 'sizes' ? 'Saved from size changes' : 'Made by this answer'}
+                <strong>
+                  Version {shownVer.number}
+                  {edited ? ' · edited' : ''}
+                </strong>
+                {edited
+                  ? 'Changed since it was saved'
+                  : shownVer.source === 'sizes'
+                    ? 'Saved from size changes'
+                    : picked || latestAnswerVersion(versionList, entries)?.number === shownVer.number
+                      ? 'Made by this answer'
+                      : 'The current version'}
               </p>
             )}
-            {(canRequestPrint || (screen.prints.length > 0 && (!printOutdated || jig?.canRequestNewPrint))) && (
+            {saved ? (
+              <div className="conversation-stage-cta">
+                <button type="button" className="action" onClick={() => setPickedConversationVersion(null)}>
+                  Show the current part
+                </button>
+              </div>
+            ) : (canRequestPrint || (screen.prints.length > 0 && (!printOutdated || jig?.canRequestNewPrint))) && (
               <div className="conversation-stage-cta">
                 {printOutdated ? (
                   <button type="button" className="action primary" onClick={jig?.onRequestNewPrint}>

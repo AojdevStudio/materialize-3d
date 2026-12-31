@@ -18,7 +18,7 @@ VARIABLES
   mustNotify,    \* whether a restore occurred since the last committed chat turn
   printValid,    \* whether live print-file timestamps still satisfy madeBefore
   overlap,       \* TRUE if version op overlapped a chat turn or rebuild
-  lostWork,      \* TRUE if going back overwrote unsaved live work
+  lostWork,      \* TRUE if going back or a turn could overwrite unsaved live work
   missedNote     \* TRUE if a chat turn committed without seeing a pending restore
 
 vars == <<chat, rebuild, verOp, live, saved, partial, target, currentVer,
@@ -49,9 +49,12 @@ SendPrepare ==
   /\ rebuild = "idle"
   /\ verOp = "idle"
   /\ chat' = "preparing"
+  \* The agent may rewrite the live part, so a part no version holds is saved first (`#keepBeforeTurn`).
+  /\ saved' = IF Mutant = "sendWithoutSave" THEN saved ELSE saved \union {live}
+  /\ currentVer' = IF live \in saved' THEN live ELSE currentVer
   \* Bug mutant: clearing restore note before commit loses it on crash.
   /\ restoredNote' = IF Mutant = "earlyClearNote" THEN FALSE ELSE restoredNote
-  /\ UNCHANGED <<rebuild, verOp, live, saved, partial, target, currentVer,
+  /\ UNCHANGED <<rebuild, verOp, live, partial, target,
                  mustNotify, printValid, overlap, lostWork, missedNote>>
 
 SendCommit ==
@@ -60,20 +63,30 @@ SendCommit ==
   /\ missedNote' = (missedNote \/ (mustNotify /\ ~restoredNote))
   /\ restoredNote' = FALSE
   /\ mustNotify' = FALSE
+  \* From here the agent can overwrite the live part.
+  /\ lostWork' = (lostWork \/ live \notin saved)
   /\ UNCHANGED <<rebuild, verOp, live, saved, partial, target, currentVer,
-                 printValid, overlap, lostWork>>
+                 printValid, overlap>>
 
-\* Turn modifies live part to a new state and finishes (or pauses on error/login).
+\* Turn modifies live part to a new state and finishes (or pauses on error/login). A turn that only talked saves none.
 ChatFinish ==
   /\ chat = "running"
   /\ \E next \in States :
        /\ live' = next
        /\ chat' \in {"idle", "waiting"}
-       /\ saved' = IF chat' = "idle" THEN saved \union {next} ELSE saved
-       /\ currentVer' = IF chat' = "idle" THEN next ELSE currentVer
+       /\ saved' = IF chat' = "idle" /\ next /= live THEN saved \union {next} ELSE saved
+       /\ currentVer' = IF chat' = "idle" /\ next /= live THEN next ELSE currentVer
        /\ printValid' = TRUE
   /\ UNCHANGED <<rebuild, verOp, partial, target, restoredNote, mustNotify,
                  overlap, lostWork, missedNote>>
+
+\* A stop, or a problem the person leaves, keeps a half-changed part that no version holds.
+ChatStop ==
+  /\ chat \in {"running", "waiting"}
+  /\ chat' = "idle"
+  /\ \E next \in States : live' = IF chat = "running" THEN next ELSE live
+  /\ UNCHANGED <<rebuild, verOp, saved, partial, target, currentVer,
+                 restoredNote, mustNotify, printValid, overlap, lostWork, missedNote>>
 
 ChatRetry ==
   /\ chat = "waiting"
@@ -179,6 +192,7 @@ Next ==
   \/ SendPrepare
   \/ SendCommit
   \/ ChatFinish
+  \/ ChatStop
   \/ ChatRetry
   \/ RebuildStart
   \/ RebuildFinish

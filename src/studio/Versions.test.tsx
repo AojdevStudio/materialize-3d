@@ -326,4 +326,51 @@ describe('Versions UI integration (frames 08, 09, 11, 12)', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'versions.restore' && c.params.version === 2)).toBe(true))
     await waitFor(() => expect(screen.queryByTestId('compare-screen')).toBeNull())
   })
+
+  const twoAnswers: ChatEntry[] = [
+    { id: 1, kind: 'user', text: 'Make a 36 mm hook', images: [], files: [] },
+    { id: 2, kind: 'assistant', text: 'Built 36 mm hook.', calls: [], model: lead },
+    { id: 3, kind: 'user', text: 'Make it wide enough for two pairs', images: [], files: [] },
+    { id: 4, kind: 'assistant', text: 'Widened to 50 mm.', calls: [], model: lead },
+  ]
+  const pair = () => [
+    makeVersion({ number: 1, assistantEntryId: 2, label: 'First', sizes: [{ id: 'opening', label: 'Opening', value: 36, unit: 'mm' }] }),
+    makeVersion({ number: 2, assistantEntryId: 4, label: 'Two pairs', sizes: [{ id: 'opening', label: 'Opening', value: 50, unit: 'mm' }] }),
+  ]
+
+  it('shows the live part in Conversation after going back, and offers no print of it beside another version', async () => {
+    setupMock({ project: hookProject.id, versions: pair(), current: 1, unsaved: false }, { entries: twoAnswers })
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${hookProject.id}`))
+    await screen.findByTestId('project-screen')
+    fireEvent.click(await screen.findByTestId('conversation-tab'))
+
+    const stage = within(await screen.findByRole('region', { name: 'Model preview' }))
+    await waitFor(() => expect(stage.getByTestId('conversation-version').textContent).toBe('Version 1The current version'))
+    expect(stage.getByTestId('model-view').getAttribute('data-url')).not.toContain('saved=')
+    expect(await stage.findByRole('button', { name: 'Make print file' })).toBeTruthy()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Made Version 2' }))
+    expect(stage.getByTestId('model-view').getAttribute('data-url')).toContain('saved=2')
+    expect(stage.queryByRole('button', { name: 'Make print file' })).toBeNull()
+    fireEvent.click(stage.getByRole('button', { name: 'Show the current part' }))
+    expect(stage.getByTestId('model-view').getAttribute('data-url')).not.toContain('saved=')
+  })
+
+  it('compares the live part, called edited, when it changed since the current version was saved', async () => {
+    setupMock(
+      { project: hookProject.id, versions: pair(), current: 2, unsaved: true },
+      { entries: twoAnswers, sizes: [{ id: 'opening', label: 'Opening', path: ['opening'], unit: 'mm', min: 20, max: 60, step: 1, value: 54 }] },
+    )
+    render(<StudioApp />)
+    fireEvent.click(await screen.findByTestId(`recent-${hookProject.id}`))
+    await screen.findByRole('button', { name: 'Adjust the sizes' })
+    fireEvent.click(await screen.findByTestId('versions-button'))
+    const right = within(await screen.findByTestId('compare-right'))
+    expect(right.getByText('Version 2, edited')).toBeTruthy()
+    expect(right.getByText('54 mm opening')).toBeTruthy()
+    expect(right.getByText('18 mm wider')).toBeTruthy()
+    expect(right.getByTestId('model-view').getAttribute('data-url')).not.toContain('saved=')
+    expect(within(screen.getByTestId('compare-left')).getByTestId('model-view').getAttribute('data-url')).toContain('saved=1')
+  })
 })

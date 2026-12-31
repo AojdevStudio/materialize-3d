@@ -202,6 +202,18 @@ export class NoProjectFolder extends Error {
   }
 }
 
+/** Where a project keeps its saved versions (`versions.ts`). */
+export const VERSIONS_DIR = join(META_DIR, 'versions')
+
+/** macOS refuses the agent's commands every write to the saved versions. Elsewhere their files are only read-only. */
+export function versionsJail(cwd: string): string[] {
+  const program = '/usr/bin/sandbox-exec'
+  if (process.platform !== 'darwin' || !existsSync(program)) return []
+  const meta = join(realpathSync.native(cwd), META_DIR)
+  return [program, '-D', `META=${meta}`, '-D', `VERSIONS=${join(meta, 'versions')}`, '-p',
+    '(version 1)(allow default)(deny file-write* (subpath (param "VERSIONS")))(deny file-write-unlink (literal (param "META")))']
+}
+
 /** One project's files and processes. A path that leads out of the project folder is refused, for every file tool. */
 export class ProjectEnv extends NodeExecutionEnv {
   override async absolutePath(path: string, context: Context): Promise<Result<string, FileError>> {
@@ -214,6 +226,11 @@ export class ProjectEnv extends NodeExecutionEnv {
       return err(new FileError('permission_denied', error instanceof Error ? error.message : String(error), path))
     }
     const inside = relative(realpathSync.native(this.cwd), real)
+    // Versions are the person's way back, so no agent tool reaches them. A Mac's names ignore case.
+    const saved = `${VERSIONS_DIR}${sep}`.toLowerCase()
+    if (`${inside}${sep}`.toLowerCase().startsWith(saved)) {
+      return err(new FileError('permission_denied', `${path} holds the person's saved versions`, path))
+    }
     if (leaves(inside)) {
       return err(new FileError('permission_denied', `${path} is outside the project folder`, path))
     }
@@ -338,7 +355,7 @@ export function agentTools({ host, projectOf, signedIn, loginSaves, printer, hel
         if (existsSync(exited)) return { exitCode: Number(readFileSync(exited, 'utf8')), output: tailOf(log) }
         mkdirSync(dirname(op.receipt), { recursive: true })
         await api.memo('started', true, context)
-        return runUv(op, args, context, timeoutSeconds, (text) => api.output(text))
+        return runUv(op, args, context, timeoutSeconds, (text) => api.output(text), versionsJail(op.env.cwd))
       })
       return { output: text(`exit code ${receipt.exitCode}\n${receipt.output}`), isError: receipt.exitCode !== 0 }
     },

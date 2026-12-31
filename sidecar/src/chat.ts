@@ -61,10 +61,12 @@ import { chatEntry } from './transcript'
 import {
   clearRestoreNote,
   extractTurnChecks,
+  keepUnsaved,
   readVersions,
   restoreNote,
   restoreVersion as restoreSavedVersion,
   saveVersion as saveSavedVersion,
+  versionFailure,
 } from './versions'
 
 const context: Context = BACKGROUND_CONTEXT
@@ -312,6 +314,21 @@ export class Chats {
     if (saved.ok && saved.created) this.#o.emit({ type: 'versions', ...saved.view })
   }
 
+  async #keepBeforeTurn(project: Project): Promise<void> {
+    const { store } = this.#o
+    try {
+      await this.#ensureInitialVersion(project)
+      // A repeat of a message already under way finds the part half changed. Its first send kept what was there.
+      if ((await store.harness.snapshot(LiveDoc, project.conversation as ConversationId, context))?.run) return
+      const kept = keepUnsaved(store.projectsDir, project, 'Before your next message')
+      if (kept?.ok === false) throw new Error(kept.reason)
+      if (kept?.created) this.#o.emit({ type: 'versions', ...kept.view })
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'versions.keep.failed', project: project.id, error: String(error) }))
+      throw new Error(versionFailure(error, 'Could not keep your current part as a version, so the message was not sent. Try again.'))
+    }
+  }
+
   async listVersions(id: string): Promise<VersionsView> {
     const { store } = this.#o
     const project = await store.project(id)
@@ -350,8 +367,7 @@ export class Chats {
         return saved
       })
     } catch (error) {
-      const message = error instanceof Error && !('code' in error) ? error.message.trim() : ''
-      return { ok: false, reason: message || 'Could not save this version.' }
+      return { ok: false, reason: versionFailure(error, 'Could not save this version.') }
     } finally {
       if (reserved) this.#versionOps.delete(id)
     }
@@ -376,8 +392,7 @@ export class Chats {
         return result
       })
     } catch (error) {
-      const message = error instanceof Error && !('code' in error) ? error.message.trim() : ''
-      return { ok: false, reason: message || 'Could not go back to that version. Your current files are unchanged.' }
+      return { ok: false, reason: versionFailure(error, 'Could not go back to that version. Your current files are unchanged.') }
     } finally {
       if (reserved) this.#versionOps.delete(id)
     }
@@ -804,8 +819,8 @@ export class Chats {
     this.#preparing.set(project.id, (this.#preparing.get(project.id) ?? 0) + 1)
     try {
       const folder = store.projectFolder(project.id)
-      // Preserve a pre-feature design's first version before the agent edits it.
-      if (to !== undefined) await this.#ensureInitialVersion(project)
+      // The agent may rewrite the part, so what is there now is a version first.
+      if (to !== undefined) await this.#keepBeforeTurn(project)
       const attachments = await copyAttachments(folder, rev, draft.attachments)
       const restored = restoreNote(store.projectsDir, project)
       const resized = sizeNote(store.projectsDir, project)

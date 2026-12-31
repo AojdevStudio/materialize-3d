@@ -89,6 +89,7 @@ Fails: sidecar/src/flow/ResizeStopped.cfg
 Model: sidecar/src/flow/Versions.tla
 Passes: sidecar/src/flow/VersionsHolds.cfg
 Fails: sidecar/src/flow/VersionsSkipSave.cfg
+Fails: sidecar/src/flow/VersionsSendWithoutSave.cfg
 Fails: sidecar/src/flow/VersionsOverlapChat.cfg
 Fails: sidecar/src/flow/VersionsOverlapRebuild.cfg
 Fails: sidecar/src/flow/VersionsPartial.cfg

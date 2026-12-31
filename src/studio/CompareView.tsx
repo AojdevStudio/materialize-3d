@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { extensionOf } from '../../sidecar/src/fileKinds'
-import type { Project, VersionSummary, VersionsView } from '../../sidecar/src/protocol'
-import { versionFileUrl, type ProjectFile } from './api'
-import { madeBefore } from './files'
+import type { Project, VersionSizeValue, VersionSummary, VersionsView } from '../../sidecar/src/protocol'
+import { fileUrl, versionFileUrl, type ProjectFile } from './api'
+import { madeBefore, panelFiles } from './files'
 import ModelView, { type CameraPose, type CameraSync } from './ModelView'
 import { compareVersions, defaultComparePair } from './versionDiff'
 
@@ -10,6 +10,8 @@ type Props = {
   project: Project
   versions: VersionsView
   files: ProjectFile[]
+  /** The sizes of the live part, for a current version changed since it was saved. */
+  liveSizes: VersionSizeValue[]
   running: boolean
   engineDown: boolean
   restoring: boolean
@@ -79,6 +81,7 @@ export default function CompareView({
   project,
   versions,
   files,
+  liveSizes,
   running,
   engineDown,
   restoring,
@@ -92,7 +95,18 @@ export default function CompareView({
   onRequestNewPrint,
   onOpenPrint,
 }: Props) {
-  const list = versions.versions
+  const { model: liveModel, prints: livePrints } = panelFiles(files)
+  // The current side shows the live part, as its print button is for that one, also when it changed since it was saved.
+  const edited = versions.unsaved && liveModel !== undefined
+  const list = useMemo(
+    () =>
+      versions.versions.map((v): VersionSummary =>
+        edited && v.number === versions.current
+          ? { ...v, sizes: liveSizes, params: undefined, checks: [], prompt: undefined, label: 'Changed, not saved as a version yet' }
+          : v,
+      ),
+    [versions.versions, versions.current, edited, liveSizes],
+  )
   const defaultPair = useMemo(() => defaultComparePair(list, versions.current), [list, versions.current])
   const [pickedLeft, setPickedLeft] = useState<number | null>(null)
   const [pickedRight, setPickedRight] = useState<number | null>(null)
@@ -142,19 +156,22 @@ export default function CompareView({
   const currentNum = versions.current
   const leftIsCurrent = left.number === currentNum
   const rightIsCurrent = right.number === currentNum
+  const currentTag = edited ? 'edited' : 'current'
+  const modelUrl = (v: VersionSummary) =>
+    edited && liveModel && v.number === currentNum
+      ? { url: fileUrl(project.id, liveModel.rel, liveModel.modifiedMs), ext: extensionOf(liveModel.rel) }
+      : { url: versionFileUrl(project.id, v.number, v.modelRel), ext: extensionOf(v.modelRel) }
   const leftTag = leftIsCurrent
-    ? `Version ${left.number}, current`
+    ? `Version ${left.number}, ${currentTag}`
     : left.number < right.number
       ? `Version ${left.number}, earlier`
       : `Version ${left.number}, later`
   const rightTag = rightIsCurrent
-    ? `Version ${right.number}, current`
+    ? `Version ${right.number}, ${currentTag}`
     : right.number > left.number
       ? `Version ${right.number}, later`
       : `Version ${right.number}, earlier`
 
-  const livePrints = files.filter((f) => f.rel.toLowerCase().endsWith('.3mf'))
-  const liveModel = files.find((f) => !f.rel.toLowerCase().endsWith('.3mf') && /\.(stl|glb|gltf)$/i.test(f.rel))
   const activeValidPrint = livePrints.length > 0 && !madeBefore(livePrints[0]!, liveModel) ? livePrints[0] : undefined
   const activeOutdatedPrint = livePrints.length > 0 && madeBefore(livePrints[0]!, liveModel)
   const busy = running || restoring || engineDown
@@ -185,11 +202,13 @@ export default function CompareView({
   }
 
   const headerLead = rightIsCurrent
-    ? `Version ${right.number} is ready.`
+    ? edited
+      ? `Version ${right.number}, edited.`
+      : `Version ${right.number} is ready.`
     : `Comparing version ${left.number} and version ${right.number}.`
   const headerDetail = right.prompt
     ? `You asked, “${right.prompt}”`
-    : right.source === 'sizes'
+    : right.source === 'sizes' && !(edited && rightIsCurrent)
       ? `Adjusted ${right.label}`
       : right.label
 
@@ -243,8 +262,7 @@ export default function CompareView({
           </span>
           <div className="compare-model">
             <ModelView
-              url={versionFileUrl(project.id, left.number, left.modelRel)}
-              ext={extensionOf(left.modelRel)}
+              {...modelUrl(left)}
               studio
               controls={false}
               retry
@@ -278,8 +296,7 @@ export default function CompareView({
           </span>
           <div className="compare-model">
             <ModelView
-              url={versionFileUrl(project.id, right.number, right.modelRel)}
-              ext={extensionOf(right.modelRel)}
+              {...modelUrl(right)}
               studio
               controls={false}
               retry

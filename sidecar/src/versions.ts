@@ -27,6 +27,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { VERSIONS_DIR } from './agent'
 import { fileKind, isPart, isPrintFile } from './fileKinds'
 import { chatFolder, skipped } from './folder'
 import {
@@ -43,7 +44,6 @@ import {
 import { exchange, OWNED, REBUILD_PREFIX, removeTree, wasResized } from './rebuild'
 import { getSizes } from './sizes'
 
-const VERSIONS_DIR = join(META_DIR, 'versions')
 const BLOBS_DIR = 'blobs'
 const CURRENT_FILE = 'current.json'
 const RESTORED_FILE = join(META_DIR, 'restored')
@@ -82,6 +82,8 @@ export function isVersionFile(rel: string): boolean {
   if (lower.startsWith('build/')) return true
   if (fileKind(rel) === 'model') return true
   if (lower.endsWith('.bin') || lower.endsWith('.blend')) return true
+  // A script beside `build/` can shape the part too, so an old part never comes back beside a newer one.
+  if (lower.endsWith('.py') || lower.endsWith('.scad')) return true
   const base = parts[parts.length - 1]!.toLowerCase()
   if (!rel.includes('/') && fileKind(rel) === 'html' && (base.startsWith('guide') || base.startsWith('drawing'))) return true
   if (base.startsWith('drawing') && (fileKind(rel) === 'html' || fileKind(rel) === 'image')) return true
@@ -644,10 +646,8 @@ export function restoreVersion(projectsDir: string, project: Project, targetNumb
 
   // First keep the current live state if it has not been saved yet, so nothing is ever lost by going back.
   let savedBefore: VersionSummary | undefined
-  if (liveBefore.modelRel && stateBefore.unsaved) {
-    const source: VersionSource = wasResized(projectsDir, project) ? 'sizes' : 'auto'
-    const label = source === 'auto' ? 'Saved before going back' : undefined
-    const kept = saveVersion(projectsDir, project, { source, ...(label ? { label } : {}) })
+  const kept = liveBefore.modelRel && stateBefore.unsaved ? keepUnsaved(projectsDir, project, 'Saved before going back') : undefined
+  if (kept) {
     if (!kept.ok) return { ok: false, reason: kept.reason }
     if (kept.created) savedBefore = kept.version
     manifests = readAllManifests(folder)
@@ -724,6 +724,21 @@ function readRestoredMarker(projectsDir: string, project: Project): RestoredMark
     }
   } catch {}
   return undefined
+}
+
+/**
+ * Saves the live part when no version holds it, as a size change never saved or what a stopped turn left. Whatever
+ * replaces the live files runs this first.
+ */
+export function keepUnsaved(projectsDir: string, project: Project, autoLabel: string): SaveVersionResult | undefined {
+  if (!readVersions(projectsDir, project.id).unsaved) return undefined
+  return saveVersion(projectsDir, project, wasResized(projectsDir, project) ? { source: 'sizes' } : { source: 'auto', label: autoLabel })
+}
+
+/** What to tell the person when saving or going back threw. */
+export function versionFailure(error: unknown, otherwise: string): string {
+  if (error instanceof Error && 'code' in error) return error.code === 'ENOSPC' ? 'This Mac’s disk is full. Free some space, then try again.' : otherwise
+  return (error instanceof Error && error.message.trim()) || otherwise
 }
 
 /** Whether the person went back to an earlier version since their last message. */

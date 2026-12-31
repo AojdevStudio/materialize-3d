@@ -120,6 +120,9 @@ test('saved versions exclude refs/, resist in-place overwrites on live files, de
     expect(isVersionFile('drawing.html')).toBe(true)
     expect(isVersionFile('params.json')).toBe(true)
     expect(isVersionFile('sizes.json')).toBe(true)
+    expect(isVersionFile('helper.scad')).toBe(true)
+    expect(isVersionFile('helper.py')).toBe(true)
+    expect(isVersionFile('notes.txt')).toBe(false)
 
     const s1 = saveVersion(projects, proj, { source: 'turn', prompt: 'Under-desk hook for 36 mm headband' })
     expect(s1.ok).toBe(true)
