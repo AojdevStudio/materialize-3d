@@ -12,6 +12,9 @@
 #   APPLE_API_PRIVATE_KEY       the .p8 key content
 #   TAURI_SIGNING_PRIVATE_KEY           the updater's minisign private key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+# The app also needs the usage data project, which every copy of it carries, so neither value is a secret:
+#   VITE_POSTHOG_KEY            PostHog project key
+#   VITE_POSTHOG_HOST           PostHog host, such as https://us.i.posthog.com
 # ALLOW_UNTAGGED=1 permits a rehearsal build from a commit without the tag. Only
 # a rehearsal may set TAURI_CONFIG, which changes the config built into the app
 # (for example, a local update feed for an update test).
@@ -19,7 +22,7 @@
 # RELEASE_PHASE splits the run across two Macs, so the compile can run on one that
 # holds no secret:
 #   all      (the default) compile, sign, notarize, and package in one run.
-#   compile  needs no secret. Builds the unsigned app, checks it, and writes it with
+#   compile  needs no secret, only the two usage data values. Builds the unsigned app, checks it, and writes it with
 #            the frontend build to dist-release/unsigned/, with manifest.json.
 #   sign     needs the secrets, UNSIGNED_APP_DIR, the folder compile wrote, and
 #            UNSIGNED_MANIFEST_SHA256, the manifest digest compile printed last. It
@@ -71,6 +74,13 @@ if [[ "$phase" != compile ]]; then
   )
   [[ "$RELEASE_KEYCHAIN" != -* ]] || die "RELEASE_KEYCHAIN must not start with a dash"
   [[ -f "$RELEASE_KEYCHAIN" ]] || die "no keychain at $RELEASE_KEYCHAIN"
+fi
+if [[ "$phase" != sign ]]; then
+  # Without them the app never asks about usage data and sends nothing.
+  [[ -n "${VITE_POSTHOG_KEY:-}" ]] || die "set VITE_POSTHOG_KEY to the PostHog project key the app sends usage data with"
+  [[ "${VITE_POSTHOG_HOST:-}" =~ ^https://[A-Za-z0-9.-]+$ ]] \
+    || die "set VITE_POSTHOG_HOST to the PostHog host, an https:// address with no path, such as https://us.i.posthog.com"
+  export VITE_POSTHOG_KEY VITE_POSTHOG_HOST
 fi
 
 # Every copy of a release fact matches its source, and the tree is exactly the tagged commit.
@@ -190,6 +200,7 @@ else
   # The updater key signs only the finished archive below, so the app build never sees it.
   RUSTFLAGS="--remap-path-prefix=$HOME=~" env -u VITE_M3D_E2E -u APPLE_SIGNING_IDENTITY \
     -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD bun tauri build --bundles app
+  grep -rqF -- "$VITE_POSTHOG_KEY" "$root/dist" || die "the frontend build does not carry the usage data project key"
 fi
 bin="$app/Contents/MacOS/$main_binary"
 sidecar="$app/Contents/MacOS/$sidecar_binary"
