@@ -314,6 +314,51 @@ describe('settings', () => {
     expect(revealMock).toHaveBeenCalledWith(FOLDER)
   })
 
+  it('keeps each printer pick on screen while it saves, and a second quick pick builds on the first', async () => {
+    const store = mockApp()
+    let answer = () => {}
+    printerSaved = new Promise((resolve) => { answer = resolve })
+    render(<StudioApp />)
+    await openSettings()
+    const section = within(await show('Printer and tools'))
+    const picker = async (name: string) => (await section.findByRole('combobox', { name })) as HTMLSelectElement
+    fireEvent.change(await picker('Printer'), { target: { value: 'Bambu Lab A1 mini' } })
+    expect((await picker('Printer')).value).toBe('Bambu Lab A1 mini')
+    fireEvent.change(await picker('Filament'), { target: { value: A1_MINI.filament } })
+    expect((await picker('Printer')).value).toBe('Bambu Lab A1 mini')
+    await act(async () => answer())
+    await waitFor(() => expect(store.settings.printer).toMatchObject({ machine: A1_MINI.machine, filament: A1_MINI.filament }))
+    expect((await picker('Printer')).value).toBe('Bambu Lab A1 mini')
+  })
+
+  it('goes back to the saved printer and says why when a pick is refused', async () => {
+    const store = mockApp()
+    printerSaved = Promise.reject(new Error('Bambu Studio cannot slice for this printer.'))
+    // The save reads it later, so it is not an unhandled rejection before then.
+    printerSaved.catch(() => {})
+    render(<StudioApp />)
+    await openSettings()
+    const section = within(await show('Printer and tools'))
+    fireEvent.change(await section.findByRole('combobox', { name: 'Printer' }), { target: { value: 'Bambu Lab A1 mini' } })
+    expect((await screen.findByRole('alert')).textContent).toContain('cannot slice for this printer')
+    await waitFor(() => expect(((section.getByRole('combobox', { name: 'Printer' })) as HTMLSelectElement).value).toBe('Bambu Lab P2S'))
+    expect(store.settings.printer.machine).toBe(P2S.machine)
+  })
+
+  it('moves the appearance with the arrow keys', async () => {
+    mockApp()
+    render(<StudioApp />)
+    await openSettings()
+    const section = within(await show('Updates and privacy'))
+    const light = section.getByRole('radio', { name: 'Light' })
+    fireEvent.keyDown(light, { key: 'ArrowRight' })
+    const dark = section.getByRole('radio', { name: 'Dark' })
+    expect(dark.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(dark)
+    fireEvent.keyDown(dark, { key: 'ArrowLeft' })
+    expect(light.getAttribute('aria-checked')).toBe('true')
+  })
+
   it('stops asking for a slicer once Settings found the Bambu Studio installed since launch', async () => {
     let installed = false
     slicerAnswer = () => Promise.resolve(installed ? ready.slicer : { found: 'none' })
@@ -364,6 +409,25 @@ describe('settings', () => {
     expect(step.getByRole('alert').textContent).toBe('Not installed. Bambu Studio makes the print-ready 3MF.')
     fireEvent.click(step.getAllByRole('button', { name: 'Back' })[0])
     expect(screen.getByRole('region', { name: 'Printer and tools' })).toBeTruthy()
+  })
+
+  it('stops calling a phone connected once the phone service gives no answer', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      mockApp()
+      render(<StudioApp />)
+      await openSettings()
+      const section = within(await show('Phone and tablet'))
+      expect(await section.findByText('Connected')).toBeTruthy()
+      const answers = invokeMock.getMockImplementation()!
+      invokeMock.mockImplementation((command: string, args: { method?: string }) =>
+        args?.method === 'mobile.devices' ? Promise.reject(new Error('phone service stopped')) : answers(command, args))
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000) })
+      expect(section.queryByText('Connected')).toBeNull()
+      expect(section.getByText('Test iPad')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the pairing code with a live countdown, shows Connected only when true, and Forget unpairs a device', async () => {

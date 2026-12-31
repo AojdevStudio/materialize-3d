@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import type { ModelOption, ProviderId, Toolchain } from '../../sidecar/src/protocol'
 import { sidecar } from './api'
-import type { Found, Row } from './checkRows'
+import type { Found } from './checkRows'
 import { Mark } from './marks'
 import { findSlicer, readLogins, useStudio } from './store'
 
@@ -37,28 +37,6 @@ export function useFound(onError: (message: string) => void, round = 0): Found {
   }, [round])
 
   return { toolchain, logins, slicer }
-}
-
-export function CheckGroup({ title, rows, testId, act, children }: { title: string; rows: Row[]; testId: 'check' | 'settings'; act: (row: Row) => ReactNode; children?: ReactNode }) {
-  return (
-    <section className="setup-group" aria-label={title}>
-      <h2>{title}</h2>
-      <ul>
-        {rows.map((row) => (
-          <li key={row.id} className="setup-row" data-status={row.status} data-testid={`${testId}-${row.id}`}>
-            <span className="setup-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: row.icon }} />
-            <span className="setup-what">
-              <span className="setup-name">{row.name}</span>
-              <span className="setup-detail">{row.detail}</span>
-            </span>
-            <span className="setup-act">{act(row)}</span>
-            <span className="setup-status">{row.label}</span>
-          </li>
-        ))}
-      </ul>
-      {children}
-    </section>
-  )
 }
 
 export function ModelRow({

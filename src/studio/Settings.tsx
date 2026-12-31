@@ -1,5 +1,5 @@
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Methods, ProviderId, Setup } from '../../sidecar/src/protocol'
 import hookArt from '../assets/setup/hook.webp'
 import { PrivacyLink, SWITCH_TEXT, useConsent } from '../analytics/UsageViews'
@@ -89,7 +89,9 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
   const [folder, setFolder] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [printers, setPrinters] = useState<PrinterChoice[] | null>(null)
-  const [savingPrinter, setSavingPrinter] = useState(false)
+  /** The printer as last picked, shown until its save ends. A pick made meanwhile builds on it and is saved next. */
+  const [picked, setPicked] = useState<Choice | null>(null)
+  const latestPick = useRef<Choice | null>(null)
   const [keyFormFor, setKeyFormFor] = useState<ProviderId | null>(null)
   const [loggingOut, setLoggingOut] = useState<ProviderId | null>(null)
 
@@ -264,15 +266,23 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
   }
 
   const renderPrinter = () => {
-    const fitted = printers && saved ? fitPrinter(printers, saved.printer) : undefined
+    const fitted = printers && saved ? fitPrinter(printers, picked ?? saved.printer) : undefined
     const applyPrinter = (change: Partial<Choice>) => {
       if (!printers || !fitted) return
-      const next = fitPrinter(printers, { ...fitted.choice, ...change })
+      const next = fitPrinter(printers, { ...(latestPick.current ?? fitted.choice), ...change })
       if (!next) return
-      setSavingPrinter(true)
-      void savePrinter(next.choice)
-        .catch((err: unknown) => onError(String(err)))
-        .finally(() => setSavingPrinter(false))
+      const saving = latestPick.current !== null
+      latestPick.current = next.choice
+      setPicked(next.choice)
+      if (!saving) void saveLatest()
+    }
+    const saveLatest = async () => {
+      for (let last: Choice | null = null; latestPick.current !== last; ) {
+        last = latestPick.current
+        if (last) await savePrinter(last).catch((err: unknown) => onError(String(err)))
+      }
+      latestPick.current = null
+      setPicked(null)
     }
     const pickPrinter = (name: string) => {
       if (!printers || !fitted) return
@@ -290,7 +300,7 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
         <h2>Print settings</h2>
         <div className="settings-box" data-testid="settings-printer">
           {fitted && printers ? (
-            <fieldset aria-label="Print settings" disabled={savingPrinter}>
+            <fieldset aria-label="Print settings">
               <label className="settings-pick-row">
                 <span>Printer</span>
                 <select value={fitted.printer.printer} onChange={(event) => pickPrinter(event.target.value)}>
@@ -441,14 +451,24 @@ export default function Settings({ section, onSection, onFix, onClose, onError, 
 
       <h2>Appearance</h2>
       <div className="settings-box settings-appearance" role="radiogroup" aria-label="Appearance">
-        {APPEARANCE_OPTIONS.map(({ value, label }) => (
+        {APPEARANCE_OPTIONS.map(({ value, label }, index) => (
           <button
             key={value}
             type="button"
             role="radio"
             aria-checked={choice === value}
+            tabIndex={choice === value ? 0 : -1}
             className="settings-theme-card"
             onClick={() => setChoice(value)}
+            onKeyDown={(event) => {
+              const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+              if (step === undefined) return
+              event.preventDefault()
+              const next = (index + step + APPEARANCE_OPTIONS.length) % APPEARANCE_OPTIONS.length
+              setChoice(APPEARANCE_OPTIONS[next].value)
+              const cards = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role=radio]')
+              cards?.[next].focus()
+            }}
           >
             <span className="settings-theme-preview" data-mode={value} aria-hidden="true">
               <img src={hookArt} alt="" />

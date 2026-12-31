@@ -39,7 +39,8 @@ export default function Phones({ onError }: { onError: (message: string) => void
     const poll = window.setInterval(() => {
       void sidecar('mobile.devices', {}).then(
         (value) => current && setDevices(value),
-        () => undefined,
+        // Without an answer nobody knows whether a phone is still connected, so none is shown as connected.
+        () => current && setDevices((known) => known && known.map(({ connected: _, ...device }) => device)),
       )
     }, DEVICE_POLL_MS)
     return () => {
