@@ -324,8 +324,9 @@ export default function DesignsScreen({ view, tab, notice, sidebar, inert, title
     if (chats?.some(chat => !('previewMs' in chat))) setRefreshes(n => n + 1)
     refresh()
   }
-  const previews = useMemo(() => hasPreviews && previewConnection === view.reconnects
-    ? new Map<string, Blob>() : undefined, [hasPreviews, previewConnection, view.reconnects, refreshes])
+  // Returning from chat checks permission again, but it is still the same Mac.
+  const previewCache = useMemo(() => new Map<string, Blob>(), [view.reconnects, refreshes])
+  const previews = hasPreviews && previewConnection === view.reconnects ? previewCache : undefined
   useEffect(() => {
     setPreviewConnection(undefined)
     if (!hasPreviews || typeof IntersectionObserver === 'undefined') return

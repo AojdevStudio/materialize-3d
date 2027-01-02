@@ -3338,6 +3338,17 @@ test('Designs reuses the same preview when scrolling back', async ({ page }) => 
   expect(calls.filter(url => url.includes('/chat-1/preview?'))).toHaveLength(1)
 })
 
+test('Designs reuses an unchanged preview after a trip to chat on the same connection', async ({ page }) => {
+  await open(page, phone, { chats: [{ ...made[0], previewMs: 12 }], preview: draft.pictures[0].data })
+  const image = page.getByRole('list').locator('img')
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
+  await openChat(page)
+  await tapInPlace(page, page.getByRole('button', { name: 'Designs', exact: true }))
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
+  const calls = await page.evaluate(() => (window as unknown as { m3dCalls: string[] }).m3dCalls)
+  expect(calls.filter(url => url.includes('/chat-1/preview?'))).toHaveLength(1)
+})
+
 test('Designs ignores late permission when the next Mac has no previews', async ({ page }) => {
   await open(page, phone, { chats: [made[0]], holdPreviewPermission: true })
   await page.waitForFunction(() => 'allowPreview' in window)
